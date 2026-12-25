@@ -345,7 +345,8 @@ fn folded(letter: u32, by_points: bool) -> u32 {
     let Some(own) = char::from_u32(letter) else {
         return letter;
     };
-    let only = |mut letters: Box<dyn Iterator<Item = char>>| match (letters.next(), letters.next()) {
+    let only = |mut letters: Box<dyn Iterator<Item = char>>| match (letters.next(), letters.next())
+    {
         (Some(one), None) => Some(one),
         _ => None,
     };
@@ -631,7 +632,11 @@ impl Machine<'_> {
 
     /// The first match at `from` or behind it.
     fn find(&mut self, from: usize, is_sticky: bool) -> Result<Option<Vec<usize>>, Endless> {
-        let last = if is_sticky { from } else { self.text.units.len() };
+        let last = if is_sticky {
+            from
+        } else {
+            self.text.units.len()
+        };
         for start in from..=last {
             self.registers.fill(NONE);
             self.undo.clear();
@@ -676,7 +681,11 @@ pub fn run(pattern: &Pattern, text: &str) -> Answer {
             break;
         }
         // An empty match is not found again at the same place.
-        from = if found[1] > found[0] { found[1] } else { found[1] + 1 };
+        from = if found[1] > found[0] {
+            found[1]
+        } else {
+            found[1] + 1
+        };
     }
     answer
 }

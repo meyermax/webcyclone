@@ -25,6 +25,7 @@ pub mod menu;
 pub mod packages;
 pub mod problems;
 pub mod refactor;
+pub mod regexp;
 pub mod scopes;
 pub mod source;
 pub mod spelling;
@@ -158,6 +159,7 @@ pub const PARTS: &[Part] = &[
     docker::PART,
     packages::PART,
     spelling::PART,
+    regexp::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -185,6 +187,7 @@ pub struct OfWindow {
     pub packages: packages::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
+    pub regexp: regexp::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub spelling: spelling::InWindow,
@@ -214,6 +217,7 @@ pub struct OfTab {
     pub menu: menu::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
+    pub regexp: regexp::InTab,
     pub source: source::InTab,
     pub spelling: spelling::InTab,
     pub splits: splits::InTab,

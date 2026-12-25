@@ -2,7 +2,11 @@
 //! forgives much more. What the parts mean goes to the check ([`super::run`]) and to the explanation; where they are, to
 //! the colors of the code.
 
-use std::ops::Range;
+use std::{
+    collections::BTreeMap,
+    ops::Range,
+    sync::{Mutex, PoisonError},
+};
 
 use regex::Regex;
 
@@ -239,7 +243,11 @@ pub fn read(text: &str, flags: Flags) -> Reading {
         referred: Vec::new(),
         depth: 0,
     };
-    let pattern = reader.whole();
+    let pattern = reader.whole().map_err(|flaw| Flaw {
+        // On the borders of the letters.
+        range: text.floor_char_boundary(flaw.range.start)..text.ceil_char_boundary(flaw.range.end),
+        ..flaw
+    });
     let mut parts = reader.parts;
     parts.sort_by_key(|(range, _)| range.start);
     Reading { parts, pattern }
@@ -386,7 +394,7 @@ impl Reader<'_> {
                     return;
                 };
                 let groups = self.groups.iter().zip(1..);
-                let own = groups.filter(|(known, _)| known.as_ref() == Some(name));
+                let own = groups.filter(|(known, _)| known.as_deref() == Some(name.as_str()));
                 numbers.extend(own.map(|(_, number)| number));
             }
             _ => {}
@@ -655,7 +663,10 @@ impl Reader<'_> {
         });
         // A name may have escapes in it. Nobody writes them.
         let Some(name) = found else {
-            let end = self.rest().find('>').map_or(start + 1, |end| start + end + 1);
+            let end = self
+                .rest()
+                .find('>')
+                .map_or(start + 1, |end| start + end + 1);
             return flaw(start..end.min(self.text.len()), Wrong::GroupName);
         };
         self.at += name.len() + 2;
@@ -768,9 +779,7 @@ impl Reader<'_> {
                     self.at += 1;
                     next as u32 % 32
                 }
-                Some(next)
-                    if in_a_set && !is_strict && (next.is_ascii_digit() || next == '_') =>
-                {
+                Some(next) if in_a_set && !is_strict && (next.is_ascii_digit() || next == '_') => {
                     self.at += 1;
                     next as u32 % 32
                 }
@@ -793,9 +802,8 @@ impl Reader<'_> {
             },
             _ if is_strict => {
                 let is_a_sign = "^$\\.*+?()[]{}|/".contains(letter);
-                let may_be_in_a_set = in_a_set
-                    && self.flags.sets
-                    && "&!#%,:;<=>@`~".contains(letter);
+                let may_be_in_a_set =
+                    in_a_set && self.flags.sets && "&!#%,:;<=>@`~".contains(letter);
                 if !is_a_sign && !may_be_in_a_set {
                     return flaw(start..self.at, Wrong::Escape);
                 }
@@ -917,6 +925,7 @@ impl Reader<'_> {
     fn set_of_sets(&mut self, start: usize) -> Read<Set> {
         let mut all: Vec<Set> = Vec::new();
         let mut operator: Option<&str> = None;
+        let mut has_a_range = false;
         loop {
             if self.takes("]") {
                 return Ok(match all.len() {
@@ -927,7 +936,9 @@ impl Reader<'_> {
             let from = self.at;
             let sign = ["--", "&&"].into_iter().find(|sign| self.takes(sign));
             if let Some(sign) = sign {
-                let fits = operator.map_or(all.len() == 1, |known| known == sign);
+                // A range beside such a sign has to have brackets of its own.
+                let is_one = all.len() == 1 && !has_a_range;
+                let fits = operator.map_or(is_one, |known| known == sign);
                 if !fits {
                     return flaw(from..self.at, Wrong::Set);
                 }
@@ -961,6 +972,7 @@ impl Reader<'_> {
                     (Member::Letter(first), Member::Letter(second)) if first <= second => {
                         self.parts.push((dash..dash + 1, Part::Set));
                         all.push(Set::Range(first, second));
+                        has_a_range = true;
                     }
                     (Member::Letter(_), Member::Letter(_)) => {
                         return flaw(from..self.at, Wrong::RangeOutOfOrder);
@@ -1065,15 +1077,35 @@ const NOT_KNOWN: [&str; 8] = [
     "RGI_Emoji_ZWJ_Sequence",
 ];
 
-/// The letters with a property of Unicode: `L`, `Script=Greek`, `Emoji`.
+/// So many properties are kept: the colors of the code are asked for again and again.
+const KEPT: usize = 64;
+
+/// [`property_of`], each one made once.
 fn property(name: &str) -> Result<Regex, Wrong> {
+    static KNOWN: Mutex<BTreeMap<String, Result<Regex, Wrong>>> = Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(found) = known.get(name) {
+        return found.clone();
+    }
+    if known.len() >= KEPT {
+        known.clear();
+    }
+    let found = property_of(name);
+    known.insert(name.to_owned(), found.clone());
+    found
+}
+
+/// The letters with a property of Unicode: `L`, `Script=Greek`, `Emoji`.
+fn property_of(name: &str) -> Result<Regex, Wrong> {
     if NOT_KNOWN.contains(&name) {
         return Err(Wrong::Unknown);
     }
     let is_a_word = |word: &str| {
         // The names have capitals, and JavaScript wants them as they are.
         word.starts_with(|letter: char| letter.is_ascii_uppercase())
-            && word.bytes().all(|it| it.is_ascii_alphanumeric() || it == b'_')
+            && word
+                .bytes()
+                .all(|it| it.is_ascii_alphanumeric() || it == b'_')
     };
     let of = |written: String| Regex::new(&format!(r"\A\p{{{written}}}\z")).ok();
     let found = match name.split_once('=') {
@@ -1084,7 +1116,9 @@ fn property(name: &str) -> Result<Regex, Wrong> {
                 "Script_Extensions" | "scx" => "scx",
                 _ => return Err(Wrong::NoSuchProperty),
             };
-            is_a_word(value).then(|| of(format!("{kind}={value}"))).flatten()
+            is_a_word(value)
+                .then(|| of(format!("{kind}={value}")))
+                .flatten()
         }
         // A script wants its `Script=`.
         None if is_a_word(name) && of(format!("sc={name}")).is_none() => {

@@ -20,6 +20,7 @@ use rune_kit::{
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{CodeColors, CodeKinds, Look};
 
+use super::regexp::Colored;
 use crate::color_schemes::{self, LANGUAGES};
 
 /// The lexer of Rune for a language of the contract (`documents.wit`); `None` for plain text and the languages of
@@ -168,6 +169,55 @@ fn is_script(lexer: &str) -> bool {
     matches!(lexer, "typescript" | "tsx" | "javascript" | "jsx")
 }
 
+/// Whether a language of the contract is TypeScript or JavaScript.
+pub fn is_a_script(language: &str) -> bool {
+    lexer_of(language).is_some_and(is_script)
+}
+
+/// Goes over the tokens of a text in their order and says the kinds `main` had for them.
+struct Kinds<'a> {
+    lexer: &'a str,
+    code: &'a str,
+    /// The token before is the beginning of a comment of documentation that has not ended.
+    in_doc: bool,
+    /// The regular expression that the last token was in (L29): Rune has one kind for all of it.
+    expression: Option<Colored>,
+}
+
+impl<'a> Kinds<'a> {
+    fn new(lexer: &'a str, code: &'a str) -> Self {
+        Self {
+            lexer,
+            code,
+            in_doc: false,
+            expression: None,
+        }
+    }
+
+    /// What Rune takes for one token of `kind`, by its pieces.
+    fn of(&mut self, kind: Syntax, at: &Range<usize>, mut say: impl FnMut(Range<usize>, Syntax)) {
+        let known = self.expression.take();
+        let known = known.filter(|expression| at.start < expression.range.end);
+        self.expression = known.or_else(|| {
+            let begins = kind == Syntax::Regex && is_script(self.lexer);
+            begins.then(|| Colored::at(self.code, at.start)).flatten()
+        });
+        let Some(expression) = &self.expression else {
+            say(
+                at.clone(),
+                kind_of(self.lexer, kind, self.code, at, &mut self.in_doc),
+            );
+            return;
+        };
+        let end = at.end.min(expression.range.end);
+        expression.pieces(&(at.start..end), &mut say);
+        // The blanks after it.
+        if end < at.end {
+            say(end..at.end, kind);
+        }
+    }
+}
+
 /// The kind `main` had for a piece of code that Rune takes for `kind`; the blanks after a word are in its piece. `in_doc`
 /// says whether the piece before it is the
 /// beginning of a comment of documentation that has not ended: Rune gives a long comment by its lines.
@@ -245,17 +295,19 @@ pub struct Word {
 
 /// The words of a piece of code, 128 KiB of it at most, that `main` takes for another kind than Rune.
 pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
-    let mut in_doc = false;
-    let found = Highlighter::builtin().highlight(Some(lexer), code);
-    let words = found.iter().filter_map(|(at, paint)| {
+    let mut kinds = Kinds::new(lexer, code);
+    let mut words = Vec::new();
+    for (at, paint) in Highlighter::builtin().highlight(Some(lexer), code).iter() {
         let Paint::Kind(of_rune) = *paint else {
-            return None;
+            continue;
         };
-        let kind = kind_of(lexer, of_rune, code, at, &mut in_doc);
-        let at = at.clone();
-        (kind != of_rune).then_some(Word { at, of_rune, kind })
-    });
-    words.collect()
+        kinds.of(of_rune, at, |at, kind| {
+            if kind != of_rune {
+                words.push(Word { at, of_rune, kind });
+            }
+        });
+    }
+    words
 }
 
 /// Every kind of token, in the order of the numbers of [`CodeColors`]. The numbers go through them for each language that
@@ -307,7 +359,7 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
     let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
     let mut kinds = Vec::new();
     let mut found = Vec::new();
-    let mut in_doc = false;
+    let mut own = Kinds::new(lexer, text);
     for line in 0..session.line_count() {
         let Some(start) = session.line_byte_offset(line) else {
             break;
@@ -321,10 +373,11 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
                 continue;
             };
             let range = start + range.start..start + range.end;
-            let kind = kind_of(lexer, *kind, text, &range, &mut in_doc);
-            if let Some(number) = KINDS.iter().position(|known| *known == kind) {
-                kinds.push((range, (before + number) as u8));
-            }
+            own.of(*kind, &range, |range, kind| {
+                if let Some(number) = KINDS.iter().position(|known| *known == kind) {
+                    kinds.push((range, (before + number) as u8));
+                }
+            });
         }
     }
     kinds

@@ -1,6 +1,7 @@
 # The texts of the part `regexp` of the editors (docs/decisions/0175, 0210): only the table below and the ones in it.
 [editor.regexp]
 title = "Check RegExp"
+check_wrong = "Check RegExp: %{wrong}"
 expression = "RegExp"
 sample = "Sample"
 sample_placeholder = "A text to try it on"
@@ -8,7 +9,6 @@ use_it = "Use in the Code"
 close = "Close"
 parts = "Parts of the expression"
 groups = "Groups"
-whole = "The whole match"
 no_part = "took no part"
 
 [editor.regexp.commands]
@@ -16,6 +16,7 @@ check = "Check RegExp"
 explain = "Explain Regular Expression"
 
 [editor.regexp.answers]
+no_literal = "Write it as in the code: /pattern/flags"
 none_here = "There is no regular expression at the caret"
 waits = "Type a sample to see whether it matches"
 trying = "Trying…"

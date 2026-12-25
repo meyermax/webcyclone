@@ -72,12 +72,16 @@ fn text_of(letters: &[u32]) -> Option<String> {
     let units: Option<Vec<u16>> = letters.iter().map(halves).collect();
     let text = match units {
         Some(units) => String::from_utf16(&units).ok()?,
-        None => letters.iter().copied().map(char::from_u32).collect::<Option<_>>()?,
+        None => letters
+            .iter()
+            .copied()
+            .map(char::from_u32)
+            .collect::<Option<_>>()?,
     };
     (!text.chars().any(char::is_control)).then_some(text)
 }
 
-fn group_of(number: usize, name: Option<&str>) -> String {
+pub fn group_of(number: usize, name: Option<&str>) -> String {
     match name {
         Some(name) => t!("editor.regexp.says.named", number = number, name = name),
         None => t!("editor.regexp.says.group", number = number),
@@ -133,10 +137,17 @@ fn members(set: &Set) -> String {
     }
 }
 
+/// With a capital, as the beginning of a line.
+fn begun(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
 fn set_of(set: &Set) -> String {
     match set {
         // One thing needs no list.
-        Set::Digit | Set::Word | Set::Space | Set::Property(..) => members(set),
+        Set::Digit | Set::Word | Set::Space | Set::Property(..) => begun(&members(set)),
         Set::Not(inside) => match **inside {
             Set::Any(ref sets) if sets.is_empty() => t!("editor.regexp.says.anything").into_owned(),
             _ => t!("editor.regexp.says.none_of", set = members(inside)).into_owned(),
@@ -231,7 +242,14 @@ impl Teller<'_> {
             What::Letter(letters) => {
                 let text = text_of(letters).filter(|text| !text.trim().is_empty());
                 text.map_or_else(
-                    || letters.iter().copied().map(shown).collect::<Vec<_>>().join(" "),
+                    || {
+                        letters
+                            .iter()
+                            .copied()
+                            .map(shown)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    },
                     |text| format!("‘{text}’"),
                 )
             }
