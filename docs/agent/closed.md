@@ -206,6 +206,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
+| `editor.replace-in-files` | opens a field where a person types | edit the files yourself |
+| `editor.find-replace-all` | replaces what a person typed in the panel of the search | edit the files yourself |
+| `editor.find-replace-selected` | replaces what a person typed in the panel of the search | edit the files yourself |
+| `editor.find-show-tabs` | opens a list where a person chooses | search yourself |
+| `editor.recent-find-usages` | opens a list where a person chooses | search yourself |
+| `editor.find-usages-settings` | opens a list where a person chooses | search yourself |
 | `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
 | `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
 | `editor.configure-gutter-icons` | opens the window Settings for a person | settings.list and settings.set |

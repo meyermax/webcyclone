@@ -166,12 +166,9 @@ fn n4_nv21_the_places_open_in_the_editor_and_in_find() {
     settle(&mut rt, 2);
     assert!(popup(&rt).is_none());
     let link = rt.state.editor.link.as_ref().unwrap();
-    let found = link
-        .windows
-        .shared()
-        .unwrap()
-        .found()
-        .expect("the window Find");
+    let shared = link.windows.shared().unwrap();
+    let searches = shared.find.searches();
+    let found = searches.front().expect("the window Find").found();
     let places: Vec<&Location> = found.places.iter().map(|place| &place.location).collect();
     assert_eq!(places, [&declared(), &implemented()]);
 }

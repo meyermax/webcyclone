@@ -286,7 +286,9 @@ fn show_in_find(s: &mut State) {
         .as_ref()
         .and_then(|link| link.windows.shared());
     if let Some(shared) = shared {
-        shared.show_found(Found::of_usages(open.name, open.places));
+        shared
+            .find
+            .show(Found::of_usages(open.name, None, open.places));
     }
 }
 

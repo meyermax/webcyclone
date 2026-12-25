@@ -270,6 +270,22 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
     kinds
 }
 
+/// The parts of a text that a search tells from the code (N35).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Comment,
+    String,
+}
+
+/// Which part a word of this kind of [`kinds_of`] is; `None`: of the code.
+pub fn part_of(kind: u8) -> Option<Part> {
+    match *KINDS.get(usize::from(kind))? {
+        Syntax::Comment | DOC_COMMENT => Some(Part::Comment),
+        Syntax::String => Some(Part::String),
+        _ => None,
+    }
+}
+
 /// The words of a piece of code outside of a field in their colors, such as a line of what a search found.
 pub fn spans_of(language: &str, text: &str, look: &Look) -> Vec<Span> {
     colored(&kinds_of(language, text), look)

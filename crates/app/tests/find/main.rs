@@ -6,10 +6,16 @@
 
 #![cfg(feature = "builtin-search")]
 
+mod beside;
 mod history;
+mod kept;
+mod looked_over;
+mod replace;
 #[path = "../support/mod.rs"]
 mod support;
+mod tabs;
 mod window;
+mod within;
 
 use rune::Runtime;
 use webcyclone_ui::{

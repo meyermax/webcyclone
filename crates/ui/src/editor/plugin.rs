@@ -184,7 +184,7 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
 }
 
 /// A command of the language or of its windows, for the manifest.
-pub(super) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
+pub(crate) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
     Command {
         id: id.into(),
         title_key: title_key.into(),
