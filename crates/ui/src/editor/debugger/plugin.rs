@@ -99,6 +99,8 @@ pub const ERROR_NAMES: &str = "debugger.stop-on-errors-named";
 pub const ERROR_CONDITION: &str = "debugger.stop-on-errors-if";
 /// The files that a step does not go into, as patterns.
 pub const SKIPPED: &str = "debugger.skipped-files";
+/// The values of the variables stand after the lines of the code while a program stands (R11).
+pub const VALUES_IN_THE_CODE: &str = "debugger.show-values-inline";
 
 /// The breakpoints of a project, which its window and its history share.
 #[derive(Clone, Debug, Default)]
@@ -619,6 +621,13 @@ fn contributions() -> Vec<Contribution> {
             ValueKind::Text,
             "".into(),
             "editor.debugger.settings.error_condition",
+        )
+        .into(),
+        setting(
+            VALUES_IN_THE_CODE,
+            ValueKind::Boolean,
+            true.into(),
+            "editor.debugger.settings.values_in_the_code",
         )
         .into(),
         setting(

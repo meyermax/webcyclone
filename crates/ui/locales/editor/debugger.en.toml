@@ -93,6 +93,7 @@ remove = "Remove Breakpoint"
 errors = "Which exceptions stop the program that is debugged"
 error_names = "The names of the exceptions that stop it, such as TypeError; without names every exception does"
 error_condition = "An expression, such as id > 5: an exception stops the program only while it is true where it was thrown"
+values_in_the_code = "Show the values of the variables after the lines of the code while the program is paused"
 skipped = "Files that Step Into does not go into, besides node_modules and Node.js itself: masks such as **/generated/**"
 
 # The choices of the first setting.

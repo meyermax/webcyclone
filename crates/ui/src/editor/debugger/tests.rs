@@ -15,6 +15,7 @@ use webcyclone_core::{
 use super::{
     evaluate::FIELD,
     frames::{NOTHING, button_key, frame_key},
+    inline,
     margin::mark_key,
     model::{Breakpoint, Turned},
     plugin::{self, ERRORS, WINDOW},
@@ -926,4 +927,93 @@ fn r11_rn58_the_value_under_the_pointer() {
     });
     settle(&mut rt, 4);
     assert!(!shows_a_value(&rt.state));
+}
+
+/// Of `b.js`, whose third line is the one where [`stands_with_values`] stops.
+const CODE: &str = "function inner(order, count) {
+  const id = order.id;
+  return id + count;
+}
+";
+
+fn until_there(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..2_000 {
+        settle(rt, 1);
+        if rt.find(key).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no {key}");
+}
+
+/// R11, RN-58: the values of the variables stand after the lines of the function up to the one where the program stands; a
+/// press on one opens it over its name. They follow what the person changes and go with the stop.
+#[test]
+fn r11_rn58_the_values_in_the_code() {
+    let project = TestProject::new().file("a.js", TEXT).file("b.js", CODE);
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    let id = |rt: &Runtime<State>| rt.state.editor.front.unwrap();
+    wait_until(&mut rt, "the file", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "b.js")
+    });
+    let tab = id(&rt);
+    let key = |line: usize, name: &str| inline::value_key(tab, line - 1, name);
+    until_there(&mut rt, &key(1, "order"));
+    assert_eq!(words(&rt, &key(1, "order")), "order: Order {id: 5}");
+    assert_eq!(words(&rt, &key(1, "count")), "count: 1");
+    assert_eq!(words(&rt, &key(2, "order")), "order: Order {id: 5}");
+    assert_eq!(words(&rt, &key(3, "count")), "count: 1");
+    assert!(
+        rt.find(&key(3, "id")).is_none(),
+        "the program has not said it"
+    );
+    let [x, y, ..] = rect(&rt, &key(3, "count"));
+    let (end, middle) = letter(&rt, 3, "  return id + count;".len());
+    assert!(
+        x > end && (y - middle).abs() < 20.,
+        "{x} {end} {y} {middle}"
+    );
+
+    click(&mut rt, &key(2, "order"));
+    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    press_keys(&mut rt, "escape");
+    let new = [(plugin::ELEMENT, "s0/count"), (plugin::TEXT, "count + 6")];
+    run(&mut rt, plugin::SET_VALUE_TO, &new);
+    for _ in 0..2_000 {
+        settle(&mut rt, 1);
+        if words(&rt, &key(3, "count")) == "count: 7" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(words(&rt, &key(3, "count")), "count: 7");
+
+    inspector.event_of("Debugger.resumed", "{}");
+    wait_until(&mut rt, "nothing stands", |s| {
+        s.editor.parts.debugger.standing.is_none()
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(&key(1, "order")).is_none());
+}
+
+/// R11: without the setting the code has no values.
+#[test]
+fn r11_rn58_the_values_in_the_code_are_a_setting() {
+    let settings = "[debugger]\nshow-values-inline = false\n";
+    let project = TestProject::new()
+        .file("a.js", TEXT)
+        .file("b.js", CODE)
+        .settings(settings);
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0/order");
+    settle(&mut rt, 10);
+    let tab = rt.state.editor.front.unwrap();
+    assert!(rt.find(&inline::value_key(tab, 0, "order")).is_none());
 }

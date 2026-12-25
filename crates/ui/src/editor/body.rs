@@ -474,6 +474,15 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
                 .children(grey::view(s, tab, rows, style, gutter_width))
                 .children(blame::inline::view(s, tab, rows, look, style, gutter_width))
+                .children(debugger::inline::view(
+                    s,
+                    tab,
+                    rows,
+                    look,
+                    style,
+                    gutter_width,
+                    height,
+                ))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

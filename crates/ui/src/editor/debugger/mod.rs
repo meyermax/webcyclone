@@ -9,6 +9,7 @@
 //!   threads and the buttons.
 //! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
 //!   expression out, and the popup with a value over the code (R10, R11).
+//! - [`inline`]: the values after the lines of the code (R11).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
@@ -16,6 +17,7 @@
 pub mod evaluate;
 pub mod expression;
 pub mod frames;
+pub mod inline;
 pub mod kept;
 pub mod margin;
 pub mod model;
@@ -97,6 +99,8 @@ pub struct InWindow {
     /// The field over the variables, and the popup with a value over the code.
     pub evaluating: evaluate::Evaluating,
     pub quick: quick::Quick,
+    /// The values after the lines of the code.
+    pub inline: inline::Inline,
 }
 
 /// How far the window is with the breakpoints of the last run.
@@ -721,7 +725,7 @@ fn newer() -> ApiError {
 /// program that stopped has the person at its line. Whether the window has to be built again.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
-    let changed = follow(s, tx) | quick::poll(s);
+    let changed = follow(s, tx) | quick::poll(s) | inline::poll(s);
     evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;

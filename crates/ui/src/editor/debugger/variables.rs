@@ -43,8 +43,8 @@ struct Inside {
     known: HashMap<String, Value>,
     /// The values of expressions, by their nodes: they are not read again, an expression may do something each time.
     worked_out: HashMap<String, Value>,
-    /// Something in the program was changed since it stopped.
-    is_changed: bool,
+    /// How many times something in the program was changed since it stopped.
+    changes: u64,
 }
 
 /// A frame of a program that stands.
@@ -98,7 +98,7 @@ impl Looking {
                 at,
                 known: HashMap::new(),
                 worked_out: HashMap::new(),
-                is_changed: inside.is_changed && is_of_the_stop,
+                changes: if is_of_the_stop { inside.changes } else { 0 },
             };
         }
         !is_same
@@ -130,7 +130,12 @@ impl Looking {
     pub fn forget(&self) {
         let mut inside = self.lock();
         inside.known.clear();
-        inside.is_changed = true;
+        inside.changes += 1;
+    }
+
+    /// How many times the person has changed something since the program stopped.
+    pub fn changes(&self) -> u64 {
+        self.lock().changes
     }
 
     /// Keeps what was read, unless the program has gone on since.
@@ -231,6 +236,39 @@ pub async fn evaluate(
     };
     looking.put(&at, id, there);
     Some(answer)
+}
+
+/// The values of some variables of the call that the person looks at, by their names: each of the innermost scope that has
+/// it. Functions and classes are none, what they are is said by the code.
+pub async fn values_of(looking: &Looking, names: &HashSet<&str>) -> HashMap<String, Remote> {
+    let mut values: HashMap<String, Remote> = HashMap::new();
+    let mut waiting = names.clone();
+    let Some(at) = looking.at() else {
+        return values;
+    };
+    let Some(frame) = at.stop.frames.get(at.frame) else {
+        return values;
+    };
+    scopes(looking, &at);
+    for (number, scope) in frame.scopes.iter().enumerate() {
+        if waiting.is_empty() || scope.kind == "global" {
+            break;
+        }
+        let id = format!("s{number}");
+        let Some(whole) = looking.known(&id) else {
+            break;
+        };
+        let parts = parts_of(looking, &at, &id, &whole).await;
+        for (_, part) in parts.unwrap_or_default() {
+            if part.of != Of::Own || !waiting.remove(part.name.as_str()) {
+                continue;
+            }
+            if let Some(value) = part.value.filter(|value| value.value.kind != "function") {
+                values.insert(part.name, value.value);
+            }
+        }
+    }
+    values
 }
 
 /// The scopes of the frame, the value it gives back and `this`.
@@ -423,7 +461,7 @@ async fn parts_of(
     let scope = id
         .strip_prefix('s')
         .and_then(|number| number.parse::<usize>().ok());
-    let is_changed = looking.lock().is_changed;
+    let is_changed = looking.changes() > 0;
     if let Some(scope) = scope.filter(|_| is_changed) {
         bring_up_to_date(at, scope, &mut properties).await;
     }
