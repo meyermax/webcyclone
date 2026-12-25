@@ -15,7 +15,11 @@ fn rs3_ui8_the_window_without_a_project_opens_the_first_one() {
     assert_eq!(desk.front().kind, WindowKind::Welcome);
     assert_eq!(desk.front_title(), "WebCyclone");
     let says = element_text(&desk.front().rt, WELCOME_ID).expect("the window without a project");
-    for text in ["No project is open", "Open Project…", "Recent Projects"] {
+    for text in [
+        "No project is open",
+        "Open Project…",
+        "No project was opened yet",
+    ] {
         assert!(says.contains(text), "{text}: {says}");
     }
     // The person changes their mind.
@@ -370,11 +374,31 @@ fn rs3_ui8_the_last_project_closed_leaves_the_window_without_a_project() {
     assert!(desk.has_welcome());
     desk.run(RECENT_PROJECTS);
     let rows = desk.front().rt.state.switcher.labels();
-    assert_eq!(rows.len(), 4, "{rows:?}");
-    assert_eq!(rows[1], "# Recent Projects", "{rows:?}");
+    // Open… is a button of the window.
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[0], "# Recent Projects", "{rows:?}");
     // The last one opened first.
-    assert!(rows[2].starts_with("b "), "{rows:?}");
-    assert!(rows[3].starts_with("a "), "{rows:?}");
+    assert!(rows[1].starts_with("b "), "{rows:?}");
+    assert!(rows[2].starts_with("a "), "{rows:?}");
+}
+
+/// U41, UI-8: Close Other Projects leaves the window it was asked from, Close All Projects none; the program goes on with
+/// the window without a project.
+#[test]
+fn u41_ui8_all_projects_close_or_all_the_others() {
+    let person = Person::new();
+    let [a, b, c] = ["a", "b", "c"].map(Directory::new);
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.open(c.root());
+    desk.choose_in_the_menu(CLOSE_OTHERS);
+    desk.settle(20);
+    assert_eq!(desk.roots(), [c.root()]);
+    desk.open(a.root());
+    desk.choose_in_the_menu(CLOSE_ALL);
+    desk.settle(20);
+    assert!(desk.roots().is_empty() && desk.has_welcome());
+    desk.quit();
 }
 
 /// UI-8: while no window is in front the menu brings the project nearest to the front there and runs the command in it;
@@ -502,17 +526,8 @@ fn rs3_ui8_the_menu_follows_the_window_and_the_keymap() {
     let mut desk = Desk::start(&person, None);
     desk.settle(2);
     let find = |desk: &Desk, key: &str, wanted: &str| {
-        let items = desk.menu(key).into_iter();
-        let mut found = items.filter_map(|item| match item.what {
-            menu::What::Command {
-                id,
-                is_enabled,
-                keys,
-                ..
-            } if id == wanted => Some((is_enabled, keys.is_some())),
-            _ => None,
-        });
-        found.next()
+        let item = menu::find(&desk.menu(key), wanted)?;
+        Some((item.is_enabled, item.keys.is_some()))
     };
     assert_eq!(find(&desk, WELCOME, OPEN_PROJECT), Some((true, true)));
     let closes = find(&desk, WELCOME, CLOSE_PROJECT);
@@ -534,8 +549,8 @@ fn rs12_ui8_the_menu_says_what_the_full_screen_does() {
     let mut desk = Desk::start(&person, Some(a.root()));
     let key = desk.key_of(a.root());
     let says = |desk: &Desk, wanted: &str| {
-        let mut items = desk.menu(&key).into_iter();
-        items.any(|item| matches!(item.what, menu::What::OfWindow { title, .. } if title == wanted))
+        let paths = menu::paths(&desk.menu(&key));
+        paths.contains(&format!("View > Appearance > {wanted}"))
     };
     let (enter, exit) = ("Enter Full Screen", "Exit Full Screen");
     desk.wait("the menu is there", |desk| says(desk, enter));

@@ -1,0 +1,5 @@
+[
+  {"t": 0.30, "type": "key", "name": "a", "cmd": true, "shift": true},
+  {"t": 0.60, "type": "type", "text": "indent guides", "every": 0.02},
+  {"t": 1.50, "type": "mark", "name": "the settings"}
+]

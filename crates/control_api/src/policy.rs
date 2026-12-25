@@ -717,6 +717,16 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "app.close-all-projects",
+        "closes every project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-other-projects",
+        "closes the other projects, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
         "ui.status-bar-widgets",
         CHOOSE,
         "settings.set of `ui.hidden-status-widgets`",

@@ -6,7 +6,7 @@
 
 use std::{ops::Range as Offsets, path::PathBuf, sync::Arc};
 
-use rune::{El, InputPress, Mods, OpenUrlError, TextDecoration, TextStyle, Tx, text as words};
+use rune::{El, Mods, OpenUrlError, TextDecoration, TextStyle, Tx, text as words};
 use rust_i18n::t;
 use webcyclone_core::{
     ProjectPaths,
@@ -119,15 +119,9 @@ impl Link {
     }
 }
 
-/// Whether these keys make a click a jump: Cmd without Shift, Ctrl where there is no Cmd; Alt chooses where to.
-pub(super) fn is_a_jump(mods: Mods) -> bool {
-    mods.cmd && !mods.shift && mods.ctrl == cfg!(not(target_os = "macos"))
-}
-
-/// The modifier keys changed (`App::on_modifiers`).
-pub fn modifiers(editor: &mut Editor, mods: Mods) {
+/// The modifier keys changed; `held`: a click goes from the name it is on now.
+pub(in crate::editor) fn modifiers(editor: &mut Editor, mods: Mods, held: bool) {
     hints::modifiers(editor, mods);
-    let held = is_a_jump(mods);
     if std::mem::replace(&mut editor.language.link.held, held) != held {
         if held {
             // What the pointer rested on before has its documentation where the declaration comes.
@@ -359,16 +353,9 @@ pub(in crate::editor) fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool 
     caret.is_some_and(|caret| open_page(s, caret, tx))
 }
 
-/// Cmd+click at an address. Whether there is one.
-pub(in crate::editor) fn press(s: &mut State, press: &InputPress, tx: &mut Tx) -> bool {
-    let is_mine = is_a_jump(press.mods()) && !press.mods().alt && press.clicks() == 1;
-    let at = press.offset().filter(|_| is_mine);
-    at.is_some_and(|at| open_page(s, at, tx))
-}
-
 /// Asks the system for the page whose address is at a byte of the text in front. Rune opens an address of `http` and `https`
 /// with the browser of the person and says when it could not.
-fn open_page(s: &mut State, at: usize, tx: &mut Tx) -> bool {
+pub(in crate::editor) fn open_page(s: &mut State, at: usize, tx: &mut Tx) -> bool {
     let editor = &s.editor;
     let page = here(editor).and_then(|here| {
         let at = here.text.floor_char_boundary(at);
