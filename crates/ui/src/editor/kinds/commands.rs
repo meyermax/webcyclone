@@ -141,7 +141,7 @@ pub(in crate::editor) fn run(s: &mut State, command: &str) -> Option<Result<(), 
         return Some(is_done.then_some(()).ok_or_else(|| no_editor(command)));
     }
     match command {
-        own_types::EDIT => Some(own_types::edit(s)),
+        own_types::EDIT => return Some(own_types::edit(s)),
         SHOW_PICTURE => {
             let Some(tab) = s.editor.front() else {
                 return Some(Err(no_editor(command)));
