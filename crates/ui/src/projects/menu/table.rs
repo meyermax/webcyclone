@@ -53,6 +53,7 @@ const APPLICATION: &[Entry] = &[
 ];
 
 const FILE: &[Entry] = &[
+    Do("app.open"),
     Do("app.open-project"),
     Under(|| t!("commands.recent_projects"), RECENT),
     Do("app.close-project"),

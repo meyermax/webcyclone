@@ -16,4 +16,5 @@ mod diff;
 mod kit;
 mod log;
 mod marks;
+mod texts;
 mod two;

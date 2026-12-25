@@ -32,6 +32,8 @@ enum Looked {
     Reopens(bool),
     /// The named directory: where it really is.
     Named(Directory),
+    /// The command line names a file (U23).
+    NamedFile,
     /// A project of the last run: its directory, or `None` when it is not there any more.
     Root(usize, Option<Directory>),
 }
@@ -67,7 +69,10 @@ pub(crate) fn look(
         aside(Box::new(move || Looked::Reopens(reopens(&settings))));
     }
     if let Some(path) = named.clone() {
-        aside(Box::new(move || Looked::Named(Directory::of(&path))));
+        aside(Box::new(move || match path.is_file() {
+            true => Looked::NamedFile,
+            false => Looked::Named(Directory::of(&path)),
+        }));
     }
     let mut looking = Looking::new(file, settings.is_some(), named);
     while !looking.is_done() {
@@ -94,6 +99,8 @@ struct Looking {
     /// The directory of the command line as it was given, and where it really is.
     given: Option<PathBuf>,
     named: Option<Directory>,
+    /// It is a file.
+    file_to_open: Option<PathBuf>,
     /// The projects of the last run, once the set is read, each with what was found of it.
     roots: Vec<(PathBuf, Option<Option<Directory>>)>,
 }
@@ -107,6 +114,7 @@ impl Looking {
             reopens: None,
             given,
             named: None,
+            file_to_open: None,
             roots: Vec::new(),
         }
     }
@@ -124,6 +132,7 @@ impl Looking {
             }
             Looked::Reopens(reopens) => self.reopens = Some(reopens),
             Looked::Named(directory) => self.named = Some(directory),
+            Looked::NamedFile => self.file_to_open = self.given.take(),
             Looked::Root(at, found) => {
                 if let Some((_, root)) = self.roots.get_mut(at) {
                     *root = Some(found);
@@ -173,6 +182,7 @@ impl Looking {
             None if self.has_settings => found.untold.push(said::late_settings(&seconds)),
             None => {}
         }
+        found.opens = self.file_to_open;
         if let Some(given) = self.given {
             // The command line opens its directory whatever is there.
             let directory = self.named.unwrap_or_else(|| Directory::unseen(&given));
@@ -218,6 +228,8 @@ pub(crate) struct Found {
     pub reopens: bool,
     /// The directory of the command line as given, with where it really is.
     pub named: Option<(PathBuf, Directory)>,
+    /// The file of the command line, which opens once the windows are there.
+    pub opens: Option<PathBuf>,
     /// The projects of the last run that are there, by their real roots, in their order, with their directories; `None`
     /// for one that was not looked at in time. The ones that are not there.
     pub there: Vec<(PathBuf, Option<Directory>)>,

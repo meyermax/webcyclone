@@ -13,7 +13,7 @@ use super::{
         self, Tab,
         file::{ProjectState, TabPlace, TabPlaces},
     },
-    trust,
+    single, trust,
     waiting::{self, Waiting},
     welcome,
 };
@@ -352,6 +352,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(project) = &s.project
     {
         for outside in std::mem::take(&mut s.projects.files) {
+            if outside.against.is_none() {
+                single::stands_alone(&mut s.editor, project, &outside.path);
+            }
             let against = outside.against.as_ref().map(|old| old.to_string_lossy());
             let opened = visits::open(
                 &s.editor,
@@ -706,6 +709,7 @@ pub(super) fn run_from_the_menu(s: &mut State, command: &str, tx: &mut Tx) {
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
+        plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),

@@ -326,6 +326,9 @@ fn host(program: &Program) -> App<Host> {
     });
     let run = |chosen: Chosen| {
         move |s: &mut Host, tx: &mut Tx| match &chosen {
+            Chosen::Command(command) if command == plugin::OPEN => {
+                super::single::ask(Some(s.program.clone()), tx);
+            }
             Chosen::Command(command) if command == plugin::OPEN_PROJECT => {
                 here::ask_for_directory(Some(s.program.clone()), tx);
             }
@@ -353,10 +356,10 @@ fn ends_without_windows(s: &mut Host, tx: &mut Tx) {
 fn ends_without_windows(_s: &mut Host, _tx: &mut Tx) {}
 
 /// The system opens files with the program (`open -a WebCyclone <path>`, a drop on its icon): each directory is a
-/// project (UI-8), and a file opens in the one that has it (U20).
+/// project (UI-8), and a file opens in the one that has it (U20), else by itself (U23).
 pub(crate) fn open_all(program: &Program, paths: &[PathBuf]) {
     let paths = paths.iter().cloned();
-    program.open_from_outside(paths.map(Outside::new).collect());
+    program.open_from_outside(paths.map(Outside::single).collect());
 }
 
 /// Runs the program with its windows until it quits. `rune`: the arguments for the tools of Rune (`--scene`,

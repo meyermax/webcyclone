@@ -156,8 +156,10 @@ impl Git {
     /// The two sides of `key` as they are now (GIT-3). Waits for the first look for the repository, so that
     /// a difference opened right at the start does not say that there is none.
     pub(crate) async fn sides(&self, key: &DiffKey) -> Result<Sides, Problem> {
-        if key.old == Revision::File {
-            return self.two_files(key).await;
+        match key.old {
+            Revision::File => return self.two_files(key).await,
+            Revision::Text => return self.with_a_text(key).await,
+            _ => {}
         }
         let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
@@ -225,6 +227,30 @@ impl Git {
         Ok(Sides {
             old: Side::new(key.old_path(), name_of(key.old_path()), old),
             new: Side::new(key.path.clone(), name_of(&key.path), new),
+            version,
+            language,
+            untracked: false,
+        })
+    }
+
+    /// A text that came with a command, against the file of the disk or of the editor, or against another text (U48).
+    async fn with_a_text(&self, key: &DiffKey) -> Result<Sides, Problem> {
+        let given = self.texts.of(key).ok_or(Problem::GoneText)?;
+        let text_side = |title: &str, text: &Arc<str>| {
+            let label = Message::new("diff.side.text").with("title", title);
+            Side::new(title, label, Content::Bytes(text.as_bytes().into()))
+        };
+        let (new, version, language) = match &given.new {
+            Some(text) => (text_side(&key.path, text), None, given.language),
+            None => {
+                let (new, version, language) = self.working_side(&key.path).await?;
+                let side = Side::new(key.path.clone(), name_of(&key.path), new);
+                (side, version, language)
+            }
+        };
+        Ok(Sides {
+            old: text_side(key.old_path(), &given.old),
+            new,
             version,
             language,
             untracked: false,
@@ -377,7 +403,7 @@ fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Rea
                 None => None,
             }
         }
-        Revision::WorkingTree | Revision::File => {
+        Revision::WorkingTree | Revision::File | Revision::Text => {
             return Err(ReadError(
                 "the working tree is not in the repository".into(),
             ));
@@ -455,7 +481,9 @@ fn label(repository: &gix::Repository, revision: &Revision) -> Message {
             Err(_) => Message::new("diff.side.unborn"),
         },
         Revision::Index => Message::new("diff.side.index"),
-        Revision::WorkingTree | Revision::File => Message::new("diff.side.working"),
+        Revision::WorkingTree | Revision::File | Revision::Text => {
+            Message::new("diff.side.working")
+        }
         Revision::Commit(id) => Message::new("diff.side.commit").with("revision", short(id)),
         Revision::ParentOf(id) => Message::new("diff.side.parent").with("revision", short(id)),
     }

@@ -109,6 +109,7 @@ fn enabled(items: &[Item]) -> BTreeSet<&'static str> {
 #[test]
 fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     let always = [
+        plugin::OPEN,
         plugin::OPEN_PROJECT,
         plugin::RECENT_PROJECTS,
         plugin::SHOW_LOG,
@@ -148,6 +149,7 @@ fn u42_an_item_is_there_when_its_command_is() {
     assert_eq!(
         paths(&items),
         [
+            "File > Open…",
             "File > Open Project…",
             "File > Recent Projects > All Recent Projects…",
             "File > Close Project",

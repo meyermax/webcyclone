@@ -12,7 +12,7 @@ pub use super::bar::{close_key, tab_icon_key, tab_key};
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
-    Conflict, Editor, Tab, bar, body, parts,
+    Conflict, Editor, Tab, bar, body, on_disk, parts,
     splits::{self, layout::Group},
     tabs,
 };
@@ -121,6 +121,7 @@ fn question(s: &State, editor: &Editor, tab: &Tab) -> Option<El> {
                             super::reload(&mut s.editor, id);
                         }
                     }),
+                    difference_button(s, tab.id),
                 ],
             ),
             Some(Conflict::NotText { reason }) => (
@@ -169,6 +170,17 @@ fn keep_button(s: &State, id: u64) -> El {
             super::keep_changes(&mut s.editor, id);
         },
     )
+}
+
+/// Show Difference (U48).
+fn difference_button(s: &State, id: u64) -> El {
+    let label = t!("editor.autosave.show_difference").into_owned();
+    button(s, "editor-difference", label, move |s, _| {
+        splits::view::enter_tab(&mut s.editor, id);
+        if let (Err(error), Some(project)) = (on_disk::show_difference(s, id), &s.project) {
+            project.messages.command_failed(error);
+        }
+    })
 }
 
 fn button(
