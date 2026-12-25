@@ -20,7 +20,7 @@ use super::{
     bulb::{self, BULB, Can},
     fixes::{HINT_FIX, HINT_MORE},
     intentions::{Line, PREVIEW_CARD},
-    options::{GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
+    options::{FOLLOWED, GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
     tree::{self, ByFile},
 };
 use crate::{
@@ -33,10 +33,8 @@ use crate::{
         },
         tests::{done, id_of, open, until_text, window},
     },
-    testing::{
-        TestProject, click, element_text, focused, press_keys, rect, select, settle, wait_until,
-    },
-    tool_windows::{action_key, content_key, content_tab_key, menu_item_key, row_key, sample},
+    testing::{TestProject, click, element_text, press_keys, rect, select, settle, wait_until},
+    tool_windows::{action_key, content_tab_key, menu_item_key, row_key, sample},
     window::State,
 };
 
@@ -882,19 +880,25 @@ fn n41_the_editor_goes_after_the_selected_problem() {
     let before = front(&rt.state);
     let of_b = problem_row("src/b.ts", problem(1, Severity::Error, "of b"));
     click(&mut rt, &of_b);
-    settle(&mut rt, 20);
+    settle(&mut rt, 10);
     assert_eq!(front(&rt.state), before);
 
-    click(&mut rt, &beside::autoscroll_key(PROBLEMS_WINDOW));
-    assert!(rt.state.beside.follows(PROBLEMS_WINDOW));
+    set(&rt, FOLLOWED, Value::Boolean(true));
+    wait_until(&mut rt, "the setting", |s| {
+        let link = s.editor.link.as_ref().expect("the project");
+        crate::editor::code_view::settings::is_on(&link.settings, FOLLOWED)
+    });
+    settle(&mut rt, 2);
     press_keys(&mut rt, "end");
     wait_until(&mut rt, "the place", |s| {
         let tab = s.editor.front();
         tab.is_some_and(|tab| tab.name == "src/c.ts" && tab.caret_line == 2)
     });
-    settle(&mut rt, 5);
-    let list = content_key(PROBLEMS_WINDOW);
-    assert_eq!(focused(&mut rt).as_deref(), Some(&*list));
+    let tab = rt.state.editor.front().expect("the tab");
+    assert!(!tab.edit.focused, "the keys are in the window");
+    let id = tab.id;
+    let layout = rt.state.editor.parts.splits.layout();
+    assert_eq!(layout.current().strip().preview(), Some(id));
 }
 
 /// The code beside the list is this line of `src/b.ts` with this part marked; `None`: there is none.

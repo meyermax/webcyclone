@@ -231,6 +231,28 @@
                                       "actions": [
                                         "click"
                                       ],
+                                      "states": [
+                                        "unchecked"
+                                      ],
+                                      "key": "autoscroll-button-bookmarks.window",
+                                      "name": "Autoscroll to Source",
+                                      "role": "switch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "states": [
+                                        "unchecked"
+                                      ],
+                                      "key": "code-beside-button-bookmarks.window",
+                                      "name": "Show Code Preview",
+                                      "role": "switch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
                                       "role": "button",
                                       "key": "tool-window-hide-bookmarks.window",
                                       "name": "Hide"

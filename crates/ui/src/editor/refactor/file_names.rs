@@ -148,6 +148,12 @@ const SCRIPTS: [&str; 9] = [
     ".d.ts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
 ];
 
+/// Whether a file is called as a script: a name without an end is none.
+pub fn is_a_script(name: &str) -> bool {
+    let mut stems = SCRIPTS.iter().filter_map(|end| name.strip_suffix(end));
+    stems.any(|stem| !stem.is_empty())
+}
+
 /// A name for what a file, or a module, gives when it has none: `userCard` for `user-card.ts`, `UserCard` for
 /// `UserCard.tsx`, the one of the directory for an `index`.
 pub fn name_in(path: &str) -> String {

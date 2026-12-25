@@ -39,6 +39,7 @@ use super::{
     refactor::{
         asked::{self, Asked, DO_REFACTOR, Kind},
         copying::{COPY_TO, OPENS},
+        declarations::MOVE_DECLARATIONS,
         delete::{Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
         deleting::DELETE_SYMBOL,
         exports::CHANGE_EXPORT,
@@ -210,6 +211,15 @@ impl Files {
                 let work = async move { files.change_a_function(&args).await };
                 let done = self.to_the_end(CHANGE_FUNCTION, Box::pin(work)).await;
                 self.told_to_the_person(done)
+            }
+            MOVE_DECLARATIONS => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.move_declarations(&args).await };
+                let done = self.to_the_end(MOVE_DECLARATIONS, Box::pin(work)).await;
+                match done {
+                    Ok(opens) => Ok(opens),
+                    Err(error) => self.told_to_the_person(Err(error)),
+                }
             }
             asked::CANCEL_REFACTORING => {
                 let shared = self.windows.shared();
@@ -490,6 +500,26 @@ impl Files {
         }
     }
 
+    /// `editor.move-declarations` (N19). Returns the file they went to when it has to open.
+    async fn move_declarations(&self, args: &[Argument]) -> Result<Option<String>, ApiError> {
+        let Some((services, shared)) = self.services().zip(self.windows.shared()) else {
+            return Ok(None);
+        };
+        let Some(pending) = services.moving_declarations(args).await? else {
+            return Ok(None);
+        };
+        let is_on = |name| asked::said(args, name) == Some(true);
+        if is_on(asked::PREVIEW) {
+            shared.show_preview(pending);
+            return Ok(None);
+        }
+        // With something in the way the person is asked first.
+        let opens = is_on(OPENS) && pending.conflicts.is_empty();
+        let to = pending.to.clone();
+        self.do_or_ask(MOVE_DECLARATIONS, pending).await?;
+        Ok(opens.then_some(to))
+    }
+
     /// Does what the code says for sure; with something in the way the person says whether it goes on.
     async fn do_or_ask(&self, command: &str, pending: Pending) -> Result<(), ApiError> {
         if pending.conflicts.is_empty() {
@@ -504,6 +534,13 @@ impl Files {
             let Some(services) = self.services() else {
                 return Ok(());
             };
+            let made = plan.made();
+            if !made.is_empty() {
+                plan::is_current(&services.documents, &plan).await?;
+            }
+            for name in made {
+                self.create(CREATE_FILE, name, false).await?;
+            }
             let work = async move {
                 let file_of = |name: &str| services.file_of(name);
                 plan::apply(&services.documents, file_of, &plan, str::to_owned).await
@@ -742,6 +779,25 @@ pub(super) fn may_go(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), A
 pub(super) fn may_be_copied(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), ApiError> {
     let found = existing(paths, COPY_FILE, path)?;
     place_of_a_copy(paths, &found, to).map(drop)
+}
+
+/// Whether code can go to a path (N19): the file that is there, or `None` for one that can be made.
+pub(super) fn may_take_code(paths: &ProjectPaths, to: &str) -> Result<Option<PathBuf>, ApiError> {
+    let name = inside(paths, MOVE_DECLARATIONS, to)?;
+    let file = paths.resolve(&name)?;
+    stays_inside(paths, MOVE_DECLARATIONS, &name, &file)?;
+    if file.is_dir() {
+        return Err(exists(MOVE_DECLARATIONS, &name, &file));
+    }
+    if file.symlink_metadata().is_ok() {
+        return Ok(Some(file));
+    }
+    let mut above = file.ancestors().skip(1);
+    let nearest = above.find(|directory| directory.symlink_metadata().is_ok());
+    match nearest.is_some_and(Path::is_dir) {
+        true => Ok(None),
+        false => Err(no_directory(MOVE_DECLARATIONS, &name)),
+    }
 }
 
 /// The command with the parameters that say what is changed with the file.

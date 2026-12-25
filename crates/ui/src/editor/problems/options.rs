@@ -1,20 +1,23 @@
 //! View Options of the window Problems (N41, NV-102, docs/decisions/0184): which problems it shows, in which order and in
-//! which groups. Each is a setting, so the choice stays, and the
+//! which groups, and whether the editor goes after the selected one. Each is a setting, so the choice stays, and the
 //! button of the title opens a menu of them.
+
+use std::time::{Duration, Instant};
 
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsStore,
     api::{
-        commands::Command,
+        commands::{Argument, Command},
         diagnostics::{Diagnostic, Severity},
+        languages::Location,
         manifest::Contribution,
         settings::{Setting, SettingChoice},
         values::{Value, ValueKind},
     },
 };
 
-use super::tree;
+use super::{ProblemsWindow, tree};
 use crate::{
     editor::{
         Editor,
@@ -22,7 +25,9 @@ use crate::{
             menu::{Line, Menu, Place, choice, switch},
             settings,
         },
-        language::windows::PROBLEMS_WINDOW,
+        language::windows::{PROBLEMS_WINDOW, Shared},
+        plugin::PATH,
+        tabs::preview,
     },
     tool_windows::action_key,
     window::State,
@@ -36,10 +41,14 @@ pub const WARNINGS: &str = "editor.problems-warnings";
 pub const NOTES: &str = "editor.problems-notes";
 pub const GROUPED: &str = "editor.problems-by-severity";
 pub const ORDER: &str = "editor.problems-order";
+pub const FOLLOWED: &str = "editor.problems-autoscroll";
 
 const BY_PLACE: &str = "place";
 const BY_SEVERITY: &str = "severity";
 const BY_NAME: &str = "name";
+
+/// How long a problem that was selected waits for its file.
+const OPENS_WITHIN: Duration = Duration::from_secs(5);
 
 /// The order of the problems of a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +69,8 @@ pub struct Options {
     pub notes: bool,
     pub grouped: bool,
     pub order: Order,
+    /// Autoscroll to Source.
+    pub followed: bool,
 }
 
 impl Default for Options {
@@ -70,6 +81,7 @@ impl Default for Options {
             notes: true,
             grouped: false,
             order: Order::Place,
+            followed: false,
         }
     }
 }
@@ -87,6 +99,7 @@ impl Options {
                 BY_NAME => Order::Name,
                 _ => Order::Place,
             },
+            followed: is_on(FOLLOWED),
         }
     }
 
@@ -135,6 +148,7 @@ pub fn contributions() -> Vec<Contribution> {
         setting(WARNINGS, true, "editor.problems.settings.warnings"),
         setting(NOTES, true, "editor.problems.settings.notes"),
         setting(GROUPED, false, "editor.problems.settings.by_severity"),
+        setting(FOLLOWED, false, "editor.problems.settings.autoscroll"),
         Setting {
             key: ORDER.into(),
             kind: ValueKind::Text,
@@ -191,19 +205,71 @@ pub fn open(s: &mut State) {
             ORDER,
             BY_NAME,
         ),
+        Line::Separator,
+        switch(
+            s,
+            t!("editor.problems.options.autoscroll").into_owned(),
+            FOLLOWED,
+        ),
     ];
     let place = Place::Under(action_key(PROBLEMS_WINDOW, VIEW_OPTIONS));
     s.editor.parts.code_view.menu = Some(Menu::new(place, lines));
 }
 
-/// The start of a frame: the settings of a person reach the window.
-pub fn follow(editor: &Editor) {
+/// A problem that was selected in the window, until its file is in front.
+pub struct ToShow {
+    place: Location,
+    since: Instant,
+}
+
+impl ProblemsWindow {
+    /// A row was selected: with Autoscroll to Source the editor shows the place, as a preview, and the keys stay in the
+    /// window.
+    pub fn selected(&self, id: &str, shared: &Shared) {
+        let place = id.strip_prefix(tree::PROBLEM).and_then(tree::place);
+        let mut state = self.state();
+        state.to_show = None;
+        let Some(place) = place.filter(|_| state.options.followed) else {
+            return;
+        };
+        let path = Argument::new(PATH, place.path.as_str());
+        state.to_show = Some(ToShow {
+            place,
+            since: Instant::now(),
+        });
+        drop(state);
+        if let Ok(call) = shared.calls.run_command(preview::COMMAND, vec![path]) {
+            shared.runtime.spawn(Box::pin(async move {
+                let _ = call.await;
+            }));
+        }
+    }
+}
+
+/// The start of a frame: the settings of a person reach the window, and the place of the selected problem the text.
+/// Whether the text moved.
+pub fn follow(editor: &mut Editor) -> bool {
     let Some(link) = &editor.link else {
-        return;
+        return false;
     };
     let options = Options::of(&link.settings);
-    let was = std::mem::replace(&mut link.windows.problems.state().options, options);
-    if was != options {
+    let front = editor.front().map(|tab| tab.id);
+    let name = editor.front().map(|tab| &tab.name);
+    let mut state = link.windows.problems.state();
+    let is_new = std::mem::replace(&mut state.options, options) != options;
+    state
+        .to_show
+        .take_if(|shown| shown.since.elapsed() > OPENS_WITHIN);
+    let shown = state
+        .to_show
+        .take_if(|shown| Some(&shown.place.path) == name);
+    drop(state);
+    if is_new {
         super::refresh(&link.windows);
     }
+    let (Some(id), Some(shown)) = (front, shown) else {
+        return false;
+    };
+    crate::editor::place_the_caret(editor, id, shown.place.range);
+    true
 }

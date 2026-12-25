@@ -27,7 +27,11 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
-use self::{inspection::Inspection, options::Options, tree::ByFile};
+use self::{
+    inspection::Inspection,
+    options::{Options, ToShow},
+    tree::ByFile,
+};
 use super::{
     Editor,
     language::windows::{LanguageWindows, PROBLEMS_WINDOW, Shared},
@@ -86,6 +90,8 @@ struct Shown {
     counts: [usize; 3],
     inspection: Inspection,
     options: Options,
+    /// The selected problem, on its way to the editor.
+    to_show: Option<ToShow>,
 }
 
 impl Shown {

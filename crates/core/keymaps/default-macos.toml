@@ -925,7 +925,7 @@ context = "editor"
 
 # OpenIDEA, refactor.move (see NOTICE).
 [[bindings]]
-command = "editor.move"
+command = "editor.move-symbol"
 keys = "f6"
 context = "editor"
 

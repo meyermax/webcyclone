@@ -173,9 +173,6 @@ pub fn api_of(windows: &dyn Windows, config: PathBuf, socket: PathBuf) -> Api<'_
     }
 }
 
-/// How often the faces are read until they say the same.
-const MOST_READS: usize = 5;
-
 impl Api<'_> {
     pub fn socket(&self) -> &Path {
         &self.socket
@@ -188,35 +185,24 @@ impl Api<'_> {
 
     /// The answer of a method that reads, by each face: the socket, `ctl` and the bridge of MCP give the same, which
     /// is the answer. Not for a method that acts: it would act three times.
-    ///
-    /// The program works on between two answers: a plugin is called once more, an item comes into the status bar. So
-    /// answers that differ are asked for again, a few times; what the faces themselves say differently stays.
     pub fn faces(&self, method: &str, params: Value) -> Answered {
-        for _ in 1..MOST_READS {
-            if let Ok(answer) = self.each_face(method, &params) {
-                return answer;
-            }
-        }
-        let answer = self.each_face(method, &params);
-        answer.unwrap_or_else(|differ| panic!("{method} {params}: {differ}"))
-    }
-
-    /// The answer when the three are the same, else the two that differ.
-    fn each_face(&self, method: &str, params: &Value) -> Result<Answered, String> {
         let socket = self.by(Face::Socket, method, params.clone());
         let ctl = self.by(Face::Ctl, method, params.clone());
-        if ctl != socket {
-            return Err(format!("ctl says {ctl:?}\nthe socket says {socket:?}"));
-        }
+        assert_eq!(ctl, socket, "{method} {params}: ctl and the socket");
         let by_mcp = self.mcp(method, params.clone(), || {}, || {});
-        let expected = match &socket {
-            Ok(answer) => Ok(answer.clone()),
-            Err(error) => Err(mcp::error_text(&error.clone().into())),
-        };
-        if by_mcp != expected {
-            return Err(format!("MCP says {by_mcp:?}\nthe socket says {expected:?}"));
+        match &socket {
+            Ok(answer) => assert_eq!(
+                by_mcp,
+                Ok(answer.clone()),
+                "{method} {params}: MCP and the socket"
+            ),
+            Err(error) => assert_eq!(
+                by_mcp,
+                Err(mcp::error_text(&error.clone().into())),
+                "{method} {params}: MCP and the socket"
+            ),
         }
-        Ok(socket)
+        socket
     }
 
     /// The refusal of a method by each face: the same error — code, place and words, by MCP its text — from the socket,

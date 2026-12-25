@@ -365,6 +365,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.move-declarations",
+        "moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",
@@ -671,6 +676,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "editor.move-symbol",
+        "asks where what the file declares at the caret goes, or the file itself",
+        "edit the files yourself; editor.copy-file copies a file to a new path",
+    ),
+    asks(
         "editor.show-intentions",
         CHOOSE,
         "edit the file yourself; diagnostics.list says what is wrong",
@@ -927,7 +937,7 @@ pub const CLOSED: &[Closed] = &[
         "editor.problems-view-options",
         "opens a menu where a person chooses what the window Problems shows",
         "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
-         editor.problems-by-severity and editor.problems-order",
+         editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
     // --- The part `source`.
     asks("editor.generate", CHOOSE, "edit the file yourself"),

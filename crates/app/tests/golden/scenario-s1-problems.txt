@@ -885,17 +885,6 @@
                                   "states": [
                                     "unchecked"
                                   ],
-                                  "key": "autoscroll-button-editor.problems",
-                                  "name": "Autoscroll to Source",
-                                  "role": "switch"
-                                },
-                                {
-                                  "actions": [
-                                    "click"
-                                  ],
-                                  "states": [
-                                    "unchecked"
-                                  ],
                                   "key": "code-beside-button-editor.problems",
                                   "name": "Show Code Preview",
                                   "role": "switch"

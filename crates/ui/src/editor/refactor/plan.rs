@@ -60,6 +60,8 @@ pub struct Document {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub documents: Vec<Document>,
+    /// The ones of them that are not there yet: their files are made first (N19).
+    pub creates: Vec<String>,
 }
 
 impl Plan {
@@ -77,6 +79,7 @@ impl Plan {
 
     /// Adds the changes of another plan about the same texts.
     pub fn join(&mut self, other: Self) {
+        self.creates.extend(other.creates);
         for document in other.documents {
             let mut own = self.documents.iter_mut();
             let own = own.find(|own| own.name == document.name && own.text == document.text);
@@ -95,6 +98,15 @@ impl Plan {
     pub fn is_only_code(&self) -> bool {
         let mut changes = self.documents.iter().flat_map(|document| &document.changes);
         changes.all(|change| change.group == Group::Code)
+    }
+
+    /// The files to make: not the ones whose places the person left out.
+    pub fn made(&self) -> Vec<String> {
+        let documents = self.documents.iter().filter(|document| {
+            let is_new = self.creates.contains(&document.name);
+            is_new && document.changes.iter().any(|change| !change.is_left_out)
+        });
+        documents.map(|document| document.name.clone()).collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -144,6 +156,17 @@ pub fn stale(name: &str) -> ApiError {
         fix: "run the refactoring again".into(),
         source: None,
     }
+}
+
+/// Whether the texts are the ones the plan was made for: asked before a file is made for it.
+pub async fn is_current(documents: &DocumentService, plan: &Plan) -> Result<(), ApiError> {
+    let there = plan.documents.iter();
+    for document in there.filter(|document| !plan.creates.contains(&document.name)) {
+        if *documents.read(document.name.clone()).await? != *document.text {
+            return Err(stale(&document.name));
+        }
+    }
+    Ok(())
 }
 
 /// Does the changes that are not left out, in all the files or in none. `now` says the name a file has now: it may have
@@ -233,5 +256,18 @@ mod tests {
             change.is_left_out = true;
         }
         assert_eq!(plan.count(), (0, 0));
+    }
+
+    #[test]
+    fn n19_a_file_is_made_when_something_goes_into_it() {
+        let mut plan = Plan::default();
+        plan.add("a.ts".into(), "a".into(), vec![Change::code(0..1, "")]);
+        let mut other = Plan::default();
+        other.add("b.ts".into(), "".into(), vec![Change::code(0..0, "a")]);
+        other.creates.push("b.ts".into());
+        plan.join(other);
+        assert_eq!(plan.made(), ["b.ts"]);
+        plan.documents[1].changes[0].is_left_out = true;
+        assert_eq!(plan.made(), Vec::<String>::new());
     }
 }
