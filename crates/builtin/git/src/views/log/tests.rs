@@ -102,6 +102,9 @@ impl Held {
     }
 }
 
+/// The hashes in a message, with their places.
+type Hashes = Vec<(Range<usize>, ObjectId)>;
+
 /// The source of the test: the readings the view started, the references the test sets, the details of any commit at
 /// once, what the view opened and what it keeps for the next start.
 struct Fake {
@@ -125,7 +128,7 @@ struct Fake {
     issues: Mutex<Arc<Issues>>,
     urls: Mutex<Vec<String>>,
     /// The hashes in the messages of commits.
-    hashes: Mutex<HashMap<u32, Vec<(Range<usize>, ObjectId)>>>,
+    hashes: Mutex<HashMap<u32, Hashes>>,
     /// What is known of any commit; with a signature all of them are signed.
     containing: Mutex<Option<Containing>>,
     signature: Mutex<Option<Signature>>,

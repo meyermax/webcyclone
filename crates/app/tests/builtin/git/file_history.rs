@@ -126,6 +126,7 @@ fn g15_gt120_the_history_follows_the_renames() {
             file,
             oldest,
             newest,
+            ..
         },
     ] = &combined(&details[..3])[..]
     else {
