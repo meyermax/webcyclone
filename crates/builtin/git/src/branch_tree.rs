@@ -4,6 +4,7 @@
 //! - The row of HEAD, then the groups Local, Remote — a node for each remote — and Tags, when there are tags.
 //! - A name with `/` is a path of folders: `feature/login` is the branch `login` in the folder `feature`. In a folder the
 //!   folders come first, then the branches, each by name.
+//! - The favorite ones of a level come before its folders, and the folders with a favorite one before the others (G32).
 //! - A local branch with an upstream has the numbers of the commits the upstream has and it does not (behind) and the
 //!   other way round (ahead), when they were counted (`branches::COUNTING`).
 //! - A search keeps the branches and tags whose name has the text, without regard to case, and the folders and groups
@@ -13,7 +14,7 @@
 //! the log takes too; a group, a remote and a folder by ids of their own, which no reference has.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     ops::Range,
 };
 
@@ -59,6 +60,8 @@ pub struct Listing {
     pub remotes: Vec<String>,
     /// Short: `v1.0`.
     pub tags: Vec<String>,
+    /// The full names of the ones a person wants first ([`crate::branch_options`]).
+    pub favorites: BTreeSet<String>,
 }
 
 /// A group of the tree.
@@ -146,6 +149,12 @@ impl Trie {
             node = node.folders.entry(part.to_owned()).or_default();
         }
         node.refs.push((last.to_owned(), full, kind));
+    }
+
+    /// Whether a reference in it, at any depth, is such a one.
+    fn has(&self, is: &impl Fn(&String) -> bool) -> bool {
+        self.refs.iter().any(|(_, full, _)| is(full))
+            || self.folders.values().any(|inner| inner.has(is))
     }
 }
 
@@ -449,8 +458,14 @@ impl Tree {
         rows: &mut Vec<Row>,
     ) -> bool {
         let searching = !query.is_empty();
-        let mut found = false;
-        for (name, inner) in &trie.folders {
+        let is_favorite = |full: &String| self.refs.favorites.contains(full);
+        let (first, others): (Vec<_>, Vec<_>) =
+            trie.refs.iter().partition(|(_, full, _)| is_favorite(full));
+        let mut found = self.lay_out_refs(first, query, depth, parent, rows);
+        let mut folders: Vec<_> = trie.folders.iter().collect();
+        // Stable: in each half they stay by their names.
+        folders.sort_by_key(|(_, inner)| !inner.has(&is_favorite));
+        for (name, inner) in folders {
             let id = format!("{id_prefix}{name}");
             let mut inner_rows = Vec::new();
             let inner_found = self.lay_out_trie(
@@ -479,7 +494,21 @@ impl Tree {
                 rows.extend(inner_rows);
             }
         }
-        let mut refs: Vec<&(String, String, RefKind)> = trie.refs.iter().collect();
+        found |= self.lay_out_refs(others, query, depth, parent, rows);
+        found || !searching
+    }
+
+    /// The rows of the references of a folder, by their names; `true` when one of them matches the search.
+    fn lay_out_refs(
+        &self,
+        mut refs: Vec<&(String, String, RefKind)>,
+        query: &str,
+        depth: usize,
+        parent: &str,
+        rows: &mut Vec<Row>,
+    ) -> bool {
+        let searching = !query.is_empty();
+        let mut found = false;
         refs.sort_by(|a, b| a.0.cmp(&b.0));
         for (label, full, kind) in refs {
             let shown_name = shown_name(full);
@@ -509,7 +538,7 @@ impl Tree {
                 parent: Some(parent.to_owned()),
             });
         }
-        found || !searching
+        found
     }
 }
 
@@ -545,6 +574,8 @@ pub(crate) fn read(repository: &gix::Repository) -> crate::repository::Read<List
         remote: branches.remote,
         remotes: branches.remotes,
         tags,
+        // The repository does not know them.
+        favorites: BTreeSet::new(),
     })
 }
 
@@ -637,7 +668,33 @@ mod tests {
             ],
             remotes: vec!["origin".into(), "upstream".into()],
             tags: vec!["v1.0".into(), "v2.0".into()],
+            favorites: BTreeSet::new(),
         }
+    }
+
+    /// G32, GT-04: the favorite ones of a level are the first, then the folders, the ones with a favorite one before the
+    /// others, then the rest; the search keeps the same order.
+    #[test]
+    fn g32_gt04_the_favorites_come_first() {
+        let names = ["a/x", "b/c/y", "b/z", "main", "topic", "zeta"];
+        let favorites = ["b/c/y", "zeta", "topic"].map(|name| format!("{LOCAL}{name}"));
+        let mut tree = Tree::new();
+        tree.set_refs(Listing {
+            local: names.map(|name| local(name, None, None)).into(),
+            favorites: favorites.into(),
+            ..Listing::default()
+        });
+        tree.open_all();
+        let labels = |tree: &Tree| -> Vec<String> {
+            let rows = tree.rows().iter().filter(|row| row.depth > 0);
+            rows.map(|row| row.label.clone()).collect()
+        };
+        assert_eq!(
+            labels(&tree),
+            ["topic", "zeta", "b", "c", "y", "z", "a", "x", "main"]
+        );
+        tree.set_query("a");
+        assert_eq!(labels(&tree), ["zeta", "a", "x", "main"]);
     }
 
     /// The rows as text: the depth, an arrow for a node, the label or the id, a star for the current branch, the

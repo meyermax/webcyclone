@@ -67,6 +67,8 @@ pub mod branch_list;
 pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
+// The branches that nobody needs any more (G32, docs/decisions/0195).
+pub mod clean_up;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
@@ -293,6 +295,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(smart::contributions());
     contributions.extend(delete::contributions());
     contributions.extend(branch_options::contributions());
+    contributions.extend(clean_up::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());

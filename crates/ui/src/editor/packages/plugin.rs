@@ -15,7 +15,7 @@ use webcyclone_core::{
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
-        commands::{Argument, Command},
+        commands::{Argument, Command, Parameter},
         diagnostics::{Diagnostic, Severity},
         document_handler::DocumentHandler,
         documents::{Document, DocumentEdits, DocumentEvent},
@@ -35,19 +35,23 @@ use webcyclone_core::{
         project_handler::ProjectHandler,
         text::{Range, TextEdit},
         texts::MessageArgument,
+        values::ValueKind,
     },
 };
 
 use super::{
     installed::{self, Install, Wrong},
     list::{self, At, Dependency},
-    range,
+    range, types,
 };
-use crate::editor::text;
+use crate::editor::{bookmarks::plugin::text_of, text};
 
 pub const PLUGIN: &str = "packages";
 /// Install Packages: of the file in front, or of the root of the project.
 pub const INSTALL: &str = "packages.install";
+/// Installs a package with types ([`NAME`]) for the file in front (L18).
+pub const INSTALL_TYPES: &str = "packages.install-types";
+pub const NAME: &str = "name";
 /// The card that says that the packages are not the ones of the file.
 pub const CHANGED: &str = "packages.changed";
 const PROVIDER: &str = "packages.provider";
@@ -131,6 +135,18 @@ fn contributions() -> Vec<Contribution> {
             title_key: "editor.packages.commands.install".into(),
             condition: None,
             parameters: Vec::new(),
+        }
+        .into(),
+        Command {
+            id: INSTALL_TYPES.into(),
+            title_key: "editor.packages.commands.install_types".into(),
+            condition: None,
+            // The list of ⌥⏎ runs it: a required parameter keeps it out of Find Action.
+            parameters: vec![Parameter {
+                name: NAME.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
         }
         .into(),
         LanguageProvider {
@@ -274,13 +290,41 @@ impl Packages {
         let root = self.paths.root();
         let Install { manager, directory } =
             installed::install_of(file.parent().unwrap_or(root), root);
-        let program = manager.program();
+        let install = Install { manager, directory };
+        self.run_manager(&install, vec![TO_INSTALL.to_owned()])
+            .await
+    }
+
+    /// Adds a package with types to the nearest `package.json` above a file, with the manager of the project.
+    async fn install_types(&self, path: &str, name: &str) -> Result<(), ApiError> {
+        if !types::is_a_name(name) {
+            return Err(unexpected(name));
+        }
+        let file = self.paths.absolute(path)?;
+        let root = self.paths.root();
+        let above = file.ancestors().skip(1);
+        let mut above = above.take_while(|directory| directory.starts_with(root));
+        let directory = above.find(|directory| directory.join(FILE).is_file());
+        let directory = directory.unwrap_or(root);
+        let manager = installed::install_of(directory, root).manager;
+        let install = Install {
+            manager,
+            directory: directory.to_owned(),
+        };
+        let arguments = types::arguments(&install, name);
+        self.run_manager(&install, arguments).await
+    }
+
+    /// The package manager in a tab of the terminal; what is installed is looked at again after it.
+    async fn run_manager(&self, install: &Install, arguments: Vec<String>) -> Result<(), ApiError> {
+        let program = install.manager.program();
+        let title = format!("{program} {}", arguments.first().map_or("", String::as_str));
         let command = ProcessCommand {
-            directory: Some(directory.to_string_lossy().into_owned()),
-            ..ProcessCommand::new(program, [TO_INSTALL])
+            directory: Some(install.directory.to_string_lossy().into_owned()),
+            ..ProcessCommand::new(program, arguments)
         };
         let terminals = self.host.terminals.clone();
-        let run = terminals.run(format!("{program} install"), command).await?;
+        let run = terminals.run(title, command).await?;
         {
             let mut seen = self.lock();
             seen.installing += 1;
@@ -463,12 +507,18 @@ impl ProjectHandler for Packages {
 }
 
 impl CommandHandler for Packages {
-    fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            let front = self.host.documents.active().map(|editor| editor.path);
+            if command == INSTALL_TYPES {
+                let name = text_of(&args, NAME).unwrap_or_default();
+                return self
+                    .install_types(front.as_deref().unwrap_or(FILE), name)
+                    .await;
+            }
             if command != INSTALL {
                 return Err(unexpected(&command));
             }
-            let front = self.host.documents.active().map(|editor| editor.path);
             let path = front.filter(|path| is_its(path));
             self.install(path.as_deref().unwrap_or(FILE)).await
         })

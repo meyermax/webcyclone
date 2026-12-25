@@ -1,0 +1,63 @@
+# The texts of the part `debugger` of the editors, and of the plugin `debugger` (docs/decisions/0175, 0203): only the table below and the ones in it.
+[editor.debugger]
+title = "Debugger"
+# What a pointer over a breakpoint says, line by line.
+breakpoint = "Line breakpoint"
+logging_breakpoint = "Logging breakpoint: the program does not stop here"
+with_condition = "Condition: %{condition}"
+writes = "Writes: %{expression}"
+is_off = "It is off"
+nowhere = "There is no code to stop at in this line or after it"
+not_loaded = "The program has not loaded this file yet"
+# The fields.
+condition = "Condition of the Breakpoint"
+condition_hint = "An expression, such as id > 5: the program stops while it is true"
+expression = "Expression to Log"
+expression_hint = "An expression, such as user.name: its value goes to the console"
+
+[editor.debugger.commands]
+toggle = "Toggle Line Breakpoint"
+toggle_temporary = "Toggle Temporary Line Breakpoint"
+turn = "Toggle Breakpoint Enabled"
+conditional = "Add Conditional Breakpoint…"
+logging = "Add Logging Breakpoint…"
+mute = "Mute Breakpoints"
+clear = "Remove All Breakpoints"
+clear_file = "Remove All Breakpoints in the File"
+debug_file = "Debug Current File"
+stop = "Stop Debugging"
+resume = "Resume Program"
+pause = "Pause Program"
+over = "Step Over"
+into = "Step Into"
+out = "Step Out"
+to_cursor = "Run to Cursor"
+show_point = "Show Execution Point"
+set_condition = "Set Condition of a Breakpoint"
+set_expression = "Set Logged Expression of a Breakpoint"
+
+# The menu of the right button on the number of a line.
+[editor.debugger.menu]
+run_to_line = "Run to This Line"
+add = "Add Breakpoint"
+add_conditional = "Add Conditional Breakpoint…"
+add_logging = "Add Logging Breakpoint…"
+enabled = "Enabled"
+suspends = "Suspend the Program"
+condition = "Condition…"
+says_hit = "Log \"Breakpoint Hit\" Message"
+says_stack = "Log Stack Trace"
+expression = "Evaluate and Log…"
+once = "Remove Once Hit"
+remove = "Remove Breakpoint"
+
+[editor.debugger.settings]
+errors = "Which exceptions stop the program that is debugged"
+error_names = "The names of the exceptions that stop it, such as TypeError; without names every exception does"
+skipped = "Files that Step Into does not go into, besides node_modules and Node.js itself: masks such as **/generated/**"
+
+# The choices of the first setting.
+[editor.debugger.errors]
+none = "None"
+uncaught = "Uncaught Exceptions"
+all = "Any Exception"

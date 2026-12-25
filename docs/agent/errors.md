@@ -4,9 +4,9 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 348 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 353 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -130,6 +130,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `control.unknown-method`: no method with this name answers in this version. Where: the socket: `method`. Fix: list the methods with `webcyclone ctl --help` or the tools of MCP.
 - `control.usage`: the command line is not one `ctl` understands. Where: `ctl`: the command line. Fix: see `webcyclone ctl --help`.
 
+## `debugger` — The debugger of Node.js
+
+- `debugger.cannot-start`: the debugger has no folder for its session, so the program was not started. Fix: free some room on the disk, then ask the person to debug again.
+- `debugger.newer`: a newer WebCyclone wrote the breakpoints of the project, so this one neither shows nor changes them. Fix: ask the person to open the project with the newer WebCyclone.
+
 ## `decorations` — Decorations
 
 - `decorations.too-many`: the decoration source would keep decorations of more than 2000 files or more than 200000 in all. Fix: decorate only the files a person works with, and take the rest back with `decorations.set` of an empty list.
@@ -143,6 +148,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `dialogs.invalid-confirmation`: the `command` of a `[[confirmation]]` is not a command of the plugin. Fix: add the command that does what the person confirms to plugin.toml, or correct its id.
 - `dialogs.invalid-prompt`: the `command` of a `[[text-prompt]]` is not a command of the plugin with the parameter `text` of the kind text. Fix: add the command with a parameter `text` of the kind `text` to plugin.toml, or correct its id in the prompt.
 - `dialogs.not-asked`: a dialog, a pick list or a move of the focus was asked while no person waits: not within 5 s of their command or action, or in a command an agent started. Fix: show a notification with a button that runs a command of the plugin, and ask in that command; an agent asks the person to do it in WebCyclone.
+
+## `docker` — Other
+
+- `docker.refused`: docker did not do what it was asked, or is not running; the message is its own. Fix: start Docker, or read what it says.
+- `docker.unexpected-call`: the plugin Docker was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `docs` — This documentation (`docs.*`)
 
@@ -182,6 +192,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `editor.undo-incomplete`: an undo could not take back every edit of the step. Fix: read the document with documents.text and correct what is left.
 - `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `editor.usages-not-known`: a refactoring needs everybody who uses the name, and no language server says it: nothing was changed. Fix: wait until the language server is ready, then run the refactoring again; without a server edit the files yourself.
+
+## `endpoints` — Other
+
+- `endpoints.unexpected-call`: the window Endpoints was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `file-templates` — Templates of files
 

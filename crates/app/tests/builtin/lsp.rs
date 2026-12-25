@@ -95,6 +95,25 @@ impl Played {
         Self::with(host, SHAPES, script, capabilities)
     }
 
+    /// A project with packages of its own: `files` with their texts, and the folders of the packages `typescript` with their
+    /// versions, whose programs are there. The document is `path`.
+    fn of_packages(path: &str, packages: &[(&str, &str)]) -> (Self, Document) {
+        let host = host();
+        host.documents.add_file(path, TEXT);
+        for (folder, version) in packages {
+            has_typescript(&host, folder, version);
+        }
+        let plugin = lsp::plugin(host.host());
+        host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        Self::with(host, path, typescript, json!({}))
+    }
+
+    /// The program of the server that was started last.
+    fn program(&self) -> String {
+        let started = self.host.processes.started();
+        started.last().unwrap().command.program.clone()
+    }
+
     /// A server of CSS that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
     fn described(capabilities: Value, script: Script) -> (Self, Document) {
         let host = host();
@@ -200,6 +219,124 @@ impl Played {
             .hierarchy_types(provider, &of.data, direction);
         wait(level.unwrap()).unwrap()
     }
+}
+
+/// A folder has the package `typescript` of a version, with the package of the platform in it; the path of the program.
+fn has_typescript(host: &TestHost, folder: &str, version: &str) -> String {
+    let platform = lsp::platform().expect("TypeScript has a package for this platform");
+    let native = format!("{folder}/node_modules/@typescript/typescript-{platform}");
+    let program = format!("{native}/lib/{}", lsp::EXECUTABLE);
+    let package = format!(r#"{{"name": "typescript", "version": "{version}"}}"#);
+    for (path, text) in [
+        (format!("{folder}/package.json"), package.as_str()),
+        (format!("{native}/package.json"), package.as_str()),
+        (program.clone(), ""),
+    ] {
+        host.documents.add_file(&path, text);
+    }
+    host.processes.add_program(&program);
+    program
+}
+
+/// LG-008: in a repository of several packages the TypeScript of the nearest one answers.
+#[test]
+fn l2_lg008_the_typescript_of_the_nearest_package() {
+    let packages = [
+        ("node_modules/typescript", "7.0.1"),
+        ("packages/shop/node_modules/typescript", "7.1.0"),
+        ("packages/other/node_modules/typescript", "7.2.0"),
+    ];
+    let (of_a_package, _) = Played::of_packages("packages/shop/src/a.ts", &packages);
+    let program = of_a_package.program();
+    assert!(
+        program.starts_with("packages/shop/node_modules/typescript/"),
+        "{program}"
+    );
+    let (of_the_root, _) = Played::of_packages("tools/a.ts", &packages);
+    let program = of_the_root.program();
+    assert!(program.starts_with("node_modules/typescript/"), "{program}");
+}
+
+/// LG-011: with a limit of the memory the server starts anew and gets it; a limit that is too small is the least one.
+#[test]
+fn l18_lg011_the_memory_of_the_server() {
+    let packages = [("node_modules/typescript", "7.0.1")];
+    let (played, _) = Played::of_packages("src/a.ts", &packages);
+    let limit = || {
+        let started = played.host.processes.started();
+        let environment = &started.last().unwrap().command.environment;
+        let mut environment = environment.iter();
+        let limit = environment.find(|variable| variable.name == "GOMEMLIMIT");
+        limit.and_then(|limit| limit.value.clone())
+    };
+    assert_eq!(limit(), None);
+    played.host.settings.set(lsp::MEMORY, 2048_i64);
+    eventually(|| limit().as_deref() == Some("2048MiB"));
+    played.host.settings.set(lsp::MEMORY, 1_i64);
+    eventually(|| limit().as_deref() == Some("256MiB"));
+}
+
+/// What a server says of a text: an error, a suggestion, and something that nothing uses.
+fn with_suggestions(method: &str, _: &Value) -> Value {
+    match method {
+        "textDocument/diagnostic" => {
+            let said = |severity: u32, message: &str, tags: Value| json!({"range": span(0, 0, 9), "severity": severity, "message": message, "tags": tags});
+            json!({"kind": "full", "items": [
+                said(1, "wrong", json!([])),
+                said(4, "may be async", json!([])),
+                said(4, "unused", json!([1])),
+            ]})
+        }
+        _ => Value::Null,
+    }
+}
+
+/// LG-010: the suggestions go without a question to the server when the person does not want them; what nothing uses stays.
+#[test]
+fn l18_lg010_the_suggestions_of_the_server() {
+    let capabilities = json!({"diagnosticProvider": {}});
+    let (played, document) = Played::typescript_of(TEXT, capabilities, with_suggestions);
+    let said = || {
+        let published = played.host.services.diagnostics.of(&document.path);
+        let found = published
+            .iter()
+            .flat_map(|published| published.diagnostics.iter());
+        let said = found.map(|found| found.message.clone());
+        said.collect::<Vec<String>>()
+    };
+    eventually(|| said().len() == 3);
+    let asked = played.asked("textDocument/diagnostic").len();
+    played.host.settings.set(lsp::SUGGESTIONS, false);
+    eventually(|| said() == ["wrong", "unused"]);
+    assert_eq!(played.asked("textDocument/diagnostic").len(), asked);
+    played.host.settings.set(lsp::SUGGESTIONS, true);
+    eventually(|| said().len() == 3);
+}
+
+/// LG-007, NV-188: another TypeScript is chosen while one runs: it takes its place by itself. A folder without one says so,
+/// and the one of WebCyclone is asked for.
+#[test]
+fn l2_lg007_the_person_chooses_the_typescript() {
+    let packages = [("node_modules/typescript", "7.0.1")];
+    let (played, _) = Played::of_packages("src/a.ts", &packages);
+    let other = has_typescript(&played.host, "tools/typescript", "7.3.0");
+    played
+        .host
+        .settings
+        .set(lsp::PACKAGE_FOLDER, "tools/typescript/");
+    eventually(|| played.program() == other);
+    let notified = |id: &str| {
+        let shown = played.host.services.notifications.shown("en");
+        shown.iter().any(|notification| notification.id == id)
+    };
+    assert!(!notified("lsp.no-typescript-package"));
+    played
+        .host
+        .settings
+        .set(lsp::PACKAGE_FOLDER, "tools/nothing");
+    eventually(|| notified("lsp.no-typescript-package") && notified("lsp.missing"));
+    let count = played.host.processes.started().len();
+    assert_eq!(count, 2, "nothing of the project runs instead");
 }
 
 impl Drop for Played {
