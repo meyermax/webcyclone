@@ -22,14 +22,14 @@ const TEXT: &str = "#!/bin/sh\necho   $1\n";
 /// Double quote the first argument.
 const ANSWER: &str = r#"{"comments":[{"line":2,"endLine":2,"column":8,"endColumn":10,"level":"info","code":2086,"message":"Double quote to prevent globbing.","fix":{"replacements":[{"line":2,"endLine":2,"precedence":2,"insertionPoint":"afterEnd","column":8,"replacement":"\"","endColumn":8},{"line":2,"endLine":2,"precedence":2,"insertionPoint":"beforeStart","column":10,"replacement":"\"","endColumn":10}]}}]}"#;
 
-/// A project with both programs: the first one finds something in a script with `   $1` in it, the second one takes blanks
+/// A project with both programs, which name their own `PATH`, as the one of the tests is empty: the first one finds something in a script with `   $1` in it, the second one takes blanks
 /// away.
 fn project() -> TestProject {
     let project = TestProject::new().file(FILE, TEXT);
     let check = format!(
-        "#!/bin/sh\necho \"$PWD $*\" >> \"$(dirname \"$0\")/asked\"\nif grep -q '   $1'; then printf '%s' '{ANSWER}'; exit 1; fi\nprintf '%s' '{{\"comments\":[]}}'\n"
+        "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$PWD $*\" >> \"$(dirname \"$0\")/asked\"\nif grep -q '   $1'; then printf '%s' '{ANSWER}'; exit 1; fi\nprintf '%s' '{{\"comments\":[]}}'\n"
     );
-    let format = "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/asked\"\nexec tr -s ' '\n";
+    let format = "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >> \"$(dirname \"$0\")/asked\"\nexec tr -s ' '\n";
     let mut settings = String::from("[shell]\n");
     for (name, key, script) in [
         ("check-of-the-test", "shellcheck-path", check.as_str()),

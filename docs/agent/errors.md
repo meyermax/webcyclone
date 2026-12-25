@@ -485,8 +485,8 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 ## `shell` — Scripts of the shell
 
-- `shell.unexpected-call`: the help in scripts of the shell was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `shell.not-formatted`: shfmt did not format a script of the shell, or is not installed; the message is its own. Fix: mend what the message says, or ask the person to install shfmt.
+- `shell.unexpected-call`: the help in scripts of the shell was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `status-bar` — The status bar
 
