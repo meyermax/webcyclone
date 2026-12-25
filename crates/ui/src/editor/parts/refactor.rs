@@ -45,6 +45,8 @@ pub struct InWindow {
     pub choice: Option<Choice>,
     /// The words that the person declared names with, the last one at the end (N18).
     pub words: Vec<&'static str>,
+    /// The last function that a refactoring made got a documentation (N47).
+    pub is_documented: bool,
     /// The dialog of a refactoring of the code (N46).
     pub form: Option<Form>,
     /// What the last Rename looked for besides the code (N46).
@@ -95,9 +97,9 @@ pub(super) const PART: Part = Part {
             Ok(())
         })
     },
-    key: |s, event, _| {
+    key: |s, event, tx| {
         choice::key(s, event)
-            || in_place::key(&mut s.editor, event)
+            || in_place::key(&mut s.editor, event, tx.key_base())
             || groups::undo_key(&mut s.editor, event)
     },
     poll: |s, now, tx| {

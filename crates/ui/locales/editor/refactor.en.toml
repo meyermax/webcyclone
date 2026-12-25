@@ -188,6 +188,9 @@ not_understood = "The code cannot have such parameters or such a type"
 [editor.refactor.words]
 title = "Declare the name with"
 keys = "⇧⇥ changes it, ⏎ finishes, ⎋ takes it back"
+keys_of_a_name = "⏎ finishes, ⎋ takes it back"
+documentation = "Generate JSDoc"
+documentation_keys = "⌥⇧O"
 
 [editor.refactor.intentions]
 flip = "Flip '%{operator}'"

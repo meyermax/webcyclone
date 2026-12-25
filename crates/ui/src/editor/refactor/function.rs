@@ -8,7 +8,10 @@ use super::{
     expressions::candidates,
     typed::{type_of_what, type_parameters},
 };
-use crate::editor::syntax::{Id, Kind, Role, comments, names::Declares, names::is_written};
+use crate::editor::{
+    syntax::{Id, Kind, Role, comments, names::Declares, names::is_written},
+    typing::jsdoc,
+};
 
 /// What is extracted: statements that stand one behind another, or one expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -591,8 +594,9 @@ pub fn extracted(
         _ if flow.is_async => "async function ".to_owned(),
         _ => "function ".to_owned(),
     };
-    let declared =
-        format!("{documentation}{words}{DECLARED}{generics}({parameters}) {{\n{inner}{body}\n{indent}}}");
+    let declared = format!(
+        "{documentation}{words}{DECLARED}{generics}({parameters}) {{\n{inner}{body}\n{indent}}}"
+    );
     let mut draft = Draft::default();
     draft.put(
         place.at..place.at,
