@@ -188,6 +188,7 @@ fn u5_ui146_tabs_become_parts_and_parts_tabs() {
     // There is nothing to put it beside.
     rt.state.execute(MOVE_DOWN, Vec::new());
     rt.state.execute(UNSPLIT, Vec::new());
+    wait(&mut rt, "both are done", |rt| rt.state.commands == 2);
     split(&mut rt, SPLIT_RIGHT);
     rt.state.execute(UNSPLIT, Vec::new());
     wait(&mut rt, "two tabs", |rt| {
