@@ -23,11 +23,11 @@ use crate::{
     server::Server,
 };
 
-const SECRET: &str = "glpat-of-the-test";
+pub const SECRET: &str = "glpat-of-the-test";
 const LIST_OF: &str = "GET /api/v4/projects/shop%2Fsite/merge_requests?";
 
 /// A trusted repository whose remote is a project of the server.
-fn with_a_remote(server: &Server) -> TestProject {
+pub fn with_a_remote(server: &Server) -> TestProject {
     let project = repository();
     trusted(&project);
     let remote = format!("{}/shop/site.git", server.address());
@@ -35,11 +35,11 @@ fn with_a_remote(server: &Server) -> TestProject {
     project
 }
 
-fn person(id: u64, login: &str, name: &str) -> Value {
+pub fn person(id: u64, login: &str, name: &str) -> Value {
     json!({"id": id, "username": login, "name": name})
 }
 
-fn merge_request(server: &Server, number: u64, title: &str) -> Value {
+pub fn merge_request(server: &Server, number: u64, title: &str) -> Value {
     json!({
         "iid": number, "title": title, "state": "opened", "draft": false,
         "author": person(2, "petrov", "Peter"), "labels": [], "user_notes_count": 0,
@@ -50,7 +50,7 @@ fn merge_request(server: &Server, number: u64, title: &str) -> Value {
 }
 
 /// The server knows the person and has two merge requests.
-fn with_reviews(server: &Server) {
+pub fn with_reviews(server: &Server) {
     server.answer("GET /api/v4/user", 200, &person(1, "ivanova", "Anna"));
     let reviews = json!([
         merge_request(server, 12, "Pay by card"),
@@ -60,7 +60,7 @@ fn with_reviews(server: &Server) {
 }
 
 /// The window is shown and the person logged in with [`SECRET`].
-fn log_in(rt: &mut Runtime<State>) {
+pub fn log_in(rt: &mut Runtime<State>) {
     execute(rt, "git.reviews-toggle", Vec::new());
     wait_for(rt, "the login", |rt| has(rt, TOKEN));
     click(rt, TOKEN);

@@ -7,7 +7,6 @@ use webcyclone_plugin_api::hosting::Kind;
 use super::{Selected, model::Stage};
 use crate::{
     Git,
-    branches::LOCAL,
     hosting::remote_of,
     log::commands::WINDOW,
     operations::{Operation, Told},
@@ -127,10 +126,7 @@ impl Git {
         let is_there = branches.local(&local).is_some();
         let switch = wanted.switch(is_there, &kept);
         if let Err(failure) = self.run_git(operation, Access::Write, switch).await {
-            let checkout = Operation::Checkout {
-                branch: format!("{LOCAL}{local}"),
-            };
-            return Some(self.failed(&failure, &checkout));
+            return Some(self.failed(&failure, operation));
         }
         if is_there {
             // The commits that came since the last time. A branch with commits of its own stays as it is.

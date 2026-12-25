@@ -18,6 +18,7 @@ mod kit;
 mod log;
 mod marks;
 mod push;
+mod review_page;
 mod reviews;
 mod server;
 mod texts;

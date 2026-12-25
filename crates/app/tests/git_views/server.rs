@@ -4,6 +4,7 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -35,6 +36,8 @@ struct Answer {
 #[derive(Default)]
 struct Told {
     answers: Vec<Answer>,
+    /// The address of a repository on the server and the bare one that is given there.
+    repository: Option<(String, PathBuf)>,
     asked: Vec<Asked>,
 }
 
@@ -82,13 +85,25 @@ impl Server {
 
     /// `headers`: whole lines, `X-Next-Page: 2\r\n`.
     pub fn answer_with(&self, begins: &str, status: u16, headers: &str, body: &Value) {
+        self.answer_text(begins, status, headers, body.to_string());
+    }
+
+    /// An answer that is no JSON: the text of a file.
+    pub fn answer_text(&self, begins: &str, status: u16, headers: &str, body: String) {
         let answer = Answer {
             begins: begins.into(),
             status,
             headers: headers.into(),
-            body: body.to_string(),
+            body,
         };
         self.told.lock().unwrap().answers.insert(0, answer);
+    }
+
+    /// `git fetch` from `address`, such as `/shop/site.git`, gets what the bare repository has: by the old protocol, which
+    /// reads its files one after another (`git update-server-info` lists them).
+    pub fn give_the_repository(&self, address: &str, bare: &Path) {
+        let given = (format!("GET {address}/"), bare.to_owned());
+        self.told.lock().unwrap().repository = Some(given);
     }
 
     /// What came since the last call.
@@ -138,6 +153,28 @@ fn serve(stream: TcpStream, told: &Mutex<Told>) -> std::io::Result<()> {
         return Ok(());
     }
     let mut told = told.lock().unwrap();
+    let given = told.repository.as_ref().and_then(|(address, bare)| {
+        let file = what.strip_prefix(address)?;
+        Some(bare.join(file.split('?').next()?))
+    });
+    if let Some(file) = given {
+        drop(told);
+        let stream = reader.get_mut();
+        return match std::fs::read(file) {
+            Ok(bytes) => {
+                let length = bytes.len();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 Said\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+                )?;
+                stream.write_all(&bytes)
+            }
+            Err(_) => write!(
+                stream,
+                "HTTP/1.1 404 Said\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+        };
+    }
     let answer = told.answers.iter();
     let answer = answer.clone().find(|one| what.starts_with(&one.begins));
     let (status, headers, text) = match answer {
