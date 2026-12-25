@@ -106,7 +106,7 @@ fn until_text(rt: &mut Runtime<State>, expected: &str) {
 #[test]
 fn n50_nv45_the_usages_of_a_file_are_in_the_window_find() {
     let project = project()
-        .file("lib/in/a.ts", "import './b';\n")
+        .file("lib/in/a.ts", "import './b';\nimport '../in/b';\n")
         .file("lib/in/b.ts", "1;\n")
         .file("lib/out.ts", "export * from './in/b';\n");
     let mut rt = window(&project);
@@ -123,7 +123,9 @@ fn n50_nv45_the_usages_of_a_file_are_in_the_window_find() {
         rows.iter().any(|row| row.contains("'./in/b'"))
     });
     let rows = rt.state.tool_windows.rows(FIND_WINDOW);
-    assert!(!rows.iter().any(|row| row.contains("'./b'")), "{rows:?}");
+    for inside in ["'./b'", "'../in/b'"] {
+        assert!(!rows.iter().any(|row| row.contains(inside)), "{rows:?}");
+    }
     let missing = ran(&mut rt, FIND_FILE_USAGES, of("src/none.ts"));
     assert_eq!(missing, Err("project.not-found".into()));
 }

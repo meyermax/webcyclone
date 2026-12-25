@@ -6,7 +6,7 @@ use std::ops::Range;
 use rune::Caret;
 
 use super::{
-    change::{Change, indentation, indentation_at, line_end, line_start},
+    change::{Change, Edit, indentation, indentation_at, line_end, line_start},
     grammar::{self, Signature},
     scan::{self, Code, Family, Kind, Place},
 };
@@ -173,21 +173,51 @@ fn signature_below(text: &str, code: &Code<'_>, start: usize, below: usize) -> O
         .flatten()
 }
 
+/// The documentation of a function that a refactoring writes (N47), its lines behind `deep`; `None`: there is nothing to
+/// say.
+pub fn written(
+    parameters: Vec<String>,
+    returns: bool,
+    language: &str,
+    deep: &str,
+) -> Option<String> {
+    let signature = Signature {
+        parameters,
+        returns,
+        range: 0..0,
+    };
+    let tags = tags(&signature, language).into_iter();
+    let tags: String = tags.map(|tag| format!("\n{deep} * {tag}")).collect();
+    (!tags.is_empty()).then(|| format!("/**{tags}\n{deep} */"))
+}
+
 /// Fix Doc Comment: the tags the documentation of the function around the caret lacks, each in its place; a function without
 /// documentation gets the whole of it. `None`: no function is there.
 pub fn fix(text: &str, caret: &Caret, language: &str) -> Option<Change> {
-    let at = caret.focus;
+    completed(text, caret.focus, language, None)
+}
+
+/// The edits of [`fix`] for a function that gets one more parameter at its end (N47).
+pub fn with_a_parameter(text: &str, at: usize, language: &str, name: &str) -> Option<Vec<Edit>> {
+    completed(text, at, language, Some(name)).map(|change| change.edits)
+}
+
+fn completed(text: &str, at: usize, language: &str, more: Option<&str>) -> Option<Change> {
     let place = Place::of(text, language, at);
     let code = place.code(text, at..at, scan::FAR)?;
     if !matches!(code.family, Family::Script { .. }) {
         return None;
     }
-    let (comment, signature) = function_at(&code, at)?;
+    let (comment, mut signature) = function_at(&code, at)?;
+    signature.parameters.extend(more.map(str::to_owned));
     let wanted = tags(&signature, place.language);
     let Some(comment) = comment else {
         let start = line_start(text, signature.range.start);
         let deep = indentation_at(text, start);
-        let mut new = format!("{deep}/**\n{deep} * ");
+        let mut new = format!("{deep}/**");
+        if more.is_none() {
+            new.push_str(&format!("\n{deep} * "));
+        }
         let caret = start + new.len();
         wanted
             .iter()

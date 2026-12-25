@@ -24,12 +24,14 @@ use super::{
     delete::{self, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
     deleting::{self, DELETE_SYMBOL},
     exports::{self, CHANGE_EXPORT},
+    interface_usages::{self, EXTRACT_AN_INTERFACE},
     moving::Wanted,
     paths::{Move, directory, from_directory, last},
     plan::Plan,
     preview::Pending,
     rename,
     signature::{
+        callers::{self, Question},
         changing::{self, CHANGE_FUNCTION},
         object::CHANGE_PARAMETERS,
     },
@@ -192,6 +194,13 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         }
         .into(),
         Command {
+            id: EXTRACT_AN_INTERFACE.into(),
+            title_key: "editor.refactor.commands.extract_an_interface".into(),
+            condition: None,
+            parameters: interface_usages::parameters(),
+        }
+        .into(),
+        Command {
             id: MOVE_DECLARATIONS.into(),
             title_key: "editor.refactor.commands.move_declarations".into(),
             condition: None,
@@ -309,6 +318,10 @@ pub enum Asked {
     /// Safe Delete of files: the question, and who uses what would go (N50).
     Delete(Vec<Found>),
     Used(Box<Used>),
+    /// Which callers get the new parameters of a function too (N49).
+    Callers(Box<Question>),
+    /// Nothing: a refactoring changed the code, and the calls do not have to follow what the person edited before it.
+    IsDone,
 }
 
 /// More directories than this are not offered under the field.
@@ -400,6 +413,12 @@ pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
         Asked::Copy { found, to } => return copying::ask(editor, found, to),
         Asked::Delete(found) => return delete::ask_about_files(editor, &found),
         Asked::Used(used) => return delete::heard(editor, *used),
+        Asked::Callers(question) => return callers::ask(editor, *question),
+        Asked::IsDone => {
+            let tabs = editor.tabs.iter_mut();
+            tabs.for_each(|tab| tab.parts.refactor.watched.is_done());
+            return;
+        }
         Asked::Names { change, plan } => Dialog::Names { change, plan },
         Asked::NamesOfSeveral {
             paths,
