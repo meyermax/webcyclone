@@ -19,8 +19,10 @@ use webcyclone_core::{
 
 use super::{
     CARD, FindInFiles, QUERY, REPLACE_ALL,
+    kept::Kept,
     replace::{self, DETAIL, QUESTION},
     row_key, view,
+    within::Context,
 };
 use crate::{
     editor::language::windows::FIND_WINDOW,
@@ -33,7 +35,7 @@ use crate::{
 };
 
 /// A source of text: for each query it finds a line in `first.ts` at once, and in `second.ts` when the test lets it; for
-/// `library` also one in a package, for `many` as many as it may.
+/// `library` also one in a package, for `many` as many as it may, and it fails after `broken`.
 struct Source {
     results: SearchResults,
     gate: async_channel::Receiver<()>,
@@ -91,13 +93,16 @@ impl SearchHandler for Source {
                 }
             }
             asked.has_ended = true;
-            Ok(())
+            match query.text.as_str() {
+                "broken" => Err(replace::nothing_to_undo()),
+                _ => Ok(()),
+            }
         })
     }
 }
 
 struct Window {
-    _project: TestProject,
+    project: TestProject,
     rt: Runtime<State>,
     gate: async_channel::Sender<()>,
     log: Arc<Mutex<Vec<String>>>,
@@ -123,8 +128,12 @@ fn window() -> Window {
     }));
     let registered = services.registry.register(source, TrustLevel::BuiltIn);
     registered.unwrap();
+    // What the window had in the run before would take the place of what a test sets.
+    wait_until(&mut rt, "what is kept", |s| {
+        matches!(s.find_in_files.stored, Kept::Read(_))
+    });
     Window {
-        _project: project,
+        project,
         rt,
         gate,
         log,
@@ -206,6 +215,33 @@ fn n9_the_lines_come_in_parts_and_a_new_query_cancels_the_search() {
     assert_eq!(window.says(), "");
 }
 
+/// N35: a file that cannot be read may have its lines in the comments or not: the answer says that it is not whole. A
+/// file that went away has no lines any more, and nothing is said.
+#[test]
+fn n35_a_file_that_cannot_be_read_is_told() {
+    for is_there in [true, false] {
+        let mut window = window();
+        let first = window.project.root().join("first.ts");
+        std::fs::remove_file(&first).unwrap();
+        if is_there {
+            std::fs::create_dir(&first).unwrap();
+        }
+        window
+            .rt
+            .update(|s, _| s.find_in_files.context = Context::InComments);
+        window.open();
+        window.paste("found");
+        window.gate.try_send(()).unwrap();
+        wait_until(&mut window.rt, "the end", |s| {
+            s.find_in_files.live().has_ended()
+        });
+        let shown = window.dialog().live().shown();
+        assert!(shown.lines.is_empty());
+        let code = shown.error.as_ref().map(|error| error.code.as_str());
+        assert_eq!(code, is_there.then_some("documents.not-text"));
+    }
+}
+
 /// N9: more lines above the chosen one do not take the choice from it.
 #[test]
 fn n9_the_chosen_line_stays_when_better_ones_come_above() {
@@ -220,6 +256,106 @@ fn n9_the_chosen_line_stays_when_better_ones_come_above() {
         super::take_lines(s);
     });
     assert_eq!(window.dialog().selected(), Some(1));
+    // The first lines of another query: the first one is chosen, though the chosen place is among them.
+    window.rt.update(|s, _| {
+        s.find_in_files.is_new = true;
+        super::take_lines(s);
+    });
+    assert_eq!(window.dialog().selected(), Some(0));
+}
+
+/// N9, N36: the keys of a window that stayed open look again: the files may have changed meanwhile.
+#[test]
+fn n9_the_keys_of_an_open_window_look_again() {
+    let mut window = window();
+    window.open();
+    window.paste("found");
+    window.until_lines(1);
+    crate::testing::click(&mut window.rt, view::PIN);
+    press_keys(&mut window.rt, "enter");
+    wait_until(&mut window.rt, "the file", |s| s.editor.front().is_some());
+    settle(&mut window.rt, 4);
+    assert!(window.dialog().is_open && !window.dialog().has_the_focus());
+    window.log.lock().unwrap().clear();
+    window.open();
+    assert_eq!(window.dialog().query.text, "found");
+    let log = window.log.clone();
+    wait_until(&mut window.rt, "the same question", |_| {
+        log.lock().unwrap().iter().any(|said| said == "found")
+    });
+}
+
+/// N9, UI-21: a search that stopped at the limit of the window goes on for the tool window, which shows more.
+#[test]
+fn n9_a_search_that_was_cut_goes_on_in_the_tool_window() {
+    let mut window = window();
+    window.gate.try_send(()).unwrap();
+    window.gate.try_send(()).unwrap();
+    window.open();
+    window.paste("many");
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    let shown = window.dialog().live().shown();
+    assert!(shown.is_cut);
+    let shown = shown.lines.len();
+    press_keys(&mut window.rt, "alt-f7");
+    wait_until(&mut window.rt, "more lines", |s| {
+        let shared = s.project.as_ref().unwrap().language.shared().unwrap();
+        let searches = shared.find.searches();
+        let front = searches.front();
+        front.is_some_and(|search| search.found().places.len() > shown)
+    });
+}
+
+/// N35: a source stops at its own limit before the lines that count are all there: the window does not say that it has
+/// all of them.
+#[test]
+fn n35_a_source_that_stopped_is_not_the_end() {
+    let mut window = window();
+    window.gate.try_send(()).unwrap();
+    window.open();
+    window.rt.update(|s, _| {
+        s.find_in_files.context = super::within::Context::InComments;
+    });
+    window.paste("many");
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    let shown = window.dialog().live().shown();
+    assert!(shown.lines.is_empty() && shown.is_cut);
+}
+
+/// N9, N36: Escape gives the focus back to the tool window that had it, also from a pinned window.
+#[test]
+fn n9_the_tool_window_gets_its_focus_back() {
+    let mut window = window();
+    window.open();
+    window.paste("found");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    press_keys(&mut window.rt, "cmd-enter");
+    wait_until(&mut window.rt, "the focus in the tool window", |s| {
+        s.shell.places.has_focus(FIND_WINDOW)
+    });
+    settle(&mut window.rt, 2);
+    let list = Some(crate::tool_windows::content_key(FIND_WINDOW));
+    assert_eq!(focused(&mut window.rt), list);
+    // The last time it is pinned before it opens.
+    for is_pinned in [false, true, true] {
+        window.open();
+        if window.dialog().is_pinned() != is_pinned {
+            crate::testing::click(&mut window.rt, view::PIN);
+            settle(&mut window.rt, 2);
+        }
+        assert_eq!(window.dialog().is_pinned(), is_pinned);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 2);
+        assert!(!window.dialog().is_open);
+        assert_eq!(focused(&mut window.rt), list, "pinned: {is_pinned}");
+    }
 }
 
 /// N9: a window that closes cancels its search, gives the focus back and keeps its texts; opened again it looks for the
@@ -352,7 +488,7 @@ impl Window {
     }
 
     fn on_disk(&self, path: &str) -> String {
-        std::fs::read_to_string(self._project.root().join(path)).unwrap()
+        std::fs::read_to_string(self.project.root().join(path)).unwrap()
     }
 }
 
@@ -409,6 +545,73 @@ fn n11_a_library_is_left_alone() {
         window.says(),
         "node_modules/x/index.ts is not your own file: open it to change it"
     );
+}
+
+/// N33: Replace All of the tool window leaves the files of a library too: their places stay in the list.
+#[test]
+fn n33_a_library_stays_in_the_list() {
+    const PACKAGE: &str = "node_modules/x/index.ts";
+    let mut window = window();
+    let root = window.project.root().to_owned();
+    std::fs::create_dir_all(root.join("node_modules/x")).unwrap();
+    std::fs::write(root.join("first.ts"), "a\nb\nc\n  const library = 1;\n").unwrap();
+    for path in ["second.ts", PACKAGE] {
+        std::fs::write(root.join(path), "  const library = 1;\n").unwrap();
+    }
+    window.replacing("library");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    press_keys(&mut window.rt, "cmd-enter");
+    let has = |s: &State, path: &str| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.iter().any(|row| row.trim() == path)
+    };
+    wait_until(&mut window.rt, "the places", |s| {
+        has(s, "first.ts") && has(s, PACKAGE)
+    });
+    window.rt.update(|s, tx| {
+        find_window::run(s, find_window::REPLACE_ALL, tx);
+    });
+    wait_until(&mut window.rt, "the library alone", |s| {
+        !has(s, "first.ts") && !has(s, "second.ts") && has(s, PACKAGE)
+    });
+    assert_eq!(window.on_disk("second.ts"), "  const made = 1;\n");
+    assert_eq!(window.on_disk(PACKAGE), "  const library = 1;\n");
+}
+
+/// N11: a search that did not come to its end has not all the matches: nothing is replaced.
+#[test]
+fn n11_a_search_that_failed_replaces_nothing() {
+    let mut window = window();
+    window.replacing("broken");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    settle(&mut window.rt, 2);
+    press_keys(&mut window.rt, "alt-shift-enter");
+    settle(&mut window.rt, 2);
+    assert!(window.rt.find(QUESTION).is_none());
+    assert!(window.says().starts_with("The search did not work"));
+    assert!(window.dialog().refusal.is_some());
+}
+
+/// N11: Undo Replace in Files that did not work can be tried again.
+#[test]
+fn n11_an_undo_that_failed_can_be_tried_again() {
+    let mut window = window();
+    let made = |s: &State| s.find_in_files.replacing.made.len();
+    let error = Err(replace::nothing_to_undo());
+    window
+        .rt
+        .update(|s, _| replace::went_back(s, error, Arc::default()));
+    assert_eq!(made(&window.rt.state), 1);
+    window
+        .rt
+        .update(|s, _| replace::went_back(s, Ok(Vec::new()), Arc::default()));
+    assert_eq!(made(&window.rt.state), 1);
 }
 
 /// N11: more matches than Replace All takes at once: it says so instead of changing a part of them.

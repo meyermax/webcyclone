@@ -324,6 +324,10 @@ impl Running {
                     Some(Err(error)) => return Some(Said::Failed(error)),
                     None if std::mem::take(&mut self.is_cut) => return Some(Said::Cut),
                     None => {
+                        let failed = self.filter.as_mut().and_then(|it| it.failed.take());
+                        if let Some(error) = failed {
+                            return Some(Said::Failed(error));
+                        }
                         self.has_ended = true;
                         return Some(Said::Ended);
                     }

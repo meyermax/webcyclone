@@ -115,8 +115,10 @@ fn n35_a_query_has_several_lines() {
 #[test]
 fn n35_comments_strings_and_the_rest() {
     let mut window = searching("needle");
+    assert_eq!(window.lines(), NEEDLES);
     window.look_at(Context::InComments);
-    assert_eq!(window.lines(), NEEDLES[4..]);
+    let error = window.dialog().live().shown().error.clone();
+    assert_eq!(window.lines(), NEEDLES[4..], "{error:?}");
     window.look_at(Context::InStrings);
     assert_eq!(window.lines(), NEEDLES[2..4]);
     window.look_at(Context::ExceptStrings);
@@ -182,6 +184,12 @@ fn n35_a_set_of_files() {
     window.look_among(FileSet::Current);
     assert_eq!(window.files(), [""; 0]);
     assert_eq!(window.status(), "Nothing found");
+    window.click(MASK_FIELD);
+    press_keys(&mut window.rt, "cmd-a");
+    type_text(&mut window.rt, "!*.md");
+    window.ended();
+    window.look_among(FileSet::Open);
+    assert_eq!(window.files(), [MAIN]);
 }
 
 /// N35: the files that git says are changed or new, also the ones in a new directory.
@@ -203,8 +211,14 @@ fn n35_the_changed_files() {
         status("build", FileState::Ignored),
         status("src/gone.ts", FileState::Deleted),
     ];
-    vcs.set_statuses(&provider, statuses).unwrap();
+    // Without a changed file it is nothing, not everything.
+    vcs.set_statuses(&provider, Vec::new()).unwrap();
     window.click(IN_FILE_SET);
+    window.look_among(FileSet::Changed);
+    assert_eq!(window.files(), [""; 0]);
+    window.look_among(FileSet::Open);
+    let vcs = &window.rt.state.project.as_ref().unwrap().services.vcs;
+    vcs.set_statuses(&provider, statuses).unwrap();
     window.look_among(FileSet::Changed);
     assert_eq!(
         window.files(),
@@ -275,6 +289,7 @@ fn n35_the_settings_of_a_tab_have_the_scope() {
     window.look_at(Context::InComments);
     let asked = window.dialog().asked();
     window.press("cmd-enter");
+    window.until_summary("“needle”");
     window.click(&webcyclone_ui::tool_windows::rows_key(FIND_WINDOW));
     window.open();
     window.look_at(Context::Anywhere);

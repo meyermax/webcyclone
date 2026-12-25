@@ -16,12 +16,11 @@ fn sent(desk: &mut Desk, paths: &[&Path]) {
         .update(move |s, _| opened_by_the_system(s, &paths));
 }
 
-/// The window in front does a command, wherever the focus is.
-fn does(desk: &mut Desk, command: &'static str) {
-    desk.front().rt.update(move |s, tx| {
-        let done = crate::window::run_command(s, command, Vec::new(), tx);
-        assert!(done.is_ok(), "{command}: {done:?}");
-    });
+/// The window in front does a command, by the registry as a key does.
+fn does(desk: &mut Desk, command: &str) {
+    let project = desk.front().rt.state.project.clone().expect("a project");
+    let done = project.host.commands.execute(command.into(), Vec::new());
+    assert!(done.is_ok(), "{command}: {done:?}");
 }
 
 /// The document in front of the window in front.
@@ -81,7 +80,7 @@ fn u23_a_file_from_elsewhere_opens_in_the_window_in_front_without_the_plugins() 
     assert_eq!(text(&mut desk), "// let x = 1;\n");
     assert_eq!(messages(&desk.front().rt), Vec::<String>::new());
     // Closed and opened again it is the same.
-    does(&mut desk, "editor.save-all");
+    does(&mut desk, "editor.save");
     desk.wait("the file is written", |_| {
         elsewhere.read("x.ts").starts_with("//")
     });

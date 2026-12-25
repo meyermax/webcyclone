@@ -41,6 +41,14 @@ impl ToolWindows {
         true
     }
 
+    /// Selects an element of a window in this frame: the one after it may be asked for in the next one, before the core
+    /// passes the selection on.
+    pub fn select_node(&mut self, id: &str, node: &str) {
+        if let (Some(panel), Some(requester)) = (self.panels.get_mut(id), &self.requester) {
+            panel.select(node, requester);
+        }
+    }
+
     /// The row after the selected one, or before it, is selected; at the ends nothing happens.
     pub fn step_row(&mut self, id: &str, by: isize) {
         if let (Some(panel), Some(requester)) = (self.panels.get_mut(id), &self.requester) {
