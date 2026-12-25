@@ -128,11 +128,11 @@ pub fn complete(
     names: &[Named],
     is_scss: bool,
 ) -> Option<(Range<usize>, Vec<Item>)> {
-    let mut word = word(text, caret);
+    let word = word(text, caret);
     let place = place(text, sheet, &word, is_scss)?;
     // `50%` is a number.
     if text[word.start..].starts_with('%') && place != Place::Placeholder {
-        word.start += 1;
+        return None;
     }
     let plain = |label: &str, what: What| Item {
         label: label.to_owned(),
@@ -278,7 +278,12 @@ mod tests {
         );
         let (all, _) = labels("a { display: ‸ }").unwrap();
         assert!(all[0] == "block" && all.contains(&"grid".to_owned()));
-        for text in ["a { b:hov‸ }", "a { content: \"re‸\" }", "a:ho‸"] {
+        for text in [
+            "a { width: 50%‸ }",
+            "a { b:hov‸ }",
+            "a { content: \"re‸\" }",
+            "a:ho‸",
+        ] {
             assert_eq!(labels(text), None, "{text}");
         }
     }

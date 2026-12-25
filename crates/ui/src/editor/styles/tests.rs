@@ -8,7 +8,7 @@ use crate::{
     editor::{
         language::{
             COMPLETE, GO_TO_DECLARATION,
-            tests::{answered, labels, press, put_caret, text},
+            tests::{answered, labels, press, put_caret, text, typed},
         },
         tests::{run, window},
     },
@@ -107,4 +107,36 @@ fn l21_lg054_the_names_of_a_sheet_alone() {
     wait_until(&mut rt, "the variable", |s| {
         s.editor.front().is_some_and(|tab| tab.caret_line == 1)
     });
+}
+
+/// L21, LG-054: the list goes on through the dashes of a name, and what is chosen is written once. A new line and a number
+/// open no list, so Enter stays Enter.
+#[test]
+fn l21_lg054_a_name_with_dashes_is_typed() {
+    let project = TestProject::new().file("a.scss", "a {\n  \n}\n");
+    let mut rt = window(&project);
+    open_file(&mut rt, "a.scss");
+    put_after(&mut rt, "a {\n  ");
+    typed(&mut rt, "background-c");
+    answered(&mut rt);
+    assert_eq!(
+        labels(&rt)[..2],
+        ["background-clip", "background-color"],
+        "{:?}",
+        labels(&rt)
+    );
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(text(&rt), "a {\n  background-color: \n}\n");
+    typed(&mut rt, "red;");
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(labels(&rt), <[String; 0]>::default(), "a new line");
+    press(&mut rt, Key::Enter);
+    typed(&mut rt, "width: 50%");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), <[String; 0]>::default(), "a number");
+    let lines = "  background-color: red;\n  \n  width: 50%\n";
+    assert_eq!(text(&rt), format!("a {{\n{lines}}}\n"));
 }

@@ -128,7 +128,8 @@ fn contributions() -> Vec<Contribution> {
                 Feature::Hover,
                 Feature::CodeActions,
             ],
-            completion_triggers: ["-", "$", "@", "%", ":", " "].map(str::to_owned).into(),
+            // Not a space: the indentation of a new line ends with one, and Enter would take what the list has first.
+            completion_triggers: ["$", "@", "%"].map(str::to_owned).into(),
             signature_triggers: Vec::new(),
         }
         .into(),
