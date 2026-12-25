@@ -10,7 +10,7 @@ use webcyclone_control_api::{
 };
 use webcyclone_core::api::plugins::PortState;
 
-use crate::{
+use crate::agents::{
     control_calls::Face,
     faces::{Back, Faces, start, status, write_counter},
 };
@@ -70,7 +70,7 @@ fn ag1_ag12_ag4_a_plugin_ported_by_each_face_gets_its_task_and_rolls_back() {
         ] {
             assert!(text.contains(&words), "{face:?}: {words}: {text}");
         }
-        let files = crate::faces::files_of(&folder.join("rust"));
+        let files = crate::agents::faces::files_of(&folder.join("rust"));
         let names: Vec<&str> = files.keys().map(String::as_str).collect();
         assert_eq!(names, ["TASK.md", "src/lib.rs"], "{face:?}");
         let task_file = String::from_utf8(files["TASK.md"].clone()).unwrap();

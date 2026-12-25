@@ -20,7 +20,7 @@ use webcyclone_ui::{
     tool_windows::content_tab_key,
 };
 
-use crate::kit::{
+use crate::git_views::kit::{
     FILE, HEAD, OTHER_FILE, answer, command_key, dialog, document, execute, find_action, git, has,
     has_tag, lines, on_the_disk, press, quit, repository, trusted, type_text, wait_for, window,
     words, write,

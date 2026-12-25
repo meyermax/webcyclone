@@ -362,7 +362,7 @@ fn g17_a_new_file_has_no_words() {
     assert_eq!((words(&rt), sample.asked()), (None, 1));
 }
 
-/// GT-129, GT-131, GT-132: the menu of the column changes what it shows, and has the commands of the plugin git where that
+/// GT-128, GT-129, GT-131, GT-132, G13, G31: the menu of the column changes what it shows, and has the commands of the plugin git where that
 /// plugin is there: they get the file and the revision of the line.
 #[test]
 fn g47_gt129_the_menu_of_the_column() {
@@ -414,7 +414,13 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_a_line = [column::HIDE, column::OPEN_ISSUE, column::OPEN_PAGE].map(|command| {
+    let of_a_line = [
+        column::DIFF,
+        column::HIDE,
+        column::OPEN_ISSUE,
+        column::OPEN_PAGE,
+    ]
+    .map(|command| {
         let parameters = [("path", true), ("revision", true)];
         webcyclone_core::api::manifest::Contribution::from(webcyclone_core::testing::text_command(
             command,
@@ -432,20 +438,20 @@ fn g47_gt129_the_menu_of_the_column() {
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     settle(&mut rt, 2);
     sample.take();
-    let items = open(&mut rt);
-    let of_the_commit = ["Open the Issue in Browser", "View Commit in Browser"];
-    assert!(
-        of_the_commit
-            .iter()
-            .all(|it| items.contains(&(*it).to_owned())),
-        "{items:?}"
-    );
-    choose(&mut rt, &items, "Hide This Revision");
-    let log = sample.log.clone();
-    wait_until(&mut rt, "the command", move |_| {
-        let log = log.lock().unwrap();
-        log.contains(&"git.hide-revision path=a.txt revision=bbb2".to_owned())
-    });
+    for (title, command) in [
+        ("Show Diff", column::DIFF),
+        ("Open the Issue in Browser", column::OPEN_ISSUE),
+        ("View Commit in Browser", column::OPEN_PAGE),
+        ("Hide This Revision", column::HIDE),
+    ] {
+        let items = open(&mut rt);
+        choose(&mut rt, &items, title);
+        let log = sample.log.clone();
+        let expected = format!("{command} path=a.txt revision=bbb2");
+        wait_until(&mut rt, "the command", move |_| {
+            log.lock().unwrap().contains(&expected)
+        });
+    }
 }
 
 /// Offers the same to every question.

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use webcyclone_plugin_host::lifecycle::GrantAsked;
 use webcyclone_ui::{seen, testing};
 
-use crate::{
+use crate::agents::{
     faces::{Faces, start},
     support::{FILE, NOTES_FILE, Profile, THIRD_FILE},
 };
@@ -187,7 +187,7 @@ export default {{
 "#
     );
     let strings = "name = \"Showing\"\ntext = \"It is %{what}\"\n";
-    crate::visible::write(profile, id, &manifest, strings, &main);
+    crate::agents::visible::write(profile, id, &manifest, strings, &main);
 }
 
 /// SEC-1, AG-5, RS-4: a plugin the person allowed to read the clipboard shows it to them — in its window, in Search

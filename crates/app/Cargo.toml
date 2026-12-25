@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
+# The programs of the tests are listed below: most directories of tests/ are modules of `window`.
+autotests = false
 
 [lints]
 workspace = true
@@ -70,12 +72,24 @@ webcyclone-plugin-typescript.workspace = true
 webcyclone-ui.workspace = true
 webcyclone-view-api.workspace = true
 
-# The tests and the example of the view of the terminal need its plugin: a build without it does not build them (AR-1).
+# What has the whole program inside is one program, see tests/window/main.rs.
 [[test]]
-name = "terminal"
-path = "tests/terminal/main.rs"
-required-features = ["builtin-terminal"]
+name = "window"
+path = "tests/window/main.rs"
 
+[[test]]
+name = "builtin"
+path = "tests/builtin/main.rs"
+
+[[test]]
+name = "policy"
+path = "tests/policy/main.rs"
+
+[[test]]
+name = "scenarios"
+path = "tests/scenarios/main.rs"
+
+# The tests and the example of the view of the terminal need its plugin: a build without it does not build them (AR-1).
 [[test]]
 name = "terminal_model"
 path = "tests/terminal_model/main.rs"
@@ -84,10 +98,6 @@ required-features = ["builtin-terminal"]
 [[example]]
 name = "terminal_view"
 required-features = ["builtin-terminal"]
-
-[[test]]
-name = "agents"
-path = "tests/agents/main.rs"
 
 [dev-dependencies]
 serde_json.workspace = true

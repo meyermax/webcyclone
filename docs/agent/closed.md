@@ -380,6 +380,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-new-labels` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
 | `git.review-new-template` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
 | `git.review-comment` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-comment-line` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-send-drafts` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
 | `git.review-ask-for-changes` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-attach` | opens a field where a person types | ask the person to do it in WebCyclone |
