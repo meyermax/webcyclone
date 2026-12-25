@@ -1310,4 +1310,4 @@ keys = "button5"
 [[bindings]]
 command = "ui.navigation-bar"
 keys = "cmd-up"
-context = "!search-text && !find-in-file && !find-in-files && !code-preview && !terminal"
+context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"
