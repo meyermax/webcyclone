@@ -43,11 +43,23 @@ fn list(project: &str, me: &str, filter: &Filter, page: u32) -> String {
     };
     let of_mine = |mine: Mine| (filter.mine == Some(mine)).then(|| me.to_owned());
     let people = [
-        ("author_username", of_mine(Mine::Own).or(filter.author.clone())),
-        ("assignee_username", of_mine(Mine::Assigned).or(filter.assignee.clone())),
-        ("reviewer_username", of_mine(Mine::ToReview).or(filter.reviewer.clone())),
+        (
+            "author_username",
+            of_mine(Mine::Own).or(filter.author.clone()),
+        ),
+        (
+            "assignee_username",
+            of_mine(Mine::Assigned).or(filter.assignee.clone()),
+        ),
+        (
+            "reviewer_username",
+            of_mine(Mine::ToReview).or(filter.reviewer.clone()),
+        ),
         ("labels", filter.label.clone()),
-        ("search", Some(filter.text.trim().to_owned()).filter(|text| !text.is_empty())),
+        (
+            "search",
+            Some(filter.text.trim().to_owned()).filter(|text| !text.is_empty()),
+        ),
     ];
     let mut path = format!(
         "projects/{}/merge_requests?state={state}&scope=all&order_by=updated_at&with_labels_details=true&per_page={PER_PAGE}&page={page}",
@@ -84,7 +96,9 @@ fn review(value: &Value) -> Option<Review> {
         people.filter_map(person).collect()
     };
     let labels = value["labels"].as_array().into_iter().flatten();
-    let is_draft = value["draft"].as_bool().or(value["work_in_progress"].as_bool());
+    let is_draft = value["draft"]
+        .as_bool()
+        .or(value["work_in_progress"].as_bool());
     let title = text("title");
     // The mark of a draft is a part of its title on the server; the list says it apart.
     let title = match is_draft {
@@ -187,7 +201,10 @@ mod tests {
             ..Filter::default()
         };
         let to_review = of(mine(Mine::ToReview, Some(Stage::Merged)), 2);
-        assert_eq!(to_review, format!("{start}merged{rest}2&reviewer_username=ivanova"));
+        assert_eq!(
+            to_review,
+            format!("{start}merged{rest}2&reviewer_username=ivanova")
+        );
         let assigned = of(mine(Mine::Assigned, None), 1);
         let both = "&assignee_username=ivanova&reviewer_username=petrov";
         assert_eq!(assigned, format!("{start}all{rest}1{both}"));
@@ -248,7 +265,10 @@ mod tests {
         assert_eq!(person(2, "petrov", "").shown(), "petrov");
         assert_eq!(review(&json!({"title": "no number"})), None);
         let stage = |state: &str| review(&json!({"iid": 1, "state": state})).unwrap().stage;
-        assert_eq!(["merged", "closed", "locked"].map(stage), [Stage::Merged, Stage::Closed, Stage::Open]);
+        assert_eq!(
+            ["merged", "closed", "locked"].map(stage),
+            [Stage::Merged, Stage::Closed, Stage::Open]
+        );
     }
 
     #[test]

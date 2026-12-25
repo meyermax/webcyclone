@@ -145,7 +145,7 @@ const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
 const NOT_IN_THE_NAME: &str =
     "view == git.push-window && !git-push-naming && !editor && !tool-window";
 
-pub(crate) const KEYS: [Keys; 32] = [
+pub(crate) const KEYS: [Keys; 34] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -378,6 +378,21 @@ pub(crate) const KEYS: [Keys; 32] = [
         &["f4", "cmd-down"],
         &["f4"],
         Some(ON_A_FILE_OF_THE_LOG),
+    ),
+    // The window Merge Requests (G27, docs/decisions/0200): the search and Refresh of every list of the reference.
+    keys(
+        review::FOCUS_SEARCH,
+        "Find",
+        &["cmd-f"],
+        &["ctrl-f"],
+        Some(IN_THE_REVIEWS),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(IN_THE_REVIEWS),
     ),
 ];
 

@@ -50,7 +50,10 @@ pub enum Place {
     /// The remote is on a hosting that is neither GitLab nor GitHub: its host.
     Another(String),
     /// The person has to log in to the server.
-    LoggedOut { kind: Kind, address: String },
+    LoggedOut {
+        kind: Kind,
+        address: String,
+    },
     LoggedIn(Project),
 }
 
@@ -274,7 +277,13 @@ mod tests {
         assert!(state.news(seen + 1).reload && !state.news(seen + 1).place);
         state.opened(12);
         assert_eq!(state.news(seen + 2).opened, Some(12));
-        assert_eq!(state.news(seen + 3), News { generation: seen + 3, ..News::default() });
+        assert_eq!(
+            state.news(seen + 3),
+            News {
+                generation: seen + 3,
+                ..News::default()
+            }
+        );
         state.ask_to_log_in();
         assert!(state.news(seen + 3).login);
     }

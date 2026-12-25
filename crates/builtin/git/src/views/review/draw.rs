@@ -209,12 +209,7 @@ fn field(core: &Rc<Core>, given: &Given, search: &TextEdit, look: &Look) -> El {
             let state = clear.source.state();
             state.set_filter(|filter| filter.text.clear());
         });
-        place = place.child(cross(
-            given,
-            look,
-            "git-reviews-search-clear".into(),
-            press,
-        ));
+        place = place.child(cross(given, look, "git-reviews-search-clear".into(), press));
     }
     place
 }
@@ -617,7 +612,12 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
                 .help(given.tooltip(&title, ACCOUNTS))
                 .min_w(0.)
                 .shrink()
-                .child(small(person, look.text()).truncate().min_w(0.).a11y_hidden())
+                .child(
+                    small(person, look.text())
+                        .truncate()
+                        .min_w(0.)
+                        .a11y_hidden(),
+                )
                 .on_press(core.command(ACCOUNTS)),
         );
     }

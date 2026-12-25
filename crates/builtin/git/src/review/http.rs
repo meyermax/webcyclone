@@ -121,9 +121,9 @@ pub async fn send(processes: &Arc<dyn Processes>, request: Request) -> Result<Re
     };
     running.has_ended = true;
     if code != Some(0) {
-        return Err(NoAnswer::NoConnection(words(
-            &String::from_utf8_lossy(&said),
-        )));
+        return Err(NoAnswer::NoConnection(words(&String::from_utf8_lossy(
+            &said,
+        ))));
     }
     response(answer).ok_or(NoAnswer::Unreadable)
 }
@@ -214,7 +214,9 @@ fn quoted(value: &str) -> String {
 fn words(said: &str) -> String {
     let said = said.trim();
     let said = said.strip_prefix("curl: ").unwrap_or(said);
-    let after = said.strip_prefix('(').and_then(|rest| rest.split_once(") "));
+    let after = said
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(") "));
     let said = after.map_or(said, |(_, words)| words);
     said.lines().next().unwrap_or_default().to_owned()
 }
@@ -282,7 +284,12 @@ mod tests {
         assert_eq!(answer.header("link"), Some("<a>; rel=\"next\""));
         assert_eq!(answer.header("etag"), None);
         assert_eq!(answer.body, b"{}\r\n\r\n");
-        for broken in ["", "HTTP/1.1 200 OK\r\n", "SMTP 200\r\n\r\n", "HTTP/1.1 x\r\n\r\n"] {
+        for broken in [
+            "",
+            "HTTP/1.1 200 OK\r\n",
+            "SMTP 200\r\n\r\n",
+            "HTTP/1.1 x\r\n\r\n",
+        ] {
             assert_eq!(response(broken.into()), None, "{broken}");
         }
         let said = "curl: (6) Could not resolve host: a.example\nmore";

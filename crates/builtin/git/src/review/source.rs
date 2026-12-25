@@ -145,7 +145,9 @@ impl ReviewSource for GitReviews {
             if account.project(&page).is_none() {
                 return Err(Trouble::AnotherServer);
             }
-            let server = git.accounts.server_with(kind, &account.address, token.clone());
+            let server = git
+                .accounts
+                .server_with(kind, &account.address, token.clone());
             account.person = match kind {
                 Kind::GitLab => gitlab::me(&server).await?,
                 Kind::GitHub => return Err(Trouble::NotFound),

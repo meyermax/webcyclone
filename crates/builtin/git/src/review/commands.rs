@@ -263,7 +263,9 @@ impl Git {
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
             REFRESH => self.reviews.reload(),
-            CLEAR => self.reviews.set_filter(|filter| *filter = Default::default()),
+            CLEAR => self
+                .reviews
+                .set_filter(|filter| *filter = Default::default()),
             FILTER => {
                 let value = text(arguments, VALUE).filter(|value| !value.is_empty());
                 let by = text(arguments, BY).unwrap_or_default();
@@ -289,12 +291,16 @@ impl Git {
             }
             // Without a selected row there is nothing to open.
             BROWSE => {
-                let review = self.reviews.selected()?;
+                let Some(review) = self.reviews.selected() else {
+                    return Some(Ok(()));
+                };
                 self.opened_review(&review.project, review.number, review.updated);
                 return Some(self.host.system.open_url(review.address).await);
             }
             COPY_ADDRESS => {
-                let review = self.reviews.selected()?;
+                let Some(review) = self.reviews.selected() else {
+                    return Some(Ok(()));
+                };
                 return Some(self.host.clipboard.write_text(review.address).await);
             }
             ACCOUNTS => return Some(show(ACCOUNTS_LIST)),
@@ -323,10 +329,7 @@ impl Git {
     }
 
     /// The rows of a list of a filter; `None`: it is not one of them.
-    pub(crate) async fn review_items(
-        &self,
-        list: &str,
-    ) -> Option<Result<Vec<PickItem>, ApiError>> {
+    pub(crate) async fn review_items(&self, list: &str) -> Option<Result<Vec<PickItem>, ApiError>> {
         if list == ACCOUNTS_LIST {
             return Some(Ok(self.account_items()));
         }
@@ -353,12 +356,18 @@ impl Git {
             });
             return Some(Ok(rows.collect()));
         }
-        let mut rows = vec![row(Shown::Message(Message::new("reviews.anyone")), None, "")];
+        let mut rows = vec![row(
+            Shown::Message(Message::new("reviews.anyone")),
+            None,
+            "",
+        )];
         let found = match by {
             By::Label => self.labels_of_the_project().await.map(|labels| {
                 let labels = labels.into_iter();
                 rows[0].label = Shown::Message(Message::new("reviews.any-label"));
-                rows.extend(labels.map(|label| row(Shown::Data(label.name.clone()), None, &label.name)));
+                rows.extend(
+                    labels.map(|label| row(Shown::Data(label.name.clone()), None, &label.name)),
+                );
             }),
             _ => self.people_of_the_project().await.map(|people| {
                 let people = people.into_iter();

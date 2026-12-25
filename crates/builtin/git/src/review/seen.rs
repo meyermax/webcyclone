@@ -93,7 +93,10 @@ mod tests {
         let mut seen = Seen::default();
         assert!(!seen.mark(&mut []), "an empty list says nothing");
         assert!(seen.mark(&mut list(&[(1, 10), (2, 20)])));
-        assert!(!seen.mark(&mut list(&[(3, 30)])), "only the first one is kept");
+        assert!(
+            !seen.mark(&mut list(&[(3, 30)])),
+            "only the first one is kept"
+        );
         let none: [u64; 0] = [];
         assert_eq!(new_of(&mut seen, &[(1, 10), (2, 20)]), none);
         assert_eq!(new_of(&mut seen, &[(1, 21), (2, 20), (3, 30)]), [1, 3]);

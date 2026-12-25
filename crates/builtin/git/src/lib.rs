@@ -536,7 +536,7 @@ impl Git {
                 self.changes.everything();
                 // And the log (step 8).
                 self.log.repository_changed();
-        self.reviews.place_changed();
+                self.reviews.place_changed();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;

@@ -97,7 +97,8 @@ pub fn address_of(written: &str) -> Option<String> {
         Some((host, path)) => (host, format!("/{path}")),
         None => (rest, String::new()),
     };
-    let is_good = |character: char| character.is_ascii_alphanumeric() || "-._:/~[]".contains(character);
+    let is_good =
+        |character: char| character.is_ascii_alphanumeric() || "-._:/~[]".contains(character);
     let is_an_address = matches!(scheme.as_str(), "https" | "http")
         && !name_of(host).is_empty()
         && rest.chars().all(is_good);
@@ -117,7 +118,9 @@ pub fn page_of_tokens(kind: Kind, address: &str) -> String {
         Kind::GitLab => {
             format!("{address}/-/user_settings/personal_access_tokens?name=WebCyclone&scopes=api")
         }
-        Kind::GitHub => format!("{address}/settings/tokens/new?description=WebCyclone&scopes=repo,read:org"),
+        Kind::GitHub => {
+            format!("{address}/settings/tokens/new?description=WebCyclone&scopes=repo,read:org")
+        }
     }
 }
 
@@ -217,8 +220,14 @@ mod tests {
     fn g27_gt181_the_address_of_a_server_as_it_is_written() {
         for (written, expected) in [
             ("gitlab.example.com", Some("https://gitlab.example.com")),
-            (" HTTPS://GitLab.example.com/ ", Some("https://gitlab.example.com")),
-            ("http://localhost:8080/gitlab/", Some("http://localhost:8080/gitlab")),
+            (
+                " HTTPS://GitLab.example.com/ ",
+                Some("https://gitlab.example.com"),
+            ),
+            (
+                "http://localhost:8080/gitlab/",
+                Some("http://localhost:8080/gitlab"),
+            ),
             ("https://a.example/b?c=d#e", Some("https://a.example/b")),
             ("ssh://a.example", None),
             ("a b", None),
@@ -241,11 +250,32 @@ mod tests {
         };
         let shop = Some("group/team/shop".to_owned());
         let plain = "https://git.example.com";
-        assert_eq!(of(plain, "https://git.example.com/group/team/shop.git"), shop);
+        assert_eq!(
+            of(plain, "https://git.example.com/group/team/shop.git"),
+            shop
+        );
         assert_eq!(of(plain, "git@git.example.com:group/team/shop.git"), shop);
-        assert_eq!(of("https://git.example.com:8443", "ssh://git@git.example.com:22/group/team/shop"), shop);
-        assert_eq!(of("https://git.example.com/lab", "https://git.example.com/lab/group/team/shop"), shop);
-        assert_eq!(of(plain, "https://git.example.com.evil.example/group/team/shop"), None);
+        assert_eq!(
+            of(
+                "https://git.example.com:8443",
+                "ssh://git@git.example.com:22/group/team/shop"
+            ),
+            shop
+        );
+        assert_eq!(
+            of(
+                "https://git.example.com/lab",
+                "https://git.example.com/lab/group/team/shop"
+            ),
+            shop
+        );
+        assert_eq!(
+            of(
+                plain,
+                "https://git.example.com.evil.example/group/team/shop"
+            ),
+            None
+        );
         assert_eq!(of(plain, "git@other.example.com:group/team/shop"), None);
     }
 

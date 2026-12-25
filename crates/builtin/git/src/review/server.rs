@@ -16,7 +16,8 @@ impl Token {
     /// `None`: a text that cannot be a token, such as one with a space in it.
     pub fn new(text: &str) -> Option<Self> {
         let text = text.trim();
-        let is_token = !text.is_empty() && text.chars().all(|character| character.is_ascii_graphic());
+        let is_token =
+            !text.is_empty() && text.chars().all(|character| character.is_ascii_graphic());
         is_token.then(|| Self(text.to_owned()))
     }
 
@@ -235,7 +236,10 @@ mod tests {
         assert_eq!(next(&[("x-next-page", "")]), None, "the last one");
         let links = "<https://a.example/b?per_page=9&page=1>; rel=\"prev\", <https://a.example/b?per_page=9&page=5>; rel=\"next\"";
         assert_eq!(next(&[("link", links)]), Some(5));
-        assert_eq!(next(&[("link", "<https://a.example?page=1>; rel=\"prev\"")]), None);
+        assert_eq!(
+            next(&[("link", "<https://a.example?page=1>; rel=\"prev\"")]),
+            None
+        );
         assert_eq!(of(204, &[], "").unwrap().value, Value::Null);
         assert_eq!(of(200, &[], "<html>"), Err(Trouble::Unreadable));
         assert_eq!(of(302, &[], ""), Err(Trouble::Unreadable));
@@ -257,7 +261,13 @@ mod tests {
         assert_eq!(said(fields), "title can't be blank");
         let errors = json!({"message": "Validation Failed", "errors": [{"message": "No commits"}]});
         assert_eq!(said(errors), "Validation Failed; No commits");
-        assert_eq!(of(502, &[], "<html>"), Err(Trouble::Refused { status: 502, words: String::new() }));
+        assert_eq!(
+            of(502, &[], "<html>"),
+            Err(Trouble::Refused {
+                status: 502,
+                words: String::new()
+            })
+        );
     }
 
     /// The token is not in what a program or a journal prints.
