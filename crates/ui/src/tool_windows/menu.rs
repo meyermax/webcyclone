@@ -126,6 +126,7 @@ static THEMES: [Theme; 8] = [
         commands: &[
             "editor.toggle-tree-folders-first",
             "editor.toggle-tree-sort-by-type",
+            "editor.toggle-tree-excluded",
             "editor.toggle-tree-guides",
             "editor.toggle-tree-compact",
         ],
