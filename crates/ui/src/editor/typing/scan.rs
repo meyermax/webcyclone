@@ -8,6 +8,8 @@
 
 use std::ops::Range;
 
+use crate::editor::data::markup;
+
 /// How the languages are written that the edits know more of than their lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -16,23 +18,23 @@ pub enum Family {
         jsx: bool,
     },
     Json,
-    /// Style sheets; `line_comments`: with `//`, as SCSS.
+    /// Style sheets; `line_comments`: with `//`, as SCSS and Less.
     Css {
         line_comments: bool,
     },
 }
 
 impl Family {
-    /// The family of a language of the contract (`documents.wit`).
+    /// The family of a language of the contract (`documents.wit`), or of the files beside the code (`editor::data`).
     pub fn of(language: &str) -> Option<Self> {
         Some(match language {
             "typescript" => Self::Script { jsx: false },
             "typescriptreact" | "javascript" | "javascriptreact" => Self::Script { jsx: true },
             "json" | "jsonc" => Self::Json,
-            "css" => Self::Css {
+            "css" | "postcss" => Self::Css {
                 line_comments: false,
             },
-            "scss" => Self::Css {
+            "scss" | "less" => Self::Css {
                 line_comments: true,
             },
             _ => return None,
@@ -44,7 +46,8 @@ impl Family {
     }
 }
 
-/// What a place of a document is written in: HTML has scripts and styles in it.
+/// What a place of a document is written in: HTML and the components of Vue, Svelte and Astro have scripts and styles in
+/// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place<'a> {
     pub language: &'a str,
@@ -55,29 +58,30 @@ pub struct Place<'a> {
 impl<'a> Place<'a> {
     pub fn of(text: &str, language: &'a str, at: usize) -> Self {
         let document = Self { language, from: 0 };
-        if language != "html" {
+        if !markup::is_markup(language) {
             return document;
+        }
+        if let Some(code) = markup::code_first(language, text)
+            && code.contains(&at)
+        {
+            return Self {
+                language: "typescript",
+                from: code.start,
+            };
         }
         let first = text.floor_char_boundary(at.saturating_sub(FAR));
         let before = &text[first..at];
         let inside = |open: &str, close: &str| {
             let opened = before.rfind(open)?;
             let tag = opened + before[opened..].find('>')? + 1;
-            (!before[tag..].contains(close)).then_some(first + tag)
+            let language = markup::language_in(&before[opened..tag])?;
+            (!before[tag..].contains(close)).then_some(Self {
+                language,
+                from: first + tag,
+            })
         };
-        if let Some(from) = inside("<script", "</script") {
-            return Self {
-                language: "javascript",
-                from,
-            };
-        }
-        match inside("<style", "</style") {
-            Some(from) => Self {
-                language: "css",
-                from,
-            },
-            None => document,
-        }
+        let found = inside("<script", "</script").or_else(|| inside("<style", "</style"));
+        found.unwrap_or(document)
     }
 
     /// The code around a range at the place; `None` in a language that is not read.
@@ -906,6 +910,14 @@ mod tests {
         assert_eq!(place(9), ("javascript", 8), "after the tag");
         assert_eq!(place(26), ("css", 25));
         assert_eq!(place(html.len()), ("html", 0));
+        // The components of Vue and Astro say the language of a part themselves.
+        let vue = "<script setup lang=\"ts\">a</script><style lang=\"scss\">b</style>";
+        let of_vue = |what: &str| Place::of(vue, "vue", vue.find(what).unwrap()).language;
+        assert_eq!(of_vue("a<"), "typescript");
+        assert_eq!(of_vue("b<"), "scss");
+        let astro = "---\nlet a;\n---\n<p>b</p>";
+        let of_astro = |what: &str| Place::of(astro, "astro", astro.find(what).unwrap()).language;
+        assert_eq!((of_astro("let"), of_astro("b<")), ("typescript", "astro"));
         let text = "a 'b' `c${d}` // e\n/* f */ 'g";
         let code = read(text, TS);
         let inside: Vec<usize> = (0..=text.len())

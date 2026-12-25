@@ -236,6 +236,8 @@ fn has_brackets(language: &str) -> bool {
             | "jsonc"
             | "css"
             | "scss"
+            | "less"
+            | "postcss"
     )
 }
 

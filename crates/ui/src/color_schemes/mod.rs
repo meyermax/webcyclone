@@ -108,7 +108,7 @@ pub const PARTS: [(&str, What); 24] = [
 ];
 
 /// The languages that may have colors of their own, by their key in the file, with the languages of the contract
-/// (`documents.wit`) each stands for.
+/// (`documents.wit`) and of the files beside the code (`editor::data`) each stands for.
 pub const LANGUAGES: [(&str, &[&str]); 5] = [
     (
         "typescript",
@@ -120,8 +120,8 @@ pub const LANGUAGES: [(&str, &[&str]); 5] = [
         ],
     ),
     ("json", &["json", "jsonc"]),
-    ("css", &["css", "scss"]),
-    ("html", &["html"]),
+    ("css", &["css", "scss", "less", "sass", "postcss"]),
+    ("html", &["html", "vue", "svelte", "astro", "xml"]),
     ("markdown", &["markdown"]),
 ];
 
