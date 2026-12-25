@@ -123,6 +123,47 @@ pub struct Arrangement {
     pub seconds: Vec<HalfState>,
     /// How much of a side its first half takes, where the person moved the line.
     pub shares: Vec<(Dock, f32)>,
+    /// The windows that are shown otherwise than docked and pinned.
+    pub modes: Vec<Shown>,
+}
+
+/// How a tool window is shown (UI-25, UI-26, UI-27, docs/decisions/0188): the View Mode of WebStorm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewMode {
+    /// In its place, beside the editors, until the person hides it.
+    #[default]
+    Pinned,
+    /// The same, and it hides when the focus goes elsewhere.
+    Unpinned,
+    /// Over the editors, which keep their room; it hides when the focus goes elsewhere.
+    Undocked,
+    /// In a window of the system over the other ones.
+    Float,
+    /// In a window of the system like any other.
+    Window,
+}
+
+impl ViewMode {
+    /// It has a window of the system of its own.
+    pub fn is_away(self) -> bool {
+        matches!(self, Self::Float | Self::Window)
+    }
+
+    /// It hides by itself.
+    fn is_shy(self) -> bool {
+        matches!(self, Self::Unpinned | Self::Undocked)
+    }
+}
+
+/// A window that is shown otherwise than docked and pinned.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub id: String,
+    pub mode: ViewMode,
+    /// Whether the window of the system is open, when it has one.
+    pub is_open: bool,
+    /// Where that window was last: the left and the top edge, the width and the height, in points of the screen.
+    pub bounds: Option<[f32; 4]>,
 }
 
 /// Where the windows stand, how big the places are and what is shown in them, for a layout with a name (U26).
@@ -199,6 +240,8 @@ pub struct Places {
     hidden_by_all: Vec<Slot>,
     /// Windows that went while they were shown, with the time they went: shown again when they come back soon.
     went_shown: Vec<(String, f64)>,
+    /// The windows that are shown otherwise than docked and pinned (U25, U54).
+    modes: Vec<Shown>,
     /// The tool window that has all the room, while it is shown (U3): not kept for the next run.
     maximized: Option<String>,
     /// The tool window that had the focus last.
@@ -219,6 +262,7 @@ impl Default for Places {
             left: Vec::new(),
             hidden_by_all: Vec::new(),
             went_shown: Vec::new(),
+            modes: Vec::new(),
             maximized: None,
             last: None,
             focus: Focus::Elsewhere,
@@ -280,10 +324,94 @@ impl Places {
         self.place(slot).front.as_deref()
     }
 
-    /// Whether a place is shown: it has windows and is open.
+    /// Whether a place is shown: it is open and has a window to show, one that is not in a window of the system.
     pub fn is_open(&self, slot: Slot) -> bool {
         let place = self.place(slot);
-        place.open && !place.windows.is_empty()
+        place.open && place.front.is_some()
+    }
+
+    /// How a tool window is shown.
+    pub fn mode(&self, id: &str) -> ViewMode {
+        self.shown_as(id).map_or(ViewMode::Pinned, |it| it.mode)
+    }
+
+    fn shown_as(&self, id: &str) -> Option<&Shown> {
+        self.modes.iter().find(|it| it.id == id)
+    }
+
+    /// Whether the window has a window of the system, open or not.
+    pub fn is_away(&self, id: &str) -> bool {
+        self.mode(id).is_away()
+    }
+
+    /// The tool windows whose windows of the system are open, the ones the registry has.
+    pub fn away(&self) -> impl Iterator<Item = &Shown> {
+        let open = self.modes.iter().filter(|it| it.mode.is_away() && it.is_open);
+        open.filter(|it| self.window(&it.id).is_some())
+    }
+
+    /// The window of the system of a tool window was moved or resized. Returns whether it changed.
+    pub fn moved_away_to(&mut self, id: &str, bounds: [f32; 4]) -> bool {
+        let shown = self.modes.iter_mut().find(|it| it.id == id);
+        shown.is_some_and(|it| it.bounds.replace(bounds) != Some(bounds))
+    }
+
+    /// Whether a side lies over the editors: a window it shows is undocked.
+    pub fn is_over(&self, dock: Dock) -> bool {
+        let shown = halves(dock).into_iter().filter_map(|slot| self.shown(slot));
+        shown.into_iter().any(|id| self.mode(id) == ViewMode::Undocked)
+    }
+
+    /// The first window of a place that can be in front of it.
+    fn first_docked(&self, slot: Slot) -> Option<String> {
+        let mut windows = self.windows(slot).iter();
+        let docked = windows.find(|window| !self.is_away(&window.id));
+        docked.map(|window| window.id.clone())
+    }
+
+    /// View Mode: a window that is seen is seen the new way, one that is hidden stays hidden. Returns where the focus goes:
+    /// with the window that has it.
+    pub fn set_mode(&mut self, id: &str, mode: ViewMode) -> Option<MoveFocus> {
+        let slot = self.slot_of(id)?;
+        let (was_shown, had_focus) = (self.is_shown(id), self.has_focus(id));
+        let (was_away, bounds) = match self.shown_as(id) {
+            Some(shown) => (shown.mode.is_away(), shown.bounds),
+            None => (false, None),
+        };
+        self.maximized.take_if(|maximized| maximized == id);
+        self.modes.retain(|it| it.id != id);
+        // Where its window was is kept: it opens there once more.
+        if mode != ViewMode::Pinned || bounds.is_some() {
+            self.modes.push(Shown {
+                id: id.to_owned(),
+                mode,
+                is_open: mode.is_away() && was_shown,
+                bounds,
+            });
+        }
+        if mode.is_away() && !was_away {
+            self.leave_the_front(slot, id);
+        } else if was_away && !mode.is_away() {
+            if self.place(slot).front.is_none() {
+                self.place_mut(slot).front = Some(id.to_owned());
+                self.place_mut(slot).open = false;
+            }
+            if was_shown {
+                self.show(id, false);
+            }
+        }
+        had_focus.then(|| MoveFocus::ToolWindow(id.to_owned()))
+    }
+
+    /// The window goes out of the front of its place: the place closes and does not show another one nobody asked for.
+    fn leave_the_front(&mut self, slot: Slot, id: &str) {
+        if self.front(slot) != Some(id) {
+            return;
+        }
+        let next = self.first_docked(slot);
+        let place = self.place_mut(slot);
+        place.front = next;
+        place.open = false;
     }
 
     /// Whether a side is shown: one of its halves is.
@@ -316,12 +444,13 @@ impl Places {
         self.is_open(slot).then(|| self.front(slot)).flatten()
     }
 
-    /// The tool windows that are seen now, in the order of [`SLOTS`].
+    /// The tool windows that are seen now, in the order of [`SLOTS`], then the ones in windows of the system.
     pub fn all_shown(&self) -> impl Iterator<Item = &str> {
-        SLOTS.into_iter().filter_map(|slot| self.shown(slot))
+        let docked = SLOTS.into_iter().filter_map(|slot| self.shown(slot));
+        docked.chain(self.away().map(|it| it.id.as_str()))
     }
 
-    /// Whether the tool window is in front of a shown place.
+    /// Whether the tool window is in front of a shown place, or its window of the system is open.
     pub fn is_shown(&self, id: &str) -> bool {
         self.all_shown().any(|shown| shown == id)
     }
@@ -349,6 +478,13 @@ impl Places {
     /// The focus moved, as Rune says: into a tool window, the editors, or elsewhere. A tool window that gets it is the
     /// last one to have had it.
     pub fn focus_moved(&mut self, focus: Focus) {
+        // What hides by itself does so when the person goes to something else, not for a menu or a palette over it.
+        if let Focus::ToolWindow(left) = &self.focus
+            && focus != Focus::Elsewhere
+            && focus != self.focus
+        {
+            self.left_the_focus(left.clone());
+        }
         match &focus {
             Focus::ToolWindow(id) => self.last = Some(id.clone()),
             // The person went to the text: it is seen again.
@@ -356,6 +492,16 @@ impl Places {
             Focus::Elsewhere => {}
         }
         self.focus = focus;
+    }
+
+    fn left_the_focus(&mut self, id: String) {
+        if self.mode(&id).is_shy()
+            && self.is_shown(&id)
+            && let Some(slot) = self.slot_of(&id)
+        {
+            self.place_mut(slot).open = false;
+            self.maximized.take_if(|maximized| *maximized == id);
+        }
     }
 
     /// The tool window that has all the room: the other places and the editors are under it.
@@ -366,7 +512,10 @@ impl Places {
     /// The tool windows a person sees now: the ones that are shown, or the one that has all the room.
     pub fn seen(&self) -> Vec<String> {
         match self.maximized() {
-            Some(id) => vec![id.to_owned()],
+            Some(id) => {
+                let away = self.away().map(|it| it.id.clone());
+                std::iter::once(id.to_owned()).chain(away).collect()
+            }
             None => self.all_shown().map(str::to_owned).collect(),
         }
     }
@@ -378,7 +527,8 @@ impl Places {
             self.maximized = None;
             return None;
         }
-        let id = self.last.clone().filter(|id| self.is_shown(id))?;
+        let docked = |id: &String| self.is_shown(id) && !self.is_away(id);
+        let id = self.last.clone().filter(docked)?;
         self.maximized = Some(id.clone());
         Some(MoveFocus::ToolWindow(id))
     }
@@ -407,9 +557,8 @@ impl Places {
                 if self.has_focus(&window.id) {
                     focus = Some(MoveFocus::Editors);
                 }
-                let place = self.place_mut(slot);
-                if place.front.as_deref() == Some(window.id.as_str()) {
-                    place.front = place.windows.first().map(|window| window.id.clone());
+                if self.front(slot) == Some(window.id.as_str()) {
+                    self.place_mut(slot).front = self.first_docked(slot);
                 }
             }
         }
@@ -503,10 +652,7 @@ impl Places {
         let place = self.place_mut(from);
         let at = place.windows.iter().position(|window| window.id == id)?;
         let mut window = place.windows.remove(at);
-        if place.front.as_deref() == Some(id) {
-            place.front = place.windows.first().map(|window| window.id.clone());
-            place.open = false;
-        }
+        self.leave_the_front(from, id);
         if self.windows(from).is_empty() {
             self.left.extend(state.map(|state| HalfState {
                 is_open: false,
@@ -517,8 +663,9 @@ impl Places {
         window.dock = slot.dock;
         // What the place was for windows that went says nothing of the one the person puts there now.
         self.take_left_place(slot);
+        let is_away = self.is_away(id);
         let place = self.place_mut(slot);
-        if place.windows.is_empty() {
+        if place.front.is_none() && !is_away {
             place.front = Some(id.to_owned());
             place.open = false;
         }
@@ -538,6 +685,7 @@ impl Places {
             orders: self.orders.clone(),
             seconds: seconds.filter_map(|slot| self.half_state(slot)).collect(),
             shares: shares.filter(|(_, share)| *share != HALF).collect(),
+            modes: self.modes.clone(),
         }
     }
 
@@ -582,8 +730,16 @@ impl Places {
         for (dock, share) in &arrangement.shares {
             self.share_to(*dock, *share);
         }
-        // Each window goes to its place anew; one that is seen is seen there.
-        let shown: Vec<String> = self.all_shown().map(str::to_owned).collect();
+        // Each window goes to its place anew; one that is seen is seen there, but for the ones in windows of the system:
+        // the arrangement says which of them are open.
+        let shown = SLOTS.into_iter().filter_map(|slot| self.shown(slot));
+        let shown: Vec<String> = shown.map(str::to_owned).collect();
+        self.modes.clear();
+        for shown in &arrangement.modes {
+            if self.modes.len() < KNOWN_WINDOWS && self.shown_as(&shown.id).is_none() {
+                self.modes.push(shown.clone());
+            }
+        }
         let registry = std::mem::take(&mut self.registry);
         self.places = SLOTS.map(|_| Place::default());
         for window in &registry {
@@ -595,11 +751,12 @@ impl Places {
         self.registry = registry;
         for slot in SLOTS {
             self.put_in_order(slot);
-            let first = self.windows(slot).first().map(|it| it.id.clone());
-            self.place_mut(slot).front = first;
+            self.place_mut(slot).front = self.first_docked(slot);
         }
         for id in shown {
-            self.show(&id, false);
+            if !self.is_away(&id) {
+                self.show(&id, false);
+            }
         }
         for state in &arrangement.seconds {
             self.put_back(state);
@@ -623,14 +780,16 @@ impl Places {
             (false, Some(left)) => left.is_open,
             (false, None) => false,
         };
+        let is_away = self.is_away(&window.id);
         let place = self.place_mut(slot);
         if !had_place {
-            place.front = Some(window.id.clone());
-            place.open = wanted;
+            place.open = wanted && !is_away;
             place.awaited = left.and_then(|left| left.front);
         }
         if place.awaited.as_ref() == Some(&window.id) {
             place.front = place.awaited.take();
+        } else if place.front.is_none() && !is_away {
+            place.front = Some(window.id.clone());
         }
         place.windows.push(window);
     }
@@ -668,13 +827,18 @@ impl Places {
     /// Brings a tool window to the front of its place and shows the place; with `focus` the focus goes into it.
     pub fn show(&mut self, id: &str, focus: bool) -> Option<MoveFocus> {
         let slot = self.slot_of(id)?;
-        let place = self.place_mut(slot);
-        place.front = Some(id.to_owned());
-        place.open = true;
-        // The person sees another one now.
-        place.awaited = None;
-        self.maximized.take_if(|maximized| maximized != id);
-        self.hidden_by_all.retain(|hidden| *hidden != slot);
+        if self.is_away(id) {
+            let shown = self.modes.iter_mut().filter(|it| it.id == id);
+            shown.for_each(|it| it.is_open = true);
+        } else {
+            let place = self.place_mut(slot);
+            place.front = Some(id.to_owned());
+            place.open = true;
+            // The person sees another one now.
+            place.awaited = None;
+            self.maximized.take_if(|maximized| maximized != id);
+            self.hidden_by_all.retain(|hidden| *hidden != slot);
+        }
         focus.then(|| {
             self.last = Some(id.to_owned());
             MoveFocus::ToolWindow(id.to_owned())
@@ -698,7 +862,12 @@ impl Places {
             return None;
         }
         let slot = self.slot_of(id)?;
-        self.place_mut(slot).open = false;
+        if self.is_away(id) {
+            let shown = self.modes.iter_mut().filter(|it| it.id == id);
+            shown.for_each(|it| it.is_open = false);
+        } else {
+            self.place_mut(slot).open = false;
+        }
         self.maximized.take_if(|maximized| maximized == id);
         self.has_focus(id).then_some(MoveFocus::Editors)
     }
@@ -719,7 +888,8 @@ impl Places {
         was
     }
 
-    /// Hide All Tool Windows: hides the places that are shown; when none is, shows the ones it hid.
+    /// Hide All Tool Windows: hides the places that are shown; when none is, shows the ones it hid. The windows of the
+    /// system stay: they take no room of the editors.
     pub fn hide_all(&mut self) -> Option<MoveFocus> {
         let open: Vec<Slot> = SLOTS
             .into_iter()
@@ -727,13 +897,13 @@ impl Places {
             .collect();
         if open.is_empty() {
             for slot in std::mem::take(&mut self.hidden_by_all) {
-                if !self.windows(slot).is_empty() {
+                if self.front(slot).is_some() {
                     self.place_mut(slot).open = true;
                 }
             }
             return None;
         }
-        let had_focus = matches!(self.focus, Focus::ToolWindow(_));
+        let had_focus = matches!(&self.focus, Focus::ToolWindow(id) if !self.is_away(id));
         self.maximized = None;
         for slot in &open {
             self.place_mut(*slot).open = false;
@@ -758,7 +928,7 @@ impl Places {
         let Some(dock) = self.window(id).map(|window| window.dock) else {
             return false;
         };
-        if !self.is_side_open(dock) || self.maximized().is_some() {
+        if !self.is_side_open(dock) || self.maximized().is_some() || self.is_away(id) {
             return false;
         }
         let now = self.size(dock);
@@ -862,7 +1032,7 @@ impl Places {
             return None;
         }
         let front = state.front.clone();
-        let front = front.filter(|id| self.slot_of(id) == Some(slot));
+        let front = front.filter(|id| self.slot_of(id) == Some(slot) && !self.is_away(id));
         let place = self.place_mut(slot);
         if front.is_some() {
             place.front = front;
@@ -871,7 +1041,8 @@ impl Places {
         let Focus::ToolWindow(id) = &self.focus else {
             return None;
         };
-        (!state.is_open && self.slot_of(id) == Some(slot)).then_some(MoveFocus::Editors)
+        (!state.is_open && self.slot_of(id) == Some(slot) && !self.is_away(id))
+            .then_some(MoveFocus::Editors)
     }
 }
 
