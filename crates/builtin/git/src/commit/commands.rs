@@ -21,6 +21,7 @@
 //!   back to HEAD (`super::rollback`): what rewrites the files is a person's to confirm;
 //! - `git.shelve` puts the checked files into the stash with the message of the commit, or asks for one;
 //! - `git.group-changes-by-directory` shows the files under their directories or in a list, kept for the next start;
+//! - `git.show-ignored-files` shows what the repository ignores in a section of its own (`super::ignored`);
 //! - `git.select-opened-file-in-changes`, `git.expand-all-in-commit-window`, `git.collapse-all-in-commit-window`,
 //!   `git.jump-to-change-source`, `git.toggle-amend`;
 //! - the actions of a shelved entry or file of the tab Shelf are in `crate::shelf`.
@@ -39,7 +40,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Change, Kind, NoAmend, Plan, ShelfRequest, WindowTab};
+use super::{Change, Kind, NoAmend, Plan, SHOW_IGNORED, ShelfRequest, WindowTab};
 use crate::{
     Git,
     diff::DiffKey,
@@ -285,6 +286,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
         of_the_window(
+            SHOW_IGNORED,
+            "commands.show-ignored-files",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
             SELECT_OPENED_FILE,
             "commands.select-opened-file-in-changes",
             IN_THE_COMMIT_TAB,
@@ -418,6 +425,7 @@ impl Git {
                 return Some(self.enqueue(Operation::Stash(push)));
             }
             GROUP_BY_DIRECTORY => return Some(self.toggle_grouping()),
+            SHOW_IGNORED => return Some(self.toggle_ignored()),
             EXPAND_ALL | COLLAPSE_ALL => {
                 let expanded = command == EXPAND_ALL;
                 let tab = self.commit.lock().tab;
@@ -719,7 +727,7 @@ fn text(arguments: &[Argument], name: &str) -> Option<String> {
 }
 
 /// The paths of an argument, one a line; none without it.
-fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
+pub(crate) fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
     let text = text(arguments, name).unwrap_or_default();
     text.lines()
         .filter(|line| !line.is_empty())

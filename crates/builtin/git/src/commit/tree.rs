@@ -18,6 +18,8 @@ pub enum Section {
     Changes,
     /// The files git does not track: not chosen until the user chooses them.
     Untracked,
+    /// What the repository ignores, when the person wants to see it: nothing to choose (G6).
+    Ignored,
 }
 
 impl Section {
@@ -25,6 +27,7 @@ impl Section {
         match self {
             Self::Changes => "section:changes",
             Self::Untracked => "section:untracked",
+            Self::Ignored => "section:ignored",
         }
     }
 
@@ -89,6 +92,17 @@ pub enum RowKind {
     File {
         change: usize,
     },
+    /// A path of the project that the repository ignores; a directory ends with `/`.
+    Ignored {
+        path: String,
+    },
+}
+
+impl RowKind {
+    /// Nothing is under the row.
+    pub fn is_leaf(&self) -> bool {
+        matches!(self, Self::File { .. } | Self::Ignored { .. })
+    }
 }
 
 /// The rows to show and what is chosen in all.

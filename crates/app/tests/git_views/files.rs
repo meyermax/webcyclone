@@ -2,6 +2,9 @@
 //! the real plugin `git` on a real repository. What its commands do with git is in `tests/builtin/git/files.rs`.
 
 use rune::{Mods, PhysicalInput, Runtime};
+#[cfg(not(target_os = "macos"))]
+use webcyclone_core::api::commands::Argument;
+use webcyclone_core::api::vcs::FileState;
 use webcyclone_ui::{
     State,
     editor::{
@@ -9,6 +12,7 @@ use webcyclone_ui::{
         tabs::{menu::Shown, overlay as tab_menu},
     },
     menus::Line,
+    palettes::Kind,
     testing::{
         TestProject, click, open_file, open_the_submenu_of, settle, shown_in_menu, wait_until,
     },
@@ -20,8 +24,8 @@ use webcyclone_builtin_git::views::commit::{COMMIT_BUTTON, MESSAGE, SAID, change
 use crate::{
     diff::wait_for_differences,
     kit::{
-        FILE, HEAD, OTHER_FILE, git, has, repository, trusted, type_text, wait_for, window, words,
-        write,
+        FILE, HEAD, OTHER_FILE, answer, dialog, git, has, on_the_disk, repository, trusted,
+        type_text, wait_for, window, words, write,
     },
     support,
 };
@@ -118,13 +122,14 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
         shown
     };
     let rest = "—, Push, Update Project, Fetch";
+    let ignore = "Add to .gitignore, Add to .git/info/exclude";
     assert_eq!(
         of(&mut rt, FILE),
         format!("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, {rest}")
     );
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit File…, Add, —, Show Diff (off), Rollback… (off), {rest}")
+        format!("Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Rollback… (off), {rest}")
     );
     assert_eq!(
         of(&mut rt, OTHER_FILE),
@@ -147,7 +152,7 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     settle(&mut rt, 1);
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit Files…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!("Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Rollback…, {rest}")
     );
 
     click(&mut rt, &row_key(TREE, OTHER_FILE));
@@ -161,6 +166,54 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     });
     let files = committed(&project, &mut rt, "Only the new one");
     assert_eq!(files, "src/new.ts\n");
+}
+
+/// G6, GT-29, GT-31: the keys of Add put the selected row of the window Project into the index; Add to .gitignore of
+/// Git ▸ makes the file, and the row has the color of what is ignored. Add is not gray for it: it asks.
+#[test]
+fn g6_gt29_gt31_add_and_ignore_in_the_window_project() {
+    let (project, mut rt) = started();
+    write(&project, "src/scratch.ts", "s\n");
+    wait_for(&mut rt, "the new file", |rt| {
+        has(rt, &row_key(TREE, "src/scratch.ts"))
+    });
+    let state_of = |rt: &Runtime<State>, path: &str| {
+        let project = rt.state.project.as_ref().expect("a project");
+        project.services.vcs.statuses().of(path)
+    };
+    click(&mut rt, &row_key(TREE, NEW));
+    #[cfg(target_os = "macos")]
+    crate::kit::command_key(&mut rt, 'a', true, false);
+    #[cfg(not(target_os = "macos"))]
+    crate::kit::execute(&mut rt, "git.add-file", vec![Argument::new("element", NEW)]);
+    wait_for(&mut rt, "the file is added", |rt| {
+        state_of(rt, NEW) == Some(FileState::Added)
+    });
+
+    let lines = menu_of_row(&mut rt, "src/scratch.ts");
+    open_the_submenu_of(&mut rt, &lines, "git.ignore-file", |name| {
+        submenu_key(TREE, name)
+    });
+    click(&mut rt, &menu_item_key(TREE, "git.ignore-file"));
+    wait_for(&mut rt, "the file is ignored", |rt| {
+        state_of(rt, "src/scratch.ts") == Some(FileState::Ignored)
+    });
+    assert_eq!(on_the_disk(&project, ".gitignore"), "/src/scratch.ts\n");
+    let lines = menu_of_row(&mut rt, "src/scratch.ts");
+    let shown = git_of(&lines).expect("the submenu");
+    assert!(
+        shown.starts_with("Git ▸ Commit File… (off), Add, —,"),
+        "{shown}"
+    );
+    open_the_submenu_of(&mut rt, &lines, "git.add-file", |name| {
+        submenu_key(TREE, name)
+    });
+    click(&mut rt, &menu_item_key(TREE, "git.add-file"));
+    dialog(&mut rt, Kind::Confirm, "Add Ignored Files");
+    answer(&mut rt, "Add");
+    wait_for(&mut rt, "the file is added by force", |rt| {
+        state_of(rt, "src/scratch.ts") == Some(FileState::Added)
+    });
 }
 
 /// GT-22: a tab has the submenu too, about its own file and not about the one in front, and so has the text. What is

@@ -87,6 +87,7 @@ pub mod run;
 pub mod shelf;
 pub mod stash;
 mod status;
+mod untracked;
 pub mod views;
 mod worker;
 
@@ -519,6 +520,7 @@ impl Git {
             if wanted.discover {
                 // The grouping of the window Commit kept from the last run (UI-27).
                 self.read_grouping();
+                self.read_show_ignored();
                 self.discover().await;
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
@@ -709,6 +711,7 @@ impl Git {
         let statuses = self.names_of_the_disk(statuses).await;
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
+        self.commit.set_outside(statuses.outside);
         self.commit.set_changes(statuses.changes);
         if let Some(paths) = self.commit.wish_come_true() {
             self.nothing_to_commit(&paths);
@@ -724,6 +727,14 @@ impl Git {
         }
         for change in &mut statuses.changes {
             change.in_project = disk.name(&change.in_project).await;
+        }
+        let outside = &mut statuses.outside;
+        for path in outside
+            .ignored
+            .iter_mut()
+            .chain(&mut outside.new_directories)
+        {
+            *path = disk.name(path).await;
         }
         statuses
             .files
@@ -1063,8 +1074,9 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4).
-        assert_eq!(bound, 66);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
+        // Git of a file and of a selected change (G6).
+        assert_eq!(bound, 70);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

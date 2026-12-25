@@ -30,6 +30,8 @@ const IN_THE_COMMIT_WINDOW: &str =
 const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view";
 /// The rows of the window Project.
 const IN_THE_PROJECT: &str = "tool-window == project-tree.project && !editor && !view";
+/// The text of an editor and the rows of the window Project.
+const ON_FILES: &str = "!view && (editor || tool-window == project-tree.project)";
 /// The tab Commit, the field of the message too.
 const IN_THE_COMMIT_TAB: &str =
     "tool-window == git.commit-window && tool-window-tab == commit && !editor && !view";
@@ -46,7 +48,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 42] = [
+pub const WRITES: [&str; 49] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -92,6 +94,13 @@ pub const WRITES: [&str; 42] = [
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
+    // The new files (G6).
+    files::ADD_SELECTED,
+    files::ADD_IGNORED,
+    files::IGNORE,
+    files::IGNORE_SELECTED,
+    files::EXCLUDE,
+    files::EXCLUDE_SELECTED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -139,7 +148,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 29] = [
+pub(crate) const KEYS: [Keys; 31] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -229,6 +238,21 @@ pub(crate) const KEYS: [Keys; 29] = [
         &["alt-cmd-z"],
         &["ctrl-alt-z"],
         Some(IN_THE_PROJECT),
+    ),
+    // Add to VCS (G6, GT-29): the text, the rows of the window Project and the ones of the changes.
+    keys(
+        files::ADD,
+        "vcs.add",
+        &["alt-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(ON_FILES),
+    ),
+    keys(
+        files::ADD_SELECTED,
+        "vcs.add",
+        &["alt-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(IN_THE_CHANGES),
     ),
     // `vcs.shelveSilently`: in the window Commit, not in its shelf.
     keys(

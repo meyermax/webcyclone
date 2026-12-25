@@ -14,6 +14,7 @@ mod files;
 mod log;
 mod look_c;
 mod network;
+mod new_files;
 mod partly;
 mod repository;
 mod review;

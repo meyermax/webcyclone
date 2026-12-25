@@ -98,6 +98,13 @@ rollback-confirmed = "Roll Back Changes"
 # Git ▸ of a file (G4, docs/decisions/0196).
 commit-file = "Commit File…"
 add-file = "Add to Git"
+add-selected = "Add Selected Files to Git"
+add-ignored = "Add Ignored Files to Git"
+ignore-file = "Add to .gitignore"
+ignore-selected = "Add Selected Files to .gitignore"
+exclude-file = "Add to .git/info/exclude"
+exclude-selected = "Add Selected Files to .git/info/exclude"
+show-ignored-files = "Show Ignored Files"
 rollback-file = "Rollback File…"
 shelve = "Shelve Changes…"
 shelve-with-message = "Shelve Changes with Message"
@@ -234,6 +241,7 @@ push = "Pushing…"
 commit = "Committing…"
 rollback = "Rolling back the changes…"
 add = "Adding files to Git…"
+ignore = "Ignoring files…"
 repair-index = "Setting the index to the last commit…"
 fetch-phase = "Fetch: %{phase} %{done}"
 pull-phase = "Update: %{phase} %{done}"
@@ -412,6 +420,7 @@ no-repository = "The project is not in a Git repository, so there is nothing to 
 no-changes = "No changes: everything is committed."
 changes = "Changes"
 untracked = "Unversioned Files"
+ignored = "Ignored Files"
 chosen = "%{chosen} of %{total} files chosen"
 message = "Commit message"
 message-placeholder = "Commit message"
@@ -481,6 +490,11 @@ select-opened-file = "Select Opened File"
 expand-all = "Expand All"
 collapse-all = "Collapse All"
 jump-to-source = "Jump to Source"
+add = "Add to Git"
+ignore = "Add to .gitignore"
+exclude = "Add to .git/info/exclude"
+show-ignored = "Show Ignored Files"
+hide-ignored = "Hide Ignored Files"
 
 # What the color of a file in the window Commit says, for whoever does not see it.
 [commit.kinds]
@@ -489,6 +503,7 @@ modified = "Modified"
 deleted = "Deleted"
 renamed = "Renamed"
 untracked = "Not in git"
+ignored = "Ignored by git"
 conflicted = "In a conflict"
 
 # The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md).
@@ -526,6 +541,14 @@ amended-push-rejected = "The push of the amended commit was rejected: the remote
 [files.outcomes]
 nothing-to-commit = "There is nothing to commit in %{files}"
 nothing-to-add = "Git has no new files to add in %{files}"
+nothing-to-ignore = "There are no new files to ignore in %{files}: a file that Git tracks is not ignored"
+not-ignored = "%{file} was not changed: %{reason}"
+
+# Add of files that the repository ignores (G6).
+[files.add-ignored]
+title = "Add Ignored Files"
+question = "The repository ignores %{files}. Add to Git anyway?"
+button = "Add"
 
 # The tool window Git (step 8 of stage 3, docs/decisions/0059).
 [tool_windows]

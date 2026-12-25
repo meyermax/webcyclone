@@ -2,6 +2,8 @@
 //! what `main` checks of the views of GPUI (`crates/app/tests/builtin/git/commit_window.rs` and `commit_view.rs`), and
 //! what the rows of this one draw.
 
+mod new_files;
+
 use std::{collections::BTreeMap, sync::Mutex};
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -13,8 +15,8 @@ use crate::{
     commit::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, DROP_SHELVED, EXPAND_ALL,
         GROUP_BY_DIRECTORY, JUMP_TO_SOURCE, Kind, LastCommit, REFRESH, ROLLBACK,
-        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_SHELVED_DIFF, ShelfRequest,
-        TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
+        ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
         commands::{CHANGES_KEY, SHELF_KEY},
     },
     failure::{Failure, Reason},
@@ -340,6 +342,7 @@ fn rs2_ui27_ui4_the_strip_runs_its_commands_and_grays_what_cannot_be_done() {
         SHOW_COMMIT_DIFF,
         SHELVE,
         GROUP_BY_DIRECTORY,
+        SHOW_IGNORED,
         SELECT_OPENED_FILE,
         EXPAND_ALL,
         COLLAPSE_ALL,
@@ -433,6 +436,7 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
                 glyph("Compare", of_file),
                 icon("Stash"),
                 glyph("Directories", text),
+                icon("Disabled"),
                 icon("Locate"),
                 icon("ExpandAll"),
                 icon("CollapseAll"),
@@ -533,9 +537,9 @@ fn rs12_ui27_the_words_have_the_color_of_a_tool_window() {
     assert_eq!(text_color(&window.rt, "Before the release"), of_the_window);
 }
 
-/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve and Refresh, gray
-/// where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its own. The row
-/// is selected and the focus is in the list, where the commands of the menu look for it.
+/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve, Show Ignored Files and
+/// Refresh, gray where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its
+/// own. The row is selected and the focus is in the list, where the commands of the menu look for it.
 #[test]
 fn rs2_ui27_the_menu_of_a_row() {
     let commit = Commit::new();
@@ -547,10 +551,26 @@ fn rs2_ui27_the_menu_of_a_row() {
         right_click(&mut window.rt, &change_key(id));
         assert_eq!(window.cursor().as_deref(), Some(id));
         assert!(element(&window.rt, CHANGES).focused);
-        window.host.take_menu()
+        let mut menu = window.host.take_menu();
+        // What git does with new files has a test of its own.
+        let own = [
+            "git.add-selected",
+            "git.ignore-selected",
+            "git.exclude-selected",
+        ];
+        menu.retain(|(command, _)| !own.contains(&command.as_str()));
+        menu
     };
     let of = |on: [bool; 5]| -> Vec<(String, bool)> {
-        let commands = [SHOW_COMMIT_DIFF, JUMP_TO_SOURCE, ROLLBACK, SHELVE, REFRESH];
+        let on = [on[0], on[1], on[2], on[3], true, on[4]];
+        let commands = [
+            SHOW_COMMIT_DIFF,
+            JUMP_TO_SOURCE,
+            ROLLBACK,
+            SHELVE,
+            SHOW_IGNORED,
+            REFRESH,
+        ];
         let commands = commands.iter().map(|command| (*command).to_owned());
         commands.zip(on).collect()
     };

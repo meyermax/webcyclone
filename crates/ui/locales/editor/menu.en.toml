@@ -42,6 +42,8 @@ commit_file = "Commit File…"
 commit_files = "Commit Files…"
 commit_directory = "Commit Directory…"
 add = "Add"
+ignore = "Add to .gitignore"
+exclude = "Add to .git/info/exclude"
 rollback = "Rollback…"
 show_diff = "Show Diff"
 

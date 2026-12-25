@@ -26,6 +26,7 @@ use std::{
 
 pub mod choice;
 pub(crate) mod commands;
+pub(crate) mod ignored;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
@@ -39,6 +40,7 @@ pub use commands::{
     SELECT_OPENED_FILE, SHELF_KEY, SHELVE, SHELVE_WITH_MESSAGE, SHOW_COMMIT_DIFF, SHOW_SHELF,
     SHOW_SHELVED_DIFF, TOGGLE_AMEND, TOGGLE_WINDOW, UNSHELVE, UNSHELVE_AND_DROP, WINDOW,
 };
+pub use ignored::{Outside, SHOW_IGNORED};
 pub use tree::{Row, RowKind, Rows, Section, Tree};
 
 use crate::{
@@ -222,6 +224,9 @@ pub struct State {
     /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
     /// from its store at the start and keeps it there.
     pub grouped: bool,
+    /// What git does not track beside the changes, and whether the ignored files are shown (G6).
+    pub outside: Outside,
+    pub show_ignored: bool,
     /// The tab the window shows, as its view says.
     pub tab: WindowTab,
     /// A tab a command asked for, such as Show Shelf, which the view takes when it is there.
@@ -256,7 +261,7 @@ impl State {
         if let Some(rows) = &self.rows {
             return rows.clone();
         }
-        let rows = match &self.tree {
+        let mut rows = match &self.tree {
             Some(tree) => tree.rows(
                 &self.choice,
                 self.is_locked(),
@@ -265,6 +270,10 @@ impl State {
             ),
             None => Rows::default(),
         };
+        if self.show_ignored {
+            let ignored = ignored::rows(&self.outside.ignored, &self.collapsed);
+            rows.rows.extend(ignored);
+        }
         let rows = Arc::new(rows);
         self.rows = Some(rows.clone());
         rows
@@ -404,7 +413,10 @@ impl Commit {
     pub fn set_all_expanded(&self, expanded: bool) {
         let mut state = self.lock();
         state.collapsed = match (expanded, &state.tree) {
-            (false, Some(tree)) => tree.collapsible().into_iter().collect(),
+            (false, Some(tree)) => {
+                let ignored = Section::Ignored.id().to_owned();
+                tree.collapsible().into_iter().chain([ignored]).collect()
+            }
             _ => BTreeSet::new(),
         };
         self.changed(state);
@@ -803,7 +815,7 @@ impl Future for After<'_> {
 mod tests {
     use super::*;
 
-    fn change(path: &str, kind: Kind) -> Change {
+    pub(super) fn change(path: &str, kind: Kind) -> Change {
         Change {
             path: path.into(),
             in_project: path.into(),

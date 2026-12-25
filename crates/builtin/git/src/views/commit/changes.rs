@@ -36,9 +36,11 @@ use crate::{
     commit::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, Check, EXPAND_ALL, GROUP_BY_DIRECTORY,
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
-        SHELVE, SHOW_COMMIT_DIFF, Said, Section, State, TOGGLE_AMEND, Tree, commands::CHANGES_KEY,
+        SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
+        commands::CHANGES_KEY,
     },
     failure::Reason,
+    files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
     views::parts::{BOX, Given, SMALL_TEXT, checkbox, flag, small},
 };
 
@@ -83,6 +85,11 @@ struct Can {
     shelve: bool,
     changes: bool,
     grouped: bool,
+    /// The section of the ignored files is wanted (G6).
+    ignored: bool,
+    /// The row has files to add to git, and ones to ignore.
+    add: bool,
+    ignore: bool,
     no_amend: Option<NoAmend>,
     amend: bool,
 }
@@ -103,6 +110,8 @@ impl Can {
             .as_ref()
             .is_some_and(|tree| tree.changes().iter().any(is_tracked));
         let has_chosen = !state.chosen_changes().is_empty();
+        let is_ignored = |cursor: &str| cursor.starts_with("ignored:");
+        let has_new = at_cursor.iter().any(|change| !is_tracked(change));
         let has_difference = |change: &&Change| !change.in_project.ends_with('/');
         Self {
             refresh: state.repository == Some(true),
@@ -114,6 +123,9 @@ impl Can {
             shelve: (has_tracked || has_chosen) && !locked,
             changes: has_changes,
             grouped: state.grouped,
+            ignored: state.show_ignored,
+            add: has_new || state.cursor.as_deref().is_some_and(is_ignored),
+            ignore: has_new,
             no_amend: state.no_amend(),
             amend: state.amend,
         }
@@ -176,10 +188,15 @@ pub(super) fn label_of(
             let key = match section {
                 Section::Changes => "commit.changes",
                 Section::Untracked => "commit.untracked",
+                Section::Ignored => "commit.ignored",
             };
             (given.text(key), files(row.files))
         }
         RowKind::Directory { name } => (format!("{name}/"), files(row.files)),
+        RowKind::Ignored { path } => {
+            let (name, directory) = name_and_directory(path);
+            (name, (!directory.is_empty()).then(|| directory.to_owned()))
+        }
         RowKind::File { change } => {
             let change = &tree.changes()[*change];
             let (name, directory) = name_and_directory(&change.in_project);
@@ -265,7 +282,7 @@ impl Core {
             return self.step(1);
         };
         let row = &rows.rows[at];
-        if row.expanded && !matches!(row.what, RowKind::File { .. }) {
+        if row.expanded && !row.what.is_leaf() {
             return self.commit.set_expanded(&row.id, false);
         }
         let mut above = rows.rows[..at].iter();
@@ -282,7 +299,7 @@ impl Core {
         };
         let row = &rows.rows[at];
         match (&row.what, row.expanded) {
-            (RowKind::File { .. }, _) => {}
+            (what, _) if what.is_leaf() => {}
             (_, false) => self.commit.set_expanded(&row.id, true),
             (_, true) => self.go_to(at + 1, &rows),
         }
@@ -296,6 +313,7 @@ impl Core {
         };
         match row.what {
             RowKind::File { .. } => self.run(SHOW_COMMIT_DIFF, tx),
+            RowKind::Ignored { .. } => {}
             _ => self.commit.set_expanded(&row.id, !row.expanded),
         }
     }
@@ -326,8 +344,9 @@ impl Core {
         true
     }
 
-    /// The lines of the menu of the selected row: Show Diff and Jump to Source of a file, then Rollback and Shelve, then
-    /// Refresh; gray where there is nothing to do.
+    /// The lines of the menu of the selected row: Show Diff and Jump to Source of a file, what git does with new files
+    /// where there are some, then Rollback and Shelve, then Show Ignored Files and Refresh; gray where there is nothing to
+    /// do.
     fn menu_of_the_changes(&self) -> Vec<MenuLine> {
         let can = Can::of(&mut self.commit.lock());
         let item = |command: &str, key: &str, available: bool| MenuLine::Item {
@@ -335,15 +354,32 @@ impl Core {
             title: self.text(key),
             available,
         };
-        vec![
+        let mut lines = vec![
             item(SHOW_COMMIT_DIFF, "commit.buttons.show-diff", can.diff),
             item(JUMP_TO_SOURCE, "commit.buttons.jump-to-source", can.source),
             MenuLine::Separator,
+        ];
+        if can.add {
+            lines.push(item(ADD_SELECTED, "commit.buttons.add", true));
+            let ignore = [
+                item(IGNORE_SELECTED, "commit.buttons.ignore", true),
+                item(EXCLUDE_SELECTED, "commit.buttons.exclude", true),
+            ];
+            lines.extend(ignore.into_iter().filter(|_| can.ignore));
+            lines.push(MenuLine::Separator);
+        }
+        let ignored = match can.ignored {
+            true => "commit.buttons.hide-ignored",
+            false => "commit.buttons.show-ignored",
+        };
+        lines.extend([
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
             item(SHELVE, "commit.buttons.shelve", can.shelve),
             MenuLine::Separator,
+            item(SHOW_IGNORED, ignored, true),
             item(REFRESH, "commit.buttons.refresh", can.refresh),
-        ]
+        ]);
+        lines
     }
 }
 
@@ -375,6 +411,15 @@ impl Drawing {
                 let color = look.panel_text();
                 (Some(Icon::Directory), color, None, self.locked)
             }
+            RowKind::Ignored { path } => {
+                let icon = match path.ends_with('/') {
+                    true => Icon::Directory,
+                    false => Icon::File(path.clone()),
+                };
+                let kind = given.text("commit.kinds.ignored");
+                let color = look.color(ColorRole::VcsIgnored);
+                (Some(icon), color, Some(kind), true)
+            }
             RowKind::File { change } => {
                 let change = &self.tree.changes()[*change];
                 let icon = match change.in_project.ends_with('/') {
@@ -391,8 +436,11 @@ impl Drawing {
                 (Some(icon), color, Some(description), locked)
             }
         };
-        let is_file = matches!(shown.what, RowKind::File { .. });
-        let arrow = (!is_file).then(|| {
+        let has_flag = !matches!(
+            shown.what,
+            RowKind::Ignored { .. } | RowKind::Section(Section::Ignored)
+        );
+        let arrow = (!shown.what.is_leaf()).then(|| {
             let (core, id, expanded) = (self.core.clone(), shown.id.clone(), shown.expanded);
             Arrow {
                 key: escaped("commit-arrow", &shown.id),
@@ -405,7 +453,7 @@ impl Drawing {
             description,
             depth: shown.depth,
             arrow,
-            flag: Some(self.flag(shown, locked)),
+            flag: has_flag.then(|| self.flag(shown, locked)),
             icon,
             label,
             color,
@@ -518,7 +566,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
 }
 
 /// The strip of buttons under the title (UI-27, as on the picture of the owner): Refresh, Rollback, Show Diff, Shelve;
-/// Group by Directory, Select Opened File; Expand All, Collapse All.
+/// Group by Directory, Show Ignored Files, Select Opened File; Expand All, Collapse All.
 fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
     let action = |command, key: &str, picture, enabled| Action {
         command,
@@ -535,6 +583,13 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         can.changes,
     );
     grouping.on = Some(can.grouped);
+    let mut ignored = action(
+        SHOW_IGNORED,
+        "commit.buttons.show-ignored",
+        icon(ActionIcon::Disabled),
+        can.refresh,
+    );
+    ignored.on = Some(can.ignored);
     let groups = vec![
         vec![
             action(
@@ -564,6 +619,7 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         ],
         vec![
             grouping,
+            ignored,
             action(
                 SELECT_OPENED_FILE,
                 "commit.buttons.select-opened-file",
@@ -597,7 +653,9 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         let empty = match (state.repository, &state.tree) {
             (Some(false), _) => Some("commit.no-repository"),
             (_, None) => Some("commit.loading"),
-            (_, Some(tree)) if tree.is_empty() => Some("commit.no-changes"),
+            (_, Some(tree)) if tree.is_empty() && !state.shows_ignored() => {
+                Some("commit.no-changes")
+            }
             _ => None,
         };
         if let Some(key) = empty {
