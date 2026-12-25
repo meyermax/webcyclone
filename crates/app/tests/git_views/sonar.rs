@@ -154,7 +154,8 @@ fn l30_lg104_the_issues_of_the_merge_request() {
         issues(rt) == [worst.clone(), weak.clone(), review.clone()]
     });
     assert!(!has(&rt, SERVER), "the tab is closed");
-    let shown = lines(&rt, &rows_key(WINDOW)).join("\n");
+    let shown = |rt: &Runtime<State>| lines(rt, &rows_key(WINDOW)).join("\n");
+    // The conditions come after the row that they are under.
     for words in [
         "Quality gate: failed",
         "PR 12 · shop · 2026-12-20",
@@ -162,7 +163,7 @@ fn l30_lg104_the_issues_of_the_merge_request() {
         "61.2% < 80%",
         FILE,
     ] {
-        assert!(shown.contains(words), "{words}: {shown}");
+        wait_for(&mut rt, words, |rt| shown(rt).contains(words));
     }
     let asked = server.asked();
     assert!(asked.iter().all(|asked| asked.token == SECRET));

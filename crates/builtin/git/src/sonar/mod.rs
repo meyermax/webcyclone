@@ -390,7 +390,8 @@ impl Git {
         let sonar = self.sonar();
         if sonar.account().is_none() {
             let had = std::mem::replace(&mut sonar.state().known, Known::NoAccount);
-            if had != Known::NoAccount {
+            // Whoever never logged in has nothing to forget, and a window that is shown asks by itself.
+            if !matches!(had, Known::NoAccount | Known::Nothing) {
                 self.forget_the_issues();
             }
             return;

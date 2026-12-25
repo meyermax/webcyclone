@@ -239,7 +239,6 @@ impl NativeView for JiraLogin {
             .child(plain(own.hint));
         if self.server.borrow().text.trim().starts_with("http://") {
             let warning = plain("reviews.not-encrypted").role("status");
-            let warning = warning.key(format!("{}-warning", own.root));
             form = form.child(warning.color(look.color(ColorRole::Warning)));
         }
         if let Some(refusal) = &*core.refusal.borrow() {
@@ -269,7 +268,6 @@ impl NativeView for JiraLogin {
         let cancel = given.text("reviews.cancel");
         let cancel = controls::button(own.cancel, cancel, Face::Plain, look, leave);
         let buttons = row().w_full().pt(4.).gap(8.).flex_wrap();
-        let buttons = buttons.key(format!("{}-buttons", own.root));
         form.child(
             buttons
                 .child(controls::small(main))
