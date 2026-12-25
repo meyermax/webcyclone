@@ -162,7 +162,7 @@ impl Searches {
         true
     }
 
-    /// Which files are tests, once the person marked other directories so (U36). Whether they are other ones.
+    /// Which files are tests, once the person marked other directories so (U36). Whether what is shown changes.
     pub fn tests_are(&mut self, tests: &Arc<Tests>) -> bool {
         if Arc::ptr_eq(&self.tests, tests) {
             return false;
@@ -172,7 +172,7 @@ impl Searches {
             search.tests = tests.clone();
             search.rows.take();
         }
-        true
+        !self.tabs.is_empty()
     }
 
     fn remember(&mut self, what: &What) {

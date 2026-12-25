@@ -513,6 +513,10 @@ impl Elements {
 
     /// The answer to a request. It may come when the level is not needed any more.
     pub(super) fn loaded(&mut self, request: Request, answer: Result<Level, SharedString>) {
+        // The plugin says which elements are above the one it selected before that one is there: they are expanded also
+        // when the person collapsed them.
+        let is_missing = |id: &SharedString| self.locate(id).is_none();
+        let is_on_the_way = self.revealing && self.selected.as_ref().is_some_and(is_missing);
         let Some(state) = self.levels.get_mut(&request.level) else {
             self.garbage.extend(answer);
             return;
@@ -522,13 +526,18 @@ impl Elements {
             for element in &level.elements {
                 self.parents.remove(&element.id);
             }
-            let wanted = level.elements.iter().filter(|element| {
-                element.starts_expanded
-                    && element.expandable
-                    && !self.collapsed.contains(&element.id)
-            });
-            self.expanded
-                .extend(wanted.map(|element| element.id.clone()));
+            let wanted = level
+                .elements
+                .iter()
+                .filter(|element| element.starts_expanded && element.expandable);
+            for element in wanted {
+                if is_on_the_way {
+                    self.collapsed.remove(&element.id);
+                }
+                if !self.collapsed.contains(&element.id) {
+                    self.expanded.insert(element.id.clone());
+                }
+            }
         }
         state.find_expanded(&self.expanded);
         if let Some(before) = before {
@@ -721,6 +730,7 @@ impl Elements {
     /// to the node above it that stays in sight.
     pub(super) fn collapse_all(&mut self) -> Option<ToolWindowEvent> {
         self.unfolding = None;
+        self.revealing = false;
         let selected = self.selected_row.and_then(|row| self.position(row));
         let mut collapsed = Vec::new();
         for state in self.levels.values_mut() {
@@ -1055,6 +1065,7 @@ impl Elements {
     fn collapse(&mut self, row: usize) -> Option<ToolWindowEvent> {
         let position = self.position(row)?;
         let id = self.element(position)?.id.clone();
+        self.revealing = false;
         self.expanded.remove(&id);
         self.collapsed.insert(id.clone());
         let level = self.levels.get_mut(&position.level)?;
