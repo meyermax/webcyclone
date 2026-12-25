@@ -206,6 +206,7 @@ const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the sea
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
 const DEBUGS: &str = "works with the program that the person debugs";
+const WATCHES: &str = "changes the watches of the person";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -701,19 +702,45 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
     asks("debugger.add-conditional-breakpoint", TYPE, ASK),
     asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.restore-breakpoint", BREAKPOINTS, ASK),
     asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
     asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
     asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
     asks("debugger.set-condition", BREAKPOINTS, ASK),
     asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.set-value", TYPE, ASK),
+    asks("debugger.set-value-to", DEBUGS, ASK),
+    asks("debugger.evaluate-expression", TYPE, ASK),
+    asks("debugger.quick-evaluate", DEBUGS, ASK),
+    asks("debugger.show-console", TYPE, ASK),
+    asks("debugger.add-to-watches", WATCHES, ASK),
+    asks("debugger.new-watch", TYPE, ASK),
+    asks("debugger.add-inline-watch", TYPE, ASK),
+    asks("debugger.edit-watch", TYPE, ASK),
+    asks("debugger.set-watch", WATCHES, ASK),
+    asks("debugger.remove-watch", WATCHES, ASK),
+    asks("debugger.remove-all-watches", WATCHES, ASK),
+    asks("debugger.move-watch-up", WATCHES, ASK),
+    asks("debugger.move-watch-down", WATCHES, ASK),
+    asks("debugger.pause-watches", WATCHES, ASK),
+    clipboard("debugger.copy-value"),
+    clipboard("debugger.copy-name"),
     asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.attach-to-process", CHOOSE, ASK),
+    asks("debugger.attach-to-another-port", TYPE, ASK),
+    asks("debugger.attach-to", DEBUGS, ASK),
     asks("debugger.stop", DEBUGS, ASK),
     asks("debugger.resume", DEBUGS, ASK),
     asks("debugger.pause", DEBUGS, ASK),
     asks("debugger.step-over", DEBUGS, ASK),
     asks("debugger.step-into", DEBUGS, ASK),
     asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.smart-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-over", DEBUGS, ASK),
     asks("debugger.run-to-cursor", DEBUGS, ASK),
+    asks("debugger.force-run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(

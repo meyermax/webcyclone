@@ -12,8 +12,12 @@ struct Played {
 
 impl Played {
     fn new(wanted: Wanted, files: Written) -> Self {
+        Self::at(wanted, files, Start::default())
+    }
+
+    fn at(wanted: Wanted, files: Written, start: Start) -> Self {
         let mut played = Self {
-            isolate: Isolate::new(wanted, false, false),
+            isolate: Isolate::new(wanted, false, start),
             files,
             sent: Vec::new(),
         };
@@ -650,6 +654,71 @@ fn r7_rn54_to_the_cursor() {
     assert!(played.removed().contains(&"too late".to_owned()));
 }
 
+/// R7, RN-54: Force Run to Cursor passes the breakpoints; the line may be the first one of a file that is loaded on the way.
+#[test]
+fn r7_rn54_to_the_cursor_past_the_breakpoints() {
+    let mut played = standing([
+        breakpoint(1, "/work/a.js", 5),
+        breakpoint(2, "/work/b.js", 9),
+    ]);
+    played.isolate.want(wanted([
+        breakpoint(1, "/work/a.js", 5),
+        breakpoint(2, "/work/b.js", 9),
+    ]));
+    played.sets("one", (5, 0));
+    let to = |go: fn(PathBuf, Spot) -> Go| go("/work/b.js".into(), Spot::new(0, 0));
+    played.isolate.go(to(Go::OnlyTo));
+    played.methods();
+    played.resumes();
+    assert_eq!(played.pauses("other", &["one"], &[("main", "1", 5, 0)]), []);
+    assert_eq!(played.methods(), ["resume"]);
+    played.loads("2", "file:///work/b.js", "");
+    let first = [("", "2", 1, 0), ("main", "1", 6, 0)];
+    assert_eq!(played.pauses("other", &["entry"], &first), []);
+    played.sets("to", (1, 0));
+    let (_, news) = played.sets("two", (9, 0));
+    assert_eq!(news, [News::Breakpoints, News::State]);
+    assert_eq!(played.stands(), Some(("/work/b.js:2:0".into(), Why::Asked)));
+}
+
+/// R8, RN-42: an error stops the program only while the condition is true where it was thrown.
+#[test]
+fn r8_rn42_an_error_with_a_condition() {
+    for (answer, stands) in [
+        (json!({"result": {"type": "boolean", "value": true}}), true),
+        (
+            json!({"result": {"type": "boolean", "value": false}}),
+            false,
+        ),
+        (
+            json!({"result": {"type": "object"}, "exceptionDetails": {}}),
+            false,
+        ),
+    ] {
+        let conditional = Wanted {
+            errors: Errors::All,
+            error_condition: " id > 5 ".into(),
+            ..wanted([])
+        };
+        let mut played = Played::new(conditional, Written::default());
+        played.starts();
+        played.loads("1", "file:///work/a.js", "");
+        let params = json!({
+            "reason": "exception", "callFrames": frames(&[("find", "1", 4, 0)]),
+            "data": {"type": "object", "subtype": "error", "className": "Error", "description": "Error: no"},
+        });
+        assert_eq!(played.event("Debugger.paused", params), []);
+        assert_eq!(played.stands(), None);
+        let (asked, _) = played.answer("Debugger.evaluateOnCallFrame", answer);
+        assert_eq!(asked["callFrameId"], "frame of find");
+        assert_eq!(asked["expression"], "!!(id > 5\n)");
+        let error = stands.then(|| ("/work/a.js:5:0".into(), Why::Error("Error: no".into())));
+        assert_eq!(played.stands(), error);
+        let after: &[&str] = if stands { &[] } else { &["resume"] };
+        assert_eq!(played.methods(), after);
+    }
+}
+
 /// R7: an error that stops the program, and what the person asked to be stopped at.
 #[test]
 fn r7_an_error_stops_the_program() {
@@ -814,7 +883,8 @@ fn r7_a_question_has_its_answer() {
 #[test]
 fn r12_rn63_a_worker_of_a_process() {
     let files = Written::default();
-    let mut process = process::Process::new(wanted([breakpoint(1, "/work/w.js", 3)]), false);
+    let of_the_worker = wanted([breakpoint(1, "/work/w.js", 3)]);
+    let mut process = process::Process::new(of_the_worker, Start::default());
     process.outgoing();
     let attached = json!({"method": "NodeWorker.attachedToWorker", "params": {
         "sessionId": "1", "waitingForDebugger": true,
@@ -875,4 +945,166 @@ fn r12_rn63_a_worker_of_a_process() {
     let ended = json!({"method": "NodeWorker.detachedFromWorker", "params": {"sessionId": "1"}});
     process.receive(&ended.to_string(), &files);
     assert_eq!(process.threads().count(), 1);
+}
+
+/// R21, RN-50: a message of the console has the line of the person that wrote it, past the libraries; one that Node.js says
+/// twice comes once.
+#[test]
+fn r21_rn50_a_message_has_its_line() {
+    let mut played = Played::new(wanted([]), Written::default());
+    let (library, own) = ("file:///work/node_modules/log/i.js", "file:///work/a.js");
+    played.loads("7", library, "");
+    played.loads("1", own, "");
+    let mut says = |kind: &str, stack: Value| {
+        let params = json!({"type": kind, "args": [], "stackTrace": {"callFrames": stack}});
+        played.event("Runtime.consoleAPICalled", params)
+    };
+    let frame = |script: &str, url: &str, line: u32| json!({"scriptId": script, "url": url, "lineNumber": line, "columnNumber": 0});
+    let news = says("log", json!([frame("7", library, 1), frame("1", own, 2)]));
+    let [News::Console(message)] = &news[..] else {
+        panic!("{news:?}");
+    };
+    let place = Place::File("/work/a.js".into(), Spot::new(2, 0));
+    assert_eq!(message.place, Some(place));
+    let node = frame("9", "node:internal/console/constructor", 5);
+    assert_eq!(says("log", json!([node])), []);
+}
+
+/// R22, RN-55: a step into the call that the person chose: out of the ones of its arguments and into the next one, until the
+/// call that the program is in is the one of the place.
+#[test]
+fn r22_rn55_a_step_into_the_chosen_call() {
+    // `add(add(1, 2), f(3))` at line 3: the calls are at 2, 6 and 17.
+    let chooses = |column: u32| {
+        let mut played = standing([]);
+        let end = Spot::new(2, 21);
+        let go = Go::IntoCall("/work/a.js".into(), Spot::new(2, column), end);
+        played.isolate.go(go);
+        let place = |column: u32, kind: &str| json!({"scriptId": "1", "lineNumber": 2, "columnNumber": column, "type": kind});
+        let places = json!({"locations": [place(column, "call"), place(column + 9, "call")]});
+        let (asked, _) = played.answer("Debugger.getPossibleBreakpoints", places);
+        assert_eq!(asked["start"]["columnNumber"], column);
+        assert_eq!(asked["end"]["lineNumber"], 3);
+        assert_eq!(played.methods(), ["stepInto"]);
+        played
+    };
+    let main = |column: u32| ("main", "1", 2, column);
+    let load = ("load", "9", 10, 0);
+    let mut played = chooses(2);
+    let inside = [("add", "1", 0, 21), main(6), load];
+    assert_eq!(played.pauses("step", &[], &inside), []);
+    assert_eq!(played.methods(), ["stepOut"]);
+    assert_eq!(played.pauses("step", &[], &[main(17), load]), []);
+    assert_eq!(played.methods(), ["stepInto"]);
+    let inside = [("add", "1", 0, 21), main(2), load];
+    assert_eq!(played.pauses("step", &[], &inside), [News::State]);
+    assert_eq!(
+        played.stands(),
+        Some(("/work/a.js:1:21".into(), Why::Asked))
+    );
+
+    // The call was not made, as the one of `a && f()`: the program stands at the next statement.
+    let mut played = chooses(6);
+    let news = played.pauses("step", &[], &[("main", "1", 3, 0), load]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+
+    // `debugger;` on the way stops the program, and the step is over.
+    let mut played = chooses(2);
+    let news = played.pauses("other", &[], &[("add", "1", 0, 0), main(6), load]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(
+        played.stands(),
+        Some(("/work/a.js:1:0".into(), Why::Statement))
+    );
+
+    let mut played = standing([]);
+    let elsewhere = Go::IntoCall("/work/b.js".into(), Spot::new(0, 0), Spot::new(0, 1));
+    played.isolate.go(elsewhere);
+    assert_eq!(
+        played.methods(),
+        ["stepInto"],
+        "a place that the script has not"
+    );
+}
+
+/// R22, RN-55: a forced step goes into the code of the libraries and of Node.js, and the patterns are back at its end; the one
+/// over a line passes the breakpoints and `debugger;` in what the line calls.
+#[test]
+fn r22_rn55_the_forced_steps() {
+    let mut played = standing([]);
+    played.isolate.go(Go::ForceInto);
+    let (asked, _) = played.answer("Debugger.setBlackboxPatterns", json!({}));
+    assert_eq!(asked["patterns"], json!([]));
+    assert_eq!(played.methods(), ["stepInto"]);
+    let in_node = [("load", "9", 11, 0), ("main", "1", 2, 0)];
+    assert_eq!(played.pauses("step", &[], &in_node), [News::State]);
+    assert_eq!(played.stands(), Some((format!("{NODE}:12"), Why::Asked)));
+    let (asked, _) = played.answer("Debugger.setBlackboxPatterns", json!({}));
+    assert_ne!(asked["patterns"], json!([]));
+
+    let mut played = standing([breakpoint(1, "/work/a.js", 7)]);
+    let of_node = ("load", "9", 10, 0);
+    played.isolate.go(Go::ForceOver);
+    assert_eq!(played.methods(), ["stepOver"]);
+    let called = [("f", "1", 7, 0), ("main", "1", 2, 4), of_node];
+    assert_eq!(played.pauses("other", &[], &called), [], "`debugger;`");
+    let (back, then) = played.lands(("main", "1", 2, 4));
+    assert!(!back.is_empty());
+    assert_eq!(then, "resume");
+    let news = played.pauses("other", &["land 0"], &[("main", "1", 3, 0), of_node]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+    // Without the force it stops there.
+    let mut played = standing([]);
+    played.isolate.go(Go::Over);
+    assert_eq!(played.pauses("other", &[], &called), [News::State]);
+}
+
+/// R12, RN-61, RN-64: a program that runs already, in a container with the project at `/app`: the files that it has loaded get
+/// their breakpoints at once, the ones that come later stop it for a moment, and a stop is at the file of this computer.
+#[test]
+fn r12_rn64_a_program_that_runs_in_a_container() {
+    let start = Start {
+        is_attached: true,
+        stays: true,
+        root: Some("/app".into()),
+    };
+    let breakpoints = [
+        breakpoint(1, "/work/a.js", 4),
+        breakpoint(2, "/work/later.js", 0),
+    ];
+    let mut played = Played::at(wanted(breakpoints), Written::default(), start);
+    played.loads("1", "file:///app/a.js", "");
+    played.loads("2", "file:///app/node_modules/lib/a.js", "");
+    played.loads("3", "file:///other/a.js", "");
+    let (entry, _) = played.answer(ENTRY, json!({"breakpointId": "entry", "locations": []}));
+    let pattern = entry["urlRegex"].as_str().unwrap();
+    assert!(
+        pattern.contains("/app/a") && !pattern.contains("/work/"),
+        "{pattern}"
+    );
+    assert!(!played.sent.iter().any(|(_, method, _)| method == SET));
+    played.answer("Debugger.enable", json!({}));
+    let (set, _) = played.sets("one", (4, 2));
+    assert_eq!(set["location"]["scriptId"], "1");
+    assert!(
+        !played.sent.iter().any(|(_, method, _)| method == SET),
+        "only the file of the project"
+    );
+    played.pauses("other", &["one"], &[("tick", "1", 4, 2)]);
+    let expected = ("/work/a.js:5:2".to_owned(), Why::Breakpoints(vec![1]));
+    assert_eq!(played.stands(), Some(expected));
+
+    // It waited for the person at its first line.
+    let start = Start {
+        is_attached: true,
+        stays: true,
+        root: None,
+    };
+    let mut played = Played::at(wanted([]), Written::default(), start);
+    played.loads("1", "file:///work/a.js", "");
+    played.answer("Debugger.enable", json!({}));
+    let news = played.pauses("Break on start", &[], &[("", "1", 0, 0)]);
+    assert_eq!(news, [News::State]);
 }

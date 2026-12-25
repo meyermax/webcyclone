@@ -520,10 +520,28 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to open the project with the newer WebCyclone",
     },
     OtherCode {
+        code: "debugger.no-value",
+        from: From::BuiltIn,
+        meaning: "the program that stood under the debugger has gone on, so the value cannot be read",
+        fix: "ask the person to stop the program again",
+    },
+    OtherCode {
+        code: "debugger.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the debugger was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "git.no-conflict",
         from: From::BuiltIn,
         meaning: "git keeps no conflict of the file, so there is nothing to merge in the window of a merge",
         fix: "look for marks of a conflict in the file itself",
+    },
+    OtherCode {
+        code: "debugger.not-trusted",
+        from: From::BuiltIn,
+        meaning: "the debugger was asked to attach to a program in a project that the person does not trust",
+        fix: "ask the person to trust the project",
     },
     OtherCode {
         code: "file-templates.unexpected-call",
