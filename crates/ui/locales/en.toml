@@ -365,6 +365,7 @@ cancel = "Cancel"
 [signals]
 finished = "Finished in %{project}"
 failed = "Failed in %{project}"
+rang = "Asks for you in %{project}"
 from = "%{said} — %{plugin}"
 
 [shell]

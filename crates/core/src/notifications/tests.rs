@@ -237,6 +237,28 @@ fn u12_the_history_is_read_and_forgotten() {
     assert_eq!(store.past("en").len(), 1);
 }
 
+/// U40: who asked to be asked decides whether one of its kind is shown and kept, until they are gone; the other kinds ask
+/// nobody. They may look at the store meanwhile.
+#[test]
+fn u40_one_of_a_kind_is_shown_when_who_is_asked_says_so() {
+    let store = NotificationStore::new(registry());
+    let own = store.clone();
+    let asked: Arc<AskedFirst> = Arc::new(move |arguments: &[MessageArgument]| {
+        assert!(own.shown("en").len() < 2);
+        arguments[0].value == "8"
+    });
+    store.ask_first("a.missing", &asked);
+    store.show("a.missing".into(), version("7")).unwrap();
+    assert!(store.shown("en").is_empty() && store.past("en").is_empty());
+    store.show("a.missing".into(), version("8")).unwrap();
+    assert_eq!(store.shown("en")[0].text, "TypeScript 8");
+    store.show("a.update".into(), version("7")).unwrap();
+    assert_eq!(store.shown("en").len(), 2);
+    drop(asked);
+    store.show("a.missing".into(), version("9")).unwrap();
+    assert_eq!(store.past("en").len(), 3);
+}
+
 /// U40: a kind the person does not want on the screen is in the history only; when it comes back, the old one does not.
 #[test]
 fn u40_a_quiet_kind_is_in_the_history_only() {
