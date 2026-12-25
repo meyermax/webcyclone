@@ -75,6 +75,7 @@ use crate::{
         },
         follow_the_front,
         history::{self, places::Place as Spotted},
+        test_runs,
         view::PAD_Y,
     },
     key_contexts,
@@ -844,6 +845,10 @@ pub fn named(project: &Project, place: &Place) -> Option<Spotted> {
 
 /// Runs the file in front under the debugger, with everything written before that.
 fn debug_the_file(s: &mut State) -> Result<(), ApiError> {
+    // A file of tests is no program: its tests are debugged (R14).
+    if test_runs::debug_at_the_caret(s) {
+        return Ok(());
+    }
     let Some((path, _)) = here(&mut s.editor) else {
         return Ok(());
     };
@@ -871,7 +876,9 @@ pub fn start(s: &mut State, title: String, command: ProcessCommand) -> Result<()
     let documents = project.debugger.host.documents.clone();
     project.runtime.spawn(Box::pin(async move {
         let started = match documents.save(written).await {
-            Ok(()) => runs::start(parts, wanted, runtime, bell.clone(), title, command).await,
+            Ok(()) => runs::start(parts, wanted, runtime, bell.clone(), title, command)
+                .await
+                .map(drop),
             Err(error) => Err(error),
         };
         if let Err(error) = started {
@@ -883,7 +890,7 @@ pub fn start(s: &mut State, title: String, command: ProcessCommand) -> Result<()
 }
 
 /// What stops the programs, by the breakpoints and the settings.
-fn wanted(parts: &Parts, settings: &SettingsStore) -> Wanted {
+pub(super) fn wanted(parts: &Parts, settings: &SettingsStore) -> Wanted {
     let root = parts.root();
     let texts = |key: &str| match settings.get(key.into()) {
         Ok(Value::Texts(texts)) => texts,
