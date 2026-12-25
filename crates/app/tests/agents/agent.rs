@@ -1282,7 +1282,7 @@ fn l39_lg137_another_agent_in_a_tab() {
     let profile = Profile::new();
     let running = at_the_code(&profile);
     let _faces = Faces::start(&profile, &running);
-    let project_before = files_of(&profile.project());
+    let project_before = files_of(profile.project());
     let start = |name: &str| {
         let arguments = vec![Argument::new(NAME, name.to_owned())];
         running.execute_by_person(START_OTHER, arguments);
@@ -1313,7 +1313,7 @@ fn l39_lg137_another_agent_in_a_tab() {
     start("another");
     assert_eq!(commands_run(&running), 2);
     assert_eq!(
-        files_of(&profile.project()),
+        files_of(profile.project()),
         project_before,
         "nothing in the project"
     );

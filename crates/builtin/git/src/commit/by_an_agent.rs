@@ -235,7 +235,7 @@ impl Git {
             }
             if said.len() > LONGEST || failed.len() > LONGEST {
                 let _ = processes.kill(process);
-                break Some(0).filter(|_| said.len() <= LONGEST);
+                break (said.len() <= LONGEST).then_some(0);
             }
         };
         let message = message_of(&String::from_utf8_lossy(&said));

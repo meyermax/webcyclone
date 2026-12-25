@@ -40,7 +40,9 @@ mod shelf;
 #[cfg(test)]
 mod tests;
 
-pub use changes::{AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, change_key, check_key};
+pub use changes::{
+    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, WRITE, change_key, check_key,
+};
 pub use shelf::{SHELF, shelf_key};
 
 /// The factory of the window with the tabs Commit and Shelf (UI-27): for the plugin and for the tests, which give a shelf
