@@ -29,7 +29,7 @@ use webcyclone_core::{
     data_files::{
         Id, LONGEST, Problem, Tree, Value, complete,
         fixes::{self, Form},
-        json,
+        json, names,
         schema::Described,
         store::{ALWAYS, ASK, NETWORK, NEVER, Schemas},
         yaml::{self, Yaml},
@@ -348,6 +348,19 @@ struct DataRules {
 }
 
 impl DataRules {
+    /// The items for the parts of a file of YAML that may be named at a byte.
+    fn names(&self, path: &str, text: &str, at: usize) -> Vec<CompletionItem> {
+        if self.language_of(path).as_deref() != Some(YAML) {
+            return Vec::new();
+        }
+        let file = yaml::parse(text);
+        let document = file.at(at);
+        let found = document.and_then(|document| complete::names_in_yaml(path, text, document, at));
+        found
+            .map(|found| items(text, at, found))
+            .unwrap_or_default()
+    }
+
     fn language_of(&self, path: &str) -> Option<String> {
         let mut open = self.host.documents.open_documents().into_iter();
         let document = open.find(|document| document.path == path)?;
@@ -396,9 +409,14 @@ impl Rules for DataRules {
             File::Json(tree) => complete::in_json(text, tree, at, schema),
             File::Yaml(file) => complete::in_yaml(text, &file.documents[number], at, schema),
         });
-        let items = found
+        let mut items = found
             .map(|found| items(text, at, found))
             .unwrap_or_default();
+        // The parts of the file itself come before the words of the schema.
+        items.splice(..0, self.names(path, text, at));
+        for (number, item) in items.iter_mut().enumerate() {
+            item.sort_text = Some(format!("{number:04}"));
+        }
         Box::pin(std::future::ready(items))
     }
 
@@ -426,11 +444,19 @@ impl Rules for DataRules {
         Some(HoverText { contents, range })
     }
 
-    /// An alias leads to its anchor, an anchor to its aliases.
-    fn places(&self, text: &str, at: usize, target: Target) -> Vec<std::ops::Range<usize>> {
+    /// An alias leads to its anchor, an anchor to its aliases, the name of a job or of a service to itself.
+    fn places(
+        &self,
+        path: &str,
+        text: &str,
+        at: usize,
+        target: Target,
+    ) -> Vec<std::ops::Range<usize>> {
         let file = yaml::parse(text);
         let Some(named) = file.named_at(at) else {
-            return Vec::new();
+            let document = file.at(at).filter(|_| target == Target::Declaration);
+            let part = document.and_then(|document| names::part_at(path, &document.tree, at));
+            return part.into_iter().collect();
         };
         let anchor = file.anchor_of(named).unwrap_or(named);
         let aliases = file.aliases_of(anchor).map(|alias| alias.range.clone());

@@ -54,7 +54,7 @@ pub trait Rules: Send + Sync + 'static {
         None
     }
     /// The places in the same file that a name leads to.
-    fn places(&self, _text: &str, _at: usize, _target: Target) -> Vec<Bytes> {
+    fn places(&self, _path: &str, _text: &str, _at: usize, _target: Target) -> Vec<Bytes> {
         Vec::new()
     }
     /// The name at a byte that may have another one, with every place it stands at; the first is the one at the byte.
@@ -233,7 +233,7 @@ impl<R: Rules> LanguageHandler for Simple<R> {
             let path = &place.document.path;
             let text = self.0.text_of(path).unwrap_or_default();
             let at = positions::offset(&text, place.position);
-            let places = self.0.places(&text, at, target).into_iter();
+            let places = self.0.places(path, &text, at, target).into_iter();
             let places = places.map(|found| Location {
                 path: path.clone(),
                 range: range_of(&text, &found),
