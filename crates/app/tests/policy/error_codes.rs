@@ -168,7 +168,8 @@ fn written_codes(file: &str) -> Vec<(usize, String)> {
 
 /// Texts the search takes for codes and that are not: the keys of the messages of the notifications of a push of the
 /// built-in git, which it makes with a helper of the same name as the one of the application that makes errors.
-const NOT_CODES: [&str; 4] = [
+const NOT_CODES: &[&str] = &[
+    "git.force-pushed",
     "git.push-up-to-date",
     "git.pushed",
     "git.pushed-created",

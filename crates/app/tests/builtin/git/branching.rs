@@ -218,7 +218,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "!New Branch…",
             "!Fetch",
             "!Update Project",
-            "!Push",
+            "!Push…",
             "[Local] main (current) — origin/main ↑1",
             "[Local] alpha",
             "[Local] zeta",
