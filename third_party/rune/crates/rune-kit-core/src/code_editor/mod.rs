@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 //! Multi-line code editor ([`CodeEditor`]), read-only `&str` source view ([`CodeView`]), and
 //! standalone line-number gutter ([`LineNumberGutter`]) sharing cached syntax highlighting,
 //! active-line highlight, configurable `first_line` / digit-lane gutter sizing, horizontal scroll,
@@ -109,6 +110,7 @@ pub struct CodeEditor {
     pub(super) gutter_width: Option<f32>,
     pub(super) wrap: bool,
     pub(super) wrap_anywhere: bool,
+    pub(super) wrap_to_indent: bool,
     pub(super) placeholder: String,
     pub(super) gutter_line_selection: bool,
     pub(super) highlight_active_line: bool,
@@ -160,6 +162,7 @@ impl CodeEditor {
             gutter_width: None,
             wrap: false,
             wrap_anywhere: false,
+            wrap_to_indent: false,
             placeholder: String::new(),
             gutter_line_selection: true,
             highlight_active_line: true,
@@ -199,6 +202,17 @@ impl CodeEditor {
     }
 
     impl_code_surface_builders!();
+
+    /// Indents the continuation rows of a wrapped line to the line's own leading whitespace, as
+    /// [`El::hanging_indent_leading_whitespace`](rune::El::hanging_indent_leading_whitespace) does
+    /// (`false` by default). Does nothing without [`Self::wrap`].
+    ///
+    /// The line-number gutter measures its rows without the indent: use it with
+    /// [`Self::line_numbers`] off.
+    pub fn wrap_to_indent(mut self, on: bool) -> Self {
+        self.wrap_to_indent = on;
+        self
+    }
 
     /// Selects full logical lines on primary gutter press and drag (`true` by default).
     ///

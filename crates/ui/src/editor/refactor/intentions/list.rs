@@ -58,6 +58,15 @@ pub struct Refactoring {
 }
 
 impl Refactoring {
+    /// A row that runs a command.
+    pub fn new(title: String, command: &'static str, args: Vec<Argument>) -> Self {
+        Self {
+            title,
+            command,
+            args,
+        }
+    }
+
     /// Runs it as its key does.
     pub fn run(self, editor: &Editor) {
         asked::run(editor, self.command, self.args);

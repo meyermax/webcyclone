@@ -1,0 +1,7 @@
+# The texts of the part `packages` of the editors (docs/decisions/0175, 0186): only the table below and the ones in it.
+[editor.packages]
+latest = "Latest version: %{version}. Checked: %{when}"
+is_the_latest = "This is the latest version. Checked: %{when}"
+
+[editor.packages.settings]
+package_versions = "Once a day the package manager of a trusted project is asked for the latest versions of its packages, for their documentation"
