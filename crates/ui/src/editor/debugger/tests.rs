@@ -404,7 +404,7 @@ fn r7_a_run_that_does_not_start() {
         super::start(s, "a.js".into(), command).unwrap();
     });
     wait_until(&mut rt, "the refusal", |s| {
-        !s.shell.cards.notifications.is_empty()
+        !s.shell.cards.commands.is_empty()
     });
     let runs = rt.state.project.as_ref().unwrap().debugger.runs.clone();
     wait_for("the end of the run", || runs.is_empty().then_some(()));
