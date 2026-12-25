@@ -29,12 +29,13 @@ use rust_i18n::t;
 use webcyclone_core::{
     HIDES_AFTER, ShownAction, ShownNotification,
     api::{
-        diagnostics::Severity, errors::ApiError, icons::Icon, notifications::Notifications as _,
+        commands::Command, diagnostics::Severity, errors::ApiError, icons::Icon,
+        manifest::Contribution,
     },
 };
 
 use crate::{
-    icons, look,
+    icons,
     messages::{Message, MessageKind, error_line},
     project::Project,
     surface::{self, CONTROL_RADIUS, Face},
@@ -46,6 +47,27 @@ pub const ERRORS_SHOWN: usize = 5;
 /// The width of a card, and how far it is from the edge of the window.
 pub const WIDTH: f32 = 380.;
 const EDGE: f32 = 12.;
+
+/// Commands that close the card at the top, and all of them (U40, UI-89).
+pub const CLOSE_FIRST: &str = "ui.close-first-notification";
+pub const CLOSE_ALL: &str = "ui.close-all-notifications";
+
+/// The commands, for the plugin `ui`.
+pub(crate) fn contributions() -> [Contribution; 2] {
+    let titles = [
+        (CLOSE_FIRST, "commands.close_first_notification"),
+        (CLOSE_ALL, "commands.close_all_notifications"),
+    ];
+    titles.map(|(id, title)| {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into()
+    })
+}
 
 /// The key of the stack of the cards.
 pub const STACK_KEY: &str = "cards";
@@ -277,7 +299,12 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     }
     let mut column = col()
         .key(STACK_KEY)
-        .pin(None, None, Some(EDGE), Some(look::STATUS_BAR_HEIGHT + 8.))
+        .pin(
+            None,
+            None,
+            Some(EDGE),
+            Some(s.look.measures().status_bar + 8.),
+        )
         .w(WIDTH)
         .gap(8.);
     for card in stack {
@@ -358,7 +385,11 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
         &key,
         notification.severity,
         body_text(s, &notification.text, 400.),
-        Box::new(move |s| hide(s, &closing)),
+        Box::new(move |s| {
+            if let Some(project) = &s.project {
+                project.services.notifications.close(&closing);
+            }
+        }),
     ));
     // A third-party plugin does not speak as WebCyclone: the card says whose it is (docs/decisions/0084).
     if let Some(from) = &notification.from {
@@ -390,7 +421,9 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
     };
     let (hidden, command) = (id.to_owned(), action.command.clone());
     let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        hide(s, &hidden);
+        if let Some(project) = &s.project {
+            project.services.notifications.answer(&hidden);
+        }
         super::run_command(s, &command);
     });
     let (key, title) = (action_key(id, index), action.title.clone());
@@ -398,13 +431,6 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
     surface::small(surface::button(&key, title, face, look, pressed))
         .focusable(false)
         .keyboard_focus_only()
-}
-
-/// Hides a notification, as the service does for its plugin; it may be gone already.
-fn hide(s: &mut State, id: &str) {
-    if let Some(project) = &s.project {
-        let _ = project.services.notifications.hide(id.to_owned());
-    }
 }
 
 fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severity) -> El {
@@ -430,13 +456,50 @@ fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severi
 /// The person closed the card of a message: what was in the card of what is not used does not come back.
 fn close_message(s: &mut State, key: &str) {
     let cards = &mut s.shell.cards;
+    let mut history = s.shell.history.borrow_mut();
     if key == NOT_USED_KEY {
         cards.not_used.clear();
         if let Some(project) = &s.project {
             project.messages.set_on_screen(Vec::new());
         }
+        history.read_messages(|message| message.kind == MessageKind::NotUsed);
     } else {
+        let closed = cards.commands.iter().find(|card| card.key == key);
+        if let Some(card) = closed {
+            history.read_messages(|message| {
+                message.kind == card.kind && lines(std::slice::from_ref(message)) == card.text
+            });
+        }
         cards.commands.retain(|card| card.key != key);
+    }
+    if let Some(project) = &s.project {
+        history.refresh(project);
+    }
+}
+
+/// Closes the card at the top, or all of them, as their crosses do.
+pub(super) fn close(s: &mut State, all: bool) {
+    let cards = &s.shell.cards;
+    let has_refusal = cards.refused && !cards.refusal_closed;
+    let refusal = has_refusal.then(|| WRITE_REFUSAL_KEY.to_owned());
+    let not_used = (!cards.not_used.is_empty()).then(|| NOT_USED_KEY.to_owned());
+    let commands = cards.commands.iter().map(|card| card.key.clone());
+    let messages = refusal.into_iter().chain(not_used).chain(commands);
+    let notifications = cards.notifications.iter().map(|it| it.id.clone());
+    // As they are drawn: the messages first.
+    let cards = messages.map(Ok).chain(notifications.map(Err));
+    let count = if all { usize::MAX } else { 1 };
+    let closed: Vec<Result<String, String>> = cards.take(count).collect();
+    for card in closed {
+        match card {
+            Ok(key) if key == WRITE_REFUSAL_KEY => s.shell.cards.refusal_closed = true,
+            Ok(key) => close_message(s, &key),
+            Err(id) => {
+                if let Some(project) = &s.project {
+                    project.services.notifications.close(&id);
+                }
+            }
+        }
     }
 }
 
