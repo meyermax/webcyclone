@@ -237,7 +237,7 @@ impl Git {
         }
     }
 
-    fn branch_now(&self) -> Option<String> {
+    pub(super) fn branch_now(&self) -> Option<String> {
         match self.snapshot()?.head {
             Head::Branch { name, .. } => Some(name),
             _ => None,

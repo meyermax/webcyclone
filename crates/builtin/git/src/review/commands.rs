@@ -542,6 +542,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         );
     }
     contributions.extend(super::current::contributions());
+    contributions.extend(super::mode::contributions());
     contributions
 }
 
@@ -576,6 +577,9 @@ impl Git {
             && let Some(number) = text(arguments, NUMBER)
         {
             return Some(self.open_page(&number));
+        }
+        if let Some(done) = self.mode_command(command).await {
+            return Some(done);
         }
         let choice = Choice::ALL.into_iter().find(|one| one.choose() == command);
         if OF_THE_VIEW.contains(&command) || choice.is_some() {
