@@ -6,7 +6,7 @@ use rune::{Key, Mods, Runtime, clipboard::MemoryClipboard};
 use super::{
     copy, git,
     items::{THEMES, title_of},
-    open_in,
+    open_in, run,
     view::{MENU, SUBMENU, item_key, submenu_key},
 };
 use crate::{
@@ -144,6 +144,7 @@ fn e19_the_menu_names_what_there_is() {
         let own = match theme.name {
             name if name == git::NAME => "git.",
             "local-history" => "local-history.",
+            name if name == run::NAME => "runs.",
             _ => "editor.",
         };
         // The column of the authors is drawn by the editor (G16).

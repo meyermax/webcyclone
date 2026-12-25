@@ -7,7 +7,8 @@
 pub mod kept;
 pub mod model;
 pub mod program;
+pub mod webstorm;
 
 pub use kept::{Read, read, written};
-pub use model::{Configuration, Kind, LIMIT_OF_TEMPORARY, List, Step, Tests};
+pub use model::{Configuration, Kind, LIMIT_OF_TEMPORARY, List, PROMPT, Step, Tests};
 pub use program::{Around, Wrong, program_of};

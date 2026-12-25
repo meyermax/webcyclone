@@ -26,7 +26,8 @@ fn g40_the_flags_of_the_steps() {
     window.settle();
     let is_on = |window: &Opened, step: Step| is_checked(&window.rt, step.command());
     let states = Step::ALL.map(|step| is_on(&window, step).unwrap());
-    assert_eq!(states, ["unchecked", "checked", "unchecked", "unchecked"]);
+    let off = "unchecked";
+    assert_eq!(states, [off, "checked", off, off, off]);
     let labels = Step::ALL.map(|step| label(&window.rt, step.command()).unwrap());
     assert_eq!(
         labels,
@@ -35,6 +36,7 @@ fn g40_the_flags_of_the_steps() {
             "Reformat code",
             "Check for known errors",
             "Check for new TODO",
+            "Run tests",
         ]
     );
     for step in Step::ALL {

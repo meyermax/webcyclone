@@ -37,6 +37,7 @@ use webcyclone_plugin_api::{
     listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
     notifications::{Notification, NotificationAction},
+    pick_lists::PickList,
     processes::Process,
     project::ProjectEvent,
     project_handler::ProjectHandler,
@@ -46,6 +47,7 @@ use webcyclone_plugin_api::{
     values::{Value as SettingValue, ValueKind},
 };
 
+mod checkers;
 mod conversation;
 mod described;
 mod diagnostics;
@@ -56,14 +58,17 @@ mod glob;
 mod hierarchy;
 mod imports;
 mod insight;
+pub mod live;
 mod locate;
 mod marks;
 mod members;
 mod navigation;
 pub mod own_checks;
-mod prettier;
+pub mod prettier;
 pub mod project_errors;
 mod promises;
+mod service;
+pub mod services;
 mod snippet;
 mod status;
 mod sync;
@@ -75,6 +80,9 @@ use glob::Glob;
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
 const PRETTIER: &str = "lsp.prettier";
+/// The same when a person asks for Prettier by its name (L8): it says why it does not format. It has no feature, so nobody
+/// asks it who looks for one that formats.
+pub const PRETTIER_ASKED: &str = "lsp.prettier-asked";
 /// The symbols of the project for Search Everywhere (NAV-6).
 const SYMBOLS: &str = "lsp.symbols";
 const STATUS: &str = "lsp.status";
@@ -216,6 +224,8 @@ pub fn plugin(host: Host) -> Plugin {
             language_handler: Some(lsp.clone()),
             code_insight_handler: Some(lsp.clone()),
             search_handler: Some(lsp.clone()),
+            pick_list_handler: Some(lsp.clone()),
+            settings_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
         },
@@ -235,11 +245,45 @@ fn own_check(key: &str, description_key: &str) -> Contribution {
     .into()
 }
 
+fn choice((value, title): (&str, &str)) -> SettingChoice {
+    SettingChoice {
+        value: SettingValue::Text(value.into()),
+        title_key: title.into(),
+    }
+}
+
+/// Whether a checker of the project runs.
+fn on_or_off() -> Vec<SettingChoice> {
+    let choices = [
+        (live::AUTOMATIC, "choices.eslint.automatic"),
+        (live::OFF, "choices.eslint.off"),
+    ];
+    choices.map(choice).into()
+}
+
+/// A setting that names a program, or a file with code: only a person says it (docs/decisions/0102).
+fn own_program(key: &str, description_key: &str) -> Contribution {
+    Setting {
+        key: key.into(),
+        kind: ValueKind::Text,
+        default: SettingValue::Text(String::new()),
+        description_key: description_key.into(),
+        choices: Vec::new(),
+        program: true,
+    }
+    .into()
+}
+
 fn contributions() -> Vec<Contribution> {
     let languages = || LANGUAGES.map(str::to_owned).to_vec();
+    // The ones of TypeScript and the style sheets, which have a checker too (L46).
+    let checked = || -> Vec<String> {
+        let all = LANGUAGES.iter().chain(&checkers::STYLES);
+        all.map(|language| (*language).to_owned()).collect()
+    };
     let mut contributions: Vec<Contribution> = vec![
         DocumentListener {
-            languages: languages(),
+            languages: checked(),
             selections: false,
         }
         .into(),
@@ -247,8 +291,17 @@ fn contributions() -> Vec<Contribution> {
         // Asked first: Prettier of a trusted project formats, otherwise the server (docs/decisions/0033).
         LanguageProvider {
             id: PRETTIER.into(),
-            languages: languages(),
+            // Of every language: which ones it knows Prettier says itself.
+            languages: Vec::new(),
             features: vec![Feature::Formatting],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        LanguageProvider {
+            id: PRETTIER_ASKED.into(),
+            languages: Vec::new(),
+            features: Vec::new(),
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
         }
@@ -256,7 +309,7 @@ fn contributions() -> Vec<Contribution> {
         // The problems of an inspection and their fixes.
         LanguageProvider {
             id: eslint::PROVIDER.into(),
-            languages: languages(),
+            languages: checked(),
             features: vec![Feature::CodeActions, Feature::CodeActionPreviews],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
@@ -265,6 +318,111 @@ fn contributions() -> Vec<Contribution> {
         BackgroundTask {
             id: eslint::TASK.into(),
             at_start: false,
+        }
+        .into(),
+        // ESLint while a person types, and the process that it and Prettier run in.
+        BackgroundTask {
+            id: live::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        BackgroundTask {
+            id: service::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: service::PROCESS.into(),
+        }
+        .into(),
+        Setting {
+            key: live::ESLINT.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.eslint".into(),
+            choices: on_or_off(),
+            // Whether a program of the project runs: only a person says it (docs/decisions/0102, 0209).
+            program: true,
+        }
+        .into(),
+        own_program(live::PACKAGE, "settings.eslint-package"),
+        own_program(live::CONFIG, "settings.eslint-config"),
+        Setting {
+            key: live::FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.eslint-files".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: live::SEVERITY.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::OF_THE_RULE.into()),
+            description_key: "settings.eslint-severity".into(),
+            choices: [
+                (live::OF_THE_RULE, "choices.eslint.of-the-rule"),
+                (live::ALWAYS_WARNING, "choices.eslint.warning"),
+            ]
+            .map(choice)
+            .into(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: live::STYLELINT.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.stylelint".into(),
+            choices: on_or_off(),
+            program: true,
+        }
+        .into(),
+        own_program(live::STYLELINT_PACKAGE, "settings.stylelint-package"),
+        own_program(live::STYLELINT_CONFIG, "settings.stylelint-config"),
+        Setting {
+            key: live::STYLELINT_FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.stylelint-files".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: live::OLD_LINTERS.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.old-linters".into(),
+            choices: on_or_off(),
+            program: true,
+        }
+        .into(),
+        Setting {
+            key: prettier::WHEN.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(prettier::AUTOMATIC.into()),
+            description_key: "settings.prettier".into(),
+            choices: [
+                (prettier::AUTOMATIC, "choices.prettier.automatic"),
+                (prettier::ON_REQUEST, "choices.prettier.on-request"),
+                (prettier::OFF, "choices.prettier.off"),
+            ]
+            .map(choice)
+            .into(),
+            // Whether a program of the project runs: only a person says it (docs/decisions/0102, 0209).
+            program: true,
+        }
+        .into(),
+        own_program(prettier::PACKAGE, "settings.prettier-package"),
+        Setting {
+            key: prettier::FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.prettier-files".into(),
+            choices: Vec::new(),
+            program: false,
         }
         .into(),
         Process {
@@ -297,10 +455,6 @@ fn contributions() -> Vec<Contribution> {
         BackgroundTask {
             id: "lsp.diagnostics".into(),
             at_start: false,
-        }
-        .into(),
-        Process {
-            id: prettier::PRETTIER_PROCESS.into(),
         }
         .into(),
         BackgroundTask {
@@ -457,6 +611,14 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(RESTART, "commands.restart"),
+        command(services::SERVICES, "commands.services"),
+        command(services::RESTART_CHECKS, "commands.restart-checks"),
+        PickList {
+            id: services::SERVICES.into(),
+            title_key: "services.title".into(),
+            placeholder_key: Some("services.placeholder".into()),
+        }
+        .into(),
         command(DOWNLOAD, "commands.download"),
         notification(
             MISSING,
@@ -714,6 +876,12 @@ pub(crate) struct State {
     own_checks: own_checks::OwnChecks,
     /// What ESLint said of the files a person inspected (N44).
     inspection: eslint::Inspection,
+    /// The open files that ESLint looks at while a person types (L6).
+    live: live::Live,
+    /// The process with ESLint and Prettier (L6, L8).
+    service: service::Service,
+    /// What the two said last, for the status bar and the list of the services (L17).
+    tools: services::Tools,
 }
 
 #[derive(Clone)]
@@ -918,6 +1086,9 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if self.takes(&event) {
+                return Ok(());
+            }
             // The types below and above may be other ones now (NAV-8).
             let changed = match &event {
                 DocumentEvent::Opened(document) => Some(document.path.clone()),
@@ -938,6 +1109,7 @@ impl DocumentHandler for Lsp {
                     self.opened(&document);
                     self.pull_diagnostics();
                     self.look_at(&document.path);
+                    self.check_soon([document.path.clone()]);
                     // The first document starts the server.
                     self.talk()
                 }
@@ -945,6 +1117,7 @@ impl DocumentHandler for Lsp {
                     self.text_changed(&change.path);
                     self.lose_problems(&change.path);
                     self.look_at(&change.path);
+                    self.check_soon([change.path.clone()]);
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -958,11 +1131,13 @@ impl DocumentHandler for Lsp {
                 }
                 DocumentEvent::Closed(path) => {
                     self.closed(&path);
+                    self.forget_the_check(&path);
                     self.forget_diagnostics(&path);
                     Ok(())
                 }
                 DocumentEvent::Lost => {
                     self.send_everything(&mut self.state());
+                    self.check_everything();
                     Ok(())
                 }
             }
@@ -976,6 +1151,7 @@ impl ProjectHandler for Lsp {
             match event {
                 ProjectEvent::TrustChanged(is_trusted) => {
                     self.count_a_change();
+                    self.check_everything();
                     self.trust_changed(is_trusted)
                 }
                 ProjectEvent::FilesChanged(changes) => {
@@ -985,6 +1161,7 @@ impl ProjectHandler for Lsp {
                     self.forget_projects(&changes);
                     self.errors_are_old(&changes);
                     self.inspect_changed(&changes);
+                    self.checks_changed(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
@@ -992,6 +1169,8 @@ impl ProjectHandler for Lsp {
                 ProjectEvent::Rescan(_) => {
                     self.state().marks.forget(None);
                     self.count_a_change();
+                    self.restart_the_service();
+                    self.check_everything();
                     self.restart()
                 }
             }
@@ -1010,6 +1189,8 @@ impl BackgroundHandler for Lsp {
                 project_errors::TASK => self.check_until_fresh().await,
                 own_checks::TASK => self.run_own_checks().await,
                 eslint::TASK => self.run_inspections().await,
+                live::TASK => self.check_while_typing().await,
+                service::TASK => self.run_the_service().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }
@@ -1041,6 +1222,8 @@ impl CommandHandler for Lsp {
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
                 }
+                services::SERVICES => self.show_the_services(),
+                services::RESTART_CHECKS => self.restart_the_checks(),
                 project_errors::CHECK => {
                     let only_stale = args.iter().any(|arg| {
                         arg.name == project_errors::ONLY_STALE

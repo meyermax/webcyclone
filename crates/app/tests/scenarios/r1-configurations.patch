@@ -1,0 +1,44 @@
+diff --git a/.webcyclone/runs/api.toml b/.webcyclone/runs/api.toml
+new file mode 100644
+--- /dev/null
++++ b/.webcyclone/runs/api.toml
+@@ -0,0 +1,8 @@
++name = "api"
++kind = "npm"
++package = ""
++script = "start:dev"
++folder = "server"
++
++[environment]
++PORT = "3000"
+diff --git a/.webcyclone/runs/all.toml b/.webcyclone/runs/all.toml
+new file mode 100644
+--- /dev/null
++++ b/.webcyclone/runs/all.toml
+@@ -0,0 +1,3 @@
++name = "all"
++kind = "compound"
++runs = ["api", "web"]
+diff --git a/.webcyclone/runs/web.toml b/.webcyclone/runs/web.toml
+new file mode 100644
+--- /dev/null
++++ b/.webcyclone/runs/web.toml
+@@ -0,0 +1,4 @@
++name = "web"
++kind = "npm"
++script = "dev"
++before = [{ script = "build" }]
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,4 +1,9 @@
+ {
+   "name": "sample",
+-  "version": "0.1.0"
++  "version": "0.1.0",
++  "scripts": {
++    "build": "tsc",
++    "dev": "vite",
++    "start:dev": "nest start --watch"
++  }
+ }

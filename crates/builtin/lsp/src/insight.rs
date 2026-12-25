@@ -314,9 +314,12 @@ impl CodeInsightHandler for Lsp {
         data: String,
     ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
         Box::pin(async move {
-            // A fix of ESLint is an edit and nothing more.
             if self.is_eslint(&provider) {
-                return self.fix_of(&document, &data).map(Some);
+                return match self.do_about(&document, &data, false).await {
+                    // Nothing is changed by a description that opens.
+                    Some(shown) => shown.map(|edits| Some(edits).filter(|edits| !edits.is_empty())),
+                    None => self.fix_of(&document, &data).map(Some),
+                };
             }
             self.the_server(&provider)?;
             self.preview_of_action(document, data).await

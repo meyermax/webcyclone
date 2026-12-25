@@ -3,33 +3,54 @@
 //!
 //! - [`plugin`]: the commands with their keys, the settings.
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
+//! - [`anything`]: the field that runs everything.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
+//! - [`commit`]: what runs before a commit.
 //! - [`launch`]: the one start of them all, and what goes on.
+//! - [`margin`]: the arrows before the lines, and what their menus do.
+//! - [`runtimes`]: what may run a file.
+//! - [`widget`]: the selected run in the title bar, with its buttons.
+//! - [`window`]: Run/Debug Configurations.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod anything;
 pub mod code;
+pub mod commit;
 pub mod kept;
 pub mod launch;
+pub mod margin;
 pub mod plugin;
+pub mod runtimes;
+pub mod widget;
+pub mod window;
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rune::Tx;
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, ProjectChanges,
-    api::{commands::Argument, errors::ApiError, storage::Store},
+    api::{
+        commands::Argument,
+        errors::ApiError,
+        icons::{ActionIcon, Icon},
+        storage::Store,
+        tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+        values::Value,
+    },
     run_configurations::{Configuration, Kind, List, Step},
 };
 
 use self::{
     kept::{Files, Kept},
     launch::Desk,
+    margin::Does,
     plugin::Parts,
 };
 use super::{
-    bookmarks::plugin::text_of,
+    bookmarks::plugin::{PROJECT_WINDOW, text_of},
+    code_view::settings,
     follow_the_front,
     plugin::SAVE_ALL,
     test_runs::{self, runs::How},
@@ -37,11 +58,16 @@ use super::{
 use crate::{
     bell::{Bell, Inbox, answer_of, forward},
     project::Project,
+    shell,
     window::State,
 };
 
 #[cfg(all(test, unix))]
 mod tests;
+
+/// The window Run, which the plugin `terminal` draws, and its command.
+pub const WINDOW: &str = "terminal.run";
+const TOGGLE_WINDOW: &str = "terminal.toggle-run";
 
 /// What the window keeps for the runs of its project.
 #[derive(Default)]
@@ -56,6 +82,14 @@ pub struct InWindow {
     changes: Option<Inbox<Arc<ProjectChanges>>>,
     /// The version of the starts that the window shows.
     seen: u64,
+    /// The window Run is there.
+    has_its_window: bool,
+    /// The runs that start with the project (RN-22), until it is trusted.
+    at_start: Vec<String>,
+    /// What Run Anything knows.
+    pub anything: anything::Known,
+    /// Run/Debug Configurations, while it is open.
+    pub window: Option<Box<window::Window>>,
 }
 
 /// How far the window is with the runs of the last time.
@@ -84,6 +118,7 @@ pub fn desk(s: &State) -> Option<Desk> {
         runtime: project.runtime.clone(),
         bell: s.bell.clone(),
         messages: project.messages.clone(),
+        prompt: String::new(),
     })
 }
 
@@ -96,30 +131,61 @@ fn nothing_to_run() -> ApiError {
     )
 }
 
-/// Whether starting a run starts tests, in the end or on the way.
-fn has_tests(list: &List, name: &str) -> bool {
-    let is_one = |run: &Configuration| matches!(run.kind, Kind::Tests(_));
-    let mut left = vec![name.to_owned()];
-    let mut seen = Vec::new();
-    while let Some(at) = left.pop() {
-        if seen.contains(&at) {
-            continue;
-        }
-        if let Some(run) = list.get(&at) {
-            if is_one(run) {
-                return true;
+/// Which windows get something from a start, in the end or on the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Fills {
+    tests: bool,
+    run: bool,
+}
+
+impl Fills {
+    fn of(list: &List, name: &str) -> Self {
+        let mut fills = Self::default();
+        let mut left = vec![name];
+        let mut seen = BTreeSet::new();
+        while let Some(at) = left.pop() {
+            let Some(run) = list.get(at).filter(|_| seen.insert(at)) else {
+                continue;
+            };
+            match &run.kind {
+                Kind::Tests(_) => fills.tests = true,
+                Kind::Compound { runs } => left.extend(runs.iter().map(String::as_str)),
+                _ => fills.run = true,
             }
-            left.extend(run.before.iter().filter_map(|step| match step {
-                Step::Run(name) => Some(name.clone()),
-                Step::Script { .. } => None,
-            }));
-            if let Kind::Compound { runs } = &run.kind {
-                left.extend(runs.iter().cloned());
+            for step in &run.before {
+                match step {
+                    Step::Run(name) => left.push(name),
+                    Step::Script { .. } => fills.run = true,
+                }
             }
         }
-        seen.push(at);
+        fills
     }
-    false
+}
+
+/// The window Run is one of the windows of the project from the first program on: tests have their own. Its view is the terminal's
+/// (`webcyclone_builtin_terminal`): a build without it has neither.
+fn has_the_window(s: &mut State) {
+    const PLUGIN: &str = "terminal";
+    let own = &mut s.editor.parts.runs;
+    let Some(project) = s.project.as_ref().filter(|_| !own.has_its_window) else {
+        return;
+    };
+    own.has_its_window = true;
+    let window = ToolWindow {
+        id: WINDOW.into(),
+        title_key: "tool_windows.run".into(),
+        location: Dock::Bottom,
+        icon: Some(Icon::Action(ActionIcon::Run)),
+        toggle_command: TOGGLE_WINDOW.into(),
+        content: ContentKind::Native(NativeContent {
+            key_context: Some(PLUGIN.into()),
+        }),
+        open_at_start: false,
+        actions: Vec::new(),
+    };
+    // Without the plugin the runs have no terminal either, and they say so.
+    let _ = project.registry.contribute(PLUGIN, window);
 }
 
 /// What a person starts.
@@ -130,22 +196,51 @@ enum Wanted {
     Own(Box<Configuration>),
 }
 
-/// Starts a run by its name.
+/// Starts a run by its name. One that asks for something is started when the person has typed it: the answer comes with the
+/// command [`plugin::START`].
 pub fn start(s: &mut State, name: &str, how: How) {
-    begin(s, Wanted::Named(name.to_owned()), how);
+    let Some(parts) = parts(s) else {
+        return;
+    };
+    let asks = {
+        let runs = parts.runs.lock();
+        let started = runs.list.started_by(name).unwrap_or_default();
+        started.iter().any(|run| run.asks())
+    };
+    if asks {
+        let arguments = vec![
+            Argument::new(plugin::NAME, name),
+            Argument::new(plugin::HOW, word_of(how)),
+        ];
+        let dialogs = &parts.host.dialogs;
+        let asked = dialogs.ask_text(plugin::PROMPT.into(), String::new(), None, arguments);
+        if let Err(error) = asked {
+            shell::said(s, error);
+        }
+        return;
+    }
+    begin(s, Wanted::Named(name.to_owned()), how, String::new());
 }
 
-/// Starts it with everything written before that. What keeps it from starting is said in the window.
-fn begin(s: &mut State, wanted: Wanted, how: How) {
+/// Starts it with everything written before that. What keeps it from starting is said in the window. `prompt`: what the
+/// person typed for it.
+fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     let Some(desk) = desk(s) else {
         return;
     };
-    let has_tests = match &wanted {
-        Wanted::Named(name) => has_tests(&desk.parts.runs.lock().list, name),
-        Wanted::Own(run) => matches!(run.kind, Kind::Tests(_)),
+    let desk = Desk { prompt, ..desk };
+    let fills = match &wanted {
+        Wanted::Named(name) => Fills::of(&desk.parts.runs.lock().list, name),
+        Wanted::Own(run) => {
+            let tests = matches!(run.kind, Kind::Tests(_));
+            Fills { tests, run: !tests }
+        }
     };
-    if has_tests {
+    if fills.tests {
         test_runs::show_the_window(s);
+    }
+    if fills.run {
+        has_the_window(s);
     }
     let Some(project) = &s.project else {
         return;
@@ -182,6 +277,22 @@ pub fn start_the_code(s: &mut State, run: Configuration, how: How) {
     }
 }
 
+/// Does with a run of the code what a menu says.
+fn does(s: &mut State, run: Configuration, does: Does) {
+    match does {
+        Does::Start(how) => start_the_code(s, run, how),
+        Does::Modify => window::open(s, Some(run)),
+    }
+}
+
+fn word_of(how: How) -> &'static str {
+    match how {
+        How::Run => "run",
+        How::Debug => "debug",
+        How::Cover => "cover",
+    }
+}
+
 fn how_of(args: &[Argument]) -> How {
     match text_of(args, plugin::HOW) {
         Some("debug") => How::Debug,
@@ -195,10 +306,27 @@ pub fn run(
     s: &mut State,
     command: &str,
     args: &[Argument],
-    _: &mut Tx,
+    tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
         return None;
+    }
+    if let Some(wanted) = plugin::does_of(command) {
+        let run = match plugin::is_of_a_row(command) {
+            true => of_a_row(s, text_of(args, plugin::ELEMENT).unwrap_or_default()),
+            false => {
+                follow_the_front(&mut s.editor);
+                s.editor.front().and_then(code::at_the_caret)
+            }
+        };
+        let run = run.filter(|run| wanted.fits(&run.kind));
+        return Some(match run {
+            Some(run) => {
+                does(s, run, wanted);
+                Ok(())
+            }
+            None => Err(nothing_to_run()),
+        });
     }
     let parts = parts(s)?.clone();
     match command {
@@ -210,26 +338,69 @@ pub fn run(
             let selected = parts.runs.lock().list.selected().map(|it| it.name.clone());
             match selected {
                 Some(name) => start(s, &name, how),
-                None => return Some(run_the_front(s, how, true)),
+                None => return Some(run_the_front(s, how)),
             }
         }
-        plugin::RUN_HERE => return Some(run_the_front(s, How::Run, false)),
-        plugin::DEBUG_HERE => return Some(run_the_front(s, How::Debug, false)),
+        plugin::EDIT => window::open(s, None),
+        plugin::RUN_ANYTHING => anything::open(s, tx),
+        plugin::USE_RUNTIME | plugin::USE_MANAGER => {
+            let setting = match command {
+                plugin::USE_RUNTIME => plugin::NODE,
+                _ => plugin::MANAGER,
+            };
+            let program = text_of(args, plugin::PROGRAM).unwrap_or_default();
+            settings::set(s, setting, Value::Text(program.to_owned()));
+        }
+        plugin::RUN_SCRIPT => {
+            let of = |name: &str| text_of(args, name).unwrap_or_default();
+            let manifest = format!("{}/package.json", of(plugin::PACKAGE));
+            let manifest = manifest.trim_start_matches('/');
+            let run = code::of_a_script(manifest, of(plugin::SCRIPT));
+            start_the_code(s, run, how_of(args));
+        }
+        plugin::RUN_LINE => {
+            let line = text_of(args, plugin::LINE).unwrap_or_default().trim();
+            if !line.is_empty() {
+                parts.runs.change(|list| list.typed(line));
+                let line = line.to_owned();
+                let run = Configuration::new(line.clone(), Kind::Command { line });
+                begin(s, Wanted::Own(Box::new(run)), how_of(args), String::new());
+            }
+        }
+        plugin::RERUN => {
+            let number = text_of(args, plugin::TERMINAL).and_then(|number| number.parse().ok());
+            let before = parts.launches.lock().in_the_terminal(number).cloned();
+            if let Some(before) = before {
+                // As it is in the list now, else as it was.
+                let is_there = parts.runs.lock().list.get(&before.name).is_some();
+                let wanted = match is_there {
+                    true => Wanted::Named(before.name.clone()),
+                    false => Wanted::Own(Box::new((*before.run).clone())),
+                };
+                begin(s, wanted, before.how, String::new());
+            }
+        }
         plugin::START => {
             let name = text_of(args, plugin::NAME).unwrap_or_default().to_owned();
-            start(s, &name, how_of(args));
+            match text_of(args, plugin::TEXT) {
+                Some(typed) => begin(s, Wanted::Named(name), how_of(args), typed.to_owned()),
+                None => start(s, &name, how_of(args)),
+            }
         }
-        plugin::STOP => return Some(stop(s, &parts)),
+        plugin::STOP => {
+            let which = text_of(args, plugin::LAUNCH).and_then(|id| id.parse().ok());
+            return Some(stop(s, &parts, which));
+        }
         _ => {}
     }
     Some(Ok(()))
 }
 
-/// Ends the last start that goes on; without one the tests or the program that were started otherwise: from the window Tests,
+/// Ends a start, or the last one that goes on; without one the tests or the program that were started otherwise: from the window Tests,
 /// by attaching the debugger.
-fn stop(s: &mut State, parts: &Parts) -> Result<(), ApiError> {
-    let last = parts.launches.lock().running().next().map(|it| it.id);
-    match (last, desk(s)) {
+fn stop(s: &mut State, parts: &Parts, which: Option<u64>) -> Result<(), ApiError> {
+    let last = || parts.launches.lock().running().next().map(|it| it.id);
+    match (which.or_else(last), desk(s)) {
         (Some(last), Some(desk)) => desk.stop(last),
         _ if test_runs::stop_the_last(s) => {}
         _ => return super::debugger::stop(s),
@@ -237,19 +408,18 @@ fn stop(s: &mut State, parts: &Parts) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Runs what is at the caret of the text in front, or the whole of it. The whole file is no run of the list (RN-04): it is
-/// another one with every tab.
-fn run_the_front(s: &mut State, how: How, is_whole: bool) -> Result<(), ApiError> {
+/// The run of a row of the window Project.
+fn of_a_row(s: &State, element: &str) -> Option<Configuration> {
+    let is_directory = s.tool_windows.is_a_directory(PROJECT_WINDOW, element);
+    code::of_a_row(element, is_directory)
+}
+
+/// Runs the file in front. It is no run of the list (RN-04): it is another one with every tab.
+fn run_the_front(s: &mut State, how: How) -> Result<(), ApiError> {
     follow_the_front(&mut s.editor);
-    let run = s.editor.front().and_then(|tab| match is_whole {
-        true => code::of_the_whole_file(tab),
-        false => code::at_the_caret(tab),
-    });
+    let run = s.editor.front().and_then(code::of_the_whole_file);
     let run = run.ok_or_else(nothing_to_run)?;
-    match is_whole {
-        true => begin(s, Wanted::Own(Box::new(run)), how),
-        false => start_the_code(s, run, how),
-    }
+    begin(s, Wanted::Own(Box::new(run)), how, String::new());
     Ok(())
 }
 
@@ -314,6 +484,7 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
                 match kept::of_the_store(text.as_deref()) {
                     Kept::Nothing => Reading::Done,
                     Kept::Read(kept) => {
+                        own.at_start.clone_from(&kept.at_start);
                         runs.change(|list| *list = kept);
                         Reading::Done
                     }
@@ -340,7 +511,7 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
         project
             .messages
             .withdraw(std::mem::take(&mut own.files.errors));
-        has_new_files = own.files.runs != files.runs || !files.errors.is_empty();
+        has_new_files = own.files != files || !files.errors.is_empty();
         own.files = files;
     }
     if has_new_files {
@@ -354,7 +525,16 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
         keep(project, own);
     }
     let started = project.runs.launches.lock().version;
-    is_new | (std::mem::replace(&mut own.seen, started) != started)
+    let is_news = is_new | (std::mem::replace(&mut own.seen, started) != started);
+    // The files are in the list now, and a run of theirs may be one of these.
+    let at_start = match project.trust.is_trusted() {
+        true => std::mem::take(&mut own.at_start),
+        false => Vec::new(),
+    };
+    for name in at_start {
+        start(s, &name, How::Run);
+    }
+    is_news | margin::follow(&mut s.editor.tabs) | anything::poll(s)
 }
 
 /// The runs of the person go into the store, the ones for everybody into their files.

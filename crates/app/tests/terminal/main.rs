@@ -15,6 +15,7 @@ mod host;
 mod keeping;
 mod output;
 mod played;
+mod runs;
 mod scroll_bar;
 mod sessions;
 mod split;
@@ -133,7 +134,12 @@ fn screen_of<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
 
 /// The titles of the tabs, `*` after the one in front.
 fn tabs<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
-    let list = element(rt, "terminal-tabs").expect("the tabs");
+    tabs_in(rt, "terminal-tabs")
+}
+
+/// The same of the list of tabs with this key: the window Run has one of its own.
+fn tabs_in<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
+    let list = element(rt, key).expect("the tabs");
     let children: Vec<Value> = list
         .get("children")
         .and_then(Value::as_array)
