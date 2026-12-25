@@ -79,9 +79,9 @@ const TYPED: &str = "typed";
 const VARIABLE: &str = "variable";
 const VALUES: &str = "values";
 
-/// The window Project and its menu: the item is under New File or Directory….
+/// The window Project and its menu: the item is the last one of New ▸, after the kinds of files of the window.
 const PROJECT: &str = "project-tree.project";
-const NEW_GROUP: i32 = 10;
+const NEW_GROUP: i32 = 4;
 
 /// What the plugin works with in its project.
 pub struct Parts {

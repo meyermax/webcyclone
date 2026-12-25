@@ -19,8 +19,9 @@ use super::{
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE,
-    RENAME_TAB, RETURN_TO_WINDOW, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
+    CLEAR, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT,
+    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, RENAME_TAB, RETURN_TO_WINDOW, SELECT_OUTPUT, SPLIT_DOWN,
+    SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -437,7 +438,9 @@ impl Terminal {
     }
 
     /// The menu of a terminal or of a tab, which is in front already.
-    pub(super) fn open_menu(&self, at: (f32, f32), is_of_a_tab: bool) {
+    pub(super) fn open_menu(&mut self, at: (f32, f32), is_of_a_tab: bool) {
+        let command = self.pointed_command.filter(|_| !is_of_a_tab);
+        self.pointed_command = command;
         let Some(window) = &self.window else {
             return;
         };
@@ -450,6 +453,17 @@ impl Terminal {
             Some((FIND, "commands.find", true)),
             None,
         ];
+        let of_the_command = [
+            Some((COPY_COMMAND, "commands.copy_command", true)),
+            Some((COPY_OUTPUT, "commands.copy_output", true)),
+            Some((SELECT_OUTPUT, "commands.select_output", true)),
+            Some((FOLD_OUTPUT, "commands.fold_output", true)),
+            None,
+        ];
+        let of_the_command = match command {
+            Some(_) => &of_the_command[..],
+            None => &[],
+        };
         let of_the_tab = [
             Some((NEW_TAB, "commands.new_tab", true)),
             Some((RENAME_TAB, "commands.rename_tab", true)),
@@ -479,7 +493,8 @@ impl Terminal {
             true => &of_the_editors[..],
             false => &of_the_window[..],
         };
-        let lines = first.iter().chain(&of_the_split).chain(last);
+        let lines = first.iter().chain(of_the_command);
+        let lines = lines.chain(&of_the_split).chain(last);
         let lines = lines.map(|line| match line {
             None => MenuLine::Separator,
             Some((command, title, available)) => MenuLine::Item {
@@ -492,9 +507,11 @@ impl Terminal {
     }
 
     /// Whether a key is for the window and not for the program: with one terminal in the tab the keys that go over them
-    /// are the program's.
+    /// are the program's, and so is the one of the completions while no shell of ours reads a line.
     pub(super) fn is_kept(&self, event: &KeyEvent) -> bool {
-        keys::is_kept_by_the_ide(event) || (keys::is_for_a_split(event) && self.shown().len() > 1)
+        keys::is_kept_by_the_ide(event)
+            || (keys::is_for_a_split(event) && self.shown().len() > 1)
+            || (keys::is_for_completions(event) && self.may_complete())
     }
 
     /// The tab in front, or the empty screen of a window without one.
