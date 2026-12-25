@@ -436,6 +436,11 @@ mod tests {
             rewritten(text, &edits).0,
             "user;\n  client = client;\nuser;"
         );
+        // A line that two sources found is replaced once.
+        assert_eq!(
+            user.edits("a.ts", text, Some(&[at(1, 2), at(1, 2)])).0,
+            edits
+        );
         for place in [at(1, 1), at(7, 0)] {
             let left = user.edits("a.ts", text, Some(std::slice::from_ref(&place)));
             assert_eq!(left, (Vec::new(), vec![place]));

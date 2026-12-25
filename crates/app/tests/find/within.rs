@@ -182,6 +182,12 @@ fn n35_a_set_of_files() {
     window.look_among(FileSet::Current);
     assert_eq!(window.files(), [""; 0]);
     assert_eq!(window.status(), "Nothing found");
+    window.click(MASK_FIELD);
+    press_keys(&mut window.rt, "cmd-a");
+    type_text(&mut window.rt, "!*.md");
+    window.ended();
+    window.look_among(FileSet::Open);
+    assert_eq!(window.files(), [MAIN]);
 }
 
 /// N35: the files that git says are changed or new, also the ones in a new directory.
@@ -203,8 +209,14 @@ fn n35_the_changed_files() {
         status("build", FileState::Ignored),
         status("src/gone.ts", FileState::Deleted),
     ];
-    vcs.set_statuses(&provider, statuses).unwrap();
+    // Without a changed file it is nothing, not everything.
+    vcs.set_statuses(&provider, Vec::new()).unwrap();
     window.click(IN_FILE_SET);
+    window.look_among(FileSet::Changed);
+    assert_eq!(window.files(), [""; 0]);
+    window.look_among(FileSet::Open);
+    let vcs = &window.rt.state.project.as_ref().unwrap().services.vcs;
+    vcs.set_statuses(&provider, statuses).unwrap();
     window.look_among(FileSet::Changed);
     assert_eq!(
         window.files(),

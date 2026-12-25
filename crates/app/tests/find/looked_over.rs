@@ -184,6 +184,20 @@ fn n33_replace_selected_goes_place_by_place() {
     assert_eq!(window.tabs(), [-1]);
 }
 
+/// N33: a line that something else changed stays in the list, though the others of its file were replaced.
+#[test]
+fn n33_a_line_that_changed_meanwhile_stays_in_the_list() {
+    let mut window = window();
+    window.looked_over("needle", "pin");
+    window.change_on_disk(GUIDE, "# Guide\n\nA NEEDLE in the guide.\nanother\n");
+    window.until_summary("outdated");
+    window.replace_by(REPLACE_ALL);
+    let left = "# Guide\n\nA pin in the guide.\nanother\n";
+    assert_eq!(window.on_disk(GUIDE), left);
+    window.until_summary("1 match of “needle” in 1 file");
+    assert_eq!(window.tabs(), [-1]);
+}
+
 /// N33: a tab goes with its last place; a search that was not made to replace has no bar and opens in Replace in Files,
 /// and the settings of one that was have what takes the place of the matches.
 #[test]
@@ -233,6 +247,9 @@ fn n33_one_click_shows_the_place() {
     window.until_place(MENU, 1);
     settle(&mut window.rt, 5);
     assert_eq!(focused(&mut window.rt).as_deref(), Some(&*list));
+    // The editor that opened did not keep the focus: the keys are still of the list.
+    press_keys(&mut window.rt, "up up up");
+    window.until_place(GUIDE, 2);
 
     window.execute(AUTOSCROLL, Vec::new());
     wait_until(&mut window.rt, "the switch", |s| {
@@ -242,7 +259,7 @@ fn n33_one_click_shows_the_place() {
     window.click(&row_key(FIND_WINDOW, "1/usage:1"));
     settle(&mut window.rt, 20);
     assert_eq!(window.selected(), "1/usage:1");
-    assert_eq!(window.place(), Some((MENU.to_owned(), 1)));
+    assert_eq!(window.place(), Some((GUIDE.to_owned(), 2)));
 }
 
 /// N33: F4 and ⌘↓ go to the selected place, ⇧↩ opens it in the split at the right.

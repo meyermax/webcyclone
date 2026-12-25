@@ -480,7 +480,7 @@ fn said(made: &Made) -> String {
     }
 }
 
-fn went_back(s: &mut State, left: Result<Vec<String>, ApiError>, made: Arc<Vec<Back>>) {
+pub(super) fn went_back(s: &mut State, left: Result<Vec<String>, ApiError>, made: Arc<Vec<Back>>) {
     let error = match left {
         Ok(left) if left.is_empty() => None,
         Ok(left) => Some(incomplete(&left)),
@@ -510,7 +510,7 @@ fn incomplete(left: &[String]) -> ApiError {
     }
 }
 
-fn nothing_to_undo() -> ApiError {
+pub(super) fn nothing_to_undo() -> ApiError {
     ApiError {
         code: "editor.nothing-to-undo".into(),
         place: format!("command {UNDO}"),

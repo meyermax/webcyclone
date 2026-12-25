@@ -91,6 +91,19 @@ fn n5_the_list_says_where_the_usages_are_and_its_keys_widen_the_scope() {
     assert_eq!(list.scope(), Scope::Project);
 }
 
+/// N5: another scope leaves the usage chosen that was.
+#[test]
+fn n5_the_chosen_usage_stays_in_another_scope() {
+    let mut window = window();
+    window.finds(usages());
+    open(&mut window);
+    press_keys(&mut window.rt, "down alt-cmd-f7");
+    settle(&mut window.rt, 2);
+    let shown = rows(&window.rt.state);
+    assert_eq!(shown[..2], ["a.ts:3 user;", "> b.ts:1 user;"]);
+    assert_eq!(shown.len(), 3);
+}
+
 /// N5: the letters leave the rows that have them, Backspace and Escape take them back; the arrows and Enter open a usage,
 /// a press does too, Escape leaves the caret where it was.
 #[test]

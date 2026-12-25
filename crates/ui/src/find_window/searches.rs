@@ -335,8 +335,7 @@ impl Search {
             let path = place.location.path.as_str();
             let file = self.known.files.get(path);
             let fact = file.and_then(|file| file.places.get(&number));
-            // The matches of a line of Find in Files are one place already.
-            if self.shows.has(Switch::MergeLines) && place.line.is_none() {
+            if self.shows.has(Switch::MergeLines) {
                 let by_type = self.shows.has(Switch::UsageType);
                 let used = fact.filter(|_| by_type).map(|fact| fact.used);
                 let line = (path, place.location.range.start.line, used);
@@ -857,6 +856,30 @@ mod tests {
         assert_eq!(search.tree().places(), [0, 3, 1, 2]);
         assert_eq!(search.remove(&[3, 1]), Some(2));
         assert_eq!(search.tree().places(), [0, 2]);
+    }
+
+    /// N32: a file that a tool made is left out whole, with the usages of which nothing is known.
+    #[test]
+    fn n32_generated_files_are_left_out() {
+        let mut searches = Searches::default();
+        let tab = searches.add(found("user"));
+        assert!(searches.show_so(Shows::default().with(Switch::Generated, false)));
+        let search = searches.get_mut(tab).unwrap();
+        let learn = |search: &mut Search, is_generated| {
+            let file = OfFile {
+                is_generated,
+                places: HashMap::new(),
+            };
+            search.learn(Known {
+                files: HashMap::from([("a.ts".to_owned(), Arc::new(file))]),
+                modules: HashMap::new(),
+            });
+        };
+        learn(search, false);
+        assert_eq!(search.tree().places(), [0]);
+        learn(search, true);
+        assert_eq!(search.tree().places(), [0; 0]);
+        assert!(says(search).contains("1 hidden"));
     }
 
     /// N32: a row that is removed takes the other usages of its line with it.
