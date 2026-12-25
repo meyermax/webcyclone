@@ -169,7 +169,8 @@ fn renumbered(lines: &str) -> String {
     for line in lines.split_inclusive('\n') {
         let depth = indent_of(line);
         // What looks like an item in a code is none.
-        let is_code = fences.has(line.trim_end_matches(['\n', '\r']));
+        let is_code = fences.is_open();
+        fences.has(line.trim_end_matches(['\n', '\r']));
         let item = item_of(line).filter(|_| !is_code);
         // The line of the caret after its sign is gone is no end of the list.
         let is_words = item.is_none() && !is_blank(line) && !is_code && !line.contains(HERE);
@@ -237,7 +238,8 @@ pub fn numbered(text: &str) -> String {
     while start < text.len() {
         let end = line_end(text, start);
         let line = &text[start..end];
-        let is_a_list = !fences.has(line) && item_of(line).is_some();
+        let is_a_list = !fences.is_open() && item_of(line).is_some();
+        fences.has(line);
         let end = match is_a_list {
             true => start.max(list_around(text, start).end),
             false => end,

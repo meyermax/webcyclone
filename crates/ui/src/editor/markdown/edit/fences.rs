@@ -7,11 +7,41 @@ pub struct Fences {
     open: Option<(char, usize)>,
 }
 
+/// A line after the signs of the quotes and of the items it begins with.
+fn after_the_signs(line: &str) -> &str {
+    let mut words = line;
+    loop {
+        words = words.trim_start_matches([' ', '\t', '>']);
+        let digits = words.len()
+            - words
+                .trim_start_matches(|it: char| it.is_ascii_digit())
+                .len();
+        let signs: &[char] = if digits > 0 {
+            &['.', ')']
+        } else {
+            &['-', '*', '+']
+        };
+        let rest = words[digits..].strip_prefix(signs);
+        match rest.filter(|rest| rest.starts_with([' ', '\t'])) {
+            Some(rest) => words = rest,
+            None => return words,
+        }
+    }
+}
+
 impl Fences {
+    /// Whether the next line is in a code; the line that opens one is not.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// Whether the next line belongs to a code; the lines of the fences do.
     pub fn has(&mut self, line: &str) -> bool {
-        // The fence may be in a quote or in an item of a list.
-        let words = line.trim_start_matches([' ', '\t', '>']);
+        // The fence may be in a quote or in an item of a list, also on the line of its sign.
+        let words = match self.open {
+            Some(_) => line.trim_start_matches([' ', '\t', '>']),
+            None => after_the_signs(line),
+        };
         let sign = words
             .chars()
             .next()
