@@ -22,6 +22,7 @@ pub mod key;
 mod patch;
 pub(crate) mod sides;
 pub mod tabs;
+pub mod texts;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
@@ -227,6 +228,8 @@ pub enum Problem {
     OutsideOfTheRepository,
     /// A revision that the repository does not have, such as a commit of a key of another repository.
     UnknownRevision,
+    /// The text that came with the command is not kept any more ([`texts`]).
+    GoneText,
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
 }

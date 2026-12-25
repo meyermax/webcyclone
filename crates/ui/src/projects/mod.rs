@@ -27,6 +27,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use rune::Tx;
+use rust_i18n::t;
 use webcyclone_core::{
     Paths, Registry, Runtime,
     api::errors::ApiError,
@@ -53,6 +54,7 @@ pub mod native;
 pub mod plugin;
 mod process;
 pub(crate) mod session;
+mod single;
 pub mod titles;
 pub(crate) mod trust;
 mod waiting;
@@ -273,6 +275,8 @@ enum News {
         file: files::File,
         near: Option<files::File>,
         outside: Outside,
+        /// The directory of the window of the files ([`single`]), when no window was open that the file could come into.
+        of_files: Option<Directory>,
     },
     /// The directory of a project that waits and is in front now.
     Reached {
@@ -332,6 +336,8 @@ struct Open {
     title: String,
     /// The project is put together in its window; else it waits for the person to look at it.
     is_built: bool,
+    /// The window of the files that are opened without a project ([`single`]).
+    is_of_files: bool,
     /// How it is, for the next run: as it was left until its window says more.
     state: ProjectState,
     /// Where the window is.
@@ -402,7 +408,10 @@ impl Set {
     fn retitle(&mut self) {
         let roots: Vec<PathBuf> = self.open.iter().map(|open| open.root.clone()).collect();
         for (open, title) in self.open.iter_mut().zip(titles::titles(&roots)) {
-            open.title = title;
+            open.title = match open.is_of_files {
+                true => t!("open.files_title").into_owned(),
+                false => title,
+            };
         }
     }
 
@@ -415,13 +424,15 @@ impl Set {
     /// What is open now and how, and how the closed projects were left.
     fn saved(&self) -> Saved {
         let mut open: Vec<&ProjectState> = Vec::new();
-        for state in self.open.iter().map(|open| &open.state) {
+        let kept = self.open.iter().filter(|open| !open.is_of_files);
+        for state in kept.map(|open| &open.state) {
             if !open.iter().any(|known| known.root == state.root) {
                 open.push(state);
             }
         }
         let roots: Vec<PathBuf> = open.iter().map(|state| state.root.clone()).collect();
         let front = self.front.as_deref().and_then(|front| self.get(front));
+        let front = front.filter(|open| !open.is_of_files);
         let front = front.map(|open| open.state.root.clone());
         let closed = self
             .closed
@@ -646,7 +657,9 @@ impl Program {
             there,
             gone,
             mut untold,
+            opens: file_to_open,
         } = found;
+
         let mut saved = Saved::default();
         let mut keeps_file = set_late;
         let shown = file.as_deref().unwrap_or(Path::new(file::FILE));
@@ -711,6 +724,9 @@ impl Program {
             windows.push(self.new_welcome());
         }
         self.tell_untold();
+        if let Some(file) = file_to_open {
+            self.open_single(file);
+        }
         windows
     }
 
@@ -746,6 +762,7 @@ impl Program {
             (format!("project-{}", set.opened), set.left(&directory.real))
         };
         let mut state = self.state(&key, WindowKind::Project);
+        let is_of_files = root == self.directory_of_files();
         if builds {
             state.open(self.startup(root.clone()));
             if let Some(error) = state.open_error.take() {
@@ -754,6 +771,9 @@ impl Program {
                 return None;
             }
             here::put_back(&mut state, left.clone());
+            if is_of_files {
+                single::prepare(&mut state);
+            }
         } else {
             state.projects.wait(&root);
             // Until the system says so: behind other programs, and as a tab behind another one, it never does, and nobody
@@ -771,6 +791,7 @@ impl Program {
             directory,
             title: String::new(),
             is_built: builds,
+            is_of_files,
             state: left,
             bounds: None,
         });
@@ -817,6 +838,8 @@ impl Program {
     /// project that has it, with the caret at its place. The window of the last one is in front.
     pub fn open_from_outside(&self, all: Vec<Outside>) {
         let roots = self.built_roots();
+        let of_files = self.directory_of_files();
+        let has_window = self.front().is_some();
         self.find_out(move || {
             let home = std::env::home_dir().map(|home| directory::real_path(&home));
             let home = home.as_deref();
@@ -828,6 +851,7 @@ impl Program {
                             file,
                             near: near.and_then(|near| files::near(near, home)),
                             outside,
+                            of_files: (!has_window).then(|| single::directory(&of_files)),
                         };
                     }
                     Ok(files::Found::Directory(directory)) => Ok((directory, gone_of(&roots))),
@@ -853,7 +877,13 @@ impl Program {
         built.map(|open| open.root.clone()).collect()
     }
 
-    fn open_file(&self, file: files::File, near: Option<files::File>, outside: Outside) {
+    fn open_file(
+        &self,
+        file: files::File,
+        near: Option<files::File>,
+        outside: Outside,
+        of_files: Option<Directory>,
+    ) {
         let known = {
             let set = self.0.set.borrow();
             if set.is_quitting {
@@ -875,6 +905,7 @@ impl Program {
         // git compares copies in the directory for temporary files, which is no project.
         let compared = near.filter(|_| outside.against.is_some());
         let project = compared.and_then(|near| near.project).or(file.project);
+        let project = project.filter(|_| !outside.is_single);
         let (key, path) = match (known, project) {
             (Some((key, path)), _) => {
                 self.go_to(&key);
@@ -889,9 +920,14 @@ impl Program {
                 (key, file.real)
             }
             (None, None) => {
-                let error = files::no_project_for(&file.real);
-                outside.failed(&error);
-                return self.tell(Mail::Refused(error));
+                let Some(directory) = of_files else {
+                    // The window closed meanwhile: looked at again, with a directory for the files.
+                    return self.open_from_outside(vec![outside]);
+                };
+                let Some(key) = self.open_window_of_files(directory) else {
+                    return;
+                };
+                (key, file.real)
             }
         };
         let path = match outside.is_nothing() {
@@ -995,10 +1031,10 @@ impl Program {
     }
 
     /// What the person chose in it: nothing when they closed it; why, when it could not be shown.
-    fn chosen(&self, directory: rune::FileDialogResult) {
+    fn chosen(&self, chosen: rune::FileDialogResult) {
         self.0.set.borrow_mut().is_choosing = false;
-        match directory {
-            Ok(Some(directory)) => self.open_directory(directory),
+        match chosen {
+            Ok(Some(chosen)) => self.open_single(chosen),
             Ok(None) => {}
             Err(error) => self.tell(Mail::Failed(directory::no_dialog(&error.to_string()))),
         }
@@ -1183,8 +1219,10 @@ impl Program {
             return;
         };
         let open = set.open.remove(at);
-        set.closed.retain(|known| known.root != open.state.root);
-        set.closed.insert(0, open.state);
+        if !open.is_of_files {
+            set.closed.retain(|known| known.root != open.state.root);
+            set.closed.insert(0, open.state);
+        }
         set.retitle();
         if set.front.as_deref() == Some(key) {
             set.front = None;
@@ -1430,7 +1468,8 @@ impl Program {
                 file,
                 near,
                 outside,
-            } => self.open_file(file, near, outside),
+                of_files,
+            } => self.open_file(file, near, outside, of_files),
             News::Reached { key, found } => self.reached(key, found),
             News::Written { number, failed } => self.wrote(number, failed),
             News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
