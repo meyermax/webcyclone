@@ -38,6 +38,7 @@
 
 ## Соседям
 
+- **N50** (Safe Delete и использования файла): их ответы приходят в окно Find без места каретки (`Usages::at = None`). Такая вкладка показывает всё найденное, настройки Find Usages на неё не действуют; Rerun в ней ничего не делает, потому что спросить второй раз окну нечем.
 - **E6** (`editor/language/tools.rs`): Find Usages теперь отдаёт окну Find и пустой ответ, потому что имя ещё может найтись в текстах. Что сказать у каретки, решает `find_window::came_from_the_caret`.
 - **E5** (`editor/code_view/`): в `usages.rs` добавлены `keep_these` и `keep_the_ones_at_the_caret` для ⌘F7; меню `code_view::menu` умеет открываться от окна инструментов; `structure/names.rs::is_written` открыт; Quick Definition отдаёт места в `Service::show`.
 - **N17** (рефакторинги): просмотр теперь лежит в `find_window::Service::refactoring`. Пока он показан, вкладки, воронка и кнопки поисков скрыты; после Do Refactor и Cancel они возвращаются.
