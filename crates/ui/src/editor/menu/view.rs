@@ -6,6 +6,7 @@ use rune::{Align, Cx, El, KeyEvent, Side, Tx};
 use webcyclone_core::{ContextKeys, api::menus::Menu};
 
 use super::{
+    git,
     items::{THEMES, title_of},
     open_in,
 };
@@ -187,14 +188,20 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
     let entries = entries
         .into_iter()
         .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
-        .filter(|entry| open_in::is_shown(s, &entry.command, name));
-    let added = entries.map(|entry| Added {
-        group: entry.group,
-        item: Item {
-            keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
-            is_available: entry.is_available,
-            ..Item::new(entry.command, entry.title)
-        },
+        .filter(|entry| open_in::is_shown(s, &entry.command, name))
+        .filter(|entry| git::is_shown(s, &entry.command, name));
+    let file = [(name.to_owned(), false)];
+    let added = entries.map(|entry| {
+        let (title, does) =
+            git::item(s, &entry.command, &file, None).unwrap_or((entry.title, true));
+        Added {
+            group: entry.group,
+            item: Item {
+                keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
+                is_available: entry.is_available && does,
+                ..Item::new(entry.command, title)
+            },
+        }
     });
     added.collect()
 }

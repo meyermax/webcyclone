@@ -9,6 +9,9 @@
 //! its place in HEAD (review C, finding 2). Where the choice cannot be told — an edit made one group of a group
 //! the user left out and of one he chose — the group is undecided, and the commit waits for the user (review C,
 //! finding 9; `docs/decisions/0064`).
+//!
+//! Of a group some lines may be left out (G5, docs/decisions/0196). They are known by their places in it, so they live as
+//! long as the group has the same lines; an edit of it makes the group undecided.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,7 +20,7 @@ use std::{
 };
 
 use super::{Change, Kind};
-use crate::diff::Difference;
+use crate::diff::{Difference, Group, Lines};
 
 /// A group of a difference, by its lines. Two groups with the same lines in a file are told apart by how many
 /// such are before them. Where the group is in HEAD (its old lines, which do not move while the user edits)
@@ -40,10 +43,12 @@ impl GroupKey {
 }
 
 /// Whether a group of the difference now is in the commit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Resolved {
     In,
     Out,
+    /// It is in the commit without these lines (G5).
+    Part(Lines),
     /// It took the place of a group the user left out and of one he chose, or of a group that was undecided: the
     /// user chooses it again, and the commit waits until he has.
     Undecided,
@@ -54,7 +59,7 @@ pub enum Resolved {
 /// 1. the same group (lines, number, place) — what it was;
 /// 2. a group with the same lines at another place — the group moved, as when HEAD changed above it: what it was;
 /// 3. a group at the place of groups that are gone (their old lines meet) — the user edited them, joined or split
-///    them: what they were, if they agree; undecided, if one was in and one out (or one undecided);
+///    them: what they were, if they agree; undecided, if one was in and one out (or one undecided, or in in part);
 /// 4. a new group elsewhere — in, as any new change; undecided while a group that was left out is gone without a
 ///    trace, which it may have become.
 pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolved> {
@@ -62,14 +67,14 @@ pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolve
         before
             .iter()
             .find(|(known, _)| known == key)
-            .map(|(_, state)| *state)
+            .map(|(_, state)| state.clone())
     };
     let mut resolved: Vec<Option<Resolved>> = now.iter().map(state_of).collect();
     // The groups that are gone, and whether something took their place.
     let mut gone: Vec<(GroupKey, Resolved, bool)> = before
         .iter()
         .filter(|(key, _)| !now.contains(key))
-        .map(|(key, state)| (*key, *state, false))
+        .map(|(key, state)| (*key, state.clone(), false))
         .collect();
     for (at, key) in now.iter().enumerate() {
         if resolved[at].is_some() {
@@ -80,7 +85,7 @@ pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolve
             .find(|(old, _, taken)| !*taken && old.lines == key.lines);
         if let Some((_, state, taken)) = moved {
             *taken = true;
-            resolved[at] = Some(*state);
+            resolved[at] = Some(state.clone());
         }
     }
     for (at, key) in now.iter().enumerate() {
@@ -91,13 +96,14 @@ pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolve
         for (old, state, taken) in gone.iter_mut() {
             if old.meets(key) {
                 *taken = true;
-                met.push(*state);
+                met.push(state.clone());
             }
         }
+        let is_mixed = |state: &Resolved| matches!(state, Resolved::Part(_) | Resolved::Undecided);
         resolved[at] = match (
             met.contains(&Resolved::Out),
             met.contains(&Resolved::In),
-            met.contains(&Resolved::Undecided),
+            met.iter().any(is_mixed),
         ) {
             (false, false, false) => None,
             (true, false, false) => Some(Resolved::Out),
@@ -156,27 +162,6 @@ fn keys_of(groups: &[(u64, Range<usize>)]) -> Vec<GroupKey> {
         .collect()
 }
 
-/// The keys the groups that were not committed have in the difference against the new HEAD: the commit took
-/// the chosen groups of the file, so the old lines of a group below one of them moved by what it added or took
-/// away (review C, finding 2). `groups` are the old and the new lines of every group, `chosen` which went.
-pub fn after_commit(
-    keys: &[GroupKey],
-    groups: &[(Range<usize>, Range<usize>)],
-    chosen: &[bool],
-) -> Vec<GroupKey> {
-    let mut shift: isize = 0;
-    let mut left = Vec::new();
-    for ((key, (old, new)), chosen) in keys.iter().zip(groups).zip(chosen) {
-        if *chosen {
-            shift += new.len().cast_signed() - old.len().cast_signed();
-            continue;
-        }
-        let start = old.start.saturating_add_signed(shift);
-        left.push((key.lines, start..start + old.len()));
-    }
-    keys_of(&left)
-}
-
 /// Whether a file, a directory or a group of the tree is in the commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
@@ -194,10 +179,8 @@ pub struct Choice {
     excluded: BTreeSet<String>,
     /// Untracked files the user put in.
     included: BTreeSet<String>,
-    /// The groups the user left out of a file that is chosen.
-    excluded_groups: BTreeMap<String, BTreeSet<GroupKey>>,
-    /// The groups of a chosen file that the user is to choose again ([`Resolved::Undecided`]).
-    undecided: BTreeMap<String, BTreeSet<GroupKey>>,
+    /// The groups of a chosen file that are not in the commit as they are: left out, in it in part, or to be chosen again.
+    groups: BTreeMap<String, BTreeMap<GroupKey, Resolved>>,
     /// The groups of a file as its difference was read last.
     known_groups: BTreeMap<String, Vec<GroupKey>>,
 }
@@ -219,19 +202,17 @@ impl Choice {
         if self.excluded.contains(path) {
             return Check::Unchecked;
         }
-        if self.undecided.contains_key(path) {
-            return Check::Partial;
-        }
-        let Some(excluded) = self.excluded_groups.get(path) else {
+        let Some(states) = self.groups.get(path) else {
             return Check::Checked;
         };
+        if states.values().any(|state| *state == Resolved::Undecided) {
+            return Check::Partial;
+        }
+        let is_out = |key: &GroupKey| states.get(key) == Some(&Resolved::Out);
         match self.known_groups.get(path) {
-            Some(known) if !known.is_empty() && known.iter().all(|key| excluded.contains(key)) => {
-                Check::Unchecked
-            }
-            Some(known) if known.iter().any(|key| excluded.contains(key)) => Check::Partial,
+            Some(known) if !known.is_empty() && known.iter().all(is_out) => Check::Unchecked,
+            Some(known) if known.iter().any(|key| states.contains_key(key)) => Check::Partial,
             Some(_) => Check::Checked,
-            None if excluded.is_empty() => Check::Checked,
             None => Check::Partial,
         }
     }
@@ -239,8 +220,7 @@ impl Choice {
     /// Puts the change in, all of it, or leaves it out.
     pub fn set(&mut self, change: &Change, chosen: bool) {
         let path = &change.in_project;
-        self.excluded_groups.remove(path);
-        self.undecided.remove(path);
+        self.groups.remove(path);
         match (change.kind == Kind::Untracked, chosen) {
             (true, true) => {
                 self.included.insert(path.clone());
@@ -259,26 +239,16 @@ impl Choice {
 
     /// What the groups known of a file were: for [`resolve`].
     pub fn before(&self, path: &str) -> Vec<(GroupKey, Resolved)> {
-        let excluded = self.excluded_groups.get(path);
-        let undecided = self.undecided.get(path);
-        let mut before: Vec<(GroupKey, Resolved)> = Vec::new();
+        let states = self.groups.get(path);
         let known = self.known_groups.get(path).into_iter().flatten();
-        let all = known
-            .chain(excluded.into_iter().flatten())
-            .chain(undecided.into_iter().flatten());
-        for key in all {
+        let others = states.into_iter().flat_map(BTreeMap::keys);
+        let mut before: Vec<(GroupKey, Resolved)> = Vec::new();
+        for key in known.chain(others) {
             if before.iter().any(|(known, _)| known == key) {
                 continue;
             }
-            let state = match (
-                undecided.is_some_and(|undecided| undecided.contains(key)),
-                excluded.is_some_and(|excluded| excluded.contains(key)),
-            ) {
-                (true, _) => Resolved::Undecided,
-                (false, true) => Resolved::Out,
-                (false, false) => Resolved::In,
-            };
-            before.push((*key, state));
+            let state = states.and_then(|states| states.get(key));
+            before.push((*key, state.cloned().unwrap_or(Resolved::In)));
         }
         before
     }
@@ -286,40 +256,32 @@ impl Choice {
     /// The groups the difference of a file has now: each keeps what the user chose for the group it is, or whose
     /// place it took ([`resolve`]); a group of a left-out one and a chosen one is undecided.
     pub fn seen_groups(&mut self, path: &str, keys: &[GroupKey]) {
-        let has_choice =
-            self.excluded_groups.contains_key(path) || self.undecided.contains_key(path);
-        if has_choice {
+        if self.groups.contains_key(path) {
             let resolved = resolve(&self.before(path), keys);
-            let with = |wanted: Resolved| -> BTreeSet<GroupKey> {
-                let pairs = keys.iter().zip(&resolved);
-                pairs
-                    .filter_map(|(key, state)| (*state == wanted).then_some(*key))
-                    .collect()
-            };
-            let (excluded, undecided) = (with(Resolved::Out), with(Resolved::Undecided));
-            match excluded.is_empty() {
-                true => self.excluded_groups.remove(path),
-                false => self.excluded_groups.insert(path.to_owned(), excluded),
-            };
-            match undecided.is_empty() {
-                true => self.undecided.remove(path),
-                false => self.undecided.insert(path.to_owned(), undecided),
-            };
+            let states = keys.iter().copied().zip(resolved);
+            self.put_states(path, states.collect());
         }
         self.known_groups.insert(path.to_owned(), keys.to_vec());
     }
 
-    /// Whether a group of a file is in the commit; an undecided one is not, until the user chooses it.
-    pub fn group_chosen(&self, change: &Change, key: GroupKey, locked: bool) -> bool {
+    /// Keeps what the groups of a chosen file are; the ones that are in it need no word.
+    fn put_states(&mut self, path: &str, mut states: BTreeMap<GroupKey, Resolved>) {
+        states.retain(|_, state| *state != Resolved::In);
+        match states.is_empty() {
+            true => self.groups.remove(path),
+            false => self.groups.insert(path.to_owned(), states),
+        };
+    }
+
+    /// What a group of a file is in the commit; one that is undecided is not in it, until the user chooses it.
+    pub fn group(&self, change: &Change, key: GroupKey, locked: bool) -> Resolved {
         match self.check(change, locked) {
-            Check::Unchecked => false,
-            Check::Checked => true,
+            Check::Unchecked => Resolved::Out,
+            Check::Checked => Resolved::In,
             Check::Partial => {
-                let path = &change.in_project;
-                let out = self.excluded_groups.get(path);
-                let undecided = self.undecided.get(path);
-                !out.is_some_and(|out| out.contains(&key))
-                    && !undecided.is_some_and(|undecided| undecided.contains(&key))
+                let states = self.groups.get(&change.in_project);
+                let state = states.and_then(|states| states.get(&key));
+                state.cloned().unwrap_or(Resolved::In)
             }
         }
     }
@@ -328,74 +290,101 @@ impl Choice {
     /// groups are all left out is left out; one of an untracked file, which has one group, is the file. The user
     /// decided the group: it is not undecided any more.
     pub fn set_group(&mut self, change: &Change, keys: &[GroupKey], key: GroupKey, chosen: bool) {
+        let state = match chosen {
+            true => Resolved::In,
+            false => Resolved::Out,
+        };
+        self.decide(change, keys, key, state);
+    }
+
+    /// Puts lines of a group in or leaves them out (G5). Of a group that is undecided only what is put in is in: the
+    /// others wait for the person as they are shown, not chosen.
+    pub fn set_lines(
+        &mut self,
+        change: &Change,
+        keys: &[GroupKey],
+        (key, group): (GroupKey, &Group),
+        lines: &Lines,
+        chosen: bool,
+    ) {
+        let all = Lines::of(group);
+        let mut left_out = match self.group(change, key, false) {
+            Resolved::In => Lines::default(),
+            Resolved::Out | Resolved::Undecided => all.clone(),
+            Resolved::Part(left_out) => left_out,
+        };
+        match chosen {
+            true => left_out.leave(lines),
+            false => left_out.join(lines),
+        }
+        let state = match (left_out.is_empty(), left_out.has(&all)) {
+            (true, _) => Resolved::In,
+            (false, true) => Resolved::Out,
+            (false, false) => Resolved::Part(left_out),
+        };
+        self.decide(change, keys, key, state);
+    }
+
+    fn decide(&mut self, change: &Change, keys: &[GroupKey], key: GroupKey, state: Resolved) {
         let path = change.in_project.clone();
         self.known_groups.insert(path.clone(), keys.to_vec());
-        if change.kind == Kind::Untracked || keys.len() <= 1 {
-            return self.set(change, chosen);
+        let is_whole = !matches!(state, Resolved::Part(_));
+        if change.kind == Kind::Untracked || is_whole && keys.len() <= 1 {
+            return self.set(change, state == Resolved::In);
         }
-        let undecided = self.undecided.remove(&path).unwrap_or_default();
-        let mut excluded = match self.check(change, false) {
-            Check::Unchecked => keys.iter().copied().collect(),
-            Check::Checked => BTreeSet::new(),
-            Check::Partial => self.excluded_groups.get(&path).cloned().unwrap_or_default(),
+        let mut states: BTreeMap<GroupKey, Resolved> = match self.check(change, false) {
+            Check::Unchecked => keys.iter().map(|key| (*key, Resolved::Out)).collect(),
+            Check::Checked => BTreeMap::new(),
+            Check::Partial => self.groups.get(&path).cloned().unwrap_or_default(),
         };
-        excluded.retain(|known| keys.contains(known));
-        match chosen {
-            true => excluded.remove(&key),
-            false => excluded.insert(key),
-        };
-        let undecided: BTreeSet<GroupKey> = undecided
-            .into_iter()
-            .filter(|other| *other != key && keys.contains(other))
-            .collect();
-        if !undecided.is_empty() {
-            self.undecided.insert(path.clone(), undecided);
-        }
+        states.retain(|known, _| keys.contains(known));
+        states.insert(key, state);
         self.excluded.remove(&path);
-        if keys.iter().all(|known| excluded.contains(known)) {
-            self.excluded_groups.remove(&path);
-            self.undecided.remove(&path);
+        let is_out = |key: &GroupKey| states.get(key) == Some(&Resolved::Out);
+        if keys.iter().all(is_out) {
+            self.groups.remove(&path);
             self.excluded.insert(path);
-        } else if excluded.is_empty() {
-            self.excluded_groups.remove(&path);
         } else {
-            self.excluded_groups.insert(path, excluded);
+            self.put_states(&path, states);
         }
+    }
+
+    /// The groups of a chosen file that are in this state.
+    fn groups_that_are(&self, path: &str, state: &Resolved) -> BTreeSet<GroupKey> {
+        let states = self.groups.get(path).into_iter().flatten();
+        let found = states.filter(|(_, found)| *found == state);
+        found.map(|(key, _)| *key).collect()
     }
 
     /// The groups left out of a chosen file; empty when the whole file is chosen or it is not chosen.
     pub fn excluded_groups(&self, path: &str) -> BTreeSet<GroupKey> {
-        self.excluded_groups.get(path).cloned().unwrap_or_default()
+        self.groups_that_are(path, &Resolved::Out)
     }
 
     /// The groups of a file the user is to choose again.
     pub fn undecided_groups(&self, path: &str) -> BTreeSet<GroupKey> {
-        self.undecided.get(path).cloned().unwrap_or_default()
+        self.groups_that_are(path, &Resolved::Undecided)
     }
 
-    /// A commit took these files: what was chosen of them is forgotten, and the groups that were left out of
-    /// a file stay left out, as the rest of its changes. `left` has, for a file committed in part, the keys of
-    /// its groups that were not, in the difference against the new HEAD ([`after_commit`]).
+    /// A commit took these files: what was chosen of them is forgotten, and what was left out of a file stays left out, as
+    /// the rest of its changes. `left` has, for a file committed in part, the keys of the groups of its difference against
+    /// the new HEAD: all of them are what was left out.
     pub fn committed(&mut self, paths: &[String], left: &BTreeMap<String, Vec<GroupKey>>) {
         for path in paths {
             self.included.remove(path);
-            self.undecided.remove(path);
-            match (self.excluded_groups.get(path), left.get(path)) {
-                // What is left of the file is what was left out, at its place in the new HEAD.
-                (Some(_), Some(left)) => {
-                    self.excluded_groups
-                        .insert(path.clone(), left.iter().copied().collect());
-                    self.known_groups.insert(path.clone(), left.clone());
-                }
-                (Some(excluded), None) => {
-                    let left: Vec<GroupKey> = excluded.iter().copied().collect();
-                    self.known_groups.insert(path.clone(), left);
-                }
-                (None, _) => {
-                    self.excluded.remove(path);
-                    self.known_groups.remove(path);
-                }
+            let mut states = self.groups.remove(path).unwrap_or_default();
+            states.retain(|_, state| *state != Resolved::Undecided);
+            if let Some(left) = left.get(path).filter(|_| !states.is_empty()) {
+                states = left.iter().map(|key| (*key, Resolved::Out)).collect();
             }
+            if states.is_empty() {
+                self.excluded.remove(path);
+                self.known_groups.remove(path);
+                continue;
+            }
+            self.known_groups
+                .insert(path.clone(), states.keys().copied().collect());
+            self.groups.insert(path.clone(), states);
         }
     }
 }
@@ -403,7 +392,7 @@ impl Choice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diff::Side;
+    use crate::diff::{Side, Takes};
     use std::collections::BTreeMap;
     use webcyclone_plugin_api::texts::Message;
 
@@ -418,6 +407,10 @@ mod tests {
     fn difference(old: &str, new: &str) -> Difference {
         let side = |text: &str| Side::bytes("a.txt", Message::new("x"), text.as_bytes());
         Difference::new(side(old), side(new))
+    }
+
+    fn is_in(choice: &Choice, file: &Change, key: GroupKey) -> bool {
+        choice.group(file, key, false) == Resolved::In
     }
 
     /// GIT-2: changes are chosen and untracked files are not, until the user says otherwise.
@@ -448,14 +441,14 @@ mod tests {
         let file = change("a.txt", Kind::Modified);
         choice.set_group(&file, &keys, keys[1], false);
         assert_eq!(choice.check(&file, false), Check::Partial);
-        assert!(choice.group_chosen(&file, keys[0], false));
-        assert!(!choice.group_chosen(&file, keys[1], false));
+        assert!(is_in(&choice, &file, keys[0]));
+        assert!(!is_in(&choice, &file, keys[1]));
         // A new group above: the left-out one is still left out.
         let after = difference("a\nb\nc\nd\ne\nf\ng\nh\n", "A\nB\nc\nd\nE\nf\ng\nH\n");
         let now = group_keys(&after);
         choice.seen_groups("a.txt", &now);
         let e = now.iter().position(|key| *key == keys[1]).unwrap();
-        assert!(!choice.group_chosen(&file, now[e], false));
+        assert!(!is_in(&choice, &file, now[e]));
         assert_eq!(choice.check(&file, false), Check::Partial);
         // Gone: forgotten, so it is chosen when it comes again.
         let gone = difference("a\nb\nc\nd\ne\nf\ng\nh\n", "A\nb\nc\nd\ne\nf\ng\nH\n");
@@ -463,7 +456,7 @@ mod tests {
         assert_eq!(choice.check(&file, false), Check::Checked);
         assert!(choice.excluded_groups("a.txt").is_empty(), "forgotten");
         choice.seen_groups("a.txt", &keys);
-        assert!(choice.group_chosen(&file, keys[1], false), "chosen again");
+        assert!(is_in(&choice, &file, keys[1]), "chosen again");
         let twice = group_keys(&difference("x\ny\nx\n", "z\ny\nz\n"));
         assert_eq!(twice.len(), 2);
         assert_ne!(twice[0], twice[1]);
@@ -492,11 +485,8 @@ mod tests {
             "the edited debug lines are still out of the commit, the fix is in"
         );
         choice.seen_groups("a.txt", &now);
-        assert!(
-            !choice.group_chosen(&file, now[0], false),
-            "out in the window"
-        );
-        assert!(choice.group_chosen(&file, now[1], false));
+        assert!(!is_in(&choice, &file, now[0]), "out in the window");
+        assert!(is_in(&choice, &file, now[1]));
         assert_eq!(choice.check(&file, false), Check::Partial);
     }
 
@@ -526,35 +516,16 @@ mod tests {
         assert_eq!(choice.check(&new, false), Check::Checked);
     }
 
-    /// The groups of a difference with their old and new lines, as the commit has them.
-    fn ranges(difference: &Difference) -> Vec<(Range<usize>, Range<usize>)> {
-        let groups = difference.groups().iter();
-        groups
-            .map(|group| (group.old.clone(), group.new.clone()))
-            .collect()
-    }
-
-    /// The text of HEAD after a commit of the chosen groups of `head` → `work`.
-    fn committed_text(head: &str, work: &str, chosen: &[bool]) -> String {
-        let difference = difference(head, work);
-        let (old, new): (Vec<&str>, Vec<&str>) = (head.lines().collect(), work.lines().collect());
-        let mut text: Vec<&str> = Vec::new();
-        let mut at = 0;
-        for ((old_lines, new_lines), chosen) in ranges(&difference).into_iter().zip(chosen) {
-            text.extend(&old[at..old_lines.start]);
-            match chosen {
-                true => text.extend(&new[new_lines]),
-                false => text.extend(&old[old_lines.clone()]),
-            }
-            at = old_lines.end;
-        }
-        text.extend(&old[at..]);
-        text.iter().map(|line| format!("{line}\n")).collect()
+    /// The keys of the groups against HEAD after a commit of what is taken of `head` → `work`, as the commit counts them.
+    fn after_commit(head: &str, work: &str, takes: &[Takes]) -> Vec<GroupKey> {
+        let text = difference(head, work).partial(takes);
+        let text = String::from_utf8(text).unwrap();
+        group_keys(&difference(&text, work))
     }
 
     /// GIT-2 (review C, finding 2, docs/decisions/0064): a group left out — an insertion, a replacement, a deletion —
     /// stays out after the commit of a group above it that adds lines and moves its place in HEAD, whether the
-    /// window knows where it went (`after_commit`) or finds it by its lines; and the edited group stays out too
+    /// window knows where it went or finds it by its lines; and the edited group stays out too
     /// (review A, finding 7).
     #[test]
     fn git2_a_left_out_group_stays_out_after_a_commit_of_a_group_above_it() {
@@ -581,17 +552,16 @@ mod tests {
                 let left = match knows_the_place {
                     true => BTreeMap::from([(
                         "a.txt".to_owned(),
-                        after_commit(&keys, &ranges(&before), &[true, false]),
+                        after_commit(base, &work, &[Takes::All, Takes::Nothing]),
                     )]),
                     false => BTreeMap::new(),
                 };
                 choice.committed(&["a.txt".to_owned()], &left);
-                let head = committed_text(base, &work, &[true, false]);
-                let now = group_keys(&difference(&head, &work));
+                let now = after_commit(base, &work, &[Takes::All, Takes::Nothing]);
                 assert_eq!(now.len(), 1, "{kind}");
                 choice.seen_groups("a.txt", &now);
                 assert!(
-                    !choice.group_chosen(&file, now[0], false),
+                    !is_in(&choice, &file, now[0]),
                     "{kind}, the window knows its place: {knows_the_place}: the group left out goes into the next commit"
                 );
                 assert_eq!(choice.check(&file, false), Check::Unchecked, "{kind}");
@@ -631,7 +601,7 @@ mod tests {
                     "{kind}, group {out} left out"
                 );
                 choice.seen_groups("a.txt", &now);
-                assert!(!choice.group_chosen(&file, now[0], false), "{kind}: not in");
+                assert!(!is_in(&choice, &file, now[0]), "{kind}: not in");
                 assert_eq!(
                     choice.undecided_groups("a.txt"),
                     BTreeSet::from([now[0]]),
@@ -643,7 +613,7 @@ mod tests {
                     choice.undecided_groups("a.txt").is_empty(),
                     "the user decided"
                 );
-                assert!(choice.group_chosen(&file, now[0], false));
+                assert!(is_in(&choice, &file, now[0]));
             }
         }
         // One choice: joined or split, the choice stays.
@@ -676,6 +646,143 @@ mod tests {
             resolve(&chosen.before("a.txt"), &split),
             [Resolved::In, Resolved::In, Resolved::Out],
             "a chosen group, split by an edit: both halves in"
+        );
+    }
+    fn lines(old: &[usize], new: &[usize]) -> Lines {
+        Lines {
+            old: old.iter().copied().collect(),
+            new: new.iter().copied().collect(),
+        }
+    }
+
+    /// G5, GT-26: lines of a group are left out and put in; the group is partly in the commit, and so is its file. With all
+    /// its lines it is in, with none it is out, and a file of such groups only is out too.
+    #[test]
+    fn g5_gt26_lines_of_a_group_are_chosen() {
+        let difference = difference("a\nb\nc\nd\ne\n", "A\nB\nc\nd\nE\n");
+        let keys = group_keys(&difference);
+        let group = &difference.groups()[0];
+        let file = change("a.txt", Kind::Modified);
+        let mut choice = Choice::default();
+        let first = lines(&[0], &[0]);
+        choice.set_lines(&file, &keys, (keys[0], group), &first, false);
+        let state = choice.group(&file, keys[0], false);
+        assert_eq!(state, Resolved::Part(first.clone()));
+        assert_eq!(choice.check(&file, false), Check::Partial);
+        assert!(is_in(&choice, &file, keys[1]));
+        assert!(choice.excluded_groups("a.txt").is_empty());
+
+        choice.set_lines(&file, &keys, (keys[0], group), &first, true);
+        assert_eq!(choice, {
+            let mut whole = Choice::default();
+            whole.seen_groups("a.txt", &keys);
+            whole
+        });
+        choice.set_lines(&file, &keys, (keys[0], group), &first, false);
+        choice.set_lines(&file, &keys, (keys[0], group), &lines(&[1], &[1]), false);
+        assert_eq!(choice.group(&file, keys[0], false), Resolved::Out);
+        choice.set_group(&file, &keys, keys[1], false);
+        assert_eq!(choice.check(&file, false), Check::Unchecked);
+
+        choice.set_lines(&file, &keys, (keys[0], group), &lines(&[], &[1]), true);
+        let left = lines(&[0, 1], &[0]);
+        assert_eq!(choice.group(&file, keys[0], false), Resolved::Part(left));
+        assert_eq!(
+            choice.group(&file, keys[1], false),
+            Resolved::Out,
+            "the others of a file that was out stay out"
+        );
+        assert_eq!(choice.group(&file, keys[0], true), Resolved::In, "a merge");
+    }
+
+    /// G5: the only group of a file is chosen by lines too.
+    #[test]
+    fn g5_gt26_lines_of_the_only_group_of_a_file() {
+        let difference = difference("a\nb\n", "A\nB\n");
+        let keys = group_keys(&difference);
+        let of = (keys[0], &difference.groups()[0]);
+        let file = change("a.txt", Kind::Modified);
+        let mut choice = Choice::default();
+        choice.set(&file, false);
+        choice.set_lines(&file, &keys, of, &lines(&[0], &[0]), true);
+        assert_eq!(choice.check(&file, false), Check::Partial);
+        choice.set_lines(&file, &keys, of, &lines(&[0], &[0]), false);
+        assert_eq!(choice.check(&file, false), Check::Unchecked);
+        choice.set_lines(&file, &keys, of, &Lines::of(of.1), true);
+        assert_eq!(choice.check(&file, false), Check::Checked);
+    }
+
+    /// G5: the lines that are left out stay so while the group is there, wherever it moves; an edit of the group asks the
+    /// person again, and a line put in then is the only one.
+    #[test]
+    fn g5_gt26_a_group_taken_in_part_and_edited_is_undecided() {
+        let base = "1\n2\n3\n4\n5\n6\n";
+        let file = change("a.txt", Kind::Modified);
+        let before = difference(base, "1\n2\n3\nfour\nfive\n6\n");
+        let keys = group_keys(&before);
+        let mut choice = Choice::default();
+        let left_out = lines(&[1], &[1]);
+        let of = (keys[0], &before.groups()[0]);
+        choice.set_lines(&file, &keys, of, &left_out, false);
+
+        let above = group_keys(&difference(base, "ONE\n2\n3\nfour\nfive\n6\n"));
+        choice.seen_groups("a.txt", &above);
+        assert_eq!(
+            choice.group(&file, above[1], false),
+            Resolved::Part(left_out.clone())
+        );
+        let moved = group_keys(&difference(
+            &format!("0\n{base}"),
+            "0\n1\n2\n3\nfour\nfive\n6\n",
+        ));
+        assert_ne!(moved[0], keys[0]);
+        choice.seen_groups("a.txt", &moved);
+        assert_eq!(
+            choice.group(&file, moved[0], false),
+            Resolved::Part(left_out)
+        );
+
+        let edited = difference(&format!("0\n{base}"), "0\n1\n2\n3\nFOUR\nfive\n6\n");
+        let now = group_keys(&edited);
+        choice.seen_groups("a.txt", &now);
+        assert_eq!(choice.group(&file, now[0], false), Resolved::Undecided);
+        assert_eq!(choice.undecided_groups("a.txt"), BTreeSet::from([now[0]]));
+        let of = (now[0], &edited.groups()[0]);
+        choice.set_lines(&file, &now, of, &lines(&[0], &[0]), true);
+        assert_eq!(
+            choice.group(&file, now[0], false),
+            Resolved::Part(lines(&[1], &[1]))
+        );
+    }
+
+    /// G5: after the commit of a part of a group the rest of it is left out of the next one.
+    #[test]
+    fn g5_gt26_the_rest_of_a_group_stays_out_after_the_commit() {
+        let (head, work) = ("a\nb\nc\nd\n", "A\nB\nc\nD\n");
+        let before = difference(head, work);
+        let keys = group_keys(&before);
+        let file = change("a.txt", Kind::Modified);
+        let mut choice = Choice::default();
+        let left_out = lines(&[0], &[0]);
+        let of = (keys[0], &before.groups()[0]);
+        choice.set_lines(&file, &keys, of, &left_out, false);
+        let left = after_commit(head, work, &[Takes::Without(left_out), Takes::All]);
+        assert_eq!(left.len(), 1);
+        let left = BTreeMap::from([("a.txt".to_owned(), left)]);
+        choice.committed(&["a.txt".to_owned()], &left);
+        assert_eq!(choice.check(&file, false), Check::Unchecked);
+        let more = group_keys(&difference("a\nB\nc\nD\n", "A\nB\nc\nDD\n"));
+        choice.seen_groups("a.txt", &more);
+        assert_eq!(choice.group(&file, more[0], false), Resolved::Out);
+        assert!(is_in(&choice, &file, more[1]), "a new change");
+        choice.committed(
+            &["a.txt".to_owned()],
+            &BTreeMap::from([("a.txt".to_owned(), Vec::new())]),
+        );
+        assert_eq!(
+            choice.check(&file, false),
+            Check::Checked,
+            "nothing is left"
         );
     }
 }

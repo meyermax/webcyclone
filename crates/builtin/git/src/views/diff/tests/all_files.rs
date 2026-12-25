@@ -2,8 +2,11 @@
 
 use super::{all::AllView, *};
 use crate::{
-    diff::commands::{FOLD_FILES, SHOW_ONE},
-    views::testing::{double_click, texts, words_of},
+    diff::commands::{BY_LINES, FOLD_FILES, SHOW_ONE},
+    views::{
+        diff::lines::line_key,
+        testing::{double_click, texts, words_of},
+    },
 };
 
 /// The tab with the files of the source, opened from `key`, once they are read.
@@ -43,6 +46,36 @@ fn click_in(rt: &mut Runtime<Stage>, (file, row): (usize, usize), key: &str) {
     rt.pointer_down(x + width / 2., y + height / 2.);
     rt.pointer_up(x + width / 2., y + height / 2.);
     settle(rt, 2);
+}
+
+const PATHS: [&str; 2] = ["src/one.ts", "src/two.ts"];
+
+/// The files of the window Commit, with two changes each.
+fn two_files_of_a_commit() -> (Arc<Fake>, Arc<Commit>, [DiffKey; 2]) {
+    let source = Fake::new("", "");
+    let commit = Commit::new();
+    let changed = |path: &str| Changed {
+        path: path.into(),
+        in_project: path.into(),
+        kind: Kind::Modified,
+    };
+    commit.set_changes(PATHS.map(changed).into());
+    *source.commit.lock().unwrap() = Some(commit.clone());
+    let keys = PATHS.map(DiffKey::for_commit);
+    source.with_files(&[
+        (&keys[0], "1\n2\n3\n", "ONE\n2\nTHREE\n"),
+        (&keys[1], "a\nb\nc\n", "A\nb\nC\n"),
+    ]);
+    (source, commit, keys)
+}
+
+/// The flags of the two files in the window Commit.
+fn checks(commit: &Commit) -> [Option<Check>; 2] {
+    let rows = commit.lock().rows();
+    PATHS.map(|path| {
+        let row = rows.rows.iter().find(|row| row.id == file_id(path));
+        row.map(|row| row.check)
+    })
 }
 
 /// GT-144: the files of the list are under one another, each with its name, how much it changed and its lines, as the tab
@@ -176,31 +209,11 @@ fn g49_gt144_the_tab_goes_to_a_file() {
 /// the pressed change, whatever was pressed before; why a change was not taken back is said at the name of the file.
 #[test]
 fn g49_gt144_a_press_is_about_its_file() {
-    let source = Fake::new("", "");
-    let commit = Commit::new();
-    let paths = ["src/one.ts", "src/two.ts"];
-    let changed = |path: &str| Changed {
-        path: path.into(),
-        in_project: path.into(),
-        kind: Kind::Modified,
-    };
-    commit.set_changes(paths.map(changed).into());
-    *source.commit.lock().unwrap() = Some(commit.clone());
-    let keys = paths.map(DiffKey::for_commit);
-    source.with_files(&[
-        (&keys[0], "1\n2\n3\n", "ONE\n2\nTHREE\n"),
-        (&keys[1], "a\nb\nc\n", "A\nb\nC\n"),
-    ]);
+    let (source, commit, keys) = two_files_of_a_commit();
     let (mut rt, view, host) = open_all(&source, &keys[0]);
-    let flag = |path: &str| {
-        let mut state = commit.lock();
-        let rows = state.rows();
-        let row = rows.rows.iter().find(|row| row.id == file_id(path));
-        row.map(|row| row.check)
-    };
     click_in(&mut rt, (0, 3), &choose_key(1));
     assert_eq!(
-        paths.map(flag),
+        checks(&commit),
         [Some(Check::Partial), Some(Check::Checked)]
     );
     assert_eq!(view.summary(), "src/one.ts 2/2, src/two.ts -/2");
@@ -328,4 +341,25 @@ fn g49_gt144_a_large_file_and_a_long_list() {
         row_words(rt, 0, 1).last().is_some_and(|word| word == "y")
     });
     assert!(view.summary().starts_with("src/0.ts -/1, "));
+}
+
+/// G5, GT-144: Split Chunks into Smaller Parts gives the lines of every file their flags, for the tabs that open next too; a
+/// tab of another list has no such button.
+#[test]
+fn g49_g5_the_lines_of_every_file_have_flags() {
+    let (source, commit, keys) = two_files_of_a_commit();
+    let (mut rt, view, _) = open_all(&source, &keys[0]);
+    run(&mut rt, BY_LINES);
+    assert!(source.by_lines());
+    click_in(&mut rt, (1, 1), &line_key(0, 0));
+    assert_eq!(
+        checks(&commit),
+        [Some(Check::Checked), Some(Check::Partial)]
+    );
+    assert_eq!(view.summary(), "src/one.ts -/2, src/two.ts 1/2");
+    assert!(element(&rt, all::ROOT).focused);
+
+    let keys = a_list(&source);
+    let (rt, _, _) = open_all(&source, &keys[0]);
+    assert!(found(&rt, BY_LINES).is_none());
 }

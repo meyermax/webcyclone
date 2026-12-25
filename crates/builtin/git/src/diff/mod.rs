@@ -20,6 +20,7 @@ pub mod commands;
 pub(crate) mod files;
 pub mod ignore;
 pub mod key;
+mod lines;
 pub mod options;
 mod patch;
 pub(crate) mod sides;
@@ -30,6 +31,7 @@ use ignore::{Rule, Told};
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
+pub use lines::{Lines, Takes};
 pub use options::{Highlighting, Ignore, Options};
 pub use tabs::DiffTabs;
 
@@ -260,6 +262,13 @@ pub trait DiffSource: Send + Sync + 'static {
     fn options(&self) -> Options {
         Options::default()
     }
+
+    /// Whether the lines of a tab of a commit have a flag each: what the last switch chose (G5).
+    fn by_lines(&self) -> bool {
+        false
+    }
+
+    fn set_by_lines(&self, _by_lines: bool) {}
 }
 
 /// The source of the differences of the plugin: its repository and the documents of the core. For the next
@@ -466,27 +475,6 @@ impl Difference {
             text: text.into_owned(),
             on,
         })
-    }
-
-    /// The new side with the chosen groups only, the others as the old side has them: what a commit of the
-    /// chosen groups puts into the index (step 6), or the new side after the others are reverted.
-    pub fn partial(&self, chosen: &[bool]) -> Vec<u8> {
-        let mut text = Vec::with_capacity(self.new.text().len());
-        let mut at = 0;
-        for (group, chosen) in self
-            .exact
-            .iter()
-            .zip(chosen.iter().chain(std::iter::repeat(&false)))
-        {
-            text.extend_from_slice(self.bytes_of(true, at..group.old.start));
-            match chosen {
-                true => text.extend_from_slice(self.bytes_of(false, group.new.clone())),
-                false => text.extend_from_slice(self.bytes_of(true, group.old.clone())),
-            }
-            at = group.old.end;
-        }
-        text.extend_from_slice(self.bytes_of(true, at..self.line_count(true)));
-        text
     }
 
     /// The group whose new lines have `line`, else the first one after it, else the last one: where "Show
@@ -710,14 +698,16 @@ mod tests {
     /// GIT-2 (step 6): the new side with the chosen groups only.
     #[test]
     fn git2_the_chosen_groups_only() {
+        use Takes::{All, Nothing};
+
         let old = "a\nb\nc\nd\n";
         let new = "A\nb\nc\nD\ne\n";
         let difference = difference(old, new);
         assert_eq!(ranges(&difference), [(0..1, 0..1), (3..4, 3..5)]);
-        assert_eq!(difference.partial(&[true, false]), b"A\nb\nc\nd\n");
-        assert_eq!(difference.partial(&[false, true]), b"a\nb\nc\nD\ne\n");
+        assert_eq!(difference.partial(&[All, Nothing]), b"A\nb\nc\nd\n");
+        assert_eq!(difference.partial(&[Nothing, All]), b"a\nb\nc\nD\ne\n");
         assert_eq!(difference.partial(&[]), old.as_bytes());
-        assert_eq!(difference.partial(&[true, true]), new.as_bytes());
+        assert_eq!(difference.partial(&[All, All]), new.as_bytes());
     }
 
     /// GIT-3: "Show Diff" at a line goes to the group there, else to the next one, else to the last one.

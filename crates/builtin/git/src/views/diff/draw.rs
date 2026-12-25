@@ -24,13 +24,14 @@ use super::{
     rows::{PART, Row, Rows, Shows},
 };
 use crate::{
-    commit::Check,
+    commit::{Check, Resolved},
     diff::{
         Change, Group, Highlighting, Problem, Revision, Side,
         commands::{
-            ANNOTATE, COLLAPSE_UNCHANGED, EDIT, HAS_NEXT_FILE, HAS_PREVIOUS_FILE,
-            IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
-            PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ALL, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
+            ANNOTATE, BY_LINES, COLLAPSE_UNCHANGED, EDIT, HAS_NEXT_FILE, HAS_PREVIOUS_FILE,
+            IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, OF_A_COMMIT,
+            PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ALL, SHOW_OPTIONS,
+            TOGGLE_DIFF_LAYOUT,
         },
     },
     views::parts::{
@@ -141,6 +142,9 @@ pub(super) fn view(core: &Rc<Core>, look: &Look) -> El {
     if inner.neighbor(true).is_some() {
         root = root.key_context(HAS_NEXT_FILE);
     }
+    if core.commit().is_some() {
+        root = root.key_context(OF_A_COMMIT);
+    }
     root = root.child(bar(core, &inner, look));
     if let Some(headers) = headers(core, &inner, look) {
         root = root.child(headers);
@@ -148,14 +152,19 @@ pub(super) fn view(core: &Rc<Core>, look: &Look) -> El {
     root.child(body(core, &inner, look).grow(1.).min_h(0.))
 }
 
-/// Space chooses the current group; the arrows and the keys of the pages scroll.
+/// Space chooses the current group; the arrows and the keys of the pages scroll. Where the lines have flags, the arrows go
+/// from one to another, Space chooses the line and Shift+Space the group.
 fn on_key(core: &Rc<Core>, event: &KeyEvent) -> bool {
     if event.mods.cmd || event.mods.ctrl || event.mods.alt {
         return false;
     }
     let (line, page) = (core.line.get(), core.viewport.get());
     match &event.key {
-        Key::Text(text) if text == " " => return core.toggle_current_group(),
+        Key::Text(text) if text == " " => {
+            let is_line = !event.mods.shift && core.toggle_current_line();
+            return is_line || core.toggle_current_group();
+        }
+        Key::Up | Key::Down if core.step_line(event.key == Key::Down) => {}
         Key::Up => core.scroll_by(-line),
         Key::Down => core.scroll_by(line),
         Key::PageUp => core.scroll_by(line - page),
@@ -286,8 +295,17 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             inner,
             look,
             command(given, IGNORE_DIFFERENCES),
-        ))
-        .child(el().grow(1.));
+        ));
+    if core.commit().is_some() {
+        bar = bar.child(action(
+            BY_LINES,
+            given.text("commands.diff-by-lines"),
+            icon(ActionIcon::ExpandAll),
+            groups > 0,
+            Some(inner.by_lines),
+        ));
+    }
+    bar = bar.child(el().grow(1.));
     if let Some(hint) = inner.hint() {
         let color = look.color(ColorRole::Info);
         bar = bar.child(small(hint, color).key("diff-hint").role("status").px(8.));
@@ -566,7 +584,7 @@ pub(super) fn drawing_of(
     look: &Look,
     digits: usize,
 ) -> Rc<Drawing> {
-    let chosen = core.chosen_groups();
+    let states = core.group_states();
     let style = TextStyle::new(look.code_size, 400.)
         .mono()
         .lh(look.code_line);
@@ -593,7 +611,9 @@ pub(super) fn drawing_of(
         style,
         split: inner.split,
         current: inner.current,
-        chosen,
+        line_of_the_keys: inner.line,
+        by_lines: inner.by_lines,
+        states,
         can_choose: core.can_choose(),
         // A tab of a commit reverts too, as the reference does it.
         can_revert: inner.key.is_working(),
@@ -627,22 +647,25 @@ enum Column {
 
 /// What the rows are drawn with: the same for all of them.
 pub(super) struct Drawing {
-    core: Rc<Core>,
-    rows: Rc<Rows>,
+    pub(super) core: Rc<Core>,
+    pub(super) rows: Rc<Rows>,
     old: Arc<Text>,
     new: Arc<Text>,
     difference: Arc<crate::diff::Difference>,
     dress: Rc<Dress>,
-    given: Given,
-    look: Look,
+    pub(super) given: Given,
+    pub(super) look: Look,
     /// The colors of the kinds of tokens.
     palette: Vec<Color>,
     style: TextStyle,
     split: bool,
-    current: Option<usize>,
-    /// Whether each group is in the commit, in a tab of a commit.
-    chosen: Option<Vec<bool>>,
-    can_choose: bool,
+    pub(super) current: Option<usize>,
+    /// The line of the current group the keys are at, and whether the lines have flags (`super::lines`).
+    pub(super) line_of_the_keys: Option<usize>,
+    pub(super) by_lines: bool,
+    /// What each group is in the commit, in a tab of a commit.
+    pub(super) states: Option<Vec<Resolved>>,
+    pub(super) can_choose: bool,
     can_revert: bool,
     number_width: f32,
     code_width: f32,
@@ -669,7 +692,7 @@ fn rows_of(
     let look = &drawing.look;
     let version = (
         drawing.version,
-        drawing.chosen.clone(),
+        drawing.states.clone(),
         drawing.can_choose,
         (look.id.clone(), look.dark),
         [look.code_size.to_bits(), look.code_line.to_bits()],
@@ -752,12 +775,12 @@ impl Drawing {
 
     /// How much more room the code of the old side has.
     fn wider(&self) -> f32 {
-        (LANE * self.look.code_line - EDGE - BORDER).max(0.)
+        (LANE * self.look.code_line + self.lines_lane() - EDGE - BORDER).max(0.)
     }
 
     /// The column with the numbers, the lane and the signs.
     fn numbers_width(&self) -> f32 {
-        let lane = LANE * self.look.code_line;
+        let lane = LANE * self.look.code_line + self.lines_lane();
         match self.split {
             true => 2. * (self.number_width + EDGE) + BORDER + lane + SIGN,
             false => EDGE + 2. * self.number_width + lane + SIGN,
@@ -781,7 +804,7 @@ impl Drawing {
         }
     }
 
-    fn groups(&self) -> &[Group] {
+    pub(super) fn groups(&self) -> &[Group] {
         self.difference.groups()
     }
 
@@ -1192,6 +1215,7 @@ fn numbers_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
                     .h_full()
                     .pl(EDGE)
                     .child(middle)
+                    .child(drawing.line_flag(index, row_))
                     .child(number(false))
                     .child(drawing.sign(index, row_, false)),
                 false,
@@ -1199,7 +1223,8 @@ fn numbers_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
         false => {
             let is_old = matches!(row_, Row::Changed { old: Some(_), .. });
             let line = row().pl(EDGE).child(number(true)).child(number(false));
-            let line = line.child(middle).child(drawing.sign(index, row_, is_old));
+            let line = line.child(middle).child(drawing.line_flag(index, row_));
+            let line = line.child(drawing.sign(index, row_, is_old));
             on(line, is_old)
         }
     }
@@ -1249,11 +1274,11 @@ pub(super) fn whole_row(drawing: &Rc<Drawing>, index: usize) -> El {
 fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
     let (look, given) = (&drawing.look, &drawing.given);
     let mut marks = Vec::new();
-    if let Some(chosen) = &drawing.chosen {
-        let is_chosen = chosen.get(group).copied().unwrap_or(true);
-        let check = match is_chosen {
-            true => Check::Checked,
-            false => Check::Unchecked,
+    if let Some(states) = &drawing.states {
+        let check = match states.get(group) {
+            Some(Resolved::Out | Resolved::Undecided) => Check::Unchecked,
+            Some(Resolved::Part(_)) => Check::Partial,
+            Some(Resolved::In) | None => Check::Checked,
         };
         let shown = row()
             .key(choose_key(group))
@@ -1275,7 +1300,7 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
                 let core = drawing.core.clone();
                 shown.on_press(TxHandler::any(move |tx: &mut Tx| {
                     tx.focus(core.together.root, false);
-                    core.choose_group(group, !is_chosen);
+                    core.choose_group(group, check != Check::Checked);
                 }))
             }
             false => shown.disabled(true),

@@ -22,6 +22,7 @@ use webcyclone_core::{
         commands::{Argument, Command},
         errors::ApiError,
         manifest::Contribution,
+        menus::{Menu, MenuItem},
         settings::Setting,
         values::{Value, ValueKind},
         vcs::{Annotation, VcsProvider},
@@ -47,6 +48,9 @@ pub const ANNOTATE: &str = "editor.annotate";
 pub const TOGGLE_INLINE: &str = "editor.toggle-inline-blame";
 /// Whether they are there.
 pub const INLINE: &str = "editor.inline-blame";
+
+/// The group of what is about the past of a file in Git ▸, which the plugin of git has too.
+const GROUP: i32 = 71;
 
 /// What the window keeps.
 pub struct Window {
@@ -132,6 +136,14 @@ pub(super) fn contributions() -> Vec<Contribution> {
         command(ANNOTATE, "editor.blame.commands.annotate", Some("editor")),
         command(TOGGLE_INLINE, "editor.blame.commands.toggle_inline", None),
         setting.into(),
+        // In Git ▸, before the differences.
+        MenuItem {
+            command: ANNOTATE.into(),
+            menu: Menu::Editor,
+            group: GROUP,
+            order: 10,
+        }
+        .into(),
     ];
     contributions.extend(shows::contributions());
     contributions

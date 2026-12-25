@@ -75,7 +75,7 @@ fn g19_gt137_the_parts_of_a_change_have_one_flag() {
     let keys = view.core.inner.borrow().keys.clone();
     assert_eq!(keys.len(), 1);
     click(&mut rt, &choose_key(1));
-    assert_eq!(commit.group_chosen(PATH, keys[0]), Some(false));
+    assert_eq!(commit.group(PATH, keys[0]), Some(Resolved::Out));
     assert_eq!(view.core.chosen_groups(), Some(vec![false, false]));
     assert!(
         view.summary().ends_with("2/2 chosen 0"),

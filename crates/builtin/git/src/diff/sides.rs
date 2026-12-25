@@ -159,6 +159,14 @@ impl DiffSource for GitSource {
         self.0.set_diffs_collapsed(collapsed);
     }
 
+    fn by_lines(&self) -> bool {
+        self.0.diffs_are_by_lines()
+    }
+
+    fn set_by_lines(&self, by_lines: bool) {
+        self.0.set_diffs_by_lines(by_lines);
+    }
+
     fn options(&self) -> super::Options {
         super::Options::of(&*self.0.host.settings)
     }

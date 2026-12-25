@@ -12,7 +12,8 @@
 //!   where the focus is in a tab of a difference (`view == git.diff`);
 //! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
 //!   `git.diff-next-file` in a tab opened from a list that has a file before or after the shown one (UI-28,
-//!   docs/decisions/0154).
+//!   docs/decisions/0154);
+//! - `git.diff-by-lines` in a tab of a commit: a flag for each line of the groups (G5, docs/decisions/0196).
 
 use std::sync::atomic::Ordering;
 
@@ -25,7 +26,6 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     listeners::DocumentListener,
     manifest::Contribution,
-    menus::{Menu, MenuItem},
     native_views::EditorView,
     notifications::Notification,
     storage::Store,
@@ -43,12 +43,16 @@ const UNIFIED: &str = "unified";
 pub const DIFF_UNCHANGED: &str = "diff.unchanged";
 const COLLAPSED: &str = "collapsed";
 const EXPANDED: &str = "expanded";
+/// The key of the flags of the lines in the same store, and its values (G5).
+pub const DIFF_INCLUDES: &str = "diff.includes";
+const LINES: &str = "lines";
+const CHUNKS: &str = "chunks";
 
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
 pub const SHOW_DIFF: &str = "git.show-diff";
-/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147): the same as
-/// Show Diff with the path of the row.
+/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147;
+/// `crate::files`): the same as Show Diff with the path of the row.
 pub const SHOW_FILE_DIFF: &str = "git.show-file-diff";
 /// The window Project, and its key of the core for what its selected row is (docs/decisions/0147).
 const ON_A_FILE_OF_THE_PROJECT: &str =
@@ -91,6 +95,10 @@ pub const SHOW_ANNOTATED: &str = "git.diff-show-commit";
 /// The lists of the bar (G19, G48, docs/decisions/0198).
 pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
 pub const SHOW_OPTIONS: &str = "git.diff-options";
+/// Split Chunks into Smaller Parts (G5).
+pub const BY_LINES: &str = "git.diff-by-lines";
+/// The key a tab of a commit puts into its key context.
+pub const OF_A_COMMIT: &str = "git-diff-of-commit";
 /// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
 /// after, the one it shows.
 pub const HAS_PREVIOUS_FILE: &str = "git-diff-previous-file";
@@ -110,6 +118,8 @@ const IN_ALL: &str = "view == git.all-diffs";
 const WITH_A_PREVIOUS_FILE: &str =
     "view == git.all-diffs || view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.all-diffs || view == git.diff && git-diff-next-file";
+const IN_A_TAB_OF_A_COMMIT: &str =
+    "(view == git.diff || view == git.all-diffs) && git-diff-of-commit";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -178,14 +188,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             ..command(COMPARE_TEXT, "commands.compare-text", None)
         }
         .into(),
-        // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
-        MenuItem {
-            command: SHOW_FILE_DIFF.into(),
-            menu: Menu::ToolWindow("project-tree.project".into()),
-            group: 70,
-            order: 0,
-        }
-        .into(),
         command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_DIFFS)).into(),
         command(
             PREVIOUS_DIFFERENCE,
@@ -241,6 +243,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         )
         .into(),
         command(SHOW_OPTIONS, "commands.diff-options", Some(IN_A_DIFF)).into(),
+        command(
+            BY_LINES,
+            "commands.diff-by-lines",
+            Some(IN_A_TAB_OF_A_COMMIT),
+        )
+        .into(),
         // An open difference reads its document again when it changes: every language.
         DocumentListener {
             languages: Vec::new(),
@@ -326,6 +334,26 @@ impl Git {
         self.annotated.store(annotated, Ordering::SeqCst);
     }
 
+    /// Whether the lines of a tab of a commit have a flag each, as the layout is kept (G5): not when nothing was chosen.
+    pub fn diffs_are_by_lines(&self) -> bool {
+        match self.host.storage.get(Store::Global, DIFF_INCLUDES.into()) {
+            Ok(Some(includes)) => includes == LINES,
+            Ok(None) => false,
+            Err(_) => self.by_lines.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Split Chunks into Smaller Parts was turned on or off: for this run and the next ones.
+    pub fn set_diffs_by_lines(&self, by_lines: bool) {
+        self.by_lines.store(by_lines, Ordering::SeqCst);
+        let includes = match by_lines {
+            true => LINES,
+            false => CHUNKS,
+        };
+        let storage = &self.host.storage;
+        let _ = storage.set(Store::Global, DIFF_INCLUDES.into(), Some(includes.into()));
+    }
+
     /// The switch chose: for this run and the next ones.
     pub fn set_diffs_split(&self, split: bool) {
         self.split.store(split, Ordering::SeqCst);
@@ -405,7 +433,7 @@ impl Git {
 
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
-    async fn in_project(&self, path: &str) -> String {
+    pub(crate) async fn in_project(&self, path: &str) -> String {
         if !path.starts_with('/') {
             return path.to_owned();
         }
@@ -446,7 +474,7 @@ impl Git {
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
             | JUMP_TO_SOURCE | EDIT | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED
             | IGNORE_DIFFERENCES | SHOW_OPTIONS | ANNOTATE | ANNOTATE_PREVIOUS | SHOW_ANNOTATED
-            | SHOW_ALL | SHOW_ONE | FOLD_FILES => match &self.main_thread {
+            | SHOW_ALL | SHOW_ONE | FOLD_FILES | BY_LINES => match &self.main_thread {
                 Some(main_thread) => main_thread.run(command.to_owned(), args).await,
                 None => Err(no_views(command)),
             },

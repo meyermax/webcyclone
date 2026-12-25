@@ -38,8 +38,9 @@ use crate::{
     diff::{
         DiffKey, DiffSource, Problem, Watch,
         commands::{
-            ALL_DIFFS, COLLAPSE_UNCHANGED, FOLD_FILES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
-            PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ONE, TOGGLE_DIFF_LAYOUT,
+            ALL_DIFFS, BY_LINES, COLLAPSE_UNCHANGED, FOLD_FILES, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
+            NEXT_FILE, OF_A_COMMIT, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE,
+            SHOW_ONE, TOGGLE_DIFF_LAYOUT,
         },
         first_of,
     },
@@ -273,7 +274,7 @@ impl Inner {
             let group = current.filter(|(file, _)| *file == at);
             let group = group.map(|(_, group)| group);
             if of.current != group {
-                of.current = group;
+                (of.current, of.line) = (group, None);
                 of.version += 1;
             }
         }
@@ -383,6 +384,10 @@ impl All {
         let current = inner.find(&key).map(|file| (file, group));
         inner.set_current(current);
         true
+    }
+
+    fn is_of_a_commit(&self) -> bool {
+        self.key.for_commit && self.source.commit().is_some()
     }
 
     /// The row at the top; the one the next frame scrolls to is there already.
@@ -627,6 +632,15 @@ impl NativeView for AllView {
                     });
                 }
             }),
+            BY_LINES if all.is_of_a_commit() => {
+                let by_lines = !all.source.by_lines();
+                all.source.set_by_lines(by_lines);
+                for file in &all.inner.borrow().files {
+                    let mut of = file.core.inner.borrow_mut();
+                    (of.by_lines, of.line) = (by_lines, None);
+                    of.version += 1;
+                }
+            }
             REVERT_DIFFERENCE => {
                 if let Some(core) = all.of_the_command() {
                     core.revert_current();
@@ -719,7 +733,11 @@ fn view(all: &Rc<All>, look: &Look) -> El {
         .fill(look.editor_card())
         .font(TextStyle::new(UI_TEXT_SIZE, 400.))
         .on_key_any(move |event: &KeyEvent, _: &mut Tx| on_key(&keys, event))
-        .child(bar(&inner, look));
+        .child(bar(all, &inner, look));
+    let root = match all.is_of_a_commit() {
+        true => root.key_context(OF_A_COMMIT),
+        false => root,
+    };
     if !inner.is_known || inner.files.is_empty() {
         let words = match inner.is_known {
             true => "all-diffs.none",
@@ -750,7 +768,7 @@ fn on_key(all: &Rc<All>, event: &KeyEvent) -> bool {
     true
 }
 
-fn bar(inner: &Inner, look: &Look) -> El {
+fn bar(all: &All, inner: &Inner, look: &Look) -> El {
     let given = &inner.given;
     let (differences, files) = inner.count();
     let count = Message::new("all-diffs.count")
@@ -779,6 +797,10 @@ fn bar(inner: &Inner, look: &Look) -> El {
             false => button,
         }
     };
+    let by_lines = all.is_of_a_commit().then(|| {
+        let is_on = all.source.by_lines();
+        button(BY_LINES, "commands.diff-by-lines", is_on)
+    });
     let more = (inner.more > 0).then(|| {
         let more = Message::new("all-diffs.more").with("count", inner.more.to_string());
         small(given.message(&more), look.color(ColorRole::Warning)).key("git-all-diffs-more")
@@ -808,6 +830,7 @@ fn bar(inner: &Inner, look: &Look) -> El {
             inner.is_collapsed,
         ))
         .child(button(TOGGLE_DIFF_LAYOUT, "diff.layout.split", inner.split))
+        .children(by_lines)
         .child(el().grow(1.))
         .children(more)
         .child(

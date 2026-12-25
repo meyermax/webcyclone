@@ -112,8 +112,9 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         MenuItem {
             command: SHOW.into(),
             menu: Menu::Editor,
-            group: 80,
-            order: 0,
+            // In Git ▸, after the differences and before Rollback.
+            group: 71,
+            order: 60,
         }
         .into(),
         Notification {

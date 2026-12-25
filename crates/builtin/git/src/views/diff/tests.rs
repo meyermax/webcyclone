@@ -14,6 +14,8 @@ use std::{
 use rune::{Key, Runtime};
 use webcyclone_plugin_api::{BoxFuture, vcs::Annotation};
 
+mod lines;
+
 use super::*;
 use crate::{
     commit::{Change as Changed, Kind},
@@ -65,6 +67,7 @@ struct Fake {
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
     options: Mutex<Options>,
+    by_lines: AtomicBool,
     commit: Mutex<Option<Arc<Commit>>>,
     /// What happens at the end of the next reading.
     at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -96,6 +99,7 @@ impl Fake {
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
             options: Mutex::default(),
+            by_lines: AtomicBool::new(false),
             commit: Mutex::default(),
             at_the_end: Mutex::default(),
         })
@@ -270,6 +274,14 @@ impl DiffSource for Fake {
 
     fn options(&self) -> Options {
         self.options.lock().unwrap().clone()
+    }
+
+    fn by_lines(&self) -> bool {
+        self.by_lines.load(Ordering::SeqCst)
+    }
+
+    fn set_by_lines(&self, by_lines: bool) {
+        self.by_lines.store(by_lines, Ordering::SeqCst);
     }
 }
 

@@ -111,6 +111,8 @@ pub enum Operation {
     },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
+    /// What is done with files from their menus (G4, `crate::files`).
+    Files(crate::files::Step),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
@@ -165,6 +167,8 @@ impl Operation {
             | Self::CheckoutAndUpdate { .. }
             | Self::Pull
             | Self::Rollback { .. }
+            // Git takes what the disk has.
+            | Self::Files(_)
             | Self::Conflict(_)
             | Self::Accept { .. }
             | Self::ApplyMerge { .. } => true,
@@ -204,6 +208,7 @@ impl Operation {
             Self::Push | Self::PushAmended => Message::new("progress.push"),
             Self::Rollback { .. } => Message::new("progress.rollback"),
             Self::Commit(_) => Message::new("progress.commit"),
+            Self::Files(step) => step.message(),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
             Self::Accept { .. } | Self::ApplyMerge { .. } => Message::new("progress.resolve"),
@@ -735,6 +740,7 @@ impl Git {
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
+            Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
