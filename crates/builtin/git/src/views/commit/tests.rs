@@ -26,6 +26,7 @@ use crate::{
         commands::{CHANGES_KEY, SHELF_KEY},
     },
     failure::{Failure, Reason},
+    merge::commands::RESOLVE,
     repository::Operation,
     shelf::{ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState},
     views::testing::{
@@ -270,6 +271,35 @@ fn rs2_ui27_the_list_has_the_name_the_directory_and_the_state() {
             "  [ ] notes.txt",
         ]
     );
+}
+
+/// GT-154: the files with conflicts are over the changes, with the words that open the window Conflicts; Enter on such a
+/// file opens it too, on another one its difference.
+#[test]
+fn g20_gt154_the_conflicts_over_the_changes() {
+    let commit = Commit::new();
+    commit.set_changes(vec![
+        change("src/a.ts", Kind::Conflicted),
+        change("src/b.ts", Kind::Modified),
+    ]);
+    let mut window = open(&commit, TestShelf::default());
+    assert_eq!(
+        window.drawn(CHANGES),
+        [
+            "[x] Merge Conflicts · 1 file · Resolve",
+            "  [x] a.ts · src",
+            "[x] Changes · 1 file",
+            "  [x] b.ts · src",
+        ]
+    );
+    click(&mut window.rt, RESOLVE_KEY);
+    assert_eq!(window.host.take_ran(), [RESOLVE]);
+    for (file, command) in [("src/a.ts", RESOLVE), ("src/b.ts", SHOW_COMMIT_DIFF)] {
+        commit.set_cursor(Some(format!("file:{file}")));
+        focus(&mut window.rt, CHANGES);
+        press(&mut window.rt, Key::Enter);
+        assert_eq!(window.host.take_ran(), [command], "{file}");
+    }
 }
 
 /// UI-27: the name of a file has the color of its state, the directory beside it is muted, the count under the list says
