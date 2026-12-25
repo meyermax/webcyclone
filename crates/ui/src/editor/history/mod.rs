@@ -109,6 +109,11 @@ impl History {
         }
     }
 
+    /// The breakpoints of the project, for a part that has the editors only.
+    pub(in crate::editor) fn breakpoints(&self) -> &crate::editor::debugger::plugin::Shared {
+        &self.breakpoints
+    }
+
     /// What the documents tell the plugins. Edits move the places, as they move the text.
     pub fn heard(&mut self, event: &DocumentEvent) {
         match event {

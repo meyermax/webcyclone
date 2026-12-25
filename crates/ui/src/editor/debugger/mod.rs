@@ -5,31 +5,60 @@
 //!   the bookmarks do (`editor::history`).
 //! - [`margin`]: the breakpoints before the text and their menu.
 //! - [`runs`]: a program in a tab of the terminal with its session of the debugger.
+//! - [`attach`]: a program that runs already (R12).
+//! - [`variables`], [`frames`]: the window Debug (R9): the tree of the values of a call, and beside it the calls, the
+//!   threads and the buttons.
+//! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
+//!   expression out, and the popup with a value over the code (R10, R11).
+//! - [`complete`]: the names under the field of an expression (R21).
+//! - [`inline`]: the values after the lines of the code (R11).
+//! - [`watches`]: the expressions that every stop works out (R21).
+//! - [`console`]: what the programs write to their console, and the code that they run for the person (R21).
+//! - [`opened`]: a value that opens where it stands.
+//! - [`list`]: the window of all the breakpoints (R22).
+//! - [`smart`]: the calls of a statement that a step may go into (R22).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod attach;
+pub mod complete;
+pub mod console;
+pub mod evaluate;
+pub mod expression;
+pub mod frames;
+pub mod inline;
 pub mod kept;
+pub mod list;
 pub mod margin;
 pub mod model;
+pub mod opened;
 pub mod plugin;
+pub mod quick;
 pub mod runs;
+pub mod smart;
+pub mod variables;
+pub mod watches;
 
 use std::{
     collections::{BTreeMap, HashMap},
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use rune::{El, Tx, el};
+use rust_i18n::t;
 use webcyclone_core::{
-    SettingsStore,
+    ContextKeys, SettingsStore,
     api::{
         commands::Argument, errors::ApiError, processes::ProcessCommand, settings::Settings as _,
-        storage::Store, text::Position, values::Value,
+        storage::Store, text::Position, texts::Message, values::Value,
     },
-    debugger::{Errors, Frame, Go, Place, Set, Spot, Stop, ThreadKey, Wanted, Why, places},
+    debugger::{
+        Errors, Frame, Go, Place, Set, Spot, Stop, ThreadKey, ThreadShown, Wanted, Why, places,
+    },
 };
 use webcyclone_view_api::Look;
 
@@ -39,18 +68,25 @@ use crate::{
         Editor, Tab,
         bookmarks::plugin::text_of,
         caret_of,
-        code_view::{rows::Rows, settings::choice},
+        code_view::{
+            menu,
+            rows::Rows,
+            settings::{choice, is_on},
+        },
         follow_the_front,
         history::{self, places::Place as Spotted},
         test_runs,
         view::PAD_Y,
     },
+    key_contexts,
     project::Project,
+    shell::moving,
     window::State,
 };
 use kept::Kept;
 use model::{Breakpoint, Turned};
 use plugin::Parts;
+use variables::At;
 
 #[cfg(test)]
 mod tests;
@@ -75,9 +111,24 @@ pub struct InWindow {
     led: HashMap<(u64, ThreadKey), u64>,
     /// Where the person looks at a program.
     pub standing: Option<Standing>,
+    /// The threads of the runs, in the order they came.
+    pub(crate) threads: Vec<(u64, ThreadShown)>,
+    /// The calls of the libraries are in the list too.
+    pub(crate) shows_libraries: bool,
     /// Where the running programs have the breakpoints.
     pub(crate) set: Rc<BTreeMap<u64, Set>>,
     pub(crate) is_debugged: bool,
+    /// The field over the variables, and the popup with a value over the code.
+    pub evaluating: evaluate::Evaluating,
+    pub complete: complete::Complete,
+    pub quick: quick::Quick,
+    /// The values after the lines of the code.
+    pub inline: inline::Inline,
+    pub console: console::Console,
+    /// The window of all the breakpoints, while it is open.
+    pub dialog: Option<Box<list::Dialog>>,
+    /// The version of the watches that the tree has.
+    watched: u64,
 }
 
 /// How far the window is with the breakpoints of the last run.
@@ -116,6 +167,15 @@ impl InWindow {
         let standing = self.standing.as_ref();
         standing.is_some_and(|standing| standing.gone.is_none())
     }
+
+    /// The pointer rests at a place of the text in front. Whether a program stands that may say what is there.
+    pub(in crate::editor) fn points_at(&mut self, at: usize) -> bool {
+        let stands = self.stands();
+        if stands {
+            self.quick.pointed = Some(at);
+        }
+        stands
+    }
 }
 
 /// What a press on a breakpoint, on the number of a line or on an item of their menu does.
@@ -125,8 +185,12 @@ pub enum Button {
     Add(String, u32),
     AddConditional(String, u32),
     AddLogging(String, u32),
+    /// Into a function inside of the line: the file, the line and the first statement of the function.
+    AddInside(String, u32, u32),
     Toggle(String, u32),
     RunTo(String, u32),
+    /// Into a call of the statement, or into a function that it gives to somebody ([`smart`]).
+    Into(String, smart::Goal),
     Turn(u64, Turned),
     Condition(u64),
     Expression(u64),
@@ -169,6 +233,13 @@ pub fn press(s: &mut State, button: Button) {
             breakpoints.add(Breakpoint::new(&path, line));
             None
         }
+        Button::AddInside(path, line, column) => {
+            breakpoints.add(Breakpoint {
+                column: Some(column),
+                ..Breakpoint::new(&path, line)
+            });
+            None
+        }
         Button::Toggle(path, line) => {
             breakpoints.toggle(&path, line);
             None
@@ -187,7 +258,20 @@ pub fn press(s: &mut State, button: Button) {
         Button::Expression(id) => Some((plugin::EXPRESSION, Of::There(id))),
         Button::RunTo(path, line) => {
             drop(breakpoints);
-            run_to(s, &path, line);
+            run_to(s, &path, line, Go::To);
+            return;
+        }
+        Button::Into(path, goal) => {
+            drop(breakpoints);
+            let file = parts.root().join(path);
+            let spot = |at: Position| Spot::new(at.line, at.character);
+            go(
+                s,
+                match goal.end {
+                    Some(end) => Go::IntoCall(file, spot(goal.at), spot(end)),
+                    None => Go::OnlyTo(file, spot(goal.at)),
+                },
+            );
             return;
         }
     };
@@ -220,7 +304,12 @@ fn here(editor: &mut Editor) -> Option<(String, u32)> {
 }
 
 /// Does a command of the plugin; `None`: it is not one of them.
-pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(), ApiError>> {
+pub fn run(
+    s: &mut State,
+    command: &str,
+    args: &[Argument],
+    tx: &mut Tx,
+) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
         return None;
     }
@@ -264,6 +353,14 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             breakpoints.mute(!is_muted);
             None
         }
+        plugin::ALL_BREAKPOINTS => {
+            list::open(s, tx);
+            None
+        }
+        plugin::RESTORE => {
+            parts.breakpoints.lock().restore();
+            None
+        }
         plugin::CLEAR => {
             parts.breakpoints.lock().clear(None);
             None
@@ -284,7 +381,19 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         }
         plugin::DEBUG_FILE => return Some(debug_the_file(s)),
         plugin::STOP => return Some(stop(s)),
+        plugin::ANOTHER_PORT => return Some(attach::ask(&parts, None)),
+        plugin::ATTACH_TO => {
+            let typed = text_of(args, plugin::TEXT).unwrap_or_default();
+            let project = s.project.as_ref()?;
+            return Some(attach::attach_to(project, &s.bell, typed));
+        }
         plugin::SHOW_POINT => return Some(show_the_point(s)),
+        plugin::ONLY_TO_CURSOR => {
+            if let Some((path, line)) = here(&mut s.editor) {
+                run_to(s, &path, line, Go::OnlyTo);
+            }
+            None
+        }
         plugin::TO_CURSOR => here(&mut s.editor).map(|(path, line)| Button::RunTo(path, line)),
         plugin::RESUME => {
             go(s, Go::Resume);
@@ -304,6 +413,92 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         }
         plugin::OUT => {
             go(s, Go::Out);
+            None
+        }
+        plugin::SMART_INTO => {
+            go_into_a_chosen_call(s, tx);
+            None
+        }
+        plugin::FORCE_INTO => {
+            go(s, Go::ForceInto);
+            None
+        }
+        plugin::FORCE_OVER => {
+            go(s, Go::ForceOver);
+            None
+        }
+        plugin::LIBRARIES => {
+            let own = &mut s.editor.parts.debugger;
+            own.shows_libraries = !own.shows_libraries;
+            None
+        }
+        plugin::EVALUATE => {
+            evaluate::open(s);
+            None
+        }
+        plugin::QUICK_EVALUATE => {
+            quick::ask(s);
+            None
+        }
+        plugin::SHOW_CONSOLE => {
+            s.editor.parts.debugger.console.is_shown = true;
+            evaluate::show(s);
+            None
+        }
+        plugin::ADD_WATCH => {
+            let code = match text_of(args, plugin::ELEMENT) {
+                Some(_) => value_of(s, args).map(|(.., value)| value.path),
+                None => evaluate::pointed_at(s),
+            };
+            if let Some(code) = code {
+                parts.breakpoints.lock().watches.add(&code, None);
+                return Some(parts.host.tool_windows.show(plugin::WINDOW.into(), false));
+            }
+            None
+        }
+        plugin::NEW_WATCH | plugin::INLINE_WATCH | plugin::EDIT_WATCH => {
+            return Some(ask_for_a_watch(s, &parts, command, args));
+        }
+        plugin::SET_WATCH => {
+            let of = text_of(args, plugin::ELEMENT).unwrap_or_default();
+            let code = text_of(args, plugin::TEXT).unwrap_or_default();
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            match (variables::watch_of(of), Of::read(of)) {
+                (Some(id), _) => watches.set(id, code),
+                (None, Some(Of::New(path, line))) => drop(watches.add(code, Some((path, line)))),
+                (None, _) => drop(watches.add(code, None)),
+            }
+            None
+        }
+        plugin::REMOVE_WATCH | plugin::WATCH_UP | plugin::WATCH_DOWN => {
+            let id = text_of(args, plugin::ELEMENT).and_then(variables::watch_of);
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            match (id, command) {
+                (Some(id), plugin::REMOVE_WATCH) => watches.remove(id),
+                (Some(id), _) => watches.shift(id, command == plugin::WATCH_DOWN),
+                (None, _) => {}
+            }
+            None
+        }
+        plugin::REMOVE_WATCHES => {
+            parts.breakpoints.lock().watches.clear();
+            None
+        }
+        plugin::PAUSE_WATCHES => {
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            watches.pause(!watches.is_paused());
+            None
+        }
+        plugin::SET_VALUE => return Some(ask_for_a_value(s, args, None)),
+        plugin::SET_VALUE_TO => {
+            set_a_value(s, args);
+            None
+        }
+        plugin::COPY_VALUE | plugin::COPY_NAME => {
+            copy(s, args, command == plugin::COPY_NAME);
             None
         }
         _ => return None,
@@ -347,12 +542,250 @@ fn go(s: &mut State, go: Go) {
     }
 }
 
-fn run_to(s: &mut State, path: &str, line: u32) {
+/// Smart Step Into: the person chooses among the calls of the statement where the program stands; the only one needs no
+/// choice, and without one it is an ordinary step.
+fn go_into_a_chosen_call(s: &mut State, tx: &mut Tx) {
+    let own = &s.editor.parts.debugger;
+    // A step goes from where the program is, whichever call the person looks at.
+    let frame = own.standing.as_ref().and_then(|it| it.stop.frames.first());
+    let place = frame.and_then(|frame| named(s.project.as_ref()?, &frame.place));
+    let tab = place.as_ref().and_then(|place| {
+        let mut tabs = s.editor.tabs.iter();
+        tabs.find(|tab| tab.name == place.path)
+    });
+    let Some((place, tab)) = place.as_ref().zip(tab) else {
+        return go(s, Go::Into);
+    };
+    let mut goals = smart::goals(&tab.language, &tab.snapshot, place.position);
+    let (path, id) = (place.path.clone(), tab.id);
+    if goals.len() < 2 {
+        return match goals.pop() {
+            Some(goal) => press(s, Button::Into(path, goal)),
+            None => go(s, Go::Into),
+        };
+    }
+    let title = t!("editor.debugger.menu.step_into").into_owned();
+    let items = goals.into_iter().map(|goal| {
+        menu::Line::Item(menu::Item {
+            title: goal.title.clone(),
+            is_checked: false,
+            act: menu::Act::Debugger(Button::Into(path.clone(), goal)),
+        })
+    });
+    let lines = std::iter::once(menu::Line::Title(title)).chain(items);
+    let mut menu = menu::Menu::new(menu::Place::Under(step_key(id)), lines.collect());
+    menu.highlighted = Some(0);
+    if let Err(error) = show_the_point(s) {
+        crate::shell::said(s, error);
+    }
+    menu::open_over_the_window(s, menu, tx);
+}
+
+fn run_to(s: &mut State, path: &str, line: u32, how: fn(PathBuf, Spot) -> Go) {
     let Some(project) = &s.project else {
         return;
     };
     let file = project.debugger.root().join(path);
-    go(s, Go::To(file, Spot::new(line, 0)));
+    go(s, how(file, Spot::new(line, 0)));
+}
+
+/// The person looks at another call of the program: its line comes in sight, and its variables.
+pub(crate) fn look_at(s: &mut State, frame: usize) {
+    if let Some(standing) = &mut s.editor.parts.debugger.standing {
+        standing.frame = frame;
+    }
+    show_the_variables(s);
+    if let Err(error) = show_the_point(s) {
+        crate::shell::said(s, error);
+    }
+}
+
+/// The person looks at another thread, if it stands.
+pub(crate) fn look_at_a_thread(s: &mut State, run: u64, key: &ThreadKey) {
+    let own = &mut s.editor.parts.debugger;
+    let mut threads = own.threads.iter();
+    let thread = threads.find(|(id, thread)| *id == run && thread.key == *key);
+    let Some(stop) = thread.and_then(|(_, thread)| thread.stop.clone()) else {
+        return;
+    };
+    let Some(project) = &s.project else {
+        return;
+    };
+    let frame = first_own(project, &stop);
+    own.standing = Some(Standing {
+        run,
+        thread: key.clone(),
+        stop: Arc::new(stop),
+        frame,
+        gone: None,
+    });
+    look_at(s, frame);
+}
+
+/// The innermost call of the person, which is what they want to see of a stop in a library.
+fn first_own(project: &Project, stop: &Stop) -> usize {
+    let is_own = |frame: &Frame| !frame.is_library && named(project, &frame.place).is_some();
+    stop.frames.iter().position(is_own).unwrap_or(0)
+}
+
+/// The tree of the window Debug has the variables of the call that the person looks at. While a program goes from one stop
+/// to the next one it keeps the ones it had, so what is open in it stays open.
+fn show_the_variables(s: &mut State) {
+    let Some(project) = s.project.clone() else {
+        return;
+    };
+    let parts = &project.debugger;
+    let at = match &s.editor.parts.debugger.standing {
+        Some(standing) if standing.gone.is_some() => return,
+        Some(standing) => parts.runs.get(standing.run).map(|run| At {
+            session: run.session,
+            thread: standing.thread.clone(),
+            stop: standing.stop.clone(),
+            frame: standing.frame,
+        }),
+        None => None,
+    };
+    if parts.looking.look(at) {
+        quick::close(s);
+        // Another call has other names.
+        s.editor.parts.debugger.complete.close();
+        // A window that was never shown has nothing to read again.
+        let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
+    }
+}
+
+/// The field for a watch: for a new one, for one in the code at the line of the caret, or for another expression in the
+/// place of one.
+fn ask_for_a_watch(
+    s: &mut State,
+    parts: &Parts,
+    command: &str,
+    args: &[Argument],
+) -> Result<(), ApiError> {
+    let (of, now) = match command {
+        plugin::NEW_WATCH => ("new".to_owned(), String::new()),
+        plugin::INLINE_WATCH => {
+            let code = evaluate::pointed_at(s).unwrap_or_default();
+            let Some((path, line)) = here(&mut s.editor) else {
+                return Ok(());
+            };
+            (Of::New(path, line).id(), code)
+        }
+        _ => {
+            let node = text_of(args, plugin::ELEMENT).unwrap_or_default();
+            let breakpoints = parts.breakpoints.lock();
+            let id = variables::watch_of(node);
+            let watch = id.and_then(|id| breakpoints.watches.get(id));
+            let Some(watch) = watch else {
+                return Ok(());
+            };
+            (node.to_owned(), watch.expression.clone())
+        }
+    };
+    let args = vec![Argument::new(plugin::ELEMENT, of)];
+    let dialogs = &parts.host.dialogs;
+    dialogs.ask_text(plugin::WATCH_FIELD.into(), now, None, args)
+}
+
+/// The key of the selected row of the window Debug, for the conditions of the commands.
+pub(crate) fn add_the_row(window: &str, row: Option<&str>, keys: &mut ContextKeys) {
+    if window == plugin::WINDOW && row.and_then(variables::watch_of).is_some() {
+        keys.set(key_contexts::DEBUGGER_ROW, key_contexts::WATCH);
+    }
+}
+
+/// The value at the row that a command is about.
+fn value_of(s: &State, args: &[Argument]) -> Option<(Parts, String, variables::Value)> {
+    let node = text_of(args, plugin::ELEMENT)?;
+    let parts = s.project.as_ref()?.debugger.clone();
+    let value = parts.looking.known(node)?;
+    Some((parts, node.to_owned(), value))
+}
+
+/// The field for another value (RN-48), with the one that is there; after a wrong expression with it and why.
+fn ask_for_a_value(
+    s: &State,
+    args: &[Argument],
+    wrong: Option<(String, String)>,
+) -> Result<(), ApiError> {
+    let Some((parts, node, value)) = value_of(s, args) else {
+        return Ok(());
+    };
+    if value.place.is_none() {
+        return Ok(());
+    }
+    ask_again(&parts, node, value.value.as_code(), wrong)
+}
+
+fn ask_again(
+    parts: &Parts,
+    node: String,
+    now: String,
+    wrong: Option<(String, String)>,
+) -> Result<(), ApiError> {
+    let (now, error) = match wrong {
+        Some((typed, reason)) => {
+            let reason = Message::new("editor.debugger.wrong_value").with("reason", reason);
+            (typed, Some(reason))
+        }
+        None => (now, None),
+    };
+    let args = vec![Argument::new(plugin::ELEMENT, node)];
+    let dialogs = &parts.host.dialogs;
+    dialogs.ask_text(plugin::NEW_VALUE.into(), now, error, args)
+}
+
+/// Gives a variable the value of the expression that the person typed. The program works it out.
+fn set_a_value(s: &State, args: &[Argument]) {
+    let (Some(project), Some((parts, node, value))) = (&s.project, value_of(s, args)) else {
+        return;
+    };
+    let (Some(at), Some(place)) = (parts.looking.at(), value.place) else {
+        return;
+    };
+    let typed = text_of(args, plugin::TEXT).unwrap_or_default().to_owned();
+    let messages = project.messages.clone();
+    project.runtime.spawn(Box::pin(async move {
+        let Some(frame) = at.stop.frames.get(at.frame) else {
+            return;
+        };
+        let set = at
+            .session
+            .set_value(&at.thread, frame, &place, &typed)
+            .await;
+        let said = match set {
+            Ok(_) => {
+                parts.looking.forget();
+                let windows = &parts.host.tool_windows;
+                windows.refresh(plugin::WINDOW.into(), None)
+            }
+            Err(reason) => ask_again(&parts, node, String::new(), Some((typed, reason))),
+        };
+        if let Err(error) = said {
+            messages.command_failed(error);
+        }
+    }));
+}
+
+/// The value of a row, an object as JSON, or its name goes to the clipboard.
+fn copy(s: &State, args: &[Argument], is_the_name: bool) {
+    let (Some(project), Some((parts, _, value))) = (&s.project, value_of(s, args)) else {
+        return;
+    };
+    let messages = project.messages.clone();
+    project.runtime.spawn(Box::pin(async move {
+        let text = match (is_the_name, &value.value.object, parts.looking.at()) {
+            (true, ..) => value.name,
+            (false, Some(object), Some(at)) => {
+                let json = at.session.json_of(&at.thread, object).await;
+                json.unwrap_or_else(|| variables::shown(&value.value))
+            }
+            (false, ..) => value.value.text,
+        };
+        if let Err(error) = parts.host.clipboard.write_text(text).await {
+            messages.command_failed(error);
+        }
+    }));
 }
 
 /// Every thread that runs stops at its next statement.
@@ -376,6 +809,11 @@ fn stop(s: &State) -> Result<(), ApiError> {
     let looked_at = s.editor.parts.debugger.standing.as_ref();
     let looked_at = looked_at.and_then(|standing| runs.iter().find(|run| run.id == standing.run));
     let run = looked_at.or(runs.last());
+    if let Some(run) = run.filter(|run| run.is_attached) {
+        project.debugger.runs.end(run.id);
+        s.bell.ring();
+        return Ok(());
+    }
     match run.and_then(|run| run.terminal) {
         Some(terminal) => project.debugger.host.terminals.stop(terminal),
         None => Ok(()),
@@ -470,6 +908,7 @@ pub(super) fn wanted(parts: &Parts, settings: &SettingsStore) -> Wanted {
         is_muted: breakpoints.is_muted(),
         errors,
         error_names: texts(plugin::ERROR_NAMES),
+        error_condition: choice(settings, plugin::ERROR_CONDITION),
         skipped: texts(plugin::SKIPPED)
             .iter()
             .filter_map(|mask| places::pattern_of_a_mask(mask))
@@ -513,7 +952,10 @@ fn newer() -> ApiError {
 /// program that stopped has the person at its line. Whether the window has to be built again.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
-    let changed = follow(s, tx);
+    follow_the_watches(s);
+    let of_the_program = follow(s, tx) | quick::poll(s) | inline::poll(s) | console::poll(s);
+    let changed = of_the_program | list::poll(s, tx) | complete::poll(s);
+    evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;
     };
@@ -567,6 +1009,29 @@ fn keep(s: &mut State) {
     }
 }
 
+/// The tree works out the watches that the person has now.
+fn follow_the_watches(s: &mut State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let parts = &project.debugger;
+    let breakpoints = parts.breakpoints.lock();
+    let watches = &breakpoints.watches;
+    let own = &mut s.editor.parts.debugger;
+    let is_sorted = is_on(&project.settings, plugin::SORTS);
+    let was = std::mem::replace(&mut own.watched, watches.version());
+    if was == watches.version() && !parts.looking.sort(is_sorted) {
+        return;
+    }
+    let all = watches.all().iter();
+    let all = all.map(|watch| (watch.id, watch.expression.clone()));
+    parts.looking.watch(all.collect(), watches.is_paused());
+    if own.stands() {
+        // A window that was never shown has nothing to read again.
+        let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
+    }
+}
+
 /// The programs: they get what the person changed, and the window sees where they stand.
 fn follow(s: &mut State, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
@@ -580,6 +1045,7 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
     }
     let mut changed = own.is_debugged == runs.is_empty();
     own.is_debugged = !runs.is_empty();
+    let hides_the_window = runs.is_empty() && is_on(&project.settings, plugin::HIDES_THE_WINDOW);
     let wanted = wanted(parts, &project.settings);
     if own.told.as_ref() != Some(&wanted) {
         for run in &runs {
@@ -592,10 +1058,11 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
     let is_news = own.seen != versions;
     own.seen = versions;
     let mut leads_to = None;
+    let mut shows_the_window = false;
     if is_news {
         changed = true;
         let mut set = BTreeMap::new();
-        let mut stops = Vec::new();
+        let mut threads = Vec::new();
         for run in &runs {
             for (id, place) in run.session.set() {
                 let known = set.entry(id).or_insert(place);
@@ -603,9 +1070,15 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
                     *known = place;
                 }
             }
-            let threads = run.session.threads().into_iter();
-            stops.extend(threads.filter_map(|thread| Some((run.id, thread.key, thread.stop?))));
+            threads.extend(run.session.threads().into_iter().map(|it| (run.id, it)));
         }
+        let stops = threads.iter();
+        let stops = stops.filter_map(|(run, thread)| {
+            let stop = thread.stop.clone()?;
+            Some((*run, thread.key.clone(), stop))
+        });
+        let stops: Vec<(u64, ThreadKey, Stop)> = stops.collect();
+        own.threads = threads;
         own.set = Rc::new(set);
         own.led
             .retain(|(run, thread), _| stops.iter().any(|(id, key, _)| id == run && key == thread));
@@ -634,9 +1107,8 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
             if looks_elsewhere {
                 continue;
             }
-            let own_frame =
-                |frame: &Frame| !frame.is_library && named(&project, &frame.place).is_some();
-            let frame = stop.frames.iter().position(own_frame).unwrap_or(0);
+            shows_the_window |= !matches!(stop.why, Why::Asked);
+            let frame = first_own(&project, &stop);
             let standing = Standing {
                 run,
                 thread,
@@ -659,6 +1131,19 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
                 own.standing = None;
                 changed = true;
             }
+        }
+    }
+    if changed {
+        show_the_variables(s);
+    }
+    if hides_the_window {
+        moving::press(s, moving::Press::Hide(plugin::WINDOW.into()), tx);
+    }
+    if shows_the_window && is_on(&project.settings, plugin::SHOWS_THE_WINDOW) {
+        // A step does not bring back a window that the person has hidden.
+        let shown = parts.host.tool_windows.show(plugin::WINDOW.into(), false);
+        if let Err(error) = shown {
+            project.messages.command_failed(error);
         }
     }
     if let Some(place) = leads_to {
@@ -689,9 +1174,21 @@ pub fn point_key(id: u64) -> String {
     format!("editor-execution-point-{id}")
 }
 
+/// What the list of the calls hangs under.
+fn step_key(id: u64) -> String {
+    format!("editor-execution-step-{id}")
+}
+
 /// The line of a text where the program stands, behind the text: the innermost frame stronger than one that waits for a
 /// call.
-pub(crate) fn point(s: &State, tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El> {
+pub(crate) fn point(
+    s: &State,
+    tab: &Tab,
+    rows: &Rows,
+    look: &Look,
+    line: f32,
+    left: f32,
+) -> Option<El> {
     let standing = s.editor.parts.debugger.standing.as_ref()?;
     let place = named(s.project.as_ref()?, &standing.frame()?.place)?;
     let at = place.position.line as usize;
@@ -705,6 +1202,7 @@ pub(crate) fn point(s: &State, tab: &Tab, rows: &Rows, look: &Look, line: f32) -
             .pin(Some(0.), Some(PAD_Y + row as f32 * line), Some(0.), None)
             .h(rows.height_of(at) as f32 * line)
             .fill(look.accent().alpha(strength))
+            .child(el().key(step_key(tab.id)).absolute(left, 0.).w(1.).h(line))
             .a11y_hidden(),
     )
 }

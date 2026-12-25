@@ -61,6 +61,15 @@ const OWN: &[(&str, &str)] = &[
     (BOOKMARK, include_str!("../assets/icons/bookmark.svg")),
     (BELL, include_str!("../assets/icons/bell.svg")),
     (BELL_BIG, include_str!("../assets/icons/bell@20x20.svg")),
+    (STEP_OVER, include_str!("../assets/icons/step-over.svg")),
+    (STEP_INTO, include_str!("../assets/icons/step-into.svg")),
+    (STEP_OUT, include_str!("../assets/icons/step-out.svg")),
+    (RESUME, include_str!("../assets/icons/resume.svg")),
+    (PAUSE, include_str!("../assets/icons/pause.svg")),
+    (
+        MUTE_BREAKPOINTS,
+        include_str!("../assets/icons/mute-breakpoints.svg"),
+    ),
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
@@ -82,6 +91,13 @@ const REMOVE: &str = "webcyclone/icons/remove.svg";
 const FETCH: &str = "webcyclone/icons/fetch.svg";
 const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
 const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
+// The buttons of the debugger (docs/decisions/0203).
+const STEP_OVER: &str = "webcyclone/icons/step-over.svg";
+const STEP_INTO: &str = "webcyclone/icons/step-into.svg";
+const STEP_OUT: &str = "webcyclone/icons/step-out.svg";
+const RESUME: &str = "webcyclone/icons/resume.svg";
+const PAUSE: &str = "webcyclone/icons/pause.svg";
+const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
 // A tab that is pinned (docs/decisions/0176).
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
@@ -757,6 +773,36 @@ pub fn bookmark() -> Picture {
 /// The bell of the window Notifications (U12).
 pub fn bell() -> Picture {
     Picture::tool_window(BELL, BELL_BIG)
+}
+
+/// Step Over of the debugger (R9).
+pub fn step_over() -> Picture {
+    Picture::mask(STEP_OVER, Tone::Plain)
+}
+
+/// Step Into of the debugger (R9).
+pub fn step_into() -> Picture {
+    Picture::mask(STEP_INTO, Tone::Plain)
+}
+
+/// Step Out of the debugger (R9).
+pub fn step_out() -> Picture {
+    Picture::mask(STEP_OUT, Tone::Plain)
+}
+
+/// Resume of the debugger (R9).
+pub fn resume() -> Picture {
+    Picture::mask(RESUME, Tone::Plain)
+}
+
+/// Pause of the debugger (R9).
+pub fn pause() -> Picture {
+    Picture::mask(PAUSE, Tone::Plain)
+}
+
+/// Mute Breakpoints of the debugger (R9).
+pub fn mute_breakpoints() -> Picture {
+    Picture::mask(MUTE_BREAKPOINTS, Tone::Plain)
 }
 
 /// The picture of a tool window with the icon that its plugin gave it. The contract has none for some windows of the core

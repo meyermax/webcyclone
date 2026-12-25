@@ -59,3 +59,6 @@ dollar_surrounds_selection = "Whether $ typed over a selection in a string puts 
 paste_escapes_in_strings = "Whether a text pasted into a string gets the backslashes it needs"
 paste_continues_comment = "Whether the lines pasted into a documentation comment get their stars"
 paste_html_as_jsx = "Whether HTML pasted into JSX is turned into JSX"
+close_tags = "Whether a closing tag comes with the end of the opening one and with </"
+quote_attributes = "Whether = after the name of an attribute comes with the quotes of its value"
+rename_paired_tags = "Whether the name of a tag that is changed is changed in the other tag of the pair too"

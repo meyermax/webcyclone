@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use super::{
     breakpoints::Breakpoint,
+    console::{self, Console, Message},
     places::{self, LIBRARIES, is_of_a_library, path_of},
     source_map::{MapPlace, SourceMap, Spot, place_of},
     values::{Remote, text_of},
@@ -58,8 +59,21 @@ pub struct Wanted {
     pub errors: Errors,
     /// The names of the errors that stop it; empty: every one.
     pub error_names: Vec<String>,
+    /// An error stops it only while this expression is true where it was thrown (RN-42); empty: always.
+    pub error_condition: String,
     /// Regular expressions of the scripts that a step does not go into, besides [`LIBRARIES`].
     pub skipped: Vec<String>,
+}
+
+/// How a thread is when the debugger comes to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// The program runs already, with the files that it has loaded (R12).
+    pub is_attached: bool,
+    /// The stop at its first line is one like others: it waits there for the person (`--inspect-brk`).
+    pub stays: bool,
+    /// Where the root of the project is for the program, when it sees other files, as in a container.
+    pub root: Option<PathBuf>,
 }
 
 /// How the person goes on.
@@ -73,6 +87,14 @@ pub enum Go {
     Pause,
     /// To a line of a file.
     To(PathBuf, Spot),
+    /// The same past every breakpoint on the way (RN-54).
+    OnlyTo(PathBuf, Spot),
+    /// Into one of the calls of the statement (RN-55): the name that is called and the end of the call, in a file.
+    IntoCall(PathBuf, Spot, Spot),
+    /// Into the code of a library and of Node.js too.
+    ForceInto,
+    /// Past every breakpoint in what the line calls.
+    ForceOver,
 }
 
 /// Why the program stands.
@@ -147,10 +169,8 @@ pub enum News {
     State,
     /// Where the breakpoints are: [`Isolate::set`].
     Breakpoints,
-    /// `console.…` of the program: the parameters of `Runtime.consoleAPICalled`.
-    Console(Value),
-    /// An error that nobody caught: the parameters of `Runtime.exceptionThrown`.
-    Thrown(Value),
+    /// `console.…` of the program, or an error that nobody caught.
+    Console(Message),
     /// A thread of the program: the id of its session and its name.
     Worker(String, String),
     /// A message of a thread.
@@ -175,6 +195,8 @@ struct Script {
 /// What an answer is for.
 enum Asked {
     Nothing,
+    /// The debugger is on.
+    Enabled,
     /// The breakpoint of the person in a script.
     Breakpoint {
         of: u64,
@@ -182,8 +204,12 @@ enum Asked {
     },
     /// The stop at the first lines of the files of the pattern.
     Entry(String),
-    /// The line that the person runs to.
-    Target,
+    /// The line that the person runs to, in a script.
+    Target(String),
+    /// Whether an error stops the program: the condition for the ones that do.
+    Error,
+    /// The places of the call that the person chose to step into.
+    Call,
     /// The places where a step may come back to the code of the person.
     Places(Back),
     /// The breakpoint at one of them.
@@ -221,11 +247,28 @@ struct There {
 /// A step that is not at its end yet: a stop at the first line of a file breaks it off, or it is in the code of others.
 struct Step {
     go: Go,
+    /// The breakpoints in what it passes over do not count.
+    is_forced: bool,
     /// Where it began.
     from: Standing,
     /// How many steps it made in the code of Node.js.
     in_node: u32,
 }
+
+/// The call of a statement that a step goes into (RN-55). The inspector goes into the first call it comes to, and the
+/// arguments of a call have calls of their own: out of each other one the step goes, and into the next one. So it never
+/// leaves the statement, also when the call is not made.
+struct Chosen {
+    /// How deep the program stands at the statement, and the lines of the script that it may be at.
+    depth: usize,
+    lines: (u32, u32),
+    /// Where the call is, as the inspector says it.
+    call: Value,
+    turns: u32,
+}
+
+/// So many other calls a step goes into and out of at most.
+const MOST_TURNS: u32 = 60;
 
 /// Where a step comes back to the code of the person from the one of others: breakpoints at the places of a function.
 struct Landing {
@@ -239,6 +282,9 @@ struct Landing {
 struct Standing {
     depth: usize,
     function: Value,
+    /// Where the program is in it.
+    script: String,
+    at: Spot,
 }
 
 pub struct Isolate {
@@ -255,6 +301,9 @@ pub struct Isolate {
     /// The line that the person runs to, until the program stands anywhere.
     target: Option<Target>,
     step: Option<Step>,
+    chosen: Option<Chosen>,
+    /// The inspector passes over nobody's code until the program stands.
+    is_open: bool,
     landing: Option<Landing>,
     /// How many times a step went on by itself.
     skipped: u32,
@@ -262,17 +311,22 @@ pub struct Isolate {
     is_pausing: bool,
     /// The stop at the first line of a file, while its breakpoints are being set.
     at_entry: Option<AtEntry>,
+    /// The stop at an error, while its condition is worked out.
+    at_error: Option<Value>,
     stop: Option<Stop>,
     standing: Option<Standing>,
     stops: u64,
-    /// The first line is a stop like others: the person attached to a program that waits there.
-    stays_at_start: bool,
+    start: Start,
+    console: Console,
 }
 
 struct Target {
     file: PathBuf,
     at: Spot,
-    ids: Vec<String>,
+    /// The breakpoints on the way do not count.
+    is_only: bool,
+    /// Its breakpoints: the id for the inspector, the script and the place in it.
+    set: Vec<(String, String, Spot)>,
 }
 
 struct AtEntry {
@@ -292,7 +346,7 @@ const ASYNC_DEPTH: u32 = 32;
 
 impl Isolate {
     /// The machine of a thread that waits for the debugger, with the first messages to send.
-    pub fn new(wanted: Wanted, is_a_worker: bool, stays_at_start: bool) -> Self {
+    pub fn new(wanted: Wanted, is_a_worker: bool, start: Start) -> Self {
         let mut isolate = Self {
             wanted,
             next: 0,
@@ -304,17 +358,22 @@ impl Isolate {
             entries: Vec::new(),
             target: None,
             step: None,
+            chosen: None,
+            is_open: false,
             landing: None,
             skipped: 0,
             is_pausing: false,
             at_entry: None,
+            at_error: None,
             stop: None,
             standing: None,
             stops: 0,
-            stays_at_start,
+            start,
+            console: Console::default(),
         };
         isolate.tell("Runtime.enable", json!({}));
-        isolate.tell("Debugger.enable", json!({}));
+        // The answer comes after all the files that the program has loaded.
+        isolate.send("Debugger.enable", json!({}), Asked::Enabled);
         let depth = json!({"maxDepth": ASYNC_DEPTH});
         isolate.tell("Debugger.setAsyncCallStackDepth", depth);
         isolate.tell_the_skipped();
@@ -383,16 +442,31 @@ impl Isolate {
             return;
         };
         self.skipped = 0;
-        if matches!(go, Go::Over | Go::Into | Go::Out) {
-            self.step = Some(Step {
-                go: go.clone(),
-                from,
-                in_node: 0,
-            });
-        }
+        let is_forced = go == Go::ForceOver;
+        let step = match go {
+            Go::Over | Go::ForceOver => Some(Go::Over),
+            Go::Into | Go::Out => Some(go.clone()),
+            _ => None,
+        };
+        self.step = step.map(|go| Step {
+            go,
+            is_forced,
+            from: from.clone(),
+            in_node: 0,
+        });
         let method = go.method();
-        if let Go::To(file, at) = go {
-            self.run_to(file, at);
+        match go {
+            Go::To(file, at) => self.run_to(file, at, false),
+            Go::OnlyTo(file, at) => self.run_to(file, at, true),
+            Go::IntoCall(file, at, end) => {
+                self.choose(&from, &file, at, end);
+                return;
+            }
+            Go::ForceInto => {
+                self.is_open = true;
+                self.tell_the_skipped();
+            }
+            _ => {}
         }
         self.tell(method, json!({}));
     }
@@ -456,7 +530,8 @@ impl Isolate {
 
     fn tell_the_skipped(&mut self) {
         let own = self.wanted.skipped.iter().map(String::as_str);
-        let patterns: Vec<&str> = LIBRARIES.into_iter().chain(own).collect();
+        let all = LIBRARIES.into_iter().chain(own);
+        let patterns: Vec<&str> = all.filter(|_| !self.is_open).collect();
         let params = json!({"patterns": patterns});
         self.tell("Debugger.setBlackboxPatterns", params);
     }
@@ -493,6 +568,10 @@ impl Isolate {
                 Some(error) => Err(text_of(error, "message").unwrap_or_default().to_owned()),
                 None => Ok(message["result"].take()),
             };
+            if let Asked::Enabled = asked {
+                self.look_at_what_is_loaded(files);
+                return Vec::new();
+            }
             return self.answered(asked, answer);
         }
         let params = message["params"].take();
@@ -506,11 +585,20 @@ impl Isolate {
             "Debugger.resumed" => {
                 // The stops that the person did not see have no end either.
                 self.at_entry = None;
+                self.at_error = None;
                 let was = self.stop.take();
                 was.map(|_| News::State).into_iter().collect()
             }
-            "Runtime.consoleAPICalled" => vec![News::Console(params)],
-            "Runtime.exceptionThrown" => vec![News::Thrown(params)],
+            "Runtime.consoleAPICalled" => {
+                let what = self.console.read(&params);
+                let place = self.own_place(&params["stackTrace"]);
+                let message = what.map(|what| Message { what, place });
+                message.map(News::Console).into_iter().collect()
+            }
+            "Runtime.exceptionThrown" => vec![News::Console(Message {
+                what: console::thrown(&params),
+                place: self.own_place(&params["exceptionDetails"]["stackTrace"]),
+            })],
             "NodeWorker.attachedToWorker" => {
                 let title = params.pointer("/workerInfo/title").and_then(Value::as_str);
                 let title = title.unwrap_or_default().to_owned();
@@ -527,7 +615,7 @@ impl Isolate {
 
     fn answered(&mut self, asked: Asked, answer: Answer) -> Vec<News> {
         match asked {
-            Asked::Nothing => Vec::new(),
+            Asked::Nothing | Asked::Enabled => Vec::new(),
             Asked::Reply(reply) => {
                 let _ = reply.try_send(answer);
                 Vec::new()
@@ -545,19 +633,56 @@ impl Isolate {
                 }
                 Vec::new()
             }
-            Asked::Target => {
-                let id = answer.ok();
-                let id = id.and_then(|it| text_of(&it, "breakpointId").map(str::to_owned));
-                match (&mut self.target, id) {
-                    (Some(target), Some(id)) => target.ids.push(id),
+            Asked::Target(script) => {
+                let set = answer.ok().and_then(|answer| {
+                    let id = text_of(&answer, "breakpointId")?.to_owned();
+                    let at = answer.get("actualLocation").and_then(spot_of);
+                    Some((id, at.unwrap_or_default()))
+                });
+                match (&mut self.target, set) {
+                    (Some(target), Some((id, at))) => target.set.push((id, script.clone(), at)),
                     // The program stopped somewhere else before the answer.
-                    (None, Some(id)) => self.forget(&id),
+                    (None, Some((id, _))) => self.forget(&id),
                     (_, None) => {}
                 }
+                self.is_set_at_entry(&script)
+            }
+            Asked::Error => {
+                let value = answer.ok();
+                let value = value
+                    .as_ref()
+                    .and_then(|value| value.pointer("/result/value"));
+                let is_true = value.and_then(Value::as_bool) == Some(true);
+                let Some(params) = self.at_error.take() else {
+                    return Vec::new();
+                };
+                if is_true {
+                    let error = Remote::of(&params["data"]);
+                    return self.stands(&params, Why::Error(error.text));
+                }
+                self.goes_past_an_error();
                 Vec::new()
             }
             Asked::Places(back) => {
                 self.land(back, answer);
+                Vec::new()
+            }
+            Asked::Call => {
+                let places = answer.ok().map(|mut answer| answer["locations"].take());
+                let places = places.as_ref().and_then(Value::as_array);
+                let mut places = places.into_iter().flatten();
+                let call = places.find(|place| text_of(place, "type") == Some("call"));
+                match (&mut self.chosen, call) {
+                    (Some(chosen), Some(call)) => {
+                        chosen.call = call.clone();
+                        // As the place of a frame is written, without what kind of a place it is.
+                        if let Some(call) = chosen.call.as_object_mut() {
+                            call.remove("type");
+                        }
+                    }
+                    _ => self.chosen = None,
+                }
+                self.tell("Debugger.stepInto", json!({}));
                 Vec::new()
             }
             Asked::Landing => {
@@ -586,14 +711,7 @@ impl Isolate {
                     (None, None) => {}
                 }
                 let mut news = vec![News::Breakpoints];
-                if let Some(at_entry) = &mut self.at_entry
-                    && at_entry.script == script
-                {
-                    at_entry.waiting = at_entry.waiting.saturating_sub(1);
-                    if at_entry.waiting == 0 {
-                        news.extend(self.entered());
-                    }
-                }
+                news.extend(self.is_set_at_entry(&script));
                 news
             }
             Asked::Condition(of) => {
@@ -615,13 +733,26 @@ impl Isolate {
         }
     }
 
+    /// One of the breakpoints of a script has its answer. The program that stands at the first line of the script for them
+    /// is looked at after the last one.
+    fn is_set_at_entry(&mut self, script: &str) -> Vec<News> {
+        let Some(at_entry) = self.at_entry.as_mut().filter(|it| it.script == script) else {
+            return Vec::new();
+        };
+        at_entry.waiting = at_entry.waiting.saturating_sub(1);
+        match at_entry.waiting {
+            0 => self.entered(),
+            _ => Vec::new(),
+        }
+    }
+
     fn parsed(&mut self, params: &Value) {
         let Some(id) = text_of(params, "scriptId") else {
             return;
         };
         let url = text_of(params, "url").unwrap_or_default().to_owned();
         let script = Script {
-            path: path_of(&url),
+            path: path_of(&url).map(|path| self.here(path)),
             url,
             map_url: text_of(params, "sourceMapURL")
                 .unwrap_or_default()
@@ -629,6 +760,41 @@ impl Isolate {
             map: None,
         };
         self.scripts.insert(id.to_owned(), script);
+    }
+
+    /// The file of this computer that the program sees at a path.
+    fn here(&self, path: PathBuf) -> PathBuf {
+        let root = self.start.root.as_ref();
+        match root.and_then(|root| path.strip_prefix(root).ok()) {
+            Some(rest) => self.wanted.root.join(rest),
+            None => path,
+        }
+    }
+
+    /// The path at which the program sees a file of this computer.
+    fn there(&self, path: &Path) -> PathBuf {
+        let rest = path.strip_prefix(&self.wanted.root).ok();
+        match self.start.root.as_ref().zip(rest) {
+            Some((root, rest)) => root.join(rest),
+            None => path.to_owned(),
+        }
+    }
+
+    /// A program that runs already has loaded its files: the ones of the project get their breakpoints at once.
+    fn look_at_what_is_loaded(&mut self, files: &dyn Files) {
+        if !self.start.is_attached {
+            return;
+        }
+        let root = &self.wanted.root;
+        let own = self.scripts.iter().filter(|(_, script)| {
+            let path = script.path.as_deref();
+            path.is_some_and(|path| path.starts_with(root) && !is_of_a_library(path))
+        });
+        let own: Vec<String> = own.map(|(id, _)| id.clone()).collect();
+        for id in own {
+            self.read_map(&id, files);
+            self.set_in(&id);
+        }
     }
 
     // The breakpoints.
@@ -649,15 +815,22 @@ impl Isolate {
             matches!(extension, Some("js" | "cjs" | "mjs"))
         };
         Some(match files.iter().all(is_plain) {
-            true => places::pattern_of(files),
+            true => {
+                let files: Vec<PathBuf> = files.into_iter().map(|it| self.there(it)).collect();
+                places::pattern_of(files.iter().map(PathBuf::as_path))
+            }
             false => {
                 // A library that the person marked is not among the files of the project.
                 let libraries = files.into_iter().filter(|file| is_of_a_library(file));
-                let libraries: Vec<&Path> = libraries.collect();
-                let project = places::pattern_of_the_project(&self.wanted.root);
+                let libraries: Vec<PathBuf> = libraries.map(|file| self.there(file)).collect();
+                let root = self.start.root.as_ref().unwrap_or(&self.wanted.root);
+                let project = places::pattern_of_the_project(root);
                 match libraries.is_empty() {
                     true => project,
-                    false => format!("{project}|{}", places::pattern_of(libraries)),
+                    false => format!(
+                        "{project}|{}",
+                        places::pattern_of(libraries.iter().map(PathBuf::as_path))
+                    ),
                 }
             }
         })
@@ -715,11 +888,12 @@ impl Isolate {
         count
     }
 
-    fn run_to(&mut self, file: PathBuf, at: Spot) {
+    fn run_to(&mut self, file: PathBuf, at: Spot, is_only: bool) {
         self.target = Some(Target {
             file,
             at,
-            ids: Vec::new(),
+            is_only,
+            set: Vec::new(),
         });
         self.set_entry();
         let scripts: Vec<String> = self.scripts.keys().cloned().collect();
@@ -728,20 +902,32 @@ impl Isolate {
         }
     }
 
-    fn set_target_in(&mut self, id: &str) {
+    /// Whether the script has the line.
+    fn set_target_in(&mut self, id: &str) -> bool {
+        // A file that is loaded once more has it anew; the same script has it already.
+        let is_there = |target: &Target| target.set.iter().any(|(_, script, _)| script == id);
+        if self.target.as_ref().is_some_and(is_there) {
+            return false;
+        }
         let place = self.target.as_ref().and_then(|target| {
             let script = self.scripts.get(id)?;
             script.place_for(&target.file, target.at)
         });
         if let Some(at) = place {
             let params = json!({"location": location(id, at)});
-            self.send("Debugger.setBreakpoint", params, Asked::Target);
+            self.send(
+                "Debugger.setBreakpoint",
+                params,
+                Asked::Target(id.to_owned()),
+            );
         }
+        place.is_some()
     }
 
     /// Reads the map of a script, once.
     fn read_map(&mut self, id: &str, files: &dyn Files) {
         let root = self.wanted.root.clone();
+        let there = self.start.root.clone();
         let Some(script) = self.scripts.get_mut(id) else {
             return;
         };
@@ -759,6 +945,10 @@ impl Isolate {
             SourceMap::read(&json, &folder, &root)
         };
         script.map = Some(read().map(|mut map| {
+            // The compiler ran in the container and wrote the paths of there.
+            if let Some(there) = &there {
+                map.relocate(|source| Some(root.join(source.strip_prefix(there).ok()?)));
+            }
             // What was built elsewhere leads to files that are not here: then the script itself is shown.
             map.retain(|source| files.is_there(source));
             Arc::new(map)
@@ -790,13 +980,10 @@ impl Isolate {
             .collect();
         let is_of_an_entry = |hit: &&str| self.entries.iter().any(|entry| entry == hit);
         let reason = text_of(&params, "reason").unwrap_or_default();
-        let is_start = reason == "Break on start" && !self.stays_at_start;
+        let is_start = reason == "Break on start" && !self.start.stays;
         let is_entry = is_start || !hits.is_empty() && hits.iter().all(is_of_an_entry);
         let waiting = match is_entry {
-            true => {
-                self.set_target_in(&script);
-                self.set_in(&script)
-            }
+            true => usize::from(self.set_target_in(&script)) + self.set_in(&script),
             false => 0,
         };
         if is_entry && !self.has_come(&params) {
@@ -823,9 +1010,25 @@ impl Isolate {
             .map(|there| there.of)
             .collect();
         let target = self.target.as_ref();
-        let is_target = target.is_some_and(|target| target.ids.iter().any(|id| hit(id)));
+        let is_target = target.is_some_and(|target| target.set.iter().any(|(id, ..)| hit(id)));
+        let is_only = target.is_some_and(|target| target.is_only);
+        let is_a_statement = reason == "other" && hits.is_empty() && !self.is_pausing;
+        let is_passed = self.step.as_ref().is_some_and(|step| {
+            step.is_forced && step.from.is_under(&params) && (!own.is_empty() || is_a_statement)
+        });
+        if is_passed && !is_target {
+            match is_landing {
+                true => self.tell("Debugger.resume", json!({})),
+                false => self.goes_on(&params),
+            }
+            return Vec::new();
+        }
         let why = match reason {
-            _ if !own.is_empty() => Why::Breakpoints(own),
+            _ if is_only && !is_target && !own.is_empty() => {
+                self.tell("Debugger.resume", json!({}));
+                return Vec::new();
+            }
+            _ if !own.is_empty() && !is_only => Why::Breakpoints(own),
             _ if is_target => Why::Asked,
             _ if is_too_deep => {
                 self.tell("Debugger.resume", json!({}));
@@ -835,24 +1038,101 @@ impl Isolate {
             "exception" | "promiseRejection" => {
                 let error = Remote::of(&params["data"]);
                 if !self.is_wanted(&error) {
-                    let on = self
-                        .step
-                        .as_ref()
-                        .map_or("Debugger.resume", |step| step.go.method());
-                    self.tell(on, json!({}));
+                    self.goes_past_an_error();
+                    return Vec::new();
+                }
+                let condition = self.wanted.error_condition.trim();
+                if !condition.is_empty() {
+                    let asked = json!({
+                        "callFrameId": params.pointer("/callFrames/0/callFrameId"),
+                        "expression": format!("!!({condition}\n)"), "silent": true, "returnByValue": true,
+                    });
+                    self.send("Debugger.evaluateOnCallFrame", asked, Asked::Error);
+                    self.at_error = Some(params);
                     return Vec::new();
                 }
                 Why::Error(error.text)
             }
             // `debugger;` has no reason of its own, nor has a pause.
-            "other" if hits.is_empty() && !self.is_pausing => Why::Statement,
+            "other" if is_a_statement => Why::Statement,
             "other" | "step" | "ambiguous" | "Break on start" => Why::Asked,
             other => Why::Other(other.to_owned()),
         };
+        if why == Why::Asked && self.goes_into_the_chosen(&params) {
+            return Vec::new();
+        }
         if why == Why::Asked && !is_target && !is_landing && self.steps_on(&params, &script) {
             return Vec::new();
         }
         self.stands(&params, why)
+    }
+
+    /// Asks where a call of the statement is for the inspector; the step begins with the answer.
+    fn choose(&mut self, from: &Standing, file: &Path, at: Spot, end: Spot) {
+        let script = self.scripts.get(&from.script);
+        let place = script.and_then(|script| script.place_for(file, at));
+        let last = script.and_then(|script| script.place_for(file, end));
+        let Some(at) = place else {
+            // The code has no such place: an ordinary step.
+            return self.tell("Debugger.stepInto", json!({}));
+        };
+        let last = last.map_or(at.line, |last| last.line.max(at.line));
+        self.chosen = Some(Chosen {
+            depth: from.depth,
+            lines: (from.at.line.min(at.line), last),
+            call: Value::Null,
+            turns: 0,
+        });
+        let params = json!({
+            "start": location(&from.script, at), "end": location(&from.script, Spot::new(last + 1, 0)),
+        });
+        self.send("Debugger.getPossibleBreakpoints", params, Asked::Call);
+    }
+
+    /// Whether the program is on its way into the call that the person chose, and goes on by itself.
+    fn goes_into_the_chosen(&mut self, params: &Value) -> bool {
+        let Some(chosen) = &mut self.chosen else {
+            return false;
+        };
+        let frames = params["callFrames"].as_array();
+        let frames = frames.map(Vec::as_slice).unwrap_or_default();
+        let at = |frame: usize| frames.get(frame).map(|frame| &frame["location"]);
+        chosen.turns += 1;
+        let is_there = frames.len() == chosen.depth + 1 && at(1) == Some(&chosen.call);
+        if is_there || frames.len() < chosen.depth || chosen.turns > MOST_TURNS {
+            return false;
+        }
+        let is_in_another = frames.len() > chosen.depth;
+        let line = at(0).and_then(spot_of).map_or(0, |at| at.line);
+        let (first, last) = chosen.lines;
+        // The statement is over: the call was not made, or it cannot be gone into.
+        if !is_in_another && !(first..=last).contains(&line) {
+            return false;
+        }
+        let step = match is_in_another {
+            true => "Debugger.stepOut",
+            false => "Debugger.stepInto",
+        };
+        self.tell(step, json!({}));
+        true
+    }
+
+    /// The line that the person ran to is a place like others again.
+    fn leave_the_target(&mut self) {
+        let Some(target) = self.target.take() else {
+            return;
+        };
+        for (id, ..) in target.set {
+            self.forget(&id);
+        }
+        self.set_entry();
+    }
+
+    /// An error that does not stop the program does not end a step either.
+    fn goes_past_an_error(&mut self) {
+        let step = self.step.as_ref();
+        let on = step.map_or("Debugger.resume", |step| step.go.method());
+        self.tell(on, json!({}));
     }
 
     /// Whether an error stops the program: by the name of its class, or the one that its text begins with.
@@ -881,9 +1161,16 @@ impl Isolate {
             .params
             .pointer("/callFrames/0/location")
             .and_then(spot_of);
+        let is_here = |target: &Target| {
+            let mut set = target.set.iter();
+            set.any(|(_, script, at)| *script == at_entry.script && Some(*at) == here)
+        };
+        let is_the_target = self.target.as_ref().is_some_and(is_here);
+        let is_only = self.target.as_ref().is_some_and(|target| target.is_only);
         let mut always = Vec::new();
         let mut maybe = Vec::new();
-        for there in self.there.iter().filter(|it| it.script == at_entry.script) {
+        let there = self.there.iter().filter(|_| !is_only);
+        for there in there.filter(|it| it.script == at_entry.script) {
             if there.known.as_ref().map(|(_, at)| *at) != here {
                 continue;
             }
@@ -892,11 +1179,15 @@ impl Isolate {
                 Some(expression) => maybe.push((there.of, expression)),
             }
         }
-        if !always.is_empty() {
+        if is_the_target || !always.is_empty() {
             let Some(at_entry) = self.at_entry.take() else {
                 return Vec::new();
             };
-            return self.stands(&at_entry.params, Why::Breakpoints(always));
+            let why = match is_the_target {
+                true => Why::Asked,
+                false => Why::Breakpoints(always),
+            };
+            return self.stands(&at_entry.params, why);
         }
         if maybe.is_empty() {
             if let Some(at_entry) = self.at_entry.take() {
@@ -1080,11 +1371,10 @@ impl Isolate {
         for id in self.landing.take().map_or_else(Vec::new, |it| it.ids) {
             self.forget(&id);
         }
-        if let Some(target) = self.target.take() {
-            for id in target.ids {
-                self.forget(&id);
-            }
-            self.set_entry();
+        self.leave_the_target();
+        self.chosen = None;
+        if std::mem::take(&mut self.is_open) {
+            self.tell_the_skipped();
         }
         self.stops += 1;
         let frames = params["callFrames"].as_array().into_iter().flatten();
@@ -1145,6 +1435,16 @@ impl Isolate {
         }
     }
 
+    /// The innermost place of a stack that is of the person.
+    fn own_place(&self, stack: &Value) -> Option<Place> {
+        let mut frames = stack["callFrames"].as_array()?.iter();
+        frames.find_map(|frame| {
+            let script = text_of(frame, "scriptId").unwrap_or_default();
+            let (place, is_library) = self.place(script, "", spot_of(frame)?);
+            (!is_library && matches!(place, Place::File(..))).then_some(place)
+        })
+    }
+
     /// Where a place of a script is for the person, and whether it is a code of others.
     fn place(&self, script: &str, url: &str, at: Spot) -> (Place, bool) {
         let Some(script) = self.scripts.get(script) else {
@@ -1202,10 +1502,11 @@ impl Script {
 impl Go {
     fn method(&self) -> &'static str {
         match self {
-            Self::Over => "Debugger.stepOver",
-            Self::Into => "Debugger.stepInto",
+            Self::Over | Self::ForceOver => "Debugger.stepOver",
+            Self::Into | Self::ForceInto => "Debugger.stepInto",
             Self::Out => "Debugger.stepOut",
-            Self::Resume | Self::Pause | Self::To(..) => "Debugger.resume",
+            Self::IntoCall(..) => "Debugger.stepInto",
+            Self::Resume | Self::Pause | Self::To(..) | Self::OnlyTo(..) => "Debugger.resume",
         }
     }
 }
@@ -1213,9 +1514,13 @@ impl Go {
 impl Standing {
     fn of(params: &Value) -> Option<Self> {
         let frames = params["callFrames"].as_array()?;
+        let frame = frames.first()?;
+        let place = frame.get("location")?;
         Some(Self {
             depth: frames.len(),
-            function: frames.first()?.get("functionLocation")?.clone(),
+            function: frame.get("functionLocation")?.clone(),
+            script: text_of(place, "scriptId")?.to_owned(),
+            at: spot_of(place)?,
         })
     }
 

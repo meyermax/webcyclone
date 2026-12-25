@@ -77,6 +77,11 @@ pub const DEBUGGER: &str = "debugger";
 pub const STANDS: &str = "stands";
 pub const RUNS: &str = "runs";
 
+/// What the selected row of the window Debug is, when it is a watch (R21): [`WATCH`]. A key of the core for its own
+/// commands, as [`DEBUGGER`].
+pub const DEBUGGER_ROW: &str = "debugger-row";
+pub const WATCH: &str = "watch";
+
 /// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
 /// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in
 /// plugins, whose views alone have such tabs: the commands of the next and the previous tab of a window and the

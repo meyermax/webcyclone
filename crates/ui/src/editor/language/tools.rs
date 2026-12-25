@@ -682,6 +682,8 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let ours = (wanted == Wanted::List && is_here)
         .then(|| list::asked_at(editor))
         .flatten();
+    let breakpoint =
+        (wanted == Wanted::List && is_here).then(|| crate::editor::debugger::margin::rows(editor));
     let typos = (wanted == Wanted::List && is_here).then(|| {
         let mut rows = packages::types::rows(editor);
         rows.extend(spelling::rows(editor));
@@ -700,6 +702,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
         };
         let mut ours = ours.map_or_else(Vec::new, list::Asked::rows);
         ours.extend(typos.into_iter().flatten());
+        ours.extend(breakpoint.into_iter().flatten());
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
