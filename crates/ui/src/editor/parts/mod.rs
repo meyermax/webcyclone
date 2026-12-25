@@ -18,6 +18,7 @@ pub mod docker;
 pub mod endpoints;
 pub mod find;
 pub mod grey;
+pub mod injected;
 pub mod http;
 pub mod kinds;
 pub mod meaning;
@@ -160,6 +161,7 @@ pub const PARTS: &[Part] = &[
     packages::PART,
     spelling::PART,
     regexp::PART,
+    injected::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -181,6 +183,7 @@ pub struct OfWindow {
     pub docker: docker::InWindow,
     pub http: http::InWindow,
     pub grey: grey::InWindow,
+    pub injected: injected::InWindow,
     pub kinds: kinds::InWindow,
     pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
@@ -218,6 +221,7 @@ pub struct OfTab {
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub regexp: regexp::InTab,
+    pub injected: injected::InTab,
     pub source: source::InTab,
     pub spelling: spelling::InTab,
     pub splits: splits::InTab,

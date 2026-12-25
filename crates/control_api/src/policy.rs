@@ -1689,6 +1689,13 @@ pub const CLOSED: &[Closed] = &[
     // --- The part `regexp`.
     asks("editor.check-regexp", TYPE, TRY_IT_YOURSELF),
     asks("editor.explain-regexp", TYPE, TRY_IT_YOURSELF),
+    // --- The part `injected`.
+    asks(
+        "editor.inject-language",
+        CHOOSE,
+        "write the comment `/* language=SQL */` before the string yourself",
+    ),
+    asks("editor.edit-fragment", TYPE, "edit the file yourself"),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",

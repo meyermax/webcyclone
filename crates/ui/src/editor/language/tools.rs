@@ -27,7 +27,7 @@ use super::{
 };
 use crate::{
     editor::{
-        packages,
+        injected, packages,
         plugin::OPEN_FILE,
         problems::intentions::{self, Entry, FixAll, Preview},
         refactor::{
@@ -685,6 +685,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
         let mut rows = packages::types::rows(editor);
         rows.extend(spelling::rows(editor));
         rows.extend(regexp::rows(editor));
+        rows.extend(injected::rows(editor));
         rows
     });
     let such = (wanted == Wanted::List)
