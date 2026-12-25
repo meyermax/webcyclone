@@ -39,6 +39,12 @@ pub struct OpenPath {
     /// Absolute: the old file of a comparison, whose new one is `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub against: Option<String>,
+    /// Absolute: the text between both in a comparison of three.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub middle: Option<String>,
+    /// git keeps a conflict of the file: it opens in the window of a merge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_in_conflict: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

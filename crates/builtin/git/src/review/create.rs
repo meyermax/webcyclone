@@ -226,6 +226,7 @@ impl Git {
             false => there.to_owned(),
         };
         let order = Order {
+            repository: None,
             branch: source.to_owned(),
             target,
         };

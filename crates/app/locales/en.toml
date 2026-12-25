@@ -32,7 +32,7 @@ too_many_arguments = "expected at most one argument, got %{count}"
 [terminal_command]
 help = """
 Usage: webcyclone [--wait] [--line N] [--column N] [PATH[:LINE[:COLUMN]]]...
-       webcyclone diff OLD NEW
+       webcyclone diff OLD NEW [BASE]
        webcyclone merge OURS THEIRS [BASE] RESULT
        webcyclone ctl ...    control the WebCyclone that runs (webcyclone ctl --help);
                              a file named diff, merge or ctl opens as ./diff
@@ -64,7 +64,7 @@ no_number = "`%{option}` needs a number from 1"
 no_path = "`%{option}` needs a path after it: write the option before the path"
 not_there = "there is no %{path}"
 not_utf8 = "the name of %{path} is not UTF-8, WebCyclone cannot open it"
-files_of_diff = "write `webcyclone diff OLD NEW`: diff takes two files"
+files_of_diff = "write `webcyclone diff OLD NEW [BASE]`: diff takes two files or three"
 files_of_merge = "write `webcyclone merge OURS THEIRS [BASE] RESULT`: merge takes three files or four"
 not_a_file = "%{path} is a directory: only files are compared and merged"
 not_merged = "git cannot merge the files: %{reason}"

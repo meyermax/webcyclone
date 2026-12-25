@@ -1975,7 +1975,7 @@ fn rs5_ui24_the_search_in_the_branches() {
 }
 
 /// UI-24: the buttons of the strip run their commands with the focus in the tree; the ones that need a branch are off
-/// without one, and Delete and Compare on the current branch.
+/// without one, Delete and Compare on the current branch, and Update on a branch of a remote.
 #[test]
 fn rs5_ui24_the_strip_of_the_branches() {
     let mut window = open_with(5, (1200., 700.), false);
@@ -1988,7 +1988,7 @@ fn rs5_ui24_the_strip_of_the_branches() {
     window.settle();
     assert_eq!(off(&window), [false, false, false]);
     window.click(&branch_key("refs/remotes/origin/fix"));
-    assert_eq!(off(&window), [true, true, false]);
+    assert_eq!(off(&window), [true, false, false], "deleted on the server");
     window.source.state.set_branch(Some(LOGIN.into()));
     window.settle();
     let commands = [
