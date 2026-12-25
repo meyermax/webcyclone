@@ -752,21 +752,21 @@ impl Git {
         let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
         let mut pushed = pushed.into_iter();
         let pushed = pushed.find(|(reference, _)| *reference == target.branch);
-        let told = |id: &'static str| {
+        let outcome = |id: &'static str| {
             Told::new(id)
                 .with(BRANCH, branch)
                 .with(COMMIT, shown(commit))
                 .with("upstream", target.shown.as_str())
         };
         Ok(match pushed.map(|(_, pushed)| pushed) {
-            Some(Pushed::Created) => told("git.pushed-up-to-new"),
-            Some(Pushed::UpToDate) => told("git.pushed-up-to-already"),
+            Some(Pushed::Created) => outcome("git.pushed-up-to-new"),
+            Some(Pushed::UpToDate) => outcome("git.pushed-up-to-already"),
             Some(Pushed::FastForward { old, new }) => {
                 let count = self.count_commits(old, new).await;
                 let count = count.map_or_else(|| "?".into(), |count| count.to_string());
-                told("git.pushed-up-to").with("count", count)
+                outcome("git.pushed-up-to").with("count", count)
             }
-            _ => told("git.pushed-up-to").with("count", "?"),
+            _ => outcome("git.pushed-up-to").with("count", "?"),
         })
     }
 
