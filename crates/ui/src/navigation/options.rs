@@ -13,7 +13,10 @@ use webcyclone_core::{
     },
 };
 
-use super::{STRUCTURE, STRUCTURE_OPTIONS, symbols::SymbolTree};
+use super::{
+    STRUCTURE, STRUCTURE_OPTIONS,
+    symbols::{Above, SymbolTree},
+};
 use crate::{
     editor::code_view::menu::{self, Line, Menu, Place},
     tool_windows::action_key,
@@ -23,17 +26,21 @@ use crate::{
 pub const BY_VISIBILITY: &str = "navigation.structure-sort-by-visibility";
 pub const BY_NAME: &str = "navigation.structure-sort-alphabetically";
 pub const FIELDS: &str = "navigation.structure-fields";
+/// What the types have from the types above them, and whether it is under the names of those.
+pub const INHERITED: &str = "navigation.structure-inherited";
+pub const GROUPED: &str = "navigation.structure-group-inherited";
 /// The caret goes to the symbol that a person selects in the window.
 pub const TO_SOURCE: &str = "navigation.structure-autoscroll-to-source";
 /// The window selects the symbol with the caret.
 pub const FROM_SOURCE: &str = "navigation.structure-autoscroll-from-source";
 /// The same for File Structure, which has its own order.
 pub const LIST_BY_NAME: &str = "navigation.file-structure-sort-alphabetically";
+pub const LIST_INHERITED: &str = "navigation.file-structure-inherited";
 /// Typing hides what does not match; off, it only moves the highlight.
 pub const NARROW: &str = "navigation.file-structure-narrow-down";
 
 /// The settings with what they are at first and the keys of their descriptions.
-const SETTINGS: [(&str, bool, &str); 7] = [
+const SETTINGS: [(&str, bool, &str); 10] = [
     (
         BY_VISIBILITY,
         false,
@@ -41,6 +48,8 @@ const SETTINGS: [(&str, bool, &str); 7] = [
     ),
     (BY_NAME, false, "structure.settings.sort_alphabetically"),
     (FIELDS, true, "structure.settings.fields"),
+    (INHERITED, false, "structure.settings.inherited"),
+    (GROUPED, false, "structure.settings.group_inherited"),
     (TO_SOURCE, false, "structure.settings.autoscroll_to_source"),
     (
         FROM_SOURCE,
@@ -52,6 +61,7 @@ const SETTINGS: [(&str, bool, &str); 7] = [
         false,
         "file_structure.settings.sort_alphabetically",
     ),
+    (LIST_INHERITED, false, "file_structure.settings.inherited"),
     (NARROW, true, "file_structure.settings.narrow_down"),
 ];
 
@@ -131,6 +141,7 @@ impl Order {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub order: Order,
+    pub above: Above,
     pub to_source: bool,
     pub from_source: bool,
 }
@@ -139,6 +150,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             order: Order::default(),
+            above: Above::Hidden,
             to_source: false,
             from_source: true,
         }
@@ -153,6 +165,11 @@ impl Options {
                 by_name: is_on(settings, BY_NAME),
                 fields: is_on(settings, FIELDS),
             },
+            above: match (is_on(settings, INHERITED), is_on(settings, GROUPED)) {
+                (false, _) => Above::Hidden,
+                (true, false) => Above::Shown,
+                (true, true) => Above::Grouped,
+            },
             to_source: is_on(settings, TO_SOURCE),
             from_source: is_on(settings, FROM_SOURCE),
         }
@@ -163,6 +180,7 @@ impl Options {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListOptions {
     pub by_name: bool,
+    pub inherited: bool,
     /// Every symbol stays while a person types.
     pub keeps_all: bool,
 }
@@ -174,7 +192,15 @@ impl ListOptions {
         };
         Self {
             by_name: is_on(&project.settings, LIST_BY_NAME),
+            inherited: is_on(&project.settings, LIST_INHERITED),
             keeps_all: !is_on(&project.settings, NARROW),
+        }
+    }
+
+    pub fn above(&self) -> Above {
+        match self.inherited {
+            true => Above::Shown,
+            false => Above::Hidden,
         }
     }
 
@@ -199,6 +225,8 @@ pub(super) fn open_menu(s: &mut State, tx: &mut Tx) {
         Line::Separator,
         Line::Title(t!("structure.options.show").into_owned()),
         switch(t!("structure.options.fields").into_owned(), FIELDS),
+        switch(t!("structure.options.inherited").into_owned(), INHERITED),
+        switch(t!("structure.options.grouped").into_owned(), GROUPED),
         Line::Separator,
         switch(t!("structure.options.to_source").into_owned(), TO_SOURCE),
         switch(

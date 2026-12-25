@@ -4,7 +4,11 @@
 
 use webcyclone_core::api::{languages::SymbolKind, text::Position};
 
-use super::{UserPlace, structure::Symbols, symbols::SymbolTree};
+use super::{
+    UserPlace,
+    structure::Symbols,
+    symbols::{Above, SymbolTree},
+};
 use crate::{
     editor::{history, language::ask::Question},
     window::State,
@@ -36,7 +40,7 @@ fn target(tree: &SymbolTree, caret: Position, way: Way) -> Option<Position> {
                 | SymbolKind::Interface
         )
     };
-    let names = (0..tree.len()).map(|index| tree.symbol(index));
+    let names = (0..tree.own()).map(|index| tree.symbol(index));
     let names = names.filter(|symbol| is_a_method(symbol.kind));
     let names = names.map(|symbol| symbol.selection.start);
     match way {
@@ -60,7 +64,7 @@ pub(super) fn go(s: &mut State, way: Way) {
             go_in(s, &tree, &place, way);
         }
         None => {
-            let question = structure.ask_once(&place.document);
+            let question = structure.ask_once(&place.document, Above::Hidden);
             s.navigation.method = Some(Asking {
                 question,
                 way,

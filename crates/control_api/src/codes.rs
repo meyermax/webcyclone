@@ -526,6 +526,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "take the id of the command from commands.list",
     },
     OtherCode {
+        code: "ui.window-not-opened",
+        from: From::BuiltIn,
+        meaning: "the system opened no window for a tool window that is shown in one of its own, so it is in its place again",
+        fix: "leave the tool window in its place, or ask the person to choose View Mode again",
+    },
+    OtherCode {
         code: "ui.invalid-arguments",
         from: From::BuiltIn,
         meaning: "`ui.select-theme` was run without the argument `theme`",

@@ -48,6 +48,17 @@
                         "click"
                       ],
                       "states": [
+                        "unchecked"
+                      ],
+                      "key": "file-structure-option-navigation.file-structure-inherited",
+                      "name": "Inherited Members",
+                      "role": "check-box"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
                         "checked"
                       ],
                       "key": "file-structure-option-navigation.file-structure-narrow-down",

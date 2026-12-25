@@ -518,6 +518,13 @@ mod tests {
         search.look(&tab.term);
         assert_eq!(numbered(&search), (Some(4), 7));
         assert_eq!(tab.at(), ("line".into(), "line 4".into()));
+        // A selection that begins as a match does and is longer is the person's own.
+        let mut own = tab.term.selection.clone().unwrap();
+        let end = own.to_range(&tab.term).unwrap().end;
+        own.update(Point::new(end.line, end.column + 1), Side::Right);
+        tab.term.selection = Some(own);
+        search.on_the_screen(&tab.term);
+        assert_eq!(numbered(&search), (None, 7));
         tab.term.selection = None;
         search.on_the_screen(&tab.term);
         assert_eq!(numbered(&search), (None, 7));
