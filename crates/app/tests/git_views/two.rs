@@ -2,17 +2,21 @@
 //! docs/decisions/0163, 0164, 0171): the marks, the differences and the changes of a window are of its repository, and
 //! the window Commit asks for the trust with the question of the program.
 
+use std::path::Path;
+
 use rune::Runtime;
 use webcyclone_app::{register_builtin_plugins, register_builtin_views};
 use webcyclone_builtin_git::views::commit::{COMMIT_BUTTON, MESSAGE, SAID, change_key};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
+    editor::visits::Visit,
     projects::{
-        TRUST_ID, TRUST_QUESTION_ID,
+        Outside, TRUST_ID, TRUST_QUESTION_ID,
         desk::{Desk, Directory, Making, Person},
+        open_from_outside,
     },
-    testing::{click, type_text},
+    testing::{click, element, type_text},
 };
 
 use crate::kit::{FILE, HEAD, execute, git, words};
@@ -136,4 +140,92 @@ fn sa_git2_sec2_ui8_the_refusal_of_a_commit_leads_to_the_question_of_trust() {
     });
     assert_eq!(log(&b).trim(), "Second\nfirst");
     assert_eq!(log(&a).trim(), "first");
+}
+
+/// U49, UI-176: `webcyclone diff` of a terminal shows two files that no repository has, as `git difftool` gives them, in
+/// the window of the project the terminal is in; the command waits until the tab closes. The new file can be edited, so
+/// its changes can be taken back.
+#[test]
+fn u49_ui176_two_files_of_a_terminal_are_compared() {
+    let person = Person::new();
+    let a = repository("a", ("let a;", "let A;"));
+    let b = repository("b", ("let e;", "let E;"));
+    let copies = Directory::new("copies")
+        .file("left old.ts", "one\ntwo\nthree\n")
+        .file("right.ts", "one\n2\nthree\nfour\n");
+    let mut desk = started(&person, &a);
+    desk.open(b.root());
+    let compare = |desk: &mut Desk, old: &Path, new: &Path| {
+        let (visit, watch) = Visit::new();
+        let outside = Outside {
+            against: Some(old.to_owned()),
+            near: Some(a.root().to_owned()),
+            visit: Some(visit),
+            ..Outside::new(new.to_owned())
+        };
+        let front = &mut desk.front().rt;
+        front.update(move |s, _| open_from_outside(s, vec![outside]));
+        watch
+    };
+    let shown = |desk: &mut Desk| {
+        let title = desk.front_title();
+        let rt = &desk.front().rt;
+        let tab = rt.state.editor.front_view().map(|tab| tab.title());
+        (title, tab, words(rt, "diff-differences"))
+    };
+    let expected = |title: &str, differences: &str| {
+        (
+            "a".to_owned(),
+            Some(title.to_owned()),
+            Some(differences.to_owned()),
+        )
+    };
+    let [old, new] = ["left old.ts", "right.ts"].map(|name| copies.root().join(name));
+    let watch = compare(&mut desk, &old, &new);
+    let both = expected("left old.ts vs right.ts", "2 differences");
+    desk.wait("the difference", |desk| shown(desk) == both);
+    desk.settle(30);
+    assert!(watch.lasts());
+    let rt = &desk.front().rt;
+    let header = |key: &str| element(rt, key).accessible_name;
+    let old_header = header("diff-header-old").unwrap_or_default();
+    assert!(
+        old_header.starts_with("left old.ts, read-only, ") && old_header.ends_with("/left old.ts"),
+        "{old_header}"
+    );
+    let new_header = header("diff-header-new").unwrap_or_default();
+    assert!(
+        new_header.starts_with("right.ts, /") && new_header.ends_with("/right.ts"),
+        "{new_header}"
+    );
+
+    // One that is deleted: another tab, and both are waited for.
+    let nothing = Path::new("/dev/null");
+    let deleted = compare(&mut desk, &old, nothing);
+    let one = expected("left old.ts vs No file", "1 difference");
+    desk.wait("the deleted file", |desk| shown(desk) == one);
+    let close = |desk: &mut Desk| {
+        desk.front().rt.update(|s, _| {
+            let tab = s.editor.front_view().expect("a tab").id;
+            webcyclone_ui::editor::ask_to_close(&mut s.editor, tab);
+        });
+    };
+    desk.settle(30);
+    assert!(deleted.lasts() && watch.lasts());
+    close(&mut desk);
+    desk.wait("the end of the last one", |_| !deleted.lasts());
+    assert!(watch.lasts());
+    // The same files again are the same tab.
+    let again = compare(&mut desk, &old, &new);
+    desk.wait("the first difference", |desk| shown(desk) == both);
+    desk.settle(30);
+    assert!(again.lasts());
+    let rt = &mut desk.front().rt;
+    execute(rt, "git.revert-difference", Vec::new());
+    desk.wait("the file is changed", |_| {
+        copies.read("right.ts") == "one\ntwo\nthree\nfour\n"
+    });
+    close(&mut desk);
+    desk.wait("the end of both", |_| !watch.lasts() && !again.lasts());
+    assert_eq!((watch.failed(), again.failed()), (None, None));
 }

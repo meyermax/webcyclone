@@ -1,5 +1,6 @@
-//! The command `webcyclone` of a terminal (U20, UI-175, docs/decisions/0190): opens files and projects in the program
-//! that runs, and starts it when none does. No window starts in this process.
+//! The command `webcyclone` of a terminal (U20, U49, UI-175, UI-176, docs/decisions/0190): opens files and projects in the
+//! program that runs, and starts it when none does; compares two files (`diff`), opens the result of a merge (`merge`),
+//! and waits until the person is done (`--wait`), as git needs it of an editor. No window starts in this process.
 //!
 //! The command is a script that WebCyclone puts into a directory of `PATH` ([`crate::launcher`]). It runs the binary of
 //! the program with [`MARK`] before the arguments of the person: without the mark the binary is the program itself, as
@@ -18,13 +19,16 @@ use std::{
 };
 
 use rust_i18n::t;
-use webcyclone_control_api::person::{self, OpenPath, OpenPathsInput};
+use webcyclone_control_api::person::{self, Ended, OpenPath, OpenPathsInput, Opened};
 use webcyclone_core::{ErrorCode, Paths, api::errors::ApiError};
 
-use crate::{cli, control};
+use crate::{cli, control, merge::Merge};
 
 /// The first argument of the binary when the script runs it.
 pub const MARK: &str = "--from-terminal";
+
+const DIFF: &str = "diff";
+const MERGE: &str = "merge";
 
 const DONE: u8 = 0;
 const FAILED: u8 = 1;
@@ -41,7 +45,12 @@ enum Asked {
     /// `webcyclone ctl …`: the arguments after `ctl`.
     Ctl(Vec<OsString>),
     /// Without a path the program only comes to the front.
-    Open(Vec<OpenPath>),
+    Open {
+        paths: Vec<OpenPath>,
+        /// The command ends when the person closed them.
+        waits: bool,
+    },
+    Merge(Merge),
 }
 
 /// Why the arguments are wrong.
@@ -54,6 +63,9 @@ enum Wrong {
     NoPath(String),
     NotThere(PathBuf),
     NotUtf8(PathBuf),
+    /// `diff` or `merge` with another number of files.
+    Files(&'static str),
+    NotAFile(PathBuf),
 }
 
 impl fmt::Display for Wrong {
@@ -64,6 +76,9 @@ impl fmt::Display for Wrong {
             Self::NoPath(option) => t!("terminal_command.no_path", option = option),
             Self::NotThere(path) => t!("terminal_command.not_there", path = path.display()),
             Self::NotUtf8(path) => t!("terminal_command.not_utf8", path = path.display()),
+            Self::Files(DIFF) => t!("terminal_command.files_of_diff"),
+            Self::Files(_) => t!("terminal_command.files_of_merge"),
+            Self::NotAFile(path) => t!("terminal_command.not_a_file", path = path.display()),
         };
         f.write_str(&message)
     }
@@ -75,6 +90,13 @@ fn parse(args: &[OsString], cwd: &Path) -> Result<Asked, Wrong> {
     if args.first().is_some_and(|first| first == "ctl") {
         return Ok(Asked::Ctl(args[1..].to_vec()));
     }
+    if let Some(command) = [DIFF, MERGE]
+        .into_iter()
+        .find(|it| args.first().is_some_and(|arg| arg == it))
+    {
+        return of_files(command, &args[1..], cwd);
+    }
+    let mut waits = false;
     let mut paths: Vec<OpenPath> = Vec::new();
     let mut line: Option<(String, u32)> = None;
     let mut column: Option<(String, u32)> = None;
@@ -102,6 +124,10 @@ fn parse(args: &[OsString], cwd: &Path) -> Result<Asked, Wrong> {
             "-V" | "--version" => return Ok(Asked::Version),
             "-l" | "--line" => &mut line,
             "-c" | "--column" => &mut column,
+            "-w" | "--wait" if value.is_none() => {
+                waits = true;
+                continue;
+            }
             _ => return Err(Wrong::UnknownOption(text.into_owned())),
         };
         let next = || args.next().map(|next| next.to_string_lossy().into_owned());
@@ -112,8 +138,68 @@ fn parse(args: &[OsString], cwd: &Path) -> Result<Asked, Wrong> {
     }
     match line.or(column) {
         Some((option, _)) => Err(Wrong::NoPath(option)),
-        None => Ok(Asked::Open(paths)),
+        None if waits && paths.is_empty() => Err(Wrong::NoPath("--wait".into())),
+        None => Ok(Asked::Open { paths, waits }),
     }
+}
+
+/// `webcyclone diff` and `webcyclone merge`: the arguments after the word. They always wait: git deletes the files it
+/// gives when the command ends.
+fn of_files(command: &'static str, args: &[OsString], cwd: &Path) -> Result<Asked, Wrong> {
+    let mut files = Vec::new();
+    let mut has_options = true;
+    for arg in args {
+        let text = arg.to_string_lossy();
+        if !has_options || !text.starts_with('-') {
+            files.push(cwd.join(arg));
+            continue;
+        }
+        match &*text {
+            "--" => has_options = false,
+            "-h" | "--help" => return Ok(Asked::Help),
+            "-w" | "--wait" => {}
+            _ => return Err(Wrong::UnknownOption(text.into_owned())),
+        }
+    }
+    let is_file = |path: &Path| match std::fs::metadata(path) {
+        Ok(found) if found.is_dir() => Err(Wrong::NotAFile(path.to_owned())),
+        Ok(_) => Ok(()),
+        Err(_) => Err(Wrong::NotThere(path.to_owned())),
+    };
+    let text = |path: PathBuf| {
+        let path = path.into_os_string().into_string();
+        path.map_err(|path| Wrong::NotUtf8(path.into()))
+    };
+    if command == DIFF {
+        let [old, new] = <[PathBuf; 2]>::try_from(files).map_err(|_| Wrong::Files(DIFF))?;
+        is_file(&old)?;
+        is_file(&new)?;
+        let path = OpenPath {
+            path: text(new)?,
+            against: Some(text(old)?),
+            ..OpenPath::default()
+        };
+        return Ok(Asked::Open {
+            paths: vec![path],
+            waits: true,
+        });
+    }
+    let result = files.pop().ok_or(Wrong::Files(MERGE))?;
+    let base = (files.len() == 3).then(|| files.pop()).flatten();
+    let [ours, theirs] = <[PathBuf; 2]>::try_from(files).map_err(|_| Wrong::Files(MERGE))?;
+    is_file(&ours)?;
+    is_file(&theirs)?;
+    // git names a base also when the file has none.
+    let base = base.filter(|base| base.exists());
+    if result.is_dir() {
+        return Err(Wrong::NotAFile(result));
+    }
+    Ok(Asked::Merge(Merge {
+        ours,
+        theirs,
+        base,
+        result: text(result)?,
+    }))
 }
 
 /// The path of an argument, with its place. What is not on the disk is refused: the program would open nothing.
@@ -127,7 +213,12 @@ fn path_of(arg: &OsStr, cwd: &Path) -> Result<OpenPath, Wrong> {
         .find(|(path, ..)| path.exists());
     let (path, line, column) = there.ok_or_else(|| Wrong::NotThere(cwd.join(arg)))?;
     match path.into_os_string().into_string() {
-        Ok(path) => Ok(OpenPath { path, line, column }),
+        Ok(path) => Ok(OpenPath {
+            path,
+            line,
+            column,
+            against: None,
+        }),
         Err(path) => Err(Wrong::NotUtf8(path.into())),
     }
 }
@@ -150,7 +241,7 @@ fn places(text: &str) -> impl Iterator<Item = (&str, Option<u32>, Option<u32>)> 
 /// Runs the command with the arguments after [`MARK`]; the code of the exit.
 pub fn run(args: &[OsString]) -> u8 {
     let cwd = std::env::current_dir().unwrap_or_default();
-    let paths = match parse(args, &cwd) {
+    let done = match parse(args, &cwd) {
         Ok(Asked::Help) => {
             println!("{}", t!("terminal_command.help"));
             return DONE;
@@ -160,18 +251,59 @@ pub fn run(args: &[OsString]) -> u8 {
             return DONE;
         }
         Ok(Asked::Ctl(args)) => return crate::ctl::run(&args),
-        Ok(Asked::Open(paths)) => paths,
+        Ok(Asked::Open { paths, waits }) => open(paths, waits, &cwd),
+        Ok(Asked::Merge(merge)) => merged(&merge, &cwd),
         Err(wrong) => {
             eprintln!("{}", t!("cli.error", reason = wrong));
             return cli::WRONG_ARGUMENTS;
         }
     };
-    match Program::of_this_binary().and_then(|program| program.open(paths)) {
+    match done {
         Ok(()) => DONE,
-        Err(error) => {
-            let reason = format!("{}; {}", error.message, error.fix);
+        Err(reason) => {
             eprintln!("{}", t!("cli.error", reason = reason));
             FAILED
+        }
+    }
+}
+
+/// Opens the paths, and waits until the person closed them; the error is for the person.
+fn open(paths: Vec<OpenPath>, waits: bool, cwd: &Path) -> Result<(), String> {
+    let input = OpenPathsInput {
+        paths,
+        near: cwd.to_str().map(str::to_owned),
+        waits,
+    };
+    let said = |error: ApiError| format!("{}; {}", error.message, error.fix);
+    let opened = Program::of_this_binary().and_then(|program| program.open(&input));
+    match opened.map_err(said)? {
+        Some(opened) if waits => match opened.wait().map_err(said)? {
+            Ended::Closed => Ok(()),
+            Ended::NotOpened(reason) => Err(reason),
+        },
+        _ => Ok(()),
+    }
+}
+
+/// Opens the result of a merge with the conflicts marked in it. Done when the person closed it without a conflict: git
+/// takes the file as resolved then.
+fn merged(merge: &Merge, cwd: &Path) -> Result<(), String> {
+    merge.prepare()?;
+    let path = OpenPath {
+        path: merge.result.clone(),
+        line: merge.first_conflict(),
+        ..OpenPath::default()
+    };
+    open(vec![path], true, cwd)?;
+    match merge.first_conflict() {
+        None => Ok(()),
+        Some(line) => {
+            let left = t!(
+                "terminal_command.conflicts_left",
+                path = merge.result,
+                line = line
+            );
+            Err(left.into_owned())
         }
     }
 }
@@ -195,31 +327,35 @@ impl Program {
         })
     }
 
-    fn open(&self, paths: Vec<OpenPath>) -> Result<(), ApiError> {
+    /// Nothing comes back when the system gave the paths.
+    fn open(&self, input: &OpenPathsInput) -> Result<Option<Opened>, ApiError> {
         if !self.answers {
-            return self.open_by_the_system(&paths);
+            // The system says nothing of the end, and git would take a message that is not written yet.
+            if input.waits {
+                return Err(does_not_answer());
+            }
+            return self.open_by_the_system(&input.paths).map(|()| None);
         }
-        let input = OpenPathsInput { paths };
-        match person::ask_to_open(&self.data, &input) {
+        match person::ask_to_open(&self.data, input) {
             Err(error) if error.code == ErrorCode::ControlNotRunning.as_str() => {}
             answer => {
                 // The system lets no program bring itself to the front: it is asked to.
                 if answer.is_ok() && bundle_of(&self.binary).is_some() {
                     let _ = started(self.start());
                 }
-                return answer;
+                return answer.map(Some);
             }
         }
         started(self.start())?;
         let since = Instant::now();
         loop {
-            match person::ask_to_open(&self.data, &input) {
+            match person::ask_to_open(&self.data, input) {
                 Err(error) if error.code != ErrorCode::ControlNotRunning.as_str() => {
                     return Err(error);
                 }
                 Err(_) if since.elapsed() > PATIENCE => return Err(silent()),
                 Err(_) => std::thread::sleep(INTERVAL),
-                Ok(()) => return Ok(()),
+                Ok(opened) => return Ok(Some(opened)),
             }
         }
     }
@@ -315,8 +451,12 @@ mod tests {
     }
 
     fn path(cwd: &Path, name: &str, line: Option<u32>, column: Option<u32>) -> OpenPath {
-        let path = cwd.join(name).to_str().unwrap().to_owned();
-        OpenPath { path, line, column }
+        OpenPath {
+            path: cwd.join(name).to_str().unwrap().to_owned(),
+            line,
+            column,
+            against: None,
+        }
     }
 
     /// U20, UI-175: a path has its place in the options before it or after a colon, as compilers and `grep` print it; a
@@ -329,7 +469,10 @@ mod tests {
             std::fs::write(cwd.join(name), "").unwrap();
         }
         let opens = |args: &[&str]| match parse(&strings(args), cwd) {
-            Ok(Asked::Open(paths)) => paths,
+            Ok(Asked::Open {
+                paths,
+                waits: false,
+            }) => paths,
             other => panic!("{args:?}: {other:?}"),
         };
         let one = |name, line, column| vec![path(cwd, name, line, column)];
@@ -389,7 +532,16 @@ mod tests {
         assert_eq!(asked(&["-V"]), Asked::Version);
         let help = t!("terminal_command.help");
         assert!(help.starts_with("Usage: webcyclone "), "{help}");
-        for option in ["--line", "--column", "--help", "--version", "ctl"] {
+        for option in [
+            "--line",
+            "--column",
+            "--wait",
+            "--help",
+            "--version",
+            "ctl",
+            "diff",
+            "merge",
+        ] {
             assert!(help.contains(option), "{option}: {help}");
         }
     }
@@ -430,7 +582,134 @@ mod tests {
             data: PathBuf::new(),
             answers: false,
         };
-        let error = program.open(Vec::new()).unwrap_err();
+        for waits in [false, true] {
+            let input = OpenPathsInput {
+                waits,
+                ..OpenPathsInput::default()
+            };
+            let error = program.open(&input).err().expect("an error");
+            assert!(error.fix.contains(control::SETTING), "{error:?}");
+        }
+        // git would take a message that nobody wrote yet.
+        let installed = Program {
+            binary: "/none/WebCyclone.app/Contents/MacOS/webcyclone".into(),
+            ..program
+        };
+        let input = OpenPathsInput {
+            waits: true,
+            ..OpenPathsInput::default()
+        };
+        let error = installed.open(&input).err().expect("an error");
         assert!(error.fix.contains(control::SETTING), "{error:?}");
+    }
+
+    /// U49, UI-176: `--wait` is for the files after and before it, and needs one.
+    #[test]
+    fn u49_ui176_the_command_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        std::fs::write(cwd.join("f.ts"), "").unwrap();
+        let expected = Asked::Open {
+            paths: vec![path(cwd, "f.ts", None, None)],
+            waits: true,
+        };
+        for args in [["--wait", "f.ts"], ["f.ts", "--wait"], ["-w", "f.ts"]] {
+            assert_eq!(
+                parse(&strings(&args), cwd).as_ref(),
+                Ok(&expected),
+                "{args:?}"
+            );
+        }
+        let wrong = |args: &[&str]| parse(&strings(args), cwd).unwrap_err();
+        assert_eq!(wrong(&["--wait"]), Wrong::NoPath("--wait".into()));
+        let with_a_value = Wrong::UnknownOption("--wait=no".into());
+        assert_eq!(wrong(&["--wait=no", "f.ts"]), with_a_value);
+    }
+
+    /// U49, UI-176: `diff` takes two files, the old one first, `/dev/null` for one that is not there, and waits; a
+    /// file of that name is opened by its path.
+    #[test]
+    fn u49_ui176_diff_takes_two_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        for name in ["a", "b", "-c", "diff"] {
+            std::fs::write(cwd.join(name), "").unwrap();
+        }
+        let of = |old: &str, new: &str| Asked::Open {
+            paths: vec![OpenPath {
+                against: path(cwd, old, None, None).path.into(),
+                ..path(cwd, new, None, None)
+            }],
+            waits: true,
+        };
+        let asked = |args: &[&str]| parse(&strings(args), cwd);
+        assert_eq!(asked(&["diff", "a", "b"]), Ok(of("a", "b")));
+        assert_eq!(
+            asked(&["diff", "--wait", "a", "--", "-c"]),
+            Ok(of("a", "-c"))
+        );
+        assert_eq!(asked(&["diff", "/dev/null", "b"]), Ok(of("/dev/null", "b")));
+        assert_eq!(asked(&["diff", "--help"]), Ok(Asked::Help));
+        assert!(matches!(
+            asked(&["./diff"]),
+            Ok(Asked::Open { waits: false, .. })
+        ));
+        for args in [&["diff"][..], &["diff", "a"], &["diff", "a", "b", "a"]] {
+            assert_eq!(asked(args), Err(Wrong::Files(DIFF)), "{args:?}");
+        }
+        assert_eq!(
+            asked(&["diff", "a", "z"]),
+            Err(Wrong::NotThere(cwd.join("z")))
+        );
+        assert_eq!(
+            asked(&["diff", "z", "a"]),
+            Err(Wrong::NotThere(cwd.join("z")))
+        );
+        assert_eq!(asked(&["diff", "a", "/"]), Err(Wrong::NotAFile("/".into())));
+        let unknown = Wrong::UnknownOption("--line".into());
+        assert_eq!(asked(&["diff", "--line", "a", "b"]), Err(unknown));
+        let said = [DIFF, MERGE].map(|command| Wrong::Files(command).to_string());
+        assert!(
+            said[0].contains("diff OLD NEW") && said[1].contains("merge "),
+            "{said:?}"
+        );
+    }
+
+    /// U49, UI-176: `merge` takes the two sides, maybe their base, and the result, which may be missing.
+    #[test]
+    fn u49_ui176_merge_takes_the_sides_and_the_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        for name in ["ours", "theirs", "base"] {
+            std::fs::write(cwd.join(name), "").unwrap();
+        }
+        let asked = |args: &[&str]| parse(&strings(args), cwd);
+        let of = |base: Option<&str>| {
+            Ok(Asked::Merge(Merge {
+                ours: cwd.join("ours"),
+                theirs: cwd.join("theirs"),
+                base: base.map(|base| cwd.join(base)),
+                result: cwd.join("out").to_str().unwrap().into(),
+            }))
+        };
+        assert_eq!(
+            asked(&["merge", "ours", "theirs", "base", "out"]),
+            of(Some("base"))
+        );
+        assert_eq!(asked(&["merge", "ours", "theirs", "out"]), of(None));
+        assert_eq!(asked(&["merge", "ours", "theirs", "none", "out"]), of(None));
+        for args in [
+            &["merge"][..],
+            &["merge", "ours", "out"],
+            &["merge", "a", "b", "c", "d", "e"],
+        ] {
+            assert_eq!(asked(args), Err(Wrong::Files(MERGE)), "{args:?}");
+        }
+        let gone = Err(Wrong::NotThere(cwd.join("gone")));
+        assert_eq!(asked(&["merge", "gone", "theirs", "out"]), gone);
+        assert_eq!(asked(&["merge", "ours", "gone", "out"]), gone);
+        let directory = cwd.to_str().unwrap();
+        let wrong = Err(Wrong::NotAFile(cwd.to_owned()));
+        assert_eq!(asked(&["merge", "ours", "theirs", directory]), wrong);
     }
 }

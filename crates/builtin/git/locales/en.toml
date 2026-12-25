@@ -71,6 +71,7 @@ rebase = "Rebase onto Branch"
 # The differences (step 5 of stage 3, docs/decisions/0056).
 show-diff = "Show Diff"
 show-file-diff = "Show Diff of Selected File"
+compare-files = "Compare Two Files"
 next-difference = "Next Difference"
 previous-difference = "Previous Difference"
 toggle-diff-layout = "Side-by-Side or Unified Diff"
@@ -337,6 +338,7 @@ no-branch = "There is no such branch any more: it was deleted or renamed meanwhi
 
 [diff]
 title = "%{name}: %{old} vs %{new}"
+title-of-files = "%{old} vs %{new}"
 loading = "Comparing…"
 identical = "No differences."
 binary = "A binary file: its contents are not compared."
@@ -369,6 +371,8 @@ index = "Index"
 working = "Working Tree"
 commit = "Commit %{revision}"
 parent = "Parent of %{revision}"
+file = "%{name}"
+no-file = "No file"
 
 # The sides in the title of a tab.
 [diff.short]

@@ -116,6 +116,40 @@ fn git3_the_working_file_against_head() {
     );
 }
 
+/// U49, UI-176: two files are read through the documents of the core, a repository is not asked: a file is compared with
+/// one that has its text too, one that is not there and `/dev/null` are absent.
+#[test]
+fn u49_ui176_two_files_need_no_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.path("no repository");
+    std::fs::create_dir_all(&root).unwrap();
+    let running = start(&root, Start::default());
+    running.settled();
+    let documents = &running.host.documents;
+    documents.add_file("old.txt", "one\n");
+    documents.add_file("new.txt", "two\n");
+    let working = read(&running, &DiffKey::working("new.txt"));
+    assert_eq!(working.unwrap_err(), Problem::NoRepository);
+    let sides = read(&running, &DiffKey::files("old.txt", "new.txt")).unwrap();
+    assert_eq!(
+        (text(&sides.old.content), text(&sides.new.content)),
+        ("one\n".into(), "two\n".into())
+    );
+    let names = (
+        "diff.side.file old.txt".to_owned(),
+        "diff.side.file new.txt".to_owned(),
+    );
+    assert_eq!(label(&sides), names);
+    assert!(!sides.untracked);
+    documents.open("new.txt");
+    let open = read(&running, &DiffKey::files("old.txt", "new.txt")).unwrap();
+    assert!(open.version.is_some(), "a revert edits the open document");
+    for nothing in ["/dev/null", "gone.txt"] {
+        let sides = read(&running, &DiffKey::files("old.txt", nothing)).unwrap();
+        assert_eq!(sides.new.content, Content::Absent, "{nothing}");
+    }
+}
+
 /// GIT-3: new in the index, untracked, deleted, renamed in the index, binary: each side says what it has.
 #[test]
 fn git3_new_untracked_deleted_renamed_and_binary_files() {
