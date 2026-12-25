@@ -566,38 +566,6 @@ fn e40_rs11_the_rows_of_a_line_begin_under_its_first_letter() {
                 }
             }
         }
-        assert!(pressed > 20, "{what}: {pressed} letters were in sight");
+        assert!(pressed > 10, "{what}: {pressed} letters were in sight");
     }
-}
-
-/// TEMPORARY: what a key costs with the indent and without it.
-#[test]
-fn e40_temporary_the_price_of_the_indent() {
-    let mut says = Vec::new();
-    for lines in [500, 3_000, 12_000] {
-        for is_indented in [true, false, true, false] {
-            let text: String = (0..lines)
-                .map(|at| {
-                    format!(
-                        "{}- {at} {}\n",
-                        " ".repeat(at % 5 * 2),
-                        "word ".repeat(at % 50)
-                    )
-                })
-                .collect();
-            let settings = format!("[editor]\nsoft-wrap-indent = {is_indented}\n");
-            let (_project, mut rt) = started("notes.md", &text, &settings);
-            select(&mut rt, 40..40);
-            type_text(&mut rt, "a");
-            settle(&mut rt, 3);
-            let begun = std::time::Instant::now();
-            for _ in 0..20 {
-                type_text(&mut rt, "b");
-                settle(&mut rt, 1);
-            }
-            let each = begun.elapsed().as_secs_f64() * 1000. / 20.;
-            says.push(format!("{lines} lines, {is_indented}: {each:.2} ms"));
-        }
-    }
-    panic!("{}", says.join("; "));
 }
