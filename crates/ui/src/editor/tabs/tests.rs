@@ -808,7 +808,7 @@ fn e25_a_double_click_on_a_tab_hides_the_tool_windows() {
         let places = &rt.state.shell.places;
         SIDES
             .into_iter()
-            .filter(|side| places.is_open(*side))
+            .filter(|side| places.is_side_open(*side))
             .count()
     };
     let double_click = |rt: &mut Runtime<State>| {
@@ -1157,7 +1157,7 @@ fn e23_a_double_click_on_a_preview_only_keeps_it() {
     let mut rt = with_tabs(&project, &["a.ts"]);
     let is_open = |rt: &Runtime<State>| {
         let places = &rt.state.shell.places;
-        SIDES.into_iter().any(|side| places.is_open(side))
+        SIDES.into_iter().any(|side| places.is_side_open(side))
     };
     assert!(is_open(&rt));
     preview(&mut rt, "b.ts");

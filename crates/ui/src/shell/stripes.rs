@@ -21,6 +21,7 @@ use webcyclone_core::{
 
 use webcyclone_view_api::Says as _;
 
+use super::places::Slot;
 use crate::{
     icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
     window::State,
@@ -143,9 +144,18 @@ struct Button {
     third_party: bool,
 }
 
+/// The buttons of a side: the ones of its first half, then the ones of the second.
 fn buttons(s: &State, project: &Project, dock: Dock) -> Vec<Button> {
+    let halves = [Slot::first(dock), Slot::second(dock)];
+    let halves = halves.into_iter();
+    halves
+        .flat_map(|slot| buttons_of(s, project, slot))
+        .collect()
+}
+
+fn buttons_of(s: &State, project: &Project, slot: Slot) -> Vec<Button> {
     let keymap = project.keymap.keymap();
-    let windows = s.shell.places.windows(dock).iter().filter_map(|window| {
+    let windows = s.shell.places.windows(slot).iter().filter_map(|window| {
         let entry = project.registry.find::<ToolWindow>(&window.id)?;
         let title = project
             .registry

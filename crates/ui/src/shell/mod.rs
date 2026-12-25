@@ -48,7 +48,7 @@ use crate::{
     window::{Done, Scene, State},
 };
 
-pub use places::{Focus, MoveFocus, Places, Room};
+pub use places::{Focus, MoveFocus, Places, Room, Slot};
 
 #[cfg(test)]
 mod tests;
@@ -65,6 +65,8 @@ pub struct Shell {
     pub room: Cell<Room>,
     /// The edge of a place a person drags now.
     pub dragging: Option<webcyclone_core::api::tool_windows::Dock>,
+    /// The side whose line between the halves a person drags now.
+    pub dragging_line: Option<webcyclone_core::api::tool_windows::Dock>,
     /// The messages of the core the window got, the newest last, at most [`MESSAGES_KEPT`]: the seam R0 gave (its
     /// tests read it); the cards show them.
     pub messages: Vec<Message>,
@@ -138,10 +140,7 @@ impl Shell {
 
     /// Keeps [`Shell::shown`] in step with the places.
     pub(crate) fn sync_shown(&mut self) {
-        let shown = places::SIDES
-            .iter()
-            .filter_map(|dock| self.places.shown(*dock).map(str::to_owned));
-        self.shown = shown.collect();
+        self.shown = self.places.all_shown().map(str::to_owned).collect();
     }
 }
 
@@ -267,11 +266,11 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
     match moved {
         None => {}
         Some(MoveFocus::ToolWindow(id)) => {
-            if let Some(dock) = s.shell.places.window(&id).map(|window| window.dock) {
+            if let Some(slot) = s.shell.places.slot_of(&id) {
                 // The content hears the keys of its rows; a native view takes the focus in its place itself (R5).
                 let key = match tool_windows::hears_keys(s, &id) {
                     true => tool_windows::content_key(&id),
-                    false => frame::place_key(dock).to_owned(),
+                    false => frame::slot_key(slot).to_owned(),
                 };
                 s.shell.places.focus_moved(Focus::ToolWindow(id));
                 tx.focus(key, false);

@@ -234,10 +234,9 @@ fn scroll_the_editors(s: &mut State, list: &'static List, now: f64, tx: &mut Tx)
 
 /// Where a tool window is.
 fn dock_of(s: &State, window: &str) -> Option<Dock> {
-    let docks = [Dock::Bottom, Dock::Left, Dock::Right];
-    docks
-        .into_iter()
-        .find(|dock| s.shell.places.shown(*dock) == Some(window))
+    let places = &s.shell.places;
+    let window = places.window(window).filter(|it| places.is_shown(&it.id));
+    window.map(|window| window.dock)
 }
 
 /// The start of a frame: each list in sight shows its selected row. Whether something changed.

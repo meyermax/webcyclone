@@ -16,17 +16,47 @@ use webcyclone_core::api::tool_windows::Dock;
 
 use crate::{look, project::Project, tool_windows, window::State};
 
-use super::{Focus, Room, places, status_bar, stripes, title_bar};
+use super::{
+    Focus, Room,
+    places::{self, Half, Slot},
+    status_bar, stripes, title_bar,
+};
 
 /// The key of the card of the editors.
 pub const EDITORS_KEY: &str = "island-editors";
 
-/// The key of the card of a place.
+/// The key of the card of the first half of a side.
 pub fn place_key(dock: Dock) -> &'static str {
+    slot_key(Slot::first(dock))
+}
+
+/// The key of the card of a place.
+pub fn slot_key(slot: Slot) -> &'static str {
+    match (slot.dock, slot.half) {
+        (Dock::Left, Half::First) => "place-left",
+        (Dock::Left, Half::Second) => "place-left-second",
+        (Dock::Right, Half::First) => "place-right",
+        (Dock::Right, Half::Second) => "place-right-second",
+        (Dock::Bottom, Half::First) => "place-bottom",
+        (Dock::Bottom, Half::Second) => "place-bottom-second",
+    }
+}
+
+/// The key of what is around the cards of a side.
+fn side_key(dock: Dock) -> &'static str {
     match dock {
-        Dock::Left => "place-left",
-        Dock::Right => "place-right",
-        Dock::Bottom => "place-bottom",
+        Dock::Left => "side-left",
+        Dock::Right => "side-right",
+        Dock::Bottom => "side-bottom",
+    }
+}
+
+/// The key of the line between the halves of a side.
+pub fn line_key(dock: Dock) -> &'static str {
+    match dock {
+        Dock::Left => "halves-left",
+        Dock::Right => "halves-right",
+        Dock::Bottom => "halves-bottom",
     }
 }
 
@@ -82,7 +112,7 @@ pub fn room(size: (f32, f32), right_stripe: bool) -> Room {
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
     let has_stripes = !s.view_modes.is_quiet();
-    let right_stripe = has_stripes && !places.windows(Dock::Right).is_empty();
+    let right_stripe = has_stripes && places.has_windows(Dock::Right);
     let size = cx.window_size();
     // What the tabs of the system take of the window is not the room of the islands.
     let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
@@ -105,10 +135,9 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     let places = &s.shell.places;
     let look = &s.look;
     let mut middle = row().key("islands-middle").grow(1.).min_h(0.);
-    if let Some(id) = places.shown(Dock::Left) {
-        let size = places.drawn_size(Dock::Left, room) - look::ISLAND_GAP;
+    if places.is_side_open(Dock::Left) {
         middle = middle
-            .child(place(s, cx, Dock::Left, id).w(size))
+            .child(side(s, cx, Dock::Left, room))
             .child(edge(s, Dock::Left));
     }
     let card = look.editor_card();
@@ -117,11 +146,10 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
             .grow(1.)
             .min_w(0.),
     );
-    if let Some(id) = places.shown(Dock::Right) {
-        let size = places.drawn_size(Dock::Right, room) - look::ISLAND_GAP;
+    if places.is_side_open(Dock::Right) {
         middle = middle
             .child(edge(s, Dock::Right))
-            .child(place(s, cx, Dock::Right, id).w(size));
+            .child(side(s, cx, Dock::Right, room));
     }
     let mut cards = col()
         .key("islands")
@@ -130,21 +158,70 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
         .h_full()
         .padding(look::ISLAND_MARGIN)
         .child(middle);
-    if let Some(id) = places.shown(Dock::Bottom) {
-        let size = places.drawn_size(Dock::Bottom, room) - look::ISLAND_GAP;
+    if places.is_side_open(Dock::Bottom) {
         cards = cards
             .child(edge(s, Dock::Bottom))
-            .child(place(s, cx, Dock::Bottom, id).h(size));
+            .child(side(s, cx, Dock::Bottom, room));
+    }
+    cards
+}
+
+/// How long a side is, along the line of the stripe, in `room`: what its two halves share.
+fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
+    match dock {
+        Dock::Bottom => room.width,
+        Dock::Left | Dock::Right if places.is_side_open(Dock::Bottom) => {
+            room.height - places.drawn_size(Dock::Bottom, room)
+        }
+        Dock::Left | Dock::Right => room.height,
+    }
+}
+
+/// The cards of a side that is shown: the one of the half that is open, or both with the line between them (U2).
+fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
+    let places = &s.shell.places;
+    let size = places.drawn_size(dock, room) - look::ISLAND_GAP;
+    let first = places.shown(Slot::first(dock));
+    let second = places.shown(Slot::second(dock));
+    // The same element around one card and around two: a card that stays keeps what it has when the other one comes.
+    let mut cards = match dock {
+        Dock::Bottom => row().h(size).w_full(),
+        Dock::Left | Dock::Right => col().w(size).h_full(),
+    }
+    .key(side_key(dock))
+    .transition(Transition::none());
+    if let Some(id) = first {
+        let card = place(s, cx, Slot::first(dock), id);
+        cards = cards.child(match second {
+            None => card.grow(1.),
+            Some(_) => {
+                let both = (extent(places, dock, room) - look::ISLAND_GAP).max(0.);
+                let own = both * places.share(dock);
+                match dock {
+                    Dock::Bottom => card.w(own),
+                    Dock::Left | Dock::Right => card.h(own),
+                }
+            }
+        });
+    }
+    if first.is_some() && second.is_some() {
+        cards = cards.child(line(s, dock));
+    }
+    if let Some(id) = second {
+        cards = cards.child(place(s, cx, Slot::second(dock), id).grow(1.));
     }
     cards
 }
 
 /// The card of a place with the tool window `id` in front of it: what the tool windows draw (R2).
-fn place(s: &State, cx: &mut Cx<State>, dock: Dock, id: &str) -> El {
+fn place(s: &State, cx: &mut Cx<State>, slot: Slot, id: &str) -> El {
     let content = tool_windows::content(s, cx, id);
     let focus = Focus::ToolWindow(id.to_owned());
     // Over the card of the editors, which is still on its way out of the place: the place takes the pointer at once.
-    island(place_key(dock), s.look.tool_card(), focus, content).paint_order(1)
+    island(slot_key(slot), s.look.tool_card(), focus, content)
+        .min_w(0.)
+        .min_h(0.)
+        .paint_order(1)
 }
 
 /// A card: clipped to its rounded corners by Rune, and the focus of the shell following Rune's: a press in the card
@@ -208,6 +285,63 @@ fn edge(s: &State, dock: Dock) -> El {
     }
 }
 
+/// The line between the halves of a side: the gap between their cards. Dragged, it gives more to one of them.
+fn line(s: &State, dock: Dock) -> El {
+    let is_dragged = s.shell.dragging_line == Some(dock);
+    let is_across = dock == Dock::Bottom;
+    let mark = edge_mark(
+        &s.look,
+        if is_across { Dock::Left } else { Dock::Bottom },
+        is_dragged,
+    );
+    let line = el()
+        .key(line_key(dock))
+        .role("separator")
+        .label(t!("shell.resize").into_owned())
+        .cursor(match is_across {
+            true => Cursor::ResizeColumn,
+            false => Cursor::ResizeRow,
+        })
+        .center()
+        .transition(Transition::none())
+        .paint_order(1)
+        .hover_group_pointer()
+        .preserve_focus_on_press(true)
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| drag_line(s, dock, drag, tx))
+        .child(mark.key(format!("{}-mark", line_key(dock))));
+    match is_across {
+        true => line.w(look::ISLAND_GAP).h_full(),
+        false => line.h(look::ISLAND_GAP).w_full(),
+    }
+}
+
+/// A drag of the line between the halves of a side: it follows the pointer from where it was when the drag began.
+fn drag_line(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
+    let room = s.shell.room.get();
+    let places = &mut s.shell.places;
+    let both = (extent(places, dock, room) - look::ISLAND_GAP).max(1.);
+    let travel = match dock {
+        Dock::Bottom => drag.dx,
+        Dock::Left | Dock::Right => drag.dy,
+    };
+    match drag.phase {
+        Phase::Down => {
+            drag.data = places.share(dock);
+            s.shell.dragging_line = Some(dock);
+        }
+        Phase::Move => {
+            places.share_to(dock, drag.data + travel / both);
+            tx.instant();
+        }
+        Phase::Up => {
+            s.shell.dragging_line = None;
+            if drag.escaped {
+                places.share_to(dock, drag.data);
+            }
+        }
+    }
+}
+
 /// What shows that a gap can be dragged: a short thick line in its middle under the pointer, a longer one while it is
 /// dragged, nothing at rest.
 fn edge_mark(look: &crate::theme::Look, dock: Dock, dragging: bool) -> El {
@@ -253,7 +387,10 @@ fn drag_edge(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
             } else if wanted < places::SMALLEST / 2. {
                 // Let go nearer the stripe: the place hides with the size it had.
                 places.drag_to(dock, drag.data, room);
-                let had_focus = places.shown(dock).is_some_and(|id| places.has_focus(id));
+                let had_focus = match places.focus() {
+                    Focus::ToolWindow(id) => places.window(id).is_some_and(|it| it.dock == dock),
+                    Focus::Editors | Focus::Elsewhere => false,
+                };
                 places.hide_place(dock);
                 s.shell.sync_shown();
                 if had_focus {

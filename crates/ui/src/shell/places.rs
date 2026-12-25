@@ -12,6 +12,12 @@
 //!   and shows it otherwise; Hide Active Tool Window hides the one with the focus, else the one that had it last; Hide
 //!   All Tool Windows hides the open places and, when none is open, opens again the ones it hid.
 //! - The size of a place is kept while it is hidden; the keys and the edge change it, leaving the editors their room.
+//! - A side has two halves (U1, U2, docs/decisions/0188): the upper and the lower one at the left and at the right, the
+//!   left and the right one at the bottom. Each half is a place with its own windows and its own front, so two windows of
+//!   a side are seen at once; the size is of the side, and a share says where the line between the halves is.
+//! - A plugin says only on which side its window begins, in the first half. Where the person moved it, and in which
+//!   order, is an [`Arrangement`]: the windows of a half by their ids. A window that is in none stands where its plugin
+//!   put it, after the ones the person ordered.
 
 use webcyclone_core::api::tool_windows::Dock;
 
@@ -32,10 +38,55 @@ pub const KNOWN_WINDOWS: usize = 100;
 /// The sides with places, in the order the stripes list them.
 pub const SIDES: [Dock; 3] = [Dock::Left, Dock::Bottom, Dock::Right];
 
+/// A half of a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Half {
+    /// The upper one at the left and at the right, the left one at the bottom: where the windows of plugins begin.
+    First,
+    Second,
+}
+
+/// A place for tool windows: a half of a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub dock: Dock,
+    pub half: Half,
+}
+
+impl Slot {
+    pub const fn new(dock: Dock, half: Half) -> Self {
+        Self { dock, half }
+    }
+
+    pub const fn first(dock: Dock) -> Self {
+        Self::new(dock, Half::First)
+    }
+
+    pub const fn second(dock: Dock) -> Self {
+        Self::new(dock, Half::Second)
+    }
+}
+
+/// Every place, side by side in the order of [`SIDES`]: the order of the menu Move To.
+pub const SLOTS: [Slot; 6] = [
+    Slot::first(Dock::Left),
+    Slot::second(Dock::Left),
+    Slot::first(Dock::Bottom),
+    Slot::second(Dock::Bottom),
+    Slot::first(Dock::Right),
+    Slot::second(Dock::Right),
+];
+
+/// How much of a side its first half takes while both are shown, before the person moves the line between them.
+pub const HALF: f32 = 0.5;
+/// The least a half takes of its side.
+pub const SMALLEST_SHARE: f32 = 0.15;
+
 /// A tool window of the registry, as the places need it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Window {
     pub id: String,
+    /// The side it is on: in the registry the one its plugin wants, in the places the one it has.
     pub dock: Dock,
     pub open_at_start: bool,
     /// Of a third-party plugin: after the line of its group on the stripe.
@@ -55,24 +106,33 @@ pub struct PlaceState {
     pub front: Option<String>,
 }
 
-/// One place.
+/// The second half of a side as it is now, or as it was when it had windows last.
 #[derive(Clone, Debug, PartialEq)]
+pub struct HalfState {
+    pub slot: Slot,
+    pub is_open: bool,
+    pub front: Option<String>,
+}
+
+/// What the person changed in the places of the tool windows, for the next run and for a layout with a name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Arrangement {
+    /// The windows of the places the person moved windows into or put in order, by their ids.
+    pub orders: Vec<(Slot, Vec<String>)>,
+    /// The second halves; the first ones are the [`PlaceState`]s.
+    pub seconds: Vec<HalfState>,
+    /// How much of a side its first half takes, where the person moved the line.
+    pub shares: Vec<(Dock, f32)>,
+}
+
+/// One place: a half of a side.
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Place {
     windows: Vec<Window>,
     front: Option<String>,
     open: bool,
-    size: f32,
-}
-
-impl Place {
-    fn new(dock: Dock) -> Self {
-        Self {
-            windows: Vec::new(),
-            front: None,
-            open: false,
-            size: default_size(dock),
-        }
-    }
+    /// The window that was in front when the place was left, until it comes: its plugin may register after others.
+    awaited: Option<String>,
 }
 
 /// The size of a place before the person changes it: the ones of `main`.
@@ -114,14 +174,22 @@ pub struct Room {
 /// The places of the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Places {
-    /// Left, bottom, right: [`SIDES`].
-    places: [Place; 3],
+    /// The halves of the sides: [`SLOTS`].
+    places: [Place; 6],
+    /// The sizes of the sides: [`SIDES`].
+    sizes: [f32; 3],
+    /// How much of a side its first half takes: [`SIDES`].
+    shares: [f32; 3],
+    /// The windows of the registry as they came last, each on the side its plugin wants.
+    registry: Vec<Window>,
+    /// The places the person moved windows into or put in order: the ids of their windows.
+    orders: Vec<(Slot, Vec<String>)>,
     /// The ids of the tool windows the project has had, the one seen last at the end (docs/decisions/0090).
     known: Vec<String>,
     /// What a place without windows was, kept until a window comes into it (docs/decisions/0090).
-    left: Vec<PlaceState>,
+    left: Vec<HalfState>,
     /// The places Hide All Tool Windows hid, which it opens again.
-    hidden_by_all: Vec<Dock>,
+    hidden_by_all: Vec<Slot>,
     /// Windows that went while they were shown, with the time they went: shown again when they come back soon.
     went_shown: Vec<(String, f64)>,
     /// The tool window that had the focus last.
@@ -133,7 +201,11 @@ pub struct Places {
 impl Default for Places {
     fn default() -> Self {
         Self {
-            places: SIDES.map(Place::new),
+            places: SLOTS.map(|_| Place::default()),
+            sizes: SIDES.map(default_size),
+            shares: [HALF; 3],
+            registry: Vec::new(),
+            orders: Vec::new(),
             known: Vec::new(),
             left: Vec::new(),
             hidden_by_all: Vec::new(),
@@ -144,7 +216,7 @@ impl Default for Places {
     }
 }
 
-fn index(dock: Dock) -> usize {
+fn side(dock: Dock) -> usize {
     match dock {
         Dock::Left => 0,
         Dock::Bottom => 1,
@@ -152,13 +224,21 @@ fn index(dock: Dock) -> usize {
     }
 }
 
+fn index(slot: Slot) -> usize {
+    side(slot.dock) * 2 + usize::from(slot.half == Half::Second)
+}
+
+fn halves(dock: Dock) -> [Slot; 2] {
+    [Slot::first(dock), Slot::second(dock)]
+}
+
 impl Places {
-    fn place(&self, dock: Dock) -> &Place {
-        &self.places[index(dock)]
+    fn place(&self, slot: Slot) -> &Place {
+        &self.places[index(slot)]
     }
 
-    fn place_mut(&mut self, dock: Dock) -> &mut Place {
-        &mut self.places[index(dock)]
+    fn place_mut(&mut self, slot: Slot) -> &mut Place {
+        &mut self.places[index(slot)]
     }
 
     /// The tool window with the id, if a place has it.
@@ -167,35 +247,73 @@ impl Places {
         windows.find(|window| window.id == id)
     }
 
-    /// The tool windows of a side, in the order of the registry.
-    pub fn windows(&self, dock: Dock) -> &[Window] {
-        &self.place(dock).windows
+    /// The place that has the tool window.
+    pub fn slot_of(&self, id: &str) -> Option<Slot> {
+        let has = |slot: &Slot| self.windows(*slot).iter().any(|window| window.id == id);
+        SLOTS.into_iter().find(has)
+    }
+
+    /// The tool windows of a place: the ones the person ordered, then the others in the order of the registry.
+    pub fn windows(&self, slot: Slot) -> &[Window] {
+        &self.place(slot).windows
+    }
+
+    /// Whether a side has a tool window, shown or not.
+    pub fn has_windows(&self, dock: Dock) -> bool {
+        halves(dock)
+            .iter()
+            .any(|slot| !self.windows(*slot).is_empty())
     }
 
     /// The tool window in front of a place, whether the place is shown or not.
-    pub fn front(&self, dock: Dock) -> Option<&str> {
-        self.place(dock).front.as_deref()
+    pub fn front(&self, slot: Slot) -> Option<&str> {
+        self.place(slot).front.as_deref()
     }
 
     /// Whether a place is shown: it has windows and is open.
-    pub fn is_open(&self, dock: Dock) -> bool {
-        let place = self.place(dock);
+    pub fn is_open(&self, slot: Slot) -> bool {
+        let place = self.place(slot);
         place.open && !place.windows.is_empty()
     }
 
-    /// The size of a place as the person left it, whether it is shown or not.
+    /// Whether a side is shown: one of its halves is.
+    pub fn is_side_open(&self, dock: Dock) -> bool {
+        halves(dock).iter().any(|slot| self.is_open(*slot))
+    }
+
+    /// The size of a side as the person left it, whether it is shown or not.
     pub fn size(&self, dock: Dock) -> f32 {
-        self.place(dock).size
+        self.sizes[side(dock)]
+    }
+
+    /// How much of a side its first half takes while both are shown.
+    pub fn share(&self, dock: Dock) -> f32 {
+        self.shares[side(dock)]
+    }
+
+    /// The line between the halves of a side was dragged: the first half takes `share` of it, within its bounds. Returns
+    /// whether it changed.
+    pub fn share_to(&mut self, dock: Dock, share: f32) -> bool {
+        if !share.is_finite() {
+            return false;
+        }
+        let share = share.clamp(SMALLEST_SHARE, 1. - SMALLEST_SHARE);
+        std::mem::replace(&mut self.shares[side(dock)], share) != share
     }
 
     /// The tool window a shown place shows.
-    pub fn shown(&self, dock: Dock) -> Option<&str> {
-        self.is_open(dock).then(|| self.front(dock)).flatten()
+    pub fn shown(&self, slot: Slot) -> Option<&str> {
+        self.is_open(slot).then(|| self.front(slot)).flatten()
+    }
+
+    /// The tool windows that are seen now, in the order of [`SLOTS`].
+    pub fn all_shown(&self) -> impl Iterator<Item = &str> {
+        SLOTS.into_iter().filter_map(|slot| self.shown(slot))
     }
 
     /// Whether the tool window is in front of a shown place.
     pub fn is_shown(&self, id: &str) -> bool {
-        SIDES.iter().any(|dock| self.shown(*dock) == Some(id))
+        self.all_shown().any(|shown| shown == id)
     }
 
     /// Where the focus is.
@@ -231,22 +349,19 @@ impl Places {
     /// seconds. A window that went while it was shown and comes back within [`WENT_SHOWN_FOR`] is shown again. Returns
     /// where the focus has to go: out of a window that went.
     pub fn sync(&mut self, windows: &[Window], now: f64) -> Option<MoveFocus> {
-        let before = self.place_states();
-        let shown_before: Vec<String> = SIDES
-            .iter()
-            .filter_map(|dock| self.shown(*dock).map(str::to_owned))
-            .collect();
+        self.registry = windows.to_vec();
+        let placed: Vec<(Slot, Window)> = windows.iter().map(|it| self.placed(it)).collect();
+        let before = SLOTS.map(|slot| self.half_state(slot));
+        let shown_before: Vec<String> = self.all_shown().map(str::to_owned).collect();
         let mut focus = None;
-        for dock in SIDES {
-            let gone: Vec<Window> = {
-                let place = self.place_mut(dock);
-                let (gone, kept) = place
-                    .windows
-                    .drain(..)
-                    .partition(|window| !windows.contains(window));
-                place.windows = kept;
-                gone
+        for slot in SLOTS {
+            let stays = |window: &Window| {
+                let mut placed = placed.iter();
+                placed.any(|(at, other)| *at == slot && other == window)
             };
+            let place = self.place_mut(slot);
+            let (kept, gone): (Vec<_>, Vec<_>) = place.windows.drain(..).partition(stays);
+            place.windows = kept;
             for window in gone {
                 if shown_before.contains(&window.id) {
                     self.went_shown.push((window.id.clone(), now));
@@ -254,30 +369,33 @@ impl Places {
                 if self.has_focus(&window.id) {
                     focus = Some(MoveFocus::Editors);
                 }
-                let place = self.place_mut(dock);
+                let place = self.place_mut(slot);
                 if place.front.as_deref() == Some(window.id.as_str()) {
                     place.front = place.windows.first().map(|window| window.id.clone());
                 }
             }
         }
         // A place that has no windows any more keeps what it was for the windows that come into it again.
-        for state in before {
-            if self.place(state.location).windows.is_empty() {
+        for state in before.into_iter().flatten() {
+            if self.windows(state.slot).is_empty() {
                 self.leave_place(state);
             }
         }
         self.went_shown
             .retain(|(_, went)| now - went < WENT_SHOWN_FOR);
         let mut back = Vec::new();
-        for window in windows {
+        for (slot, window) in placed {
             if self.window(&window.id).is_some() {
                 continue;
             }
-            self.add(window.clone());
             if let Some(at) = self.went_shown.iter().position(|(id, _)| *id == window.id) {
                 self.went_shown.remove(at);
                 back.push(window.id.clone());
             }
+            self.add(slot, window);
+        }
+        for slot in SLOTS {
+            self.put_in_order(slot);
         }
         for id in back {
             self.show(&id, false);
@@ -285,16 +403,157 @@ impl Places {
         focus
     }
 
+    /// Where a window of the registry stands: where the person put it, else in the first half of the side its plugin
+    /// wants.
+    fn placed(&self, window: &Window) -> (Slot, Window) {
+        let mut orders = self.orders.iter();
+        let own = orders.find(|(_, ids)| ids.contains(&window.id));
+        let slot = own.map_or(Slot::first(window.dock), |(slot, _)| *slot);
+        let dock = slot.dock;
+        (
+            slot,
+            Window {
+                dock,
+                ..window.clone()
+            },
+        )
+    }
+
+    /// The windows of a place as the person ordered them; the others stay after them, in the order of the registry.
+    fn put_in_order(&mut self, slot: Slot) {
+        let ids = self.orders.iter().find(|(at, _)| *at == slot);
+        let ids = ids.map(|(_, ids)| ids.clone()).unwrap_or_default();
+        let registry: Vec<String> = self.registry.iter().map(|it| it.id.clone()).collect();
+        let at = |ids: &[String], id: &str| ids.iter().position(|it| it == id).unwrap_or(ids.len());
+        let windows = &mut self.place_mut(slot).windows;
+        windows.sort_by_key(|window| (at(&ids, &window.id), at(&registry, &window.id)));
+    }
+
+    /// The person moves a tool window to a place, before the window `before` of it, else after its last one. A window that
+    /// is seen is seen there, in front; the place it leaves closes, as in WebStorm, and does not show another window
+    /// nobody asked for. One that is hidden stays hidden. Returns where the focus goes: with the window that has it.
+    pub fn move_to(&mut self, id: &str, slot: Slot, before: Option<&str>) -> Option<MoveFocus> {
+        let from = self.slot_of(id)?;
+        if before == Some(id) {
+            return None;
+        }
+        let (was_shown, had_focus) = (self.is_shown(id), self.has_focus(id));
+        let mut ids: Vec<String> = self.windows(slot).iter().map(|it| it.id.clone()).collect();
+        // The windows of plugins that are not there now keep their places in the order.
+        let known = self.orders.iter().find(|(at, _)| *at == slot);
+        let away = known.map(|(_, ids)| ids.clone()).unwrap_or_default();
+        ids.extend(away.into_iter().filter(|it| self.window(it).is_none()));
+        ids.retain(|it| it != id);
+        let at = before.and_then(|before| ids.iter().position(|it| it == before));
+        let last = self.windows(slot).iter().filter(|it| it.id != id).count();
+        ids.insert(at.unwrap_or(last), id.to_owned());
+        for (_, ids) in &mut self.orders {
+            ids.retain(|it| it != id);
+        }
+        self.orders
+            .retain(|(at, ids)| *at != slot && !ids.is_empty());
+        self.orders.push((slot, ids));
+        if from == slot {
+            self.put_in_order(slot);
+            return None;
+        }
+        let state = self.half_state(from);
+        let place = self.place_mut(from);
+        let at = place.windows.iter().position(|window| window.id == id)?;
+        let mut window = place.windows.remove(at);
+        if place.front.as_deref() == Some(id) {
+            place.front = place.windows.first().map(|window| window.id.clone());
+            place.open = false;
+        }
+        if self.windows(from).is_empty() {
+            self.left.extend(state.map(|state| HalfState {
+                is_open: false,
+                front: None,
+                ..state
+            }));
+        }
+        window.dock = slot.dock;
+        // What the place was for windows that went says nothing of the one the person puts there now.
+        self.take_left_place(slot);
+        let place = self.place_mut(slot);
+        if place.windows.is_empty() {
+            place.front = Some(id.to_owned());
+            place.open = false;
+        }
+        place.windows.push(window);
+        self.put_in_order(slot);
+        if was_shown {
+            self.show(id, false);
+        }
+        had_focus.then(|| MoveFocus::ToolWindow(id.to_owned()))
+    }
+
+    /// What the person changed, for the next run.
+    pub fn arrangement(&self) -> Arrangement {
+        let seconds = SIDES.into_iter().map(Slot::second);
+        let shares = SIDES.into_iter().map(|dock| (dock, self.share(dock)));
+        Arrangement {
+            orders: self.orders.clone(),
+            seconds: seconds.filter_map(|slot| self.half_state(slot)).collect(),
+            shares: shares.filter(|(_, share)| *share != HALF).collect(),
+        }
+    }
+
+    /// Puts the windows where `arrangement` has them, the ones that come later too. Called before [`Places::restore`],
+    /// which says what the first halves show. A window that is named twice stands where it is named first.
+    pub fn arrange(&mut self, arrangement: &Arrangement) {
+        let mut seen: Vec<&String> = Vec::new();
+        let mut orders: Vec<(Slot, Vec<String>)> = Vec::new();
+        for (slot, ids) in &arrangement.orders {
+            let mut own = Vec::new();
+            for id in ids {
+                if seen.len() < KNOWN_WINDOWS && !seen.contains(&id) {
+                    seen.push(id);
+                    own.push(id.clone());
+                }
+            }
+            if !own.is_empty() && orders.iter().all(|(at, _)| at != slot) {
+                orders.push((*slot, own));
+            }
+        }
+        self.orders = orders;
+        self.shares = [HALF; 3];
+        for (dock, share) in &arrangement.shares {
+            self.share_to(*dock, *share);
+        }
+        // Each window goes to its place anew; one that is seen is seen there.
+        let shown: Vec<String> = self.all_shown().map(str::to_owned).collect();
+        let registry = std::mem::take(&mut self.registry);
+        self.places = SLOTS.map(|_| Place::default());
+        for window in &registry {
+            let (slot, window) = self.placed(window);
+            self.know(window.id.clone());
+            self.take_left_place(slot);
+            self.place_mut(slot).windows.push(window);
+        }
+        self.registry = registry;
+        for slot in SLOTS {
+            self.put_in_order(slot);
+            let first = self.windows(slot).first().map(|it| it.id.clone());
+            self.place_mut(slot).front = first;
+        }
+        for id in shown {
+            self.show(&id, false);
+        }
+        for state in &arrangement.seconds {
+            self.put_back(state);
+        }
+    }
+
     /// The window in front stays there. A place that has no other window is shown when its window is open at the start
     /// and appears in the project for the first time; a window the project has had finds the place as the person left
     /// it, hidden when nothing says that (docs/decisions/0090).
-    fn add(&mut self, window: Window) {
-        let dock = window.dock;
-        let had_place = !self.place(dock).windows.is_empty();
+    fn add(&mut self, slot: Slot, window: Window) {
+        let had_place = !self.windows(slot).is_empty();
         let left = if had_place {
             None
         } else {
-            self.take_left_place(dock)
+            self.take_left_place(slot)
         };
         let first_time = !self.known.contains(&window.id);
         self.know(window.id.clone());
@@ -303,14 +562,14 @@ impl Places {
             (false, Some(left)) => left.is_open,
             (false, None) => false,
         };
-        let size = left.as_ref().and_then(|left| fitting(left.size));
-        let place = self.place_mut(dock);
+        let place = self.place_mut(slot);
         if !had_place {
             place.front = Some(window.id.clone());
             place.open = wanted;
-            if let Some(size) = size {
-                place.size = size;
-            }
+            place.awaited = left.and_then(|left| left.front);
+        }
+        if place.awaited.as_ref() == Some(&window.id) {
+            place.front = place.awaited.take();
         }
         place.windows.push(window);
     }
@@ -322,23 +581,38 @@ impl Places {
         self.known.drain(..over);
     }
 
-    fn leave_place(&mut self, state: PlaceState) {
-        self.left.retain(|left| left.location != state.location);
+    /// A place as it is now; one without windows as it was when it had them last.
+    fn half_state(&self, slot: Slot) -> Option<HalfState> {
+        let place = self.place(slot);
+        if place.windows.is_empty() {
+            return self.left.iter().find(|left| left.slot == slot).cloned();
+        }
+        Some(HalfState {
+            slot,
+            is_open: place.open,
+            front: place.front.clone(),
+        })
+    }
+
+    fn leave_place(&mut self, state: HalfState) {
+        self.left.retain(|left| left.slot != state.slot);
         self.left.push(state);
     }
 
-    fn take_left_place(&mut self, dock: Dock) -> Option<PlaceState> {
-        let at = self.left.iter().position(|left| left.location == dock)?;
+    fn take_left_place(&mut self, slot: Slot) -> Option<HalfState> {
+        let at = self.left.iter().position(|left| left.slot == slot)?;
         Some(self.left.remove(at))
     }
 
     /// Brings a tool window to the front of its place and shows the place; with `focus` the focus goes into it.
     pub fn show(&mut self, id: &str, focus: bool) -> Option<MoveFocus> {
-        let dock = self.window(id)?.dock;
-        let place = self.place_mut(dock);
+        let slot = self.slot_of(id)?;
+        let place = self.place_mut(slot);
         place.front = Some(id.to_owned());
         place.open = true;
-        self.hidden_by_all.retain(|hidden| *hidden != dock);
+        // The person sees another one now.
+        place.awaited = None;
+        self.hidden_by_all.retain(|hidden| *hidden != slot);
         focus.then(|| {
             self.last = Some(id.to_owned());
             MoveFocus::ToolWindow(id.to_owned())
@@ -348,51 +622,57 @@ impl Places {
     /// Hides a tool window that is shown with the focus in it, else shows it; with `focus` the focus goes into it when
     /// it is shown (a third-party plugin moves it only while a person waits for it, docs/decisions/0087).
     pub fn toggle(&mut self, id: &str, focus: bool) -> Option<MoveFocus> {
-        let dock = self.window(id)?.dock;
-        let hide = self.is_shown(id) && self.has_focus(id);
-        if !hide {
-            return self.show(id, focus);
+        self.slot_of(id)?;
+        match self.is_shown(id) && self.has_focus(id) {
+            true => self.hide(id),
+            false => self.show(id, focus),
         }
-        self.place_mut(dock).open = false;
-        Some(MoveFocus::Editors)
+    }
+
+    /// Hides a tool window that is shown, and not the one in the other half of its side; the focus goes to the editors if
+    /// it was there.
+    pub fn hide(&mut self, id: &str) -> Option<MoveFocus> {
+        if !self.is_shown(id) {
+            return None;
+        }
+        let slot = self.slot_of(id)?;
+        self.place_mut(slot).open = false;
+        self.has_focus(id).then_some(MoveFocus::Editors)
     }
 
     /// Hide Active Tool Window: the tool window with the focus, else the one that had it last, if it is shown, is
     /// hidden; the focus goes to the editors if it was there.
     pub fn hide_active(&mut self) -> Option<MoveFocus> {
         let id = self.last.clone()?;
-        if !self.is_shown(&id) {
-            return None;
-        }
-        let dock = self.window(&id)?.dock;
-        self.place_mut(dock).open = false;
-        self.has_focus(&id).then_some(MoveFocus::Editors)
+        self.hide(&id)
     }
 
-    /// Hides a place, as its edge dragged to the stripe does. Returns whether it was shown.
+    /// Hides a side, as its edge dragged to the stripe does. Returns whether it was shown.
     pub fn hide_place(&mut self, dock: Dock) -> bool {
-        let was = self.is_open(dock);
-        self.place_mut(dock).open = false;
+        let was = self.is_side_open(dock);
+        for slot in halves(dock) {
+            self.place_mut(slot).open = false;
+        }
         was
     }
 
     /// Hide All Tool Windows: hides the places that are shown; when none is, shows the ones it hid.
     pub fn hide_all(&mut self) -> Option<MoveFocus> {
-        let open: Vec<Dock> = SIDES
+        let open: Vec<Slot> = SLOTS
             .into_iter()
-            .filter(|dock| self.is_open(*dock))
+            .filter(|slot| self.is_open(*slot))
             .collect();
         if open.is_empty() {
-            for dock in std::mem::take(&mut self.hidden_by_all) {
-                if !self.place(dock).windows.is_empty() {
-                    self.place_mut(dock).open = true;
+            for slot in std::mem::take(&mut self.hidden_by_all) {
+                if !self.windows(slot).is_empty() {
+                    self.place_mut(slot).open = true;
                 }
             }
             return None;
         }
         let had_focus = matches!(self.focus, Focus::ToolWindow(_));
-        for dock in &open {
-            self.place_mut(*dock).open = false;
+        for slot in &open {
+            self.place_mut(*slot).open = false;
         }
         self.hidden_by_all = open;
         had_focus.then_some(MoveFocus::Editors)
@@ -414,7 +694,7 @@ impl Places {
         let Some(dock) = self.window(id).map(|window| window.dock) else {
             return false;
         };
-        if !self.is_open(dock) {
+        if !self.is_side_open(dock) {
             return false;
         }
         let now = self.size(dock);
@@ -423,7 +703,7 @@ impl Places {
         } else {
             (now + by).max(SMALLEST).min(now)
         };
-        self.place_mut(dock).size = wanted;
+        self.sizes[side(dock)] = wanted;
         wanted != now
     }
 
@@ -439,7 +719,7 @@ impl Places {
     }
 
     fn open_size(&self, dock: Dock) -> f32 {
-        if self.is_open(dock) {
+        if self.is_side_open(dock) {
             self.size(dock)
         } else {
             0.
@@ -454,31 +734,28 @@ impl Places {
 
     /// The edge of a place was dragged to `size`: the place takes it within its bounds in `room`.
     pub fn drag_to(&mut self, dock: Dock, size: f32, room: Room) -> bool {
-        if !self.is_open(dock) || !size.is_finite() {
+        if !self.is_side_open(dock) || !size.is_finite() {
             return false;
         }
         let size = size.clamp(SMALLEST, self.most(dock, room));
-        let place = self.place_mut(dock);
-        let changed = place.size != size;
-        place.size = size;
-        changed
+        std::mem::replace(&mut self.sizes[side(dock)], size) != size
     }
 
-    /// The places that have tool windows now, on the left, on the right and at the bottom; a place that has none as it
-    /// was when it had them last (docs/decisions/0090).
+    /// The first halves of the sides that have tool windows now, on the left, on the right and at the bottom; one that has
+    /// none as it was when it had them last (docs/decisions/0090). The second halves are in [`Places::arrangement`].
     pub fn place_states(&self) -> Vec<PlaceState> {
         let locations = [Dock::Left, Dock::Right, Dock::Bottom];
         let states = locations.into_iter().filter_map(|location| {
-            let place = self.place(location);
-            if place.windows.is_empty() {
-                let left = self.left.iter().find(|left| left.location == location);
-                return left.cloned();
+            let state = self.half_state(Slot::first(location));
+            // The size is of the side: it is kept for a second half that is alone too.
+            if state.is_none() && !self.has_windows(location) {
+                return None;
             }
             Some(PlaceState {
                 location,
-                is_open: place.open,
-                size: place.size,
-                front: place.front.clone(),
+                is_open: state.as_ref().is_some_and(|state| state.is_open),
+                size: self.size(location),
+                front: state.and_then(|state| state.front),
             })
         });
         states.collect()
@@ -500,35 +777,37 @@ impl Places {
         self.known = all;
         let mut focus = None;
         for state in places {
-            let dock = state.location;
-            if self.place(dock).windows.is_empty() {
-                self.leave_place(state.clone());
-                continue;
-            }
-            let front = state
-                .front
-                .as_deref()
-                .filter(|id| self.window(id).is_some_and(|window| window.dock == dock))
-                .map(str::to_owned);
-            let place = self.place_mut(dock);
-            if let Some(front) = front {
-                place.front = Some(front);
-            }
             if let Some(size) = fitting(state.size) {
-                place.size = size;
+                self.sizes[side(state.location)] = size;
             }
-            place.open = state.is_open;
-            let hidden_focus = match &self.focus {
-                Focus::ToolWindow(id) => {
-                    !state.is_open && self.window(id).is_some_and(|window| window.dock == dock)
-                }
-                _ => false,
-            };
-            if hidden_focus {
-                focus = Some(MoveFocus::Editors);
-            }
+            let moved = self.put_back(&HalfState {
+                slot: Slot::first(state.location),
+                is_open: state.is_open,
+                front: state.front.clone(),
+            });
+            focus = focus.or(moved);
         }
         focus
+    }
+
+    /// A place as it was left. Without windows yet it is kept for the ones that come.
+    fn put_back(&mut self, state: &HalfState) -> Option<MoveFocus> {
+        let slot = state.slot;
+        if self.windows(slot).is_empty() {
+            self.leave_place(state.clone());
+            return None;
+        }
+        let front = state.front.clone();
+        let front = front.filter(|id| self.slot_of(id) == Some(slot));
+        let place = self.place_mut(slot);
+        if front.is_some() {
+            place.front = front;
+        }
+        place.open = state.is_open;
+        let Focus::ToolWindow(id) = &self.focus else {
+            return None;
+        };
+        (!state.is_open && self.slot_of(id) == Some(slot)).then_some(MoveFocus::Editors)
     }
 }
 
@@ -536,6 +815,8 @@ impl Places {
 fn fitting(size: f32) -> Option<f32> {
     (size.is_finite() && size > 0.).then(|| size.max(SMALLEST))
 }
+
+pub(crate) mod kept;
 
 #[cfg(test)]
 mod tests;

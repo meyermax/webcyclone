@@ -428,7 +428,13 @@ fn ru3_ui11_the_button_of_a_window_has_three_looks() {
     );
     let focused: Vec<_> = super::places::SIDES
         .iter()
-        .flat_map(|dock| rt.state.shell.places.windows(*dock).to_vec())
+        .flat_map(|dock| {
+            rt.state
+                .shell
+                .places
+                .windows(places::Slot::first(*dock))
+                .to_vec()
+        })
         .filter(|window| stripes::look_of(&rt.state, &window.id) == stripes::Look::Focused)
         .collect();
     assert_eq!(focused.len(), 1, "one button has the accent");
@@ -494,7 +500,7 @@ fn ru3_ui2_the_commands_of_the_places_hide_show_and_bring_back() {
     let mut rt = opened(&project);
     click(&mut rt, place_key(Dock::Left));
     command(&mut rt, ui::HIDE_ACTIVE_TOOL_WINDOW);
-    assert!(!rt.state.shell.places.is_open(Dock::Left));
+    assert!(!rt.state.shell.places.is_side_open(Dock::Left));
     assert!(element(&rt, EDITORS_KEY).focused);
     command(&mut rt, ui::JUMP_TO_LAST_TOOL_WINDOW);
     assert!(rt.state.shell.places.has_focus("t.left"));
@@ -582,7 +588,7 @@ fn ru3_ui2_the_edge_of_a_place_is_dragged_to_resize_it() {
     rt.pointer_up(x, y + 200.);
     settle(&mut rt, 30);
     assert!(
-        !rt.state.shell.places.is_open(Dock::Bottom),
+        !rt.state.shell.places.is_side_open(Dock::Bottom),
         "let go near the stripe"
     );
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);

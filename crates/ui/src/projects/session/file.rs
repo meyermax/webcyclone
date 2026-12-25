@@ -14,6 +14,7 @@
 //! splits = { axis = "row", share = 0.5, first = { tab = [{ … }], front = 0, current = true }, second = { … } }
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
+//! layout = { version = 1, … }  # where the person moved the tool windows: `shell::places::kept`
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
@@ -56,7 +57,7 @@ use crate::{
         },
         splits::layout::{Axis, Kept},
     },
-    shell::places::{KNOWN_WINDOWS, PlaceState},
+    shell::places::{Arrangement, KNOWN_WINDOWS, PlaceState, kept},
     tool_windows::{KEPT_NODES, KeptTree},
 };
 
@@ -106,6 +107,8 @@ pub(crate) struct ProjectState {
     pub root: PathBuf,
     pub tabs: TabPlaces,
     pub places: Vec<PlaceState>,
+    /// Where the person moved the tool windows (U1, docs/decisions/0188).
+    pub arrangement: Arrangement,
     /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
     /// not count any more (docs/decisions/0090).
     pub windows: Vec<String>,
@@ -129,6 +132,7 @@ impl ProjectState {
             root,
             tabs: TabPlaces::default(),
             places: Vec::new(),
+            arrangement: Arrangement::default(),
             windows: Vec::new(),
             window: None,
             trees: Vec::new(),
@@ -499,6 +503,7 @@ fn project(table: &Table) -> Option<ProjectState> {
             splits: splits(table.get("splits")),
         },
         places,
+        arrangement: kept::read(table.get("layout")),
         windows,
         window,
         trees,
@@ -528,6 +533,9 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         "place".into(),
         Value::Array(places.map(Value::Table).collect()),
     );
+    if let Some(layout) = kept::written(&state.arrangement) {
+        table.insert("layout".into(), layout);
+    }
     let windows = state.windows.iter().map(|id| Value::String(id.clone()));
     table.insert("tool-windows".into(), Value::Array(windows.collect()));
     let trees = state.trees.iter().take(KNOWN_WINDOWS).map(tree_table);
@@ -800,14 +808,8 @@ fn scroll(value: Option<&Value>) -> f32 {
 }
 
 fn place(table: &Table) -> Option<PlaceState> {
-    let location = match table.get("location")?.as_str()? {
-        "left" => Dock::Left,
-        "right" => Dock::Right,
-        "bottom" => Dock::Bottom,
-        _ => return None,
-    };
     Some(PlaceState {
-        location,
+        location: kept::dock(table.get("location")?.as_str()?)?,
         is_open: table.get("open")?.as_bool()?,
         size: table.get("size").and_then(number).unwrap_or(0.),
         front: table
@@ -818,11 +820,7 @@ fn place(table: &Table) -> Option<PlaceState> {
 }
 
 fn place_table(place: &PlaceState) -> Table {
-    let location = match place.location {
-        Dock::Left => "left",
-        Dock::Right => "right",
-        Dock::Bottom => "bottom",
-    };
+    let location = kept::location(place.location);
     let mut table = Table::new();
     table.insert("location".into(), Value::String(location.into()));
     table.insert("open".into(), Value::Boolean(place.is_open));
@@ -895,6 +893,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::shell::places::{HalfState, Slot};
 
     fn state(root: &str) -> ProjectState {
         ProjectState {
@@ -915,6 +914,15 @@ mod tests {
                 size: 210.,
                 front: Some("lsp.problems".into()),
             }],
+            arrangement: Arrangement {
+                orders: vec![(Slot::second(Dock::Left), vec!["acme.todo.list".into()])],
+                seconds: vec![HalfState {
+                    slot: Slot::second(Dock::Left),
+                    is_open: true,
+                    front: Some("acme.todo.list".into()),
+                }],
+                shares: vec![(Dock::Left, 0.625)],
+            },
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
                 bounds: Rect::new(10., 20., 1200., 800.),
