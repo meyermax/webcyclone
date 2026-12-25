@@ -688,6 +688,8 @@ impl From<wit::languages::Feature> for api::languages::Feature {
             wit::languages::Feature::CallHierarchy => Self::CallHierarchy,
             wit::languages::Feature::TypeHierarchy => Self::TypeHierarchy,
             wit::languages::Feature::CodeActionPreviews => Self::CodeActionPreviews,
+            wit::languages::Feature::Members => Self::Members,
+            wit::languages::Feature::SourceDefinitions => Self::SourceDefinitions,
         }
     }
 }
@@ -713,6 +715,8 @@ impl From<api::languages::Feature> for wit::languages::Feature {
             api::languages::Feature::CallHierarchy => Self::CallHierarchy,
             api::languages::Feature::TypeHierarchy => Self::TypeHierarchy,
             api::languages::Feature::CodeActionPreviews => Self::CodeActionPreviews,
+            api::languages::Feature::Members => Self::Members,
+            api::languages::Feature::SourceDefinitions => Self::SourceDefinitions,
         }
     }
 }

@@ -142,7 +142,8 @@ fn protected_with(
                 continue;
             };
             let base = repository.merge_base(commit, tip.detach());
-            if base.is_ok_and(|base| base.detach() == commit) {
+            let is_there = matches!(base, Ok(Some(base)) if base.detach() == commit);
+            if is_there {
                 return Ok(Some(format!("{remote}/{branch}")));
             }
         }

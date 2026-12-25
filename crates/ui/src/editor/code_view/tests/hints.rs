@@ -48,13 +48,16 @@ fn hint(line: u32, character: u32, kind: InlayHintKind, label: &str) -> InlayHin
 }
 
 fn hints() -> Vec<InlayHint> {
-    use InlayHintKind::{Parameter, Type};
+    use InlayHintKind::{EnumValue, Parameter, ParameterOfExpression, Type};
     vec![
         hint(0, 10, Type, ": Shop"),
         hint(0, 18, Parameter, "path:"),
         hint(0, 26, Parameter, "mode:"),
         hint(2, 19, Parameter, "width:"),
         hint(4, 8, Type, ": any"),
+        // Nobody can ask for these kinds yet (api-2).
+        hint(2, 9, ParameterOfExpression, "of:"),
+        hint(4, 4, EnumValue, "= 0"),
     ]
 }
 

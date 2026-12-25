@@ -690,7 +690,11 @@ impl Git {
     }
 
     async fn unshallow(&self, operation: &Operation) -> Option<Told> {
-        let is_shallow = |repository: &gix::Repository| Ok(repository.is_shallow());
+        let is_shallow = |repository: &gix::Repository| {
+            repository
+                .is_shallow()
+                .map_err(crate::repository::ReadError::of)
+        };
         match self.read_now(is_shallow).await {
             Ok(true) => {}
             Ok(false) => return Some(Told::new("git.not-shallow")),
@@ -712,7 +716,8 @@ impl Git {
             storage.get(Store::Project, TOLD_SHALLOW.into()),
             Ok(Some(_))
         );
-        if is_told || !repository.to_thread_local().is_shallow() {
+        let is_shallow = repository.to_thread_local().is_shallow();
+        if is_told || !is_shallow.unwrap_or_default() {
             return;
         }
         let _ = storage.set(Store::Project, TOLD_SHALLOW.into(), Some("yes".into()));
