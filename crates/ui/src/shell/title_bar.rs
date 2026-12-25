@@ -46,6 +46,7 @@ pub fn view(s: &State, leading: f32) -> El {
                 title_menu::about_the_project(s, (at.x, at.y), tx);
             })
             .child(switcher::button(s))
+            .children(super::title_branch::view(s))
             .child(el().grow(1.))
             .children(crate::editor::runs::widget::view(s))
             .child(search(s))

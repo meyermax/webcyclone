@@ -13,6 +13,7 @@ pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod data;
 pub mod debugger;
 pub mod docker;
 pub mod endpoints;
@@ -161,6 +162,7 @@ pub const PARTS: &[Part] = &[
     http::PART,
     endpoints::PART,
     docker::PART,
+    data::PART,
     packages::PART,
     spelling::PART,
     regexp::PART,

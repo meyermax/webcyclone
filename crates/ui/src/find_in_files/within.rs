@@ -16,7 +16,6 @@ use webcyclone_core::{
         text::{Position, Range as Places},
         vcs::FileState,
     },
-    language_of,
 };
 use webcyclone_view_api::CodeKinds;
 
@@ -25,7 +24,10 @@ use super::{
     rewrite::{Files, Read},
 };
 use crate::{
-    editor::code::{self, Part},
+    editor::{
+        code::{self, Part},
+        data::language_of,
+    },
     window::State,
 };
 
@@ -100,7 +102,7 @@ impl Context {
 
 /// The kinds of the words of a file, by its name.
 pub(super) fn kinds_of(path: &str, text: &str) -> CodeKinds {
-    code::kinds_of(language_of(path), text)
+    code::kinds_of(&language_of(path), text)
 }
 
 /// A set of files with a name.

@@ -923,6 +923,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the masks of the files without a history (U18)",
     ),
     (
+        "project-tree.ignored",
+        "the names of the files that the tree and the search leave out (L14)",
+    ),
+    (
         "project-tree.nesting-rules",
         "the ends of the names of the files that stand under another one (U31)",
     ),

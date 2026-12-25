@@ -57,6 +57,8 @@ pub const TEXT: &str = "search.text";
 pub const LIST: &str = "search.list";
 /// What the search leaves out, written as in `.gitignore`.
 pub const EXCLUDED: &str = "search.excluded";
+/// The names that the tree of the project does not show; it is a setting of the plugin `project-tree` (L14).
+const IGNORED: &str = "project-tree.ignored";
 /// The task that reads the files of the libraries, when somebody asks for them.
 pub const LIBRARIES: &str = "search.libraries";
 
@@ -93,6 +95,15 @@ fn manifest() -> Manifest {
         main: None,
         activation: Vec::new(),
         permissions: None,
+    }
+}
+
+/// The names of files and directories that are not found, wherever they are.
+fn ignored(host: &Host) -> Vec<String> {
+    match host.settings.get(IGNORED.into()) {
+        Ok(Value::Texts(names)) => names,
+        // Without the tree of the project there is no such setting.
+        _ => Vec::new(),
     }
 }
 
@@ -140,6 +151,15 @@ struct Search {
 }
 
 impl Search {
+    /// The names that are ignored are others than when the files were read: only the plugin that has the setting is told
+    /// that it changed, so whoever looks for something asks.
+    fn follow_the_ignored(&self) -> Result<(), ApiError> {
+        match self.files.were_read_with(&ignored(&self.host)) {
+            true => Ok(()),
+            false => self.start_list(self.files.record_rescan(Vec::new())),
+        }
+    }
+
     fn start_list(&self, needed: bool) -> Result<(), ApiError> {
         match needed {
             true => self.host.background.start(LIST.into()),
@@ -159,6 +179,7 @@ impl Search {
 impl SearchHandler for Search {
     fn search(&self, source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            self.follow_the_ignored()?;
             match source.as_str() {
                 FILES => match folders::wanted(&query.text) {
                     Some(wanted) => folders::search(&self.files, &self.host, query, wanted).await,

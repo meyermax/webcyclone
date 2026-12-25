@@ -21,7 +21,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    EXCLUDED,
+    EXCLUDED, ignored,
     rules::{Chain, EXCLUDE, GIT, GITIGNORE, Rules},
     tasks::{InOrder, Signal, lock},
 };
@@ -64,6 +64,8 @@ struct State {
     pending: Pending,
     /// The task works or is started.
     working: bool,
+    /// The names that were ignored when the files were read; `None` before that.
+    ignored: Option<Vec<String>>,
 }
 
 #[derive(Debug, Default)]
@@ -126,6 +128,7 @@ impl Files {
                 ..Pending::default()
             },
             working: true,
+            ignored: None,
         };
         Self {
             state: Mutex::new(state),
@@ -213,6 +216,16 @@ impl Files {
         start_working(&mut state)
     }
 
+    /// Whether the files were read, or are read now, with these names ignored. Before the first reading there is nothing to
+    /// read again.
+    pub(crate) fn were_read_with(&self, ignored: &[String]) -> bool {
+        let state = lock(&self.state);
+        state
+            .ignored
+            .as_deref()
+            .is_none_or(|known| known == ignored)
+    }
+
     /// Writes down that files and directories have to be read again; none means all of them.
     pub(crate) fn record_rescan(&self, paths: Vec<String>) -> bool {
         let mut state = lock(&self.state);
@@ -251,10 +264,15 @@ impl Files {
                 }
                 std::mem::take(&mut state.pending)
             };
+            let ignored = ignored(host);
             let excluded = match host.settings.get(EXCLUDED.into()) {
-                Ok(Value::Texts(lines)) => Rules::excluded(&lines),
-                _ => None,
+                Ok(Value::Texts(lines)) => lines,
+                _ => Vec::new(),
             };
+            // A line of the person may bring back what is ignored: it comes later.
+            let lines: Vec<String> = ignored.iter().cloned().chain(excluded).collect();
+            let excluded = Rules::excluded(&lines);
+            lock(&self.state).ignored = Some(ignored);
             let walker = Walker {
                 host,
                 leaves_out: true,

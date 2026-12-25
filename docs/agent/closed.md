@@ -389,6 +389,15 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.new-tag` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
+| `git.new-tag-named` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
+| `git.new-tag-at` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
+| `git.push-tag` | sends a tag to the server, where other people see it | tell the person that the tag is ready to be pushed |
+| `git.branch-push-tag` | sends a tag to the server, where other people see it | tell the person that the tag is ready to be pushed |
+| `git.delete-tag-on-server` | asks the person to confirm that a tag goes on the server | ask the person to do it in WebCyclone |
+| `git.delete-last-tag-on-server` | asks the person to confirm that a tag goes on the server | ask the person to do it in WebCyclone |
+| `git.branch-delete-tag-on-server` | asks the person to confirm that a tag goes on the server | ask the person to do it in WebCyclone |
+| `git.restore-tag-on-server` | sends a tag to the server, where other people see it | tell the person that the tag is ready to be pushed |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
@@ -552,6 +561,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-external-tools` | opens the file of the external tools of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-file-types` | opens the file of the types of files of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |

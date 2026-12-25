@@ -55,6 +55,9 @@ pub const FAVORITE: &str = "git.branch-favorite";
 pub const PULL_REBASE: &str = "git.branch-pull-rebase";
 pub const PULL_MERGE: &str = "git.branch-pull-merge";
 pub const RESET_TO_TRACKED: &str = "git.branch-reset-to-tracked";
+/// A tag goes to a server, or is deleted there (G46). Push of a branch only shows the window Push.
+pub const PUSH_TAG: &str = "git.branch-push-tag";
+pub const DELETE_TAG_THERE: &str = "git.branch-delete-tag-on-server";
 
 /// The actions of the tree itself.
 pub const EXPAND_ALL: &str = "git.branches-expand-all";
@@ -69,7 +72,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 19] = [
+pub const BRANCH_ACTIONS: [&str; 21] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -89,6 +92,8 @@ pub const BRANCH_ACTIONS: [&str; 19] = [
     PULL_MERGE,
     RESET_TO_TRACKED,
     FILES_DIFF,
+    PUSH_TAG,
+    DELETE_TAG_THERE,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -139,7 +144,7 @@ pub enum Line {
 /// checkouts, the comparisons, rebase and merge, update and push, rename and delete. A local branch that is not the
 /// current one has all; the current one none that is about itself — no Checkout, no Compare, no Rebase or Merge with
 /// itself — and Delete gray; a branch of a remote checks out a local branch, has no Update, Push, Rename, and its Delete
-/// is of the server (G3); a tag the same without Checkout and Delete; HEAD on a commit a new branch
+/// is of the server (G3); a tag the same, with Push, Delete and Delete on Server (G46); HEAD on a commit a new branch
 /// and the difference with the working tree. Without a current branch nothing is merged into it.
 pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
     let item = |command: &'static str, key: &str| Line::Item {
@@ -215,11 +220,10 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             ],
         ],
         MenuOf::Remote | MenuOf::Tag => vec![
-            (of == MenuOf::Remote)
-                .then(|| item(CHECKOUT, "branches-panel.menu.checkout"))
-                .into_iter()
-                .chain([item(NEW, "branches-panel.menu.new-from")])
-                .collect(),
+            vec![
+                item(CHECKOUT, "branches-panel.menu.checkout"),
+                item(NEW, "branches-panel.menu.new-from"),
+            ],
             has_current
                 .then(|| {
                     [
@@ -245,10 +249,14 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 ],
                 false => Vec::new(),
             },
-            (of == MenuOf::Remote)
-                .then(|| item(DELETE, "branches-panel.menu.delete-on-server"))
-                .into_iter()
-                .collect(),
+            match of {
+                MenuOf::Remote => vec![item(DELETE, "branches-panel.menu.delete-on-server")],
+                _ => vec![
+                    item(PUSH_TAG, "tags.push"),
+                    item(DELETE, "branches-panel.menu.delete"),
+                    item(DELETE_TAG_THERE, "tags.delete-there"),
+                ],
+            },
         ],
         MenuOf::Detached => vec![
             vec![item(NEW, "branches-panel.menu.new-from")],
@@ -308,6 +316,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PULL_MERGE, "commands.branch-pull-merge"),
         (RESET_TO_TRACKED, "commands.branch-reset-to-tracked"),
         (FILES_DIFF, "commands.branch-files-diff"),
+        (PUSH_TAG, "commands.branch-push-tag"),
+        (DELETE_TAG_THERE, "commands.branch-delete-tag-on-server"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -364,7 +374,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the actions of the tree.
-pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 11] = [
+pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 12] = [
+    ("git.not-a-tag", "tags.not-a-tag", Severity::Warning),
     (
         "git.no-branch-selected",
         "outcomes.no-branch-selected",
@@ -540,8 +551,10 @@ impl Git {
         match command {
             CHECKOUT => match &chosen {
                 Chosen::Local { current: true, .. } => self.say("git.same-as-current"),
-                Chosen::Local { .. } | Chosen::Remote(_) => self.checkout_or_ask(full).await,
-                Chosen::Tag(_) | Chosen::Detached => self.say("git.not-a-local-branch"),
+                Chosen::Local { .. } | Chosen::Remote(_) | Chosen::Tag(_) => {
+                    self.checkout_or_ask(full).await
+                }
+                Chosen::Detached => self.say("git.not-a-local-branch"),
             },
             NEW => {
                 let from = match &chosen {
@@ -602,6 +615,16 @@ impl Git {
                     branch: format!("{LOCAL}{name}"),
                 }),
             },
+            PUSH_TAG | DELETE_TAG_THERE => {
+                let what = match command {
+                    PUSH_TAG => crate::tags::PUSH,
+                    _ => crate::tags::DELETE_THERE,
+                };
+                match &chosen {
+                    Chosen::Tag(name) => self.with_a_remote(what, name.clone(), None).await,
+                    _ => self.say("git.not-a-tag"),
+                }
+            }
             PUSH => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
                 Some((_, true)) => self.show_push(None),
@@ -637,7 +660,8 @@ impl Git {
                 Chosen::Local { .. } | Chosen::Remote(_) => {
                     self.enqueue(Operation::Delete { branch: full })
                 }
-                Chosen::Tag(_) | Chosen::Detached => self.say("git.not-a-local-branch"),
+                Chosen::Tag(name) => self.delete_tag(name),
+                Chosen::Detached => self.say("git.not-a-local-branch"),
             },
             _ => Ok(()),
         }
@@ -983,8 +1007,17 @@ mod tests {
             ]
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));
-        assert_eq!(tag[0], "new-from git.branch-new");
-        assert_eq!(tag.len(), 11, "{tag:?}");
+        assert_eq!(
+            tag[..2],
+            ["checkout git.branch-checkout", "new-from git.branch-new"]
+        );
+        let own = [
+            "tags.push git.branch-push-tag",
+            "delete git.branch-delete",
+            "tags.delete-there git.branch-delete-tag-on-server",
+        ];
+        assert_eq!(tag[tag.len() - 6..tag.len() - 3], own, "G46: {tag:?}");
+        assert_eq!(tag.len(), 16, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]

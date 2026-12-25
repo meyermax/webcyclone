@@ -864,6 +864,10 @@ pub(super) fn unique(
     contribution: &Contribution,
 ) -> Result<(), ApiError> {
     let point = ExtensionPoint::of(contribution);
+    if point == ExtensionPoint::Languages {
+        // [`language_taken`] says it, with who gives way to whom.
+        return Ok(());
+    }
     let owner = key(contribution).and_then(|key| tables.owner(point, key));
     match owner {
         Some(owner) => Err(duplicate(&record.info.id, contribution, &owner)),
@@ -1017,8 +1021,16 @@ fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Whether the languages of one plugin leave their names and files to the ones of another: a plugin of the person knows
+/// more about its language than the parts of the program, which only color it and complete a few words
+/// (docs/decisions/0207). The ids of the plugins of the program are one segment (`id::RESERVED`).
+pub(super) fn gives_way(of_the_program: &PluginId, to: &PluginId) -> bool {
+    !of_the_program.as_str().contains('.') && to.as_str().contains('.')
+}
+
 /// A language takes its name, extensions and names of files from nobody: not from a built-in language, not
-/// from another plugin, not from a language listed earlier in the same manifest (docs/decisions/0069).
+/// from another plugin but the ones that give way, not from a language listed earlier in the same manifest
+/// (docs/decisions/0069).
 pub(super) fn language_taken(
     tables: &Tables,
     record: &PluginRecord,
@@ -1062,6 +1074,7 @@ pub(super) fn language_taken(
         }
     }
     let registered = Language::table(tables).all().into_iter();
+    let registered = registered.filter(|entry| !gives_way(&entry.plugin, &record.info.id));
     let registered = registered.map(|entry| (entry.plugin.to_string(), entry.value.clone()));
     let earlier = listed
         .iter()

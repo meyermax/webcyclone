@@ -118,14 +118,36 @@ const COLLAPSE_ALL: &str = "ui.collapse-all";
 /// The node of the root of the project: its id and its path are the empty path of the root (`documents`).
 const ROOT: &str = "";
 
-/// What the tree does not show (UI-19, docs/decisions/0143): the directories where version control keeps its own
-/// data, and `.DS_Store`, which only the Finder writes, as the reference does not show them. Finding a file and the
-/// other windows show them as before.
-const HIDDEN: [&str; 4] = [".git", ".hg", ".svn", ".DS_Store"];
+/// What the tree does not show, the search does not find and the way to a file does not list (L14, UI-170,
+/// docs/decisions/0143, 0207): names of files and directories, wherever they are.
+pub const IGNORED: &str = "project-tree.ignored";
+/// The directories where version control keeps its own data, and `.DS_Store`, which only the Finder writes, as the
+/// reference does not show them.
+const USUALLY_IGNORED: [&str; 4] = [".git", ".hg", ".svn", ".DS_Store"];
 
-/// Whether a path of the project is one of [`HIDDEN`] or in one.
-fn is_hidden(path: &str) -> bool {
-    path.split('/').any(|name| HIDDEN.contains(&name))
+/// The patterns of [`IGNORED`].
+struct Ignored(Vec<String>);
+
+impl Ignored {
+    fn has(&self, name: &str) -> bool {
+        self.0.iter().any(|pattern| fits(pattern.trim(), name))
+    }
+
+    /// Whether a path of the project is ignored or in a directory that is.
+    fn has_in(&self, path: &str) -> bool {
+        path.split('/').any(|name| self.has(name))
+    }
+}
+
+/// Whether a name is of a pattern: `*` is any letters.
+fn fits(pattern: &str, name: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == name,
+        Some((start, rest)) => name.strip_prefix(start).is_some_and(|left| {
+            let mut ends = left.char_indices().map(|(at, _)| at).chain([left.len()]);
+            ends.any(|at| fits(rest, &left[at..]))
+        }),
+    }
 }
 
 /// Arguments: the selected node of the context, what the person typed, the directory to make it in.
@@ -323,6 +345,14 @@ fn options() -> impl Iterator<Item = Contribution> {
         choices: Vec::new(),
         program: false,
     };
+    let ignored = Setting {
+        key: IGNORED.into(),
+        kind: ValueKind::Texts,
+        default: Value::Texts(USUALLY_IGNORED.map(str::to_owned).to_vec()),
+        description_key: "settings.ignored".into(),
+        choices: Vec::new(),
+        program: false,
+    };
     let nesting = MenuItem {
         command: FILE_NESTING.into(),
         menu: Menu::ToolWindowTitle(TitleItem {
@@ -333,7 +363,9 @@ fn options() -> impl Iterator<Item = Contribution> {
         group: 50,
         order: 1,
     };
-    items.chain(settings).chain([rules.into(), nesting.into()])
+    items
+        .chain(settings)
+        .chain([rules.into(), ignored.into(), nesting.into()])
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
@@ -423,7 +455,8 @@ impl ProjectTree {
 
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
-        entries.retain(|entry| !HIDDEN.contains(&entry.name.as_str()));
+        let ignored = self.ignored();
+        entries.retain(|entry| !ignored.has(&entry.name));
         let mut nested = match self.is_on(NESTING) {
             true => self.rules().nest(&mut entries),
             false => Nested::new(),
@@ -529,6 +562,13 @@ impl ProjectTree {
         match self.host.settings.get(RULES.into()) {
             Ok(Value::Texts(lines)) => Rules::read(&lines),
             _ => Rules::default(),
+        }
+    }
+
+    fn ignored(&self) -> Ignored {
+        match self.host.settings.get(IGNORED.into()) {
+            Ok(Value::Texts(names)) => Ignored(names),
+            _ => Ignored(Vec::new()),
         }
     }
 
@@ -825,10 +865,11 @@ impl ProjectHandler for ProjectTree {
                 ProjectEvent::FilesChanged(files) => self.renamed(files),
                 _ => None,
             };
+            let ignored = self.ignored();
             let directories: BTreeSet<Option<String>> = match event {
                 ProjectEvent::FilesChanged(files) => files
                     .into_iter()
-                    .filter(|file| file.kind != ChangeKind::Changed && !is_hidden(&file.path))
+                    .filter(|file| file.kind != ChangeKind::Changed && !ignored.has_in(&file.path))
                     .map(|file| Some(parent(&file.path)))
                     .collect(),
                 ProjectEvent::Rescan(places) if places.is_empty() => BTreeSet::from([None]),
@@ -866,7 +907,7 @@ impl SettingsHandler for ProjectTree {
     fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match key.as_str() {
-                FOLDERS_FIRST | SORT_BY_TYPE | NESTING | RULES => {
+                FOLDERS_FIRST | SORT_BY_TYPE | NESTING | RULES | IGNORED => {
                     self.host.tool_windows.refresh(WINDOW.into(), None)
                 }
                 FOLLOW_EDITOR if value == Value::Boolean(true) => {

@@ -32,7 +32,9 @@ use super::{
     reset_key, setting_key, show_page, tested, toggle,
 };
 use crate::{
-    color_schemes, icons,
+    color_schemes,
+    editor::kinds::types_page,
+    icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::{trust, welcome},
@@ -505,6 +507,9 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     }
     if open.pages.page == Page::COLOR_SCHEME {
         content = content.child(color_schemes::page::view(s, &kit, lists));
+    }
+    if open.pages.page == Page::FILE_TYPES {
+        content = content.child(types_page::view(s, &kit, lists));
     }
     if open.pages.page == Page::GIT && has_command(s, GPG_KEY) {
         let title = t!("settings_window.gpg_key").into_owned();

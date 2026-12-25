@@ -27,6 +27,7 @@ convert_to_tabs = "Convert Indents to Tabs"
 auto_indent_lines = "Auto-Indent Lines"
 override_file_type = "Override File Type…"
 associate_with_file_type = "Associate with File Type…"
+edit_file_types = "Edit File Types"
 highlighting_level = "Highlighting Level…"
 toggle_read_only = "Toggle Read-Only Attribute"
 
@@ -47,6 +48,16 @@ indent_size = "How many spaces a level of the indentation is, or how wide a tab 
 indent_with_tabs = "Indent the files that say nothing about it with tabs"
 detect_indents = "Take the indentation from the text of a file when `.editorconfig` does not say it"
 code_lens = "Show the code around a mark at the right edge when the pointer is over it and its line is out of sight"
+
+# Under the settings of the page Editor | File Types.
+[editor.kinds.page]
+types = "File types"
+pattern = "Pattern of the names"
+type = "File type"
+add = "Add"
+remove = "Remove %{pattern}"
+edit = "Edit Own File Types…"
+text_says = "A file without a type here is known by its first line, such as #!/usr/bin/env node."
 
 [editor.kinds.picture]
 zoom_in = "Zoom In"
