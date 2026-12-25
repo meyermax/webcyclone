@@ -141,8 +141,8 @@ pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
         Box::new(view) as Box<dyn NativeView>
     };
     let make_the_window = make.clone();
-    views.add(WINDOW, move |_key: &str| make_the_window(None));
-    views.add(EDITOR_TAB, move |key: &str| make(Some(key)));
+    NativeViews::add(&mut views, WINDOW, move |_key: &str| make_the_window(None));
+    NativeViews::add(&mut views, EDITOR_TAB, move |key: &str| make(Some(key)));
     views
 }
 
