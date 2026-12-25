@@ -1477,8 +1477,12 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
     });
     settle(&mut window.rt, 10);
     assert_eq!(in_lib(&window), ["util.ts"], "it does not expand");
-    let menu = window.menu_of("lib/util.ts");
+    let menu = window.menu_of("lib/util.ts").into_iter();
     press_keys(&mut window.rt, "escape");
+    // Run names the file (R2).
+    let menu: Vec<String> = menu
+        .map(|line| line.replace("util.ts", "deep.ts"))
+        .collect();
     assert_eq!(menu, window.menu_of("src/a/deep.ts"));
     press_keys(&mut window.rt, "escape");
     settle(&mut window.rt, 2);
