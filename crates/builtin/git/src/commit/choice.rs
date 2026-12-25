@@ -314,8 +314,8 @@ impl Choice {
             Resolved::Part(left_out) => left_out,
         };
         match chosen {
-            true => left_out.remove(lines),
-            false => left_out.add(lines),
+            true => left_out.leave(lines),
+            false => left_out.join(lines),
         }
         let state = match (left_out.is_empty(), left_out.has(&all)) {
             (true, _) => Resolved::In,
