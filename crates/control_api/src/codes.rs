@@ -502,6 +502,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to open the project with the newer WebCyclone",
     },
     OtherCode {
+        code: "debugger.no-value",
+        from: From::BuiltIn,
+        meaning: "the program that stood under the debugger has gone on, so the value cannot be read",
+        fix: "ask the person to stop the program again",
+    },
+    OtherCode {
+        code: "debugger.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the debugger was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "file-templates.unexpected-call",
         from: From::BuiltIn,
         meaning: "the templates of files were called for something they do not contribute",

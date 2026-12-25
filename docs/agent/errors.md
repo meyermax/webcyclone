@@ -134,6 +134,8 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 - `debugger.cannot-start`: the debugger has no folder for its session, so the program was not started. Fix: free some room on the disk, then ask the person to debug again.
 - `debugger.newer`: a newer WebCyclone wrote the breakpoints of the project, so this one neither shows nor changes them. Fix: ask the person to open the project with the newer WebCyclone.
+- `debugger.no-value`: the program that stood under the debugger has gone on, so the value cannot be read. Fix: ask the person to stop the program again.
+- `debugger.unexpected-call`: the debugger was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `decorations` — Decorations
 
