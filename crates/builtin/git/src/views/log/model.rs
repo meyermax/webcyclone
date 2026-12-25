@@ -13,6 +13,7 @@
 //!   the filters go.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
     sync::Arc,
@@ -26,10 +27,13 @@ use super::{
     about::About,
     tree::{TreeRow, flat_of, tree_of, trees_of, visible_rows},
 };
-use crate::log::{
-    ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
-    ObjectId, Part, Reading, References, Zone, graph::Graph, look::Part as LookPart,
-    select::leaves_out, several::combined,
+use crate::{
+    log::{
+        ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
+        ObjectId, Part, Reading, References, RootOf, Zone, graph::Graph, look::Part as LookPart,
+        select::leaves_out, several::combined,
+    },
+    signatures::{AT_ONCE, Signature, Signatures},
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
@@ -58,7 +62,12 @@ pub(super) struct Rows {
 
 impl Rows {
     pub(super) fn is_head(&self, id: &ObjectId) -> bool {
-        self.refs.head.as_ref() == Some(id)
+        self.refs.is_head(id)
+    }
+
+    /// The repository of a commit when the project has several.
+    pub(super) fn root_of(&self, commit: &Commit) -> Option<&RootOf> {
+        self.refs.roots.get(usize::from(commit.root))
     }
 
     fn new(filter: Filter) -> Self {
@@ -187,6 +196,16 @@ impl Shown {
     }
 }
 
+/// The signatures of the commits (G56).
+#[derive(Default)]
+struct Signed {
+    /// `None`: git says nothing of it.
+    known: HashMap<ObjectId, Option<Signature>>,
+    /// The commits that were drawn and are not known.
+    asked: RefCell<Vec<ObjectId>>,
+    checking: Option<(Vec<ObjectId>, BoxFuture<'static, Signatures>)>,
+}
+
 /// The details of the selected commits that are read.
 type Loading = BoxFuture<'static, Result<Vec<Details>, String>>;
 
@@ -201,6 +220,10 @@ pub(super) struct Model {
     loading: Option<(Vec<ObjectId>, Loading)>,
     /// What was read of the commits that are still selected while the panel waits for the others.
     known: HashMap<ObjectId, Details>,
+    signatures: Signed,
+    /// The repositories of the project by their numbers, also while the log is read anew; empty when there is only one
+    /// (G51).
+    pub(super) roots: Vec<RootOf>,
     pub(super) zone: Option<Zone>,
     /// The name of the person in the configuration of git (G45), and the question about it.
     pub(super) me: Option<String>,
@@ -250,6 +273,8 @@ impl Model {
             looking: None,
             loading: None,
             known: HashMap::new(),
+            signatures: Signed::default(),
+            roots: Vec::new(),
             zone: None,
             me: None,
             asking_me: None,
@@ -288,7 +313,7 @@ impl Model {
 
     /// The commit of a branch, a tag or HEAD by its full name.
     pub(super) fn commit_of(&self, name: &str) -> Option<ObjectId> {
-        self.rows.refs.tips(Some(name)).first().copied()
+        self.rows.refs.commits_of(name).first().copied()
     }
 
     /// The rows of the selected commits from the top down.
@@ -394,12 +419,20 @@ impl Model {
         let alarm = &self.alarm;
         self.running
             .retain_mut(|running| alarm.look(running.as_mut()).is_none());
-        read || refs || details || about || knows_me
+        let signatures = self.look_at_the_signatures();
+        read || refs || details || about || knows_me || signatures
     }
 
     /// Opens an address of a message in the browser (G13).
     pub(super) fn open_url(&mut self, url: &str) {
         self.running.push(self.source.open_url(url));
+        self.alarm.ring();
+    }
+
+    /// A command of the selected files (G43).
+    pub(super) fn change_files(&mut self, command: &str) {
+        let files = self.selected_files();
+        self.running.push(self.source.change_files(command, &files));
         self.alarm.ring();
     }
 
@@ -448,6 +481,7 @@ impl Model {
         let rows = self.incoming.as_mut().unwrap_or(&mut self.rows);
         match fed {
             Fed::Start { refs, tips, zone } => {
+                self.roots.clone_from(&refs.roots);
                 rows.refs = refs;
                 rows.tips = tips;
                 self.zone = Some(zone);
@@ -630,7 +664,8 @@ impl Model {
         let marks = self.source.state().look().has(LookPart::CurrentBranch);
         let same = |refs: &References| {
             refs.tips(branch) == self.rows.tips
-                && (!marks || refs.head == self.rows.refs.head)
+                && (!marks
+                    || (refs.head, &refs.roots) == (self.rows.refs.head, &self.rows.refs.roots))
                 && self.incoming.is_none()
                 && (!leaves_out || *refs == *self.rows.refs)
         };
@@ -639,6 +674,7 @@ impl Model {
                 if *refs == *self.rows.refs {
                     return false;
                 }
+                self.roots.clone_from(&refs.roots);
                 self.rows.refs = refs;
                 self.version += 1;
             }
@@ -775,6 +811,52 @@ impl Model {
         };
         self.loading = Some((ids, Box::pin(loading)));
         self.alarm.ring();
+    }
+
+    /// What the signature of a commit is worth, once git said it. The commits that are drawn ask for it (G56).
+    pub(super) fn signature(&self, commit: &Commit) -> Option<&Signature> {
+        if !commit.signed {
+            return None;
+        }
+        if let Some(known) = self.signatures.known.get(&commit.id) {
+            return known.as_ref();
+        }
+        let mut asked = self.signatures.asked.borrow_mut();
+        if !asked.contains(&commit.id) {
+            asked.push(commit.id);
+            self.alarm.ring();
+        }
+        None
+    }
+
+    /// Asks for the signatures of the rows drawn last, some at a time. The ones that git says nothing of are not asked
+    /// for again.
+    fn look_at_the_signatures(&mut self) -> bool {
+        let mut changed = false;
+        if let Some((commits, checking)) = &mut self.signatures.checking {
+            let Some(mut found) = self.alarm.look(checking.as_mut()) else {
+                return false;
+            };
+            for commit in std::mem::take(commits) {
+                let signature = found.remove(&commit);
+                self.signatures.known.insert(commit, signature);
+            }
+            self.signatures.checking = None;
+            self.version += 1;
+            changed = true;
+        }
+        let asked = self.signatures.asked.get_mut();
+        asked.retain(|commit| !self.signatures.known.contains_key(commit));
+        if !asked.is_empty() {
+            // The rows drawn last are the ones in sight.
+            let first = asked.len().saturating_sub(AT_ONCE);
+            let commits = asked.split_off(first);
+            asked.clear();
+            let checking = self.source.signatures(commits.clone());
+            self.signatures.checking = Some((commits, checking));
+            self.alarm.ring();
+        }
+        changed
     }
 
     fn look_at_the_details(&mut self) -> bool {
@@ -917,13 +999,20 @@ impl Model {
     pub(super) fn jump_to_source(&self) {
         let file = self.selected_file();
         if let Some(file) = file.filter(|file| file.kind != ChangeKind::Deleted) {
-            self.source.jump_to_source(&file.path);
+            self.source.jump_to_source(self.root(), &file.path);
         }
     }
 
     /// The absolute path of the selected file in the working tree, for Copy Path.
     pub(super) fn path_to_copy(&self) -> Option<String> {
-        self.source.absolute_path(&self.selected_file()?.path)
+        let path = &self.selected_file()?.path;
+        self.source.absolute_path(self.root(), path)
+    }
+
+    /// The number of the repository of the selected commit (G51).
+    pub(super) fn root(&self) -> u8 {
+        let commit = self.selected.and_then(|row| self.rows.commits.get(row));
+        commit.map_or(0, |commit| commit.root)
     }
 
     /// Opens or closes the folder of a row in sight; the selection comes to it.

@@ -31,6 +31,7 @@ use crate::{
         issues::Issues,
         look::{Look as Parts, Part},
     },
+    signatures::{Signature, Standing},
 };
 
 /// The key of the list of the commits: it takes the focus of the window.
@@ -54,6 +55,25 @@ pub fn date_key(index: usize) -> String {
     format!("git-log-date-{index}")
 }
 
+pub fn signature_key(index: usize) -> String {
+    format!("git-log-signature-{index}")
+}
+
+/// The key of the stripe with the color of the repository of a commit (G51).
+pub fn root_key(index: usize) -> String {
+    format!("git-log-root-{index}")
+}
+
+/// The colors of the repositories, in the order of the project, and how wide the stripe is.
+const ROOTS: [ColorRole; 6] = [
+    ColorRole::Graph5,
+    ColorRole::Graph3,
+    ColorRole::Graph6,
+    ColorRole::Graph2,
+    ColorRole::Graph4,
+    ColorRole::Graph1,
+];
+const ROOT: f32 = 4.;
 /// The key of the hash of a commit (G45).
 pub fn hash_key(index: usize) -> String {
     format!("git-log-hash-{index}")
@@ -255,10 +275,13 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         return Vec::new();
     };
     let refs = log.refs.borrow();
+    // The branch of the repository of the commit, which the commands go on with (G51).
+    let root = model.selected.and_then(|row| model.rows.commits.get(row));
+    let root = root.and_then(|commit| model.rows.root_of(commit));
     let lines = menu::menu(&menu::Place {
         commit: &id.to_string(),
         labels: model.rows.labels(&id),
-        current: refs.current(),
+        current: root.map_or_else(|| refs.current(), |root| root.current.as_deref()),
         is_head: model.rows.is_head(&id),
         is_merge: model.has_merge(),
     });
@@ -303,6 +326,24 @@ fn in_words(lines: Vec<menu::Line>, given: &Given) -> Vec<MenuLine> {
 }
 
 impl Drawing {
+    /// What the signature of the commit is worth (G56): a sign with its color, the words over it.
+    fn mark(&self, index: usize, signature: &Signature) -> El {
+        let signer = self.given.message(&signature.message());
+        let (sign, color) = match signature.standing {
+            Standing::Verified => ("✓", ColorRole::Success),
+            Standing::Unverified => ("?", ColorRole::Warning),
+            Standing::Bad => ("✕", ColorRole::Error),
+        };
+        text(sign)
+            .key(signature_key(index))
+            .font(TextStyle::new(LABEL_SIZE, 700.))
+            .color(self.look.color(color))
+            .shrink_by(0.)
+            .label(self.given.text(signature.standing.text()))
+            .description(signer.clone())
+            .help(signer)
+    }
+
     fn row(&self, index: usize) -> El {
         let model = self.log.model.borrow();
         let look = &self.look;
@@ -362,6 +403,9 @@ impl Drawing {
             first = first.child(plates);
         }
         first = first.children(subject);
+        if let Some(signature) = model.signature(commit) {
+            first = first.child(self.mark(index, signature));
+        }
         let author_width = match self.is_narrow {
             true => AUTHOR_IN_NARROW,
             false => AUTHOR,
@@ -372,6 +416,17 @@ impl Drawing {
         };
         let gap = || el().w(PADDING).shrink_by(0.);
         let mut line = row().w_full().h(COMMIT_ROW).min_w(0.).center_y();
+        let root = model.rows.root_of(commit).map(|root| root.name.clone());
+        if let Some(name) = &root {
+            let color = ROOTS[usize::from(commit.root) % ROOTS.len()];
+            let stripe = el()
+                .key(root_key(index))
+                .w(ROOT)
+                .h(COMMIT_ROW)
+                .shrink_by(0.)
+                .fill(look.color(color));
+            line = line.child(stripe.role("img").label(name.clone()).help(name.clone()));
+        }
         if let Some(lines) = &model.rows.graph {
             line = line.child(graph::cell(lines, index, &self.lines));
         }
@@ -397,9 +452,14 @@ impl Drawing {
             }
             (false, false) => line.hover(look.hover()),
         };
+        let mut spoken = self.given.message(&spoken);
+        if let Some(root) = root {
+            let of_a_root = Message::new("log.row-of-a-root").with("root", root);
+            spoken = self.given.message(&of_a_root.with("row", spoken));
+        }
         let (press, menu_log) = (self.log.clone(), self.log.clone());
         line.role("listitem")
-            .label(self.given.message(&spoken))
+            .label(spoken)
             .says_selected(selected)
             .on_press(TxHandler::any(move |tx: &mut Tx| {
                 on_press(&press, index, tx);

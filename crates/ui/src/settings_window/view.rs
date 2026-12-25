@@ -15,6 +15,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, SettingsLayer,
     api::{
+        commands::Command,
         errors::ApiError,
         themes::ColorRole,
         values::{Value, ValueKind},
@@ -28,7 +29,7 @@ use super::{
     SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
     choose_scope, close, commit, content_key, error_key, exchange, field_focused, field_key,
     fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key,
-    reset_key, setting_key, show_page, toggle,
+    reset_key, setting_key, show_page, tested, toggle,
 };
 use crate::{
     color_schemes, icons,
@@ -505,6 +506,10 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     if open.pages.page == Page::COLOR_SCHEME {
         content = content.child(color_schemes::page::view(s, &kit, lists));
     }
+    if open.pages.page == Page::GIT && has_command(s, GPG_KEY) {
+        let title = t!("settings_window.gpg_key").into_owned();
+        content = content.child(row().py(8.).child(command_button(s, GPG_KEY, title)));
+    }
     scrolled(open, content, look)
 }
 
@@ -604,6 +609,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .border_sides([0., 0., 1., 0.], look.border())
         .child(line)
         .children(error)
+        .children(tested::line(open, found, look))
 }
 
 /// The control of a setting by its kind: a list of its choices, a switch, a field.
@@ -701,6 +707,10 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         let field = small_field(look, is_wrong).h(height).py(3.);
         return field.w(CONTROL_WIDTH).child(input);
     }
+    let input = match tested::found_by_itself(open, found) {
+        Some(program) => input.placeholder(program, look.muted()),
+        None => input,
+    };
     let field = small_field(look, is_wrong);
     if !found.is_a_path() {
         return field.w(CONTROL_WIDTH).child(input);
@@ -711,6 +721,7 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .center_y()
         .child(field.grow(1.).min_w(0.).child(input))
         .child(browse_button(found, look))
+        .children(tested::button(s, found))
 }
 
 /// The button that finds a program in a dialog of the system.
@@ -919,6 +930,14 @@ pub(super) fn problem_text(error: &ApiError) -> String {
         fix = fix
     )
     .into_owned()
+}
+
+/// The keys that sign the commits, of the plugin git (G56, GT-174).
+const GPG_KEY: &str = "git.configure-gpg-key";
+
+fn has_command(s: &State, command: &str) -> bool {
+    let project = s.project.as_ref();
+    project.is_some_and(|project| project.registry.find::<Command>(command).is_some())
 }
 
 /// A button that runs a command of the registry, as Find Action would.

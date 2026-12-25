@@ -125,6 +125,8 @@ impl Tree {
 pub(super) struct RepositoryTab {
     source: Arc<dyn LogSource>,
     commit: ObjectId,
+    /// The number of the repository of the commit: the window works with it when the files are asked for (G51).
+    root: u8,
     given: RefCell<Given>,
     alarm: Arc<Alarm>,
     tree: RefCell<Tree>,
@@ -156,6 +158,7 @@ impl RepositoryTab {
         let alarm = Alarm::new();
         alarm.connect(window);
         let tab = Self {
+            root: source.root(),
             source,
             commit,
             given: RefCell::new(given),
@@ -305,12 +308,13 @@ impl RepositoryTab {
             SHOW_DIFF => self.run_on_file(file::COMPARE_WITH_LOCAL),
             JUMP_TO_SOURCE => {
                 if let Some(path) = self.tree.borrow().file() {
-                    self.source.jump_to_source(path);
+                    self.source.jump_to_source(self.root, path);
                 }
             }
             COPY_PATH => {
                 let path = self.tree.borrow().file().map(str::to_owned);
-                *self.copied.borrow_mut() = path.and_then(|path| self.source.absolute_path(&path));
+                *self.copied.borrow_mut() =
+                    path.and_then(|path| self.source.absolute_path(self.root, &path));
                 self.alarm.ring();
             }
             command if file::OF_A_FILE.contains(&command) => self.run_on_file(command),

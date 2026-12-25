@@ -1,0 +1,18 @@
+# The window Clone Repository (G50, docs/decisions/0199).
+[clone]
+title = "Clone Repository"
+address = "Address"
+address_hint = "git@host:group/project.git"
+directory = "Directory"
+browse = "Browse…"
+browse_title = "The directory that the repository goes into"
+browse_confirm = "Choose"
+is_short = "Only the last commits of the history"
+commits = "How many commits"
+clone = "Clone"
+cancel = "Cancel"
+starting = "Starting git…"
+no_address = "Type the address of the repository"
+no_directory = "Type the whole path of the directory, from / or from ~/"
+no_commits = "Type how many commits to take: 1 or more"
+no_git = "This build of WebCyclone has no Git"

@@ -226,8 +226,7 @@ impl GitSource {
 impl Git {
     /// Who last changed the lines of the sides that are revisions.
     async fn annotations_of(&self, key: &DiffKey) -> Result<[Vec<Annotation>; 2], ApiError> {
-        let (Some((opened, root)), Some(target)) = (self.known_repository().await, self.target())
-        else {
+        let Some((opened, root)) = self.known_repository().await else {
             return Ok(Default::default());
         };
         let in_repository = |path: &str| match key.is_working() {
@@ -246,7 +245,7 @@ impl Git {
             };
             // A side without the file has no lines: git says so, and the other one is annotated all the same.
             if let Some(path) = in_repository(path)
-                && let Ok(annotations) = self.blame_at(&target, &revision, &path).await
+                && let Ok(annotations) = self.blame_at(&opened, &revision, &path).await
             {
                 *found = annotations;
             }
@@ -310,7 +309,12 @@ impl Git {
         if key.is_of_two() {
             return self.of_two(key).await;
         }
-        let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
+        // A file has its repository, and so has a commit, whichever one the window works with (G51).
+        let known = match key.is_working() {
+            true => self.known_repository_of(&key.path).await,
+            false => self.known_repository_with(key.commit()).await,
+        };
+        let (opened, root) = known.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
             true => opened.location.in_repository(&key.path, &root),
             false => Some(key.path.clone()),

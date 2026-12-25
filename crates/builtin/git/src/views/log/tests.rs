@@ -15,7 +15,10 @@ use std::{
 use rune::{Color, ElementInfo, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use webcyclone_plugin_api::{BoxFuture, themes::ColorRole};
 
-use super::*;
+use super::{
+    list::{root_key, signature_key},
+    *,
+};
 use crate::{
     actions::FETCH,
     branch_actions as actions,
@@ -26,15 +29,18 @@ use crate::{
     jira::Card,
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
-        Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        Label, LabelKind, LogState, ObjectId, Part, Reading, References, RootOf, Timestamp,
+        TreeRequest,
         about::{Containing, Signature},
         commands::{
-            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, FILE_SELECTED, REFRESH,
-            RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
+            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_ROOT, CHOOSE_USER,
+            FILE_SELECTED, REFRESH, RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER,
+            TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
         issues::Issues,
     },
+    signatures::{self, Signatures, Standing},
     views::{
         GitWindow,
         testing::{
@@ -121,6 +127,9 @@ struct Fake {
     jumped: Mutex<Vec<String>>,
     kept: Mutex<HashMap<String, String>>,
     parents: Mutex<usize>,
+    signatures: Mutex<Signatures>,
+    /// The commits whose signatures were asked for, each time.
+    checked: Mutex<Vec<Vec<ObjectId>>>,
     /// The commits that have a message and files of their own, by their numbers.
     own: Mutex<HashMap<u32, (String, Vec<ChangedFile>)>>,
     /// The commits whose details were read, one after the other.
@@ -198,6 +207,8 @@ impl Fake {
             rewritten: Mutex::default(),
             goes_to_branches: AtomicBool::new(false),
             me: Mutex::default(),
+            signatures: Mutex::default(),
+            checked: Mutex::default(),
         })
     }
 
@@ -330,6 +341,12 @@ impl LogSource for Fake {
         })
     }
 
+    fn signatures(&self, commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        self.checked.lock().unwrap().push(commits);
+        let signatures = self.signatures.lock().unwrap().clone();
+        Box::pin(async move { signatures })
+    }
+
     fn issues(&self) -> Arc<Issues> {
         self.issues.lock().unwrap().clone()
     }
@@ -354,7 +371,7 @@ impl LogSource for Fake {
         Box::pin(async move { entries.ok_or_else(|| "no such folder".to_owned()) })
     }
 
-    fn change_files(&self, command: &str, files: &[Combined]) {
+    fn change_files(&self, command: &str, files: &[Combined]) -> BoxFuture<'static, ()> {
         let commits: BTreeSet<u32> = files.iter().map(|file| number(&file.newest)).collect();
         let paths = files.iter().map(|file| match &file.parent {
             Some(parent) => format!("{}@{}", file.file.path, number(parent)),
@@ -363,6 +380,7 @@ impl LogSource for Fake {
         let paths: Vec<String> = paths.collect();
         let ran = format!("{command} {commits:?}: {}", paths.join(" "));
         self.changed.lock().unwrap().push(ran);
+        Box::pin(async {})
     }
 
     fn me(&self) -> BoxFuture<'static, Option<String>> {
@@ -436,16 +454,19 @@ impl LogSource for Fake {
         self.opened.lock().unwrap().push(opened);
     }
 
-    fn jump_to_source(&self, path: &str) {
+    fn jump_to_source(&self, _: u8, path: &str) {
         self.jumped.lock().unwrap().push(path.to_owned());
     }
 
-    fn absolute_path(&self, path: &str) -> Option<String> {
+    fn absolute_path(&self, _: u8, path: &str) -> Option<String> {
         Some(format!("/work/{path}"))
     }
 
-    fn root_name(&self) -> Option<String> {
-        Some("work".into())
+    fn root_name(&self, root: u8) -> Option<String> {
+        Some(match root {
+            0 => "work".into(),
+            root => format!("inner {root}"),
+        })
     }
 
     fn branches(&self) -> BoxFuture<'static, Option<Result<Listing, String>>> {
@@ -480,6 +501,7 @@ fn refs(first: u32) -> Arc<References> {
         labels: HashMap::from([(id(first), current)]),
         names: vec![("refs/heads/main".into(), id(first))],
         head: Some(id(first)),
+        roots: Vec::new(),
     })
 }
 
@@ -501,6 +523,8 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             author: 0,
             time: 1_700_000_000 + i64::from(number),
             merge: false,
+            signed: false,
+            root: 0,
             is_current: false,
         });
         if commits.len() == size || number + 1 == to {
@@ -978,6 +1002,57 @@ fn rs5_git6_the_filters_come_from_the_commands() {
     }
 }
 
+/// G51, GT-179: of several repositories each commit has a stripe with the color and the name of its own, its menu names the
+/// branch of that one, and the bar has their filter, also while the log is read; of the only one there is none of it.
+#[test]
+fn g51_gt179_the_rows_say_their_repository() {
+    let source = Fake::new();
+    let mut window = open_of(&source, (1400., 500.), false);
+    let filter = |window: &Opened| label(&window.rt, &filter_key(CHOOSE_ROOT));
+    let read = |window: &mut Opened, roots: Vec<RootOf>| {
+        let mut refs = (*refs(0)).clone();
+        refs.roots = roots;
+        source.start(Arc::new(refs));
+        let mut part = parts(0, 4, 4).remove(0);
+        part.commits[1].root = 1;
+        source.give(Fed::Part(part));
+        source.done();
+        window.settle();
+    };
+    let root = |name: &str, head: u32| RootOf {
+        name: name.into(),
+        place: name.into(),
+        head: Some(id(head)),
+        current: Some(format!("of-{name}")),
+    };
+    read(&mut window, vec![root("shop", 0), root("ui", 1)]);
+    let names = |window: &Opened| [0, 1, 2].map(|row| label(&window.rt, &root_key(row)));
+    let expected = ["shop", "ui", "shop"].map(|name| Some(name.to_owned()));
+    assert_eq!(names(&window), expected);
+    let color = |row: usize| element(&window.rt, &root_key(row)).fill;
+    assert_ne!(color(0), color(1));
+    assert_eq!(color(0), color(2));
+    let spoken = label(&window.rt, &commit_key(1)).unwrap();
+    assert!(spoken.starts_with("ui: commit 1"), "{spoken}");
+    right_click(&mut window.rt, &commit_key(1));
+    let menu = format!("{:?}", window.host.take_menu_lines());
+    assert!(
+        menu.contains("of-ui") && !menu.contains("of-shop"),
+        "{menu}"
+    );
+
+    assert_eq!(filter(&window).as_deref(), Some("Repository"));
+    source.state.set_root(Some("ui".into()));
+    window.settle();
+    assert_eq!(filter(&window).as_deref(), Some("Repository: ui"));
+    source.state.set_root(None);
+    window.settle();
+    assert_eq!(filter(&window).as_deref(), Some("Repository"));
+    read(&mut window, Vec::new());
+    assert_eq!(names(&window), [None, None, None]);
+    assert_eq!(filter(&window), None);
+}
+
 /// UI-26: a filter that is chosen is written on its button, with a "×" that resets it by its command; without one there is
 /// the name of the filter with an arrow and no "×".
 #[test]
@@ -1144,6 +1219,48 @@ fn rs5_ui26_today_and_yesterday_are_words() {
 }
 
 /// A window of a width whose first commit has a long subject and long labels, after the row of the branches is hidden.
+/// G56, GT-174: a commit with a signature has the sign of what it is worth, which says whose it is; one without
+/// is not asked about, one that git says nothing of is asked about once.
+#[test]
+fn g56_gt174_a_commit_says_what_its_signature_is_worth() {
+    let source = Fake::new();
+    let signature = |standing, signer: &str| signatures::Signature {
+        standing,
+        signer: signer.into(),
+        key: "AAAA1111".into(),
+    };
+    *source.signatures.lock().unwrap() = HashMap::from([
+        (id(0), signature(Standing::Verified, "Ann")),
+        (id(1), signature(Standing::Unverified, "")),
+        (id(2), signature(Standing::Bad, "Ann")),
+    ]);
+    let mut window = open(&source);
+    source.start(refs(0));
+    let mut part = parts(0, 5, 5).remove(0);
+    for commit in &mut part.commits[..4] {
+        commit.signed = true;
+    }
+    source.give(Fed::Part(part));
+    source.done();
+    window.settle();
+    window.settle();
+    let sign = |window: &Opened, index: usize| {
+        let found = found(&window.rt, &signature_key(index))?;
+        Some((found.text?, found.label?))
+    };
+    let shown = |sign: &str, words: &str| Some((sign.to_owned(), words.to_owned()));
+    assert_eq!(sign(&window, 0), shown("✓", "Verified"));
+    assert_eq!(sign(&window, 1), shown("?", "Unverified"));
+    assert_eq!(sign(&window, 2), shown("✕", "Bad"));
+    assert_eq!(sign(&window, 3), None);
+    assert_eq!(sign(&window, 4), None);
+    let asked = source.checked.lock().unwrap().concat();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(!asked.contains(&id(4)));
+    let signer = element(&window.rt, &signature_key(0)).description;
+    assert_eq!(signer.unwrap(), "Verified: signed by Ann, AAAA1111");
+}
+
 fn with_long_labels(width: f32) -> Opened {
     let source = Fake::new();
     source.remember(branch_state::HIDDEN_KEY, Some("true".into()));
@@ -1427,6 +1544,37 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     assert_eq!(window.focused().as_deref(), Some(BRANCHES));
     assert_eq!(window.element().as_deref(), Some(MAIN));
     assert_eq!(menu(&mut window, &branch_key("group:local")), []);
+}
+
+/// GT-72: the row of a remote has a menu, whose commands get the remote; the group Remote leads to all of them.
+#[test]
+fn g50_gt72_the_row_of_a_remote_has_a_menu() {
+    let mut window = open_with(5, (1200., 700.), false);
+    let mut menu = |id: &str| -> (Vec<String>, Option<String>) {
+        right_click(&mut window.rt, &branch_key(id));
+        window.settle();
+        let lines = window.host.take_menu().into_iter();
+        let commands = lines.map(|(command, is_available)| {
+            assert!(is_available, "{command}");
+            command
+        });
+        (commands.collect(), window.element())
+    };
+    let (of_the_remote, element) = menu("remote:origin");
+    assert_eq!(
+        of_the_remote,
+        [
+            "git.remote-edit",
+            "git.remote-rename",
+            "git.remote-remove",
+            "git.remote-add",
+            "git.manage-remotes"
+        ]
+    );
+    assert_eq!(element.as_deref(), Some("remote:origin"));
+    let (of_the_group, element) = menu("group:remote");
+    assert_eq!(of_the_group, ["git.remote-add", "git.manage-remotes"]);
+    assert_eq!(element, None);
 }
 
 /// UI-26: a file the commit deleted is not in the working tree: its menu has Jump to Source off, and the command does

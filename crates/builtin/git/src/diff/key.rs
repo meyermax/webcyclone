@@ -46,12 +46,26 @@ pub enum Revision {
 }
 
 impl Revision {
+    fn commit(&self) -> Option<&str> {
+        match self {
+            Self::Commit(id) | Self::ParentOf(id) => Some(id),
+            _ => None,
+        }
+    }
+
     /// The plugin keeps the text of the side ([`super::texts`]): it is in no file and no repository.
     pub fn is_given(&self) -> bool {
         matches!(
             self,
             Self::Text | Self::Clipboard | Self::Selection | Self::Pasted
         )
+    }
+}
+
+impl DiffKey {
+    /// The full id of a commit that the key names: its repository has the files.
+    pub(crate) fn commit(&self) -> Option<&str> {
+        self.new.commit().or_else(|| self.old.commit())
     }
 }
 

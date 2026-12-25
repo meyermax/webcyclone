@@ -482,6 +482,16 @@ impl Git {
             command if rewrite::COMMANDS.contains(&command) => ELEMENT,
             _ => return None,
         };
+        // What is done with a commit is done in its repository (G51).
+        let commits = match of {
+            ELEMENT => pick::commits_of(arguments),
+            _ => text(arguments, of).into_iter().collect(),
+        };
+        match self.work_with_the_one_with(&commits).await {
+            Ok(true) => {}
+            Ok(false) => return Some(Ok(())),
+            Err(error) => return Some(Err(error)),
+        }
         if !self.repository_now().await {
             return Some(self.say("git.no-repository-branches"));
         }

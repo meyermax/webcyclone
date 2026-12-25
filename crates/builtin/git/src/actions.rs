@@ -179,6 +179,15 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // G50: what makes the action possible.
+            "git.no-remote" => vec![NotificationAction {
+                title_key: "remotes.add".into(),
+                command: crate::remotes::ADD.into(),
+            }],
+            id if id.starts_with("git.no-repository-") => vec![NotificationAction {
+                title_key: "commands.create-repository".into(),
+                command: crate::remotes::CREATE_REPOSITORY.into(),
+            }],
             // A branch that the server did not have is what a merge request is made of (G30).
             "git.pushed-new" | "git.pushed-created" => vec![NotificationAction {
                 title_key: "commands.review-create".into(),
@@ -464,7 +473,8 @@ impl Git {
         let short_id = |commit: &str| commit.chars().take(8).collect::<String>();
         let (branch, text, tooltip) = match &snapshot.head {
             Head::Branch { name, .. } | Head::Unborn { name } => {
-                let message = |key: &str| Message::new(key).with("branch", name.clone());
+                let shown = self.with_repository(name);
+                let message = |key: &str| Message::new(key).with("branch", shown.clone());
                 let (text, tooltip) = match snapshot.upstream.as_ref() {
                     Some(upstream) => {
                         let (ahead, behind) = upstream.ahead_behind.unwrap_or((0, 0));
@@ -495,7 +505,8 @@ impl Git {
                     _ => None,
                 };
                 let branch = rebased.unwrap_or_else(|| id.clone());
-                let text = Message::new("status.detached").with("commit", id.clone());
+                let text =
+                    Message::new("status.detached").with("commit", self.with_repository(&id));
                 let tooltip = Message::new("status.tooltip-detached").with("commit", id);
                 (branch, text, tooltip)
             }
@@ -658,10 +669,11 @@ impl Git {
             }
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
-                let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
+                let mut waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
                     Some(waits) => self.conflict_items(waits).await,
                     None => Vec::new(),
                 };
+                waiting.extend(self.repository_item());
                 branch_list::items(&shown, waiting)
             }
         })
@@ -820,6 +832,25 @@ impl CommandHandler for Git {
                     if let Some(done) = self.push_command(&command, &args).await {
                         return done;
                     }
+                    // The remotes and a new repository (G50).
+                    if let Some(done) = self.remotes_command(&command, &args).await {
+                        return done;
+                    }
+                    // The keys of the signatures (G56).
+                    if let Some(done) = self.signature_command(&command, &args).await {
+                        return done;
+                    }
+                    // New and deleted files, and how Update Project brings the commits in (G56).
+                    if let Some(done) = self.new_files_command(&command, &args) {
+                        return done;
+                    }
+                    if let Some(done) = self.update_command(&command, &args) {
+                        return done;
+                    }
+                    // Which repository of the project the window works with (G51).
+                    if let Some(done) = self.repository_command(&command, &args).await {
+                        return done;
+                    }
                     // The window Merge Requests (G27, docs/decisions/0200).
                     if let Some(done) = self.jira_command(&command).await {
                         return done;
@@ -859,7 +890,7 @@ impl CommandHandler for Git {
                     self.ask_name(from, command == NEW_BRANCH_ONLY, initial, None)
                 }
                 FETCH => self.enqueue(Operation::Fetch),
-                PULL => self.enqueue(Operation::Pull),
+                PULL => self.update_project(),
                 PUSH => self.show_push(None),
                 PUSH_NOW => self.enqueue(Operation::Push),
                 CHECKOUT => self.enqueue(Operation::Checkout { branch }),
@@ -887,6 +918,18 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.remotes_items(&list, context.clone()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.update_items(&list) {
+                        return Ok(items);
+                    }
+                    if let Some(items) = self.repository_items(&list) {
+                        return Ok(items);
+                    }
+                    if let Some(items) = self.signature_items(&list).await {
                         return items;
                     }
                     if let Some(items) = self.list_items(&list, context.as_deref()) {
