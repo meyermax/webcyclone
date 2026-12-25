@@ -91,7 +91,7 @@ pub mod repair;
 pub mod report;
 pub mod repository;
 /// The repositories inside of the project (G51).
-mod roots;
+pub mod roots;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
 pub mod shelf;

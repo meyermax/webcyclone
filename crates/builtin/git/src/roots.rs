@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// Whether the repositories in the directories of the project are looked for.
-pub(crate) const INSIDE: &str = "git.repositories-inside";
+pub const INSIDE: &str = "git.repositories-inside";
 
 /// How many directories below the root of the project a repository is looked for. A submodule is found at any depth.
 const DEPTH: usize = 3;

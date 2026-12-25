@@ -1,0 +1,247 @@
+//! Several repositories in one project (G51, GT-179, GT-180, docs/decisions/0199): the ones in its directories and its
+//! submodules have statuses, bases and annotations of their own, and the one around them says nothing of their files.
+
+use std::path::Path;
+
+use webcyclone_builtin_git::{PROVIDER, repository::Kind, roots::INSIDE};
+use webcyclone_core::{
+    api::{values::Value, vcs_handler::VcsHandler},
+    testing::{eventually, wait},
+};
+
+use super::{
+    branching::start_in,
+    support::{Fixture, Running, Start, write},
+};
+
+/// The files of the window Commit, by their paths in the repository.
+fn to_commit(running: &Running) -> Vec<String> {
+    let state = running.git.commit().lock();
+    let changes = state.tree.as_ref().map(|tree| tree.changes().to_vec());
+    let mut paths: Vec<String> = changes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|change| change.path)
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn places(running: &Running) -> Vec<String> {
+    let locations = running.git.locations();
+    locations.into_iter().map(|it| it.inside).collect()
+}
+
+fn head(fixture: &Fixture, repository: &Path) -> String {
+    fixture.git(repository, &["rev-parse", "HEAD"])
+}
+
+/// GT-179: a repository in a directory of the project is found. The status, the base and the annotations of a file come
+/// from the innermost repository; the directory around it is not one untracked thing any more.
+#[test]
+fn g51_gt179_a_repository_in_a_directory_has_its_files() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/libs/ui");
+    fixture.repository("shop/node_modules/patched");
+    fixture.repository("shop/one/two/three/four");
+    std::fs::create_dir_all(root.join("libs/broken/.git")).unwrap();
+    write(
+        &root.join(".git/info/exclude"),
+        "node_modules/\none/\nbroken/\n",
+    );
+    write(&library.join("b.txt"), "library\n");
+    fixture.git(&library, &["add", "."]);
+    fixture.git(&library, &["commit", "-q", "-m", "second"]);
+    write(&library.join("b.txt"), "changed\n");
+    write(&root.join("libs/notes.txt"), "notes\n");
+    write(&root.join("a.txt"), "changed\n");
+    let running = start_in(&fixture, &root, Start::default());
+    assert_eq!(
+        places(&running),
+        ["", "libs/ui"],
+        "neither a package nor one too deep"
+    );
+    let own = |running: &Running| {
+        let mut statuses = running.statuses();
+        statuses.retain(|status| !status.ends_with(" ignored"));
+        statuses
+    };
+    eventually("the statuses of both", || {
+        own(&running)
+            == [
+                "a.txt modified",
+                "libs/notes.txt untracked",
+                "libs/ui/b.txt modified",
+            ]
+    });
+    assert_eq!(
+        to_commit(&running),
+        ["a.txt", "libs/notes.txt"],
+        "of the one the window works with"
+    );
+    let location = running.git.location().unwrap();
+    assert_eq!(
+        (location.workdir, location.inside),
+        (root.clone(), String::new())
+    );
+
+    let base = running.base("libs/ui/b.txt").unwrap().expect("a base");
+    assert_eq!(base.content, b"library\n");
+    assert!(head(&fixture, &library).starts_with(&base.revision));
+    let outer = running.base("a.txt").unwrap().expect("a base");
+    assert!(head(&fixture, &root).starts_with(&outer.revision));
+    let lines = running
+        .git
+        .annotations(PROVIDER.into(), "libs/ui/b.txt".into());
+    let lines = wait(lines).unwrap();
+    assert_eq!(lines[0].revision, head(&fixture, &library));
+}
+
+/// GT-179: a commit in a repository inside of the project is seen: its files have no change left and another base.
+#[test]
+fn g51_gt179_a_commit_in_a_repository_inside_is_seen() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_in(&fixture, &root, Start::default());
+    running.statuses_become(&["ui/a.txt modified"]);
+    let before = running.git.snapshot().unwrap();
+    fixture.git(&library, &["commit", "-q", "-am", "second"]);
+    running.statuses_become(&[]);
+    eventually("the base of the new commit", || {
+        let base = running.base("ui/a.txt").unwrap().expect("a base");
+        base.content == b"changed\n"
+    });
+    assert_eq!(
+        running.git.snapshot().unwrap(),
+        before,
+        "the other one is as it was"
+    );
+}
+
+/// GT-180: a submodule is a repository of the project. Its files have their own statuses, and another commit of it is a
+/// change of the repository around it, not of every file in it.
+#[test]
+fn g51_gt180_a_submodule_is_a_repository_of_the_project() {
+    let fixture = Fixture::new();
+    let library = fixture.repository("library");
+    let root = fixture.repository("shop");
+    let add = [
+        "submodule",
+        "add",
+        "-q",
+        library.to_str().unwrap(),
+        "deep/in/the/project/lib",
+    ];
+    fixture.git(&root, &add);
+    fixture.git(&root, &["commit", "-q", "-m", "a submodule"]);
+    let inside = root.join("deep/in/the/project/lib");
+    let running = start_in(&fixture, &root, Start::default());
+    assert_eq!(
+        places(&running),
+        ["", "deep/in/the/project/lib"],
+        "at any depth"
+    );
+    assert_eq!(running.git.locations()[1].kind, Kind::Submodule);
+    assert_eq!(running.statuses(), Vec::<String>::new());
+
+    write(&inside.join("a.txt"), "changed\n");
+    running.statuses_become(&["deep/in/the/project/lib/a.txt modified"]);
+    assert_eq!(
+        to_commit(&running),
+        Vec::<String>::new(),
+        "nothing to commit around it"
+    );
+    fixture.git(&inside, &["commit", "-q", "-am", "second"]);
+    eventually("another commit of the submodule", || {
+        to_commit(&running) == ["deep/in/the/project/lib"]
+    });
+    assert_eq!(running.statuses(), Vec::<String>::new());
+}
+
+/// GT-179: a directory with several projects, which is in no repository itself.
+#[test]
+fn g51_gt179_a_project_without_a_repository_has_the_ones_inside() {
+    let fixture = Fixture::new();
+    let first = fixture.repository("work/first");
+    let second = fixture.repository("work/second");
+    let root = fixture.path("work");
+    write(&first.join("a.txt"), "changed\n");
+    write(&second.join("new.txt"), "new\n");
+    let running = start_in(&fixture, &root, Start::default());
+    running.statuses_become(&["first/a.txt modified", "second/new.txt untracked"]);
+    assert_eq!(places(&running), ["first", "second"]);
+    assert_eq!(
+        running.git.location().unwrap().workdir,
+        first,
+        "the window works with one"
+    );
+    assert_eq!(to_commit(&running), ["a.txt"]);
+
+    // The root becomes a repository: the window works with that one.
+    fixture.git(&root, &["init", "-q", "-b", "main"]);
+    eventually("the repository of the root", || {
+        running.git.location().is_some_and(|it| it.workdir == root)
+    });
+}
+
+/// GT-179: what git ignores around a repository stays ignored, and the files of the repository are not.
+#[test]
+fn g51_gt179_an_ignored_directory_with_a_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/vendor/lib");
+    write(&root.join(".git/info/exclude"), "vendor/\n");
+    write(&root.join("vendor/list.txt"), "list\n");
+    write(&root.join("vendor/other/a.txt"), "other\n");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_in(&fixture, &root, Start::default());
+    running.statuses_become(&[
+        "vendor/lib/a.txt modified",
+        "vendor/list.txt ignored",
+        "vendor/other ignored",
+    ]);
+}
+
+/// GT-179: without the setting there is one repository, as before.
+#[test]
+fn g51_gt179_the_setting_leaves_one_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_in(&fixture, &root, Start::default());
+    running.statuses_become(&["ui/a.txt modified"]);
+    running.host.settings.set(INSIDE, Value::Boolean(false));
+    eventually("one repository", || places(&running) == [""]);
+    running.settled();
+    assert!(!running.statuses().contains(&"ui/a.txt modified".to_owned()));
+    assert_eq!(running.base("ui/a.txt").unwrap(), None);
+    running.host.settings.set(INSIDE, Value::Boolean(true));
+    running.statuses_become(&["ui/a.txt modified"]);
+}
+
+/// SEC-2: the programs that the configuration of a repository inside names wait for trust, as the ones of the repository
+/// of the project do.
+#[test]
+fn g51_sec2_the_programs_of_a_repository_inside_wait_for_trust() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    let ran = fixture.path("ran");
+    let clean = format!("touch {} && cat", ran.display());
+    write(&library.join(".gitattributes"), "*.txt filter=probe\n");
+    fixture.git(&library, &["config", "filter.probe.clean", &clean]);
+    write(&library.join("a.txt"), "changed\n");
+    let how = Start {
+        trusted: false,
+        ..Start::default()
+    };
+    let running = start_in(&fixture, &root, how);
+    running.statuses_become(&["ui/.gitattributes untracked", "ui/a.txt modified"]);
+    let _ = running.base("ui/a.txt").unwrap();
+    let _ = wait(running.git.annotations(PROVIDER.into(), "ui/a.txt".into()));
+    assert!(!ran.exists(), "a program of the repository ran");
+}

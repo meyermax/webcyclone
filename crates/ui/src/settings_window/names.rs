@@ -38,6 +38,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "git.protected-branches" => t!("settings_names.git_protected_branches"),
         "git.push-rejected-update" => t!("settings_names.git_push_rejected_update"),
         "git.update-method" => t!("settings_names.git_update_method"),
+        "git.repositories-inside" => t!("settings_names.git_repositories_inside"),
         "lsp.typescript-server" => t!("settings_names.lsp_typescript_server"),
         "lsp.typescript-server-python" => t!("settings_names.lsp_typescript_server_python"),
         "lsp.node" => t!("settings_names.lsp_node"),

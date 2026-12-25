@@ -134,7 +134,13 @@ pub(crate) fn statuses(
         false => vec![location.prefix.clone()],
     };
     let read_inside = !inner.is_empty();
-    let walked = walk(opened, stop, UntrackedFiles::Collapsed, patterns, read_inside)?;
+    let walked = walk(
+        opened,
+        stop,
+        UntrackedFiles::Collapsed,
+        patterns,
+        read_inside,
+    )?;
     let Some((mut columns, renames)) = walked else {
         return Ok(None);
     };

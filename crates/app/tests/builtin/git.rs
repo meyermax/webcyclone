@@ -19,6 +19,7 @@ mod remotes;
 mod repository;
 mod review;
 mod review_c;
+mod roots;
 mod run;
 mod scale;
 mod settings;

@@ -105,6 +105,7 @@ git_push_window_only_for_protected = "Show it only when committing to protected 
 git_protected_branches = "Protected branches"
 git_push_rejected_update = "If a push of the current branch was rejected"
 git_update_method = "Update method"
+git_repositories_inside = "Find repositories inside of the project"
 lsp_typescript_server = "Run the TypeScript language server"
 lsp_typescript_server_python = "Python to start the server with"
 lsp_node = "Node.js interpreter"

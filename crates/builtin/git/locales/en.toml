@@ -13,6 +13,7 @@ new-files = "What to do with a file that you create in WebCyclone and that Git d
 deleted-files = "What to do when you delete a file that Git has. A commit has the deletion either way"
 new-files-from-outside = "Do the same with the files that other programs create in the project, such as an agent or a terminal"
 update-method = "How Update Project brings the commits of the server into the current branch"
+repositories-inside = "Submodules and repositories in the directories of the project have statuses, marks and annotations of their own"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."

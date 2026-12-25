@@ -553,7 +553,7 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "git",
         &[
-            ("", &["git.path"]),
+            ("", &["git.path", "git.repositories-inside"]),
             (
                 "git-push",
                 &[

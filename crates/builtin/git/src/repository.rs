@@ -457,8 +457,14 @@ mod tests {
         let of = |path: &str| library.in_repository(path, project);
         assert_eq!(of("libs/ui/src/a.ts"), Some("src/a.ts".into()));
         assert_eq!(of("/w/libs/ui/src/a.ts"), Some("src/a.ts".into()));
-        assert_eq!((of("libs/ui"), of("libs/uikit/a.ts"), of("a.ts")), (None, None, None));
-        assert_eq!(library.in_project("src/a.ts"), Some("libs/ui/src/a.ts".into()));
+        assert_eq!(
+            (of("libs/ui"), of("libs/uikit/a.ts"), of("a.ts")),
+            (None, None, None)
+        );
+        assert_eq!(
+            library.in_project("src/a.ts"),
+            Some("libs/ui/src/a.ts".into())
+        );
     }
 
     /// GIT-1: the paths of the project and of the repository, when the project is the root of the working tree
