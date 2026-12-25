@@ -38,5 +38,8 @@ interface menus {
     /// The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting
     /// that does not exist gives no mark.
     setting: option<string>,
+    /// The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and
+    /// the command sets it.
+    value: option<string>,
   }
 }

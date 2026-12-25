@@ -16,6 +16,13 @@ interface project {
     symbolic-link: bool,
   }
 
+  /// When an entry of a directory was changed.
+  record entry-time {
+    name: string,
+    /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+    modified: u64,
+  }
+
   /// Something that happened to the project, see `project-handler.event`.
   variant project-event {
     /// Whether the project is trusted now.
@@ -53,6 +60,11 @@ interface project {
   /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
   /// real path.
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
+
+  /// When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
+  /// about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
+  /// `read-directory`. Added in 0.4.2.
+  read-times: async func(path: string) -> result<list<entry-time>, api-error>;
 
   /// Whether the user said that the project is trusted. A plugin runs nothing that the project
   /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at

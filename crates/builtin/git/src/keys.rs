@@ -47,7 +47,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 60] = [
+pub const WRITES: &[&str] = &[
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -171,7 +171,7 @@ const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
 const NOT_IN_THE_NAME: &str =
     "view == git.push-window && !git-push-naming && !editor && !tool-window";
 
-pub(crate) const KEYS: [Keys; 37] = [
+pub(crate) const KEYS: &[Keys] = &[
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",

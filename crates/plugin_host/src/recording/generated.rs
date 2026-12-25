@@ -2821,6 +2821,34 @@ impl super::json::Zero for api::project::DirectoryEntry {
     }
 }
 
+impl ToJson for api::project::EntryTime {
+    fn to_json(&self) -> Json {
+        let mut map = Map::new();
+        put(&mut map, "name", self.name.to_json());
+        put(&mut map, "modified", self.modified.to_json());
+        Json::Object(map)
+    }
+}
+
+impl FromJson for api::project::EntryTime {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let map = object(value, at)?;
+        Ok(Self {
+            name: field(map, "name", at)?,
+            modified: field(map, "modified", at)?,
+        })
+    }
+}
+
+impl super::json::Zero for api::project::EntryTime {
+    fn zero() -> Self {
+        Self {
+            name: super::json::Zero::zero(),
+            modified: super::json::Zero::zero(),
+        }
+    }
+}
+
 impl ToJson for api::project::ChangeKind {
     fn to_json(&self) -> Json {
         Json::String(
@@ -5059,6 +5087,15 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "project.read-times",
+        handler: false,
+        is_async: true,
+        params: &["path"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "project.is-trusted",
         handler: false,
         is_async: false,
@@ -5977,6 +6014,14 @@ pub(crate) fn read_back(
                 FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
+        "project.read-times" => {
+            let mut args = Map::new();
+            let value: String = field(map, "path", "args")?;
+            put(&mut args, "path", value.to_json());
+            let answer: Result<Vec<api::project::EntryTime>, api::errors::ApiError> =
+                FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
         "project.is-trusted" => {
             let args = Map::new();
             let answer: bool = FromJson::from_json(answer, "answer")?;
@@ -6892,6 +6937,14 @@ pub(crate) fn check_values(
             let _: String = field(map, "path", "args")?;
             if let Some(answer) = answer {
                 let _: Result<Vec<api::project::DirectoryEntry>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.read-times" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::project::EntryTime>, api::errors::ApiError> =
                     FromJson::from_json(answer, "answer")?;
             }
             Ok(())
@@ -8098,6 +8151,7 @@ const calls = [
   () => toolWindows.select("", ""),
   () => project.root(),
   () => project.readDirectory(""),
+  () => project.readTimes(""),
   () => project.isTrusted(),
   () => search.add(0, []),
   () => statusBar.update("", undefined),

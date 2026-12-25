@@ -764,6 +764,7 @@ fn pl5_a_menu_item_names_a_command_and_a_menu() {
             Menu::ToolWindowTitle(TitleItem {
                 window: "Window".into(),
                 setting: None,
+                value: None,
             }),
         ),
     ] {
