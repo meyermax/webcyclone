@@ -1054,6 +1054,11 @@ pub const CLOSED: &[Closed] = &[
         "opens what a server answered the person",
         ASK,
     ),
+    asks(
+        "editor.http-new-file",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),
     clipboard("editor.copy-path"),

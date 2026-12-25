@@ -3,13 +3,16 @@
 
 use std::{
     cell::{Cell, RefCell},
-    fs,
-    path::Path,
+    fs, io,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
+    time::{Duration, SystemTime},
 };
 
-use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Color, Cursor, El, Image, ImageCache, ScrollSpec, TextStyle, Tx, Waker, col, el, row, text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
@@ -27,8 +30,9 @@ use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE};
 
 use super::client::{Answers, Entry, Outcome};
 use crate::{
-    editor::{Editor, code, language::tools::say, plugin::PLUGIN},
-    scroll_bars,
+    editor::{code, kinds::picture::is_picture, language::tools::say, plugin::PLUGIN},
+    project::Project,
+    projects, scroll_bars,
     window::State,
 };
 
@@ -42,9 +46,15 @@ pub const BODY_TAB: &str = "http-tab-body";
 pub const HEADERS_TAB: &str = "http-tab-headers";
 pub const OPEN: &str = "http-open-body";
 pub const CANCEL_BUTTON: &str = "http-cancel";
+pub const PICTURE: &str = "http-picture";
+pub const NOT_RUN: &str = "http-scripts";
 /// More lines of a body are not drawn: the whole of it opens in the editor.
 const LINES: usize = 2_000;
 const LIST: f32 = 220.;
+/// The picture of a body is not seen higher than this.
+const HIGHEST_PICTURE: f32 = 480.;
+/// How long an answer stays that was opened as a file.
+const KEPT_ON_THE_DISK: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn entry_key(id: u64) -> String {
     format!("http-entry-{id}")
@@ -97,6 +107,8 @@ pub(super) fn add(s: &mut State) -> bool {
         Box::new(View {
             answers: answers.clone(),
             drawn: Cell::default(),
+            images: RefCell::default(),
+            picture: RefCell::default(),
         })
     });
     s.tool_windows.native_views.push(views);
@@ -112,37 +124,89 @@ pub(super) fn open_the_body(s: &mut State) {
             _ => None,
         })
     };
-    let (Some((id, answer)), Some(project)) = (answer, &s.project) else {
+    let Some((id, answer)) = answer else {
         return say(&mut s.editor, t!("editor.http.no_answer").into_owned());
     };
-    let data = project
-        .user
-        .as_ref()
-        .map(|paths| paths.data_dir().to_owned());
-    let directory = data.unwrap_or_else(std::env::temp_dir).join("http");
-    let path = directory.join(format!("response-{id}.{}", ending_of(&answer)));
-    let bytes = shown_body(&answer).map_or_else(|| answer.body.clone(), String::into_bytes);
-    let written = fs::create_dir_all(&directory).and_then(|()| {
-        let partial = path.with_extension("partial");
-        write_whole(&path, Path::new(&partial), &bytes)
+    write_and_open(s, move |directory| {
+        // Another window, and another run of the program, has answers with the same numbers.
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let run = since.unwrap_or_default().as_millis();
+        let name = format!("response-{id}-{run}.{}", ending_of(&answer));
+        let bytes = shown_body(&answer).map_or_else(|| answer.body.clone(), String::into_bytes);
+        (directory.join(name), bytes)
     });
-    match written {
-        Ok(()) => open_file(&mut s.editor, &path),
-        Err(reason) => {
-            let path = path.display();
-            let failed = t!("editor.http.not_saved", path = path, reason = reason);
-            say(&mut s.editor, failed.into_owned());
-        }
-    }
 }
 
-fn open_file(editor: &mut Editor, path: &Path) {
-    if let Some(link) = &editor.link {
-        let path = path.to_string_lossy();
-        link.windows.open(&Location {
-            path: path.into_owned(),
-            range: Range::at(Position::new(0, 0)),
+/// A file of requests outside of the project, to try something (RN-96): it stays until a person deletes it.
+pub(super) fn open_a_new_file(s: &mut State) {
+    write_and_open(s, |directory| {
+        let mut names = (1..).map(|number| directory.join(format!("requests-{number}.http")));
+        let free = names.find(|path| !path.exists());
+        let text = "### New Request\nGET http://localhost\n";
+        (free.unwrap_or_default(), text.as_bytes().to_vec())
+    });
+}
+
+/// Writes a file into the directory of the client and opens it: on a thread of its own, since a body may be long and a
+/// disk slow (AR-4).
+fn write_and_open(s: &mut State, make: impl FnOnce(&Path) -> (PathBuf, Vec<u8>) + Send + 'static) {
+    let windows = s.editor.link.as_ref().map(|link| link.windows.clone());
+    let (Some(windows), Some(project)) = (windows, &s.project) else {
+        return;
+    };
+    let directory = directory_of(project);
+    let (says, bell) = (s.editor.parts.http.client.says(), s.bell.clone());
+    projects::aside(move || {
+        let made = make_directory(&directory);
+        forget_the_old_answers(&directory, SystemTime::now());
+        let (path, bytes) = make(&directory);
+        let written = made.and_then(|()| {
+            let partial = path.with_extension("partial");
+            write_whole(&path, &partial, &bytes)
         });
+        match (written, windows.shared()) {
+            (Ok(()), Some(shared)) => shared.open(&Location {
+                path: path.to_string_lossy().into_owned(),
+                range: Range::at(Position::new(0, 0)),
+            }),
+            (Ok(()), None) => {}
+            (Err(reason), _) => {
+                let path = path.display();
+                let failed = t!("editor.http.not_saved", path = path, reason = reason);
+                let _ = says.try_send(failed.into_owned());
+                bell.ring();
+            }
+        }
+    });
+}
+
+/// Where the client keeps its files: among the data of the person, not in the project.
+pub(super) fn directory_of(project: &Project) -> PathBuf {
+    let user = project.user.as_ref();
+    let data = user.map(|paths| paths.data_dir().to_owned());
+    data.unwrap_or_else(std::env::temp_dir).join("http")
+}
+
+/// An answer may have a secret in it: nobody else on the computer reads the directory.
+fn make_directory(directory: &Path) -> io::Result<()> {
+    fs::create_dir_all(directory)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// The answers of the days before go; the files of requests stay.
+fn forget_the_old_answers(directory: &Path, now: SystemTime) {
+    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+        let is_an_answer = entry.file_name().to_string_lossy().starts_with("response-");
+        let written = entry.metadata().and_then(|metadata| metadata.modified());
+        let age = written.ok().and_then(|at| now.duration_since(at).ok());
+        if is_an_answer && age.is_some_and(|age| age > KEPT_ON_THE_DISK) {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -193,6 +257,63 @@ struct View {
     answers: Rc<RefCell<Answers>>,
     /// The version of the answers that was drawn last.
     drawn: Cell<u64>,
+    /// Once the window is there: what decodes the pictures.
+    images: RefCell<Option<ImageCache>>,
+    /// The picture of the answer with the number, and whether it was decoded when it was drawn last.
+    picture: RefCell<Option<(u64, Image, bool)>>,
+}
+
+impl View {
+    fn content(&self, entry: &Entry, shows_headers: bool, look: &Look) -> El {
+        let answer = match &entry.outcome {
+            Outcome::Waiting => return col().w_full(),
+            Outcome::Failed(reason) => return note(reason.clone(), look),
+            Outcome::Answered(answer) => answer,
+        };
+        let picture = match shows_headers {
+            true => None,
+            false => self.picture(entry.id, answer),
+        };
+        picture.unwrap_or_else(|| content(answer, entry.id, shows_headers, look))
+    }
+
+    /// The body of an answer that is a picture.
+    fn picture(&self, id: u64, answer: &Answer) -> Option<El> {
+        let ending = ending_of(answer);
+        if !is_picture(&format!("body.{ending}")) {
+            return None;
+        }
+        let mut kept = self.picture.borrow_mut();
+        if kept.as_ref().is_none_or(|(of, ..)| *of != id) {
+            let images = self.images.borrow();
+            let image = images.as_ref()?.load(Arc::from(answer.body.as_slice()));
+            *kept = Some((id, image, false));
+        }
+        let (_, image, was_decoded) = kept.as_mut()?;
+        *was_decoded = is_decoded(image);
+        if image.error().is_some() {
+            return None;
+        }
+        let pixels = image.size().map(|size| size.map(|side| side as f32));
+        // Until it is decoded there is nothing to see.
+        let Some([width, height]) = image.intrinsic_size().or(pixels) else {
+            return Some(col());
+        };
+        let scale = (HIGHEST_PICTURE / height.max(1.)).min(1.);
+        let picture = el()
+            .key(PICTURE)
+            .role("img")
+            .label(format!("{width} × {height}"))
+            .w(width * scale)
+            .h(height * scale)
+            .pixels(image.pixels());
+        Some(col().w_full().padding(12.).child(picture))
+    }
+}
+
+/// Whether nothing more comes of a picture.
+fn is_decoded(image: &Image) -> bool {
+    image.is_ready() || image.error().is_some()
 }
 
 impl NativeView for View {
@@ -222,7 +343,11 @@ impl NativeView for View {
             .h_full()
             .min_w(0.)
             .child(head(shown, answers.shows_headers, look))
-            .child(content(shown, answers.shows_headers, look));
+            .children(shown.has_scripts.then(|| {
+                let words = t!("editor.http.not_run").into_owned();
+                note(words, look).key(NOT_RUN)
+            }))
+            .child(self.content(shown, answers.shows_headers, look));
         row()
             .w_full()
             .h_full()
@@ -232,8 +357,17 @@ impl NativeView for View {
             .child(answer)
     }
 
+    fn connect(&self, wake: Waker) {
+        self.images.replace(Some(ImageCache::new(wake)));
+    }
+
     fn poll(&self, _now: f64) -> bool {
-        self.answers.borrow().version != self.drawn.get()
+        let mut picture = self.picture.borrow_mut();
+        // Said once, also when the picture is not in sight any more.
+        let has_decoded = picture.as_mut().is_some_and(|(_, image, was_decoded)| {
+            is_decoded(image) && !std::mem::replace(was_decoded, true)
+        });
+        has_decoded || self.answers.borrow().version != self.drawn.get()
     }
 }
 
@@ -398,12 +532,7 @@ fn head(entry: &Entry, shows_headers: bool, look: &Look) -> El {
     }
 }
 
-fn content(entry: &Entry, shows_headers: bool, look: &Look) -> El {
-    let answer: &Arc<Answer> = match &entry.outcome {
-        Outcome::Waiting => return col().w_full(),
-        Outcome::Failed(reason) => return note(reason.clone(), look),
-        Outcome::Answered(answer) => answer,
-    };
+fn content(answer: &Answer, id: u64, shows_headers: bool, look: &Look) -> El {
     let (language, words) = if shows_headers {
         let before = answer.redirects.iter();
         let before = before.map(|(status, address)| format!("{status} {address}"));
@@ -436,7 +565,7 @@ fn content(entry: &Entry, shows_headers: bool, look: &Look) -> El {
         .font(style)
         .selectable(true);
     let mut body = col()
-        .key(format!("{BODY}-{}-{shows_headers}", entry.id))
+        .key(format!("{BODY}-{id}-{shows_headers}"))
         .w_full()
         .grow(1.)
         .min_h(0.)

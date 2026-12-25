@@ -6,6 +6,7 @@
 
 pub mod client;
 mod colors;
+pub mod language;
 #[cfg(test)]
 mod tests;
 pub mod window;
@@ -50,8 +51,10 @@ pub const CANCEL: &str = "editor.http-cancel";
 pub const ENVIRONMENT: &str = "editor.http-environment";
 /// The body of the answer that is shown, as a file.
 pub const OPEN_BODY: &str = "editor.http-open-body";
+/// A file of requests outside of the project.
+pub const NEW_FILE: &str = "editor.http-new-file";
 
-const COMMANDS: [(&str, &str, Option<&str>); 6] = [
+const COMMANDS: [(&str, &str, Option<&str>); 7] = [
     (SEND, "editor.http.commands.send", Some(IN_A_FILE)),
     (SEND_ALL, "editor.http.commands.send_all", Some(IN_A_FILE)),
     (CANCEL, "editor.http.commands.cancel", None),
@@ -61,6 +64,7 @@ const COMMANDS: [(&str, &str, Option<&str>); 6] = [
         Some(IN_A_FILE),
     ),
     (OPEN_BODY, "editor.http.commands.open_body", None),
+    (NEW_FILE, "editor.http.commands.new_file", None),
     (window::TOGGLE, "editor.http.commands.toggle", None),
 ];
 const IN_A_FILE: &str = "editor && editor-language == http";
@@ -122,7 +126,8 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    std::iter::once(language.into()).chain(commands).collect()
+    let language = [language.into(), language::provider()];
+    language.into_iter().chain(commands).collect()
 }
 
 /// The requests of the text of a tab as it is now.
@@ -160,6 +165,7 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
         }
         CANCEL => client::cancel(s),
         OPEN_BODY => window::open_the_body(s),
+        NEW_FILE => window::open_a_new_file(s),
         window::TOGGLE => window::toggle(s),
         _ => return None,
     }

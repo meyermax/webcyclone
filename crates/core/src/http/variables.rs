@@ -57,6 +57,12 @@ impl Environments {
         names.filter(|name| *name != SHARED)
     }
 
+    /// The names of the values of every environment.
+    pub fn variables(&self) -> BTreeSet<String> {
+        let values = self.values.values();
+        values.flat_map(BTreeMap::keys).cloned().collect()
+    }
+
     /// The values of an environment with the ones of all; without one only the latter.
     pub fn of(&self, name: Option<&str>) -> BTreeMap<String, String> {
         let mut values = self.values.get(SHARED).cloned().unwrap_or_default();

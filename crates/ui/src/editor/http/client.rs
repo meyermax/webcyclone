@@ -38,6 +38,8 @@ pub struct Entry {
     pub title: String,
     pub outcome: Outcome,
     pub at: SystemTime,
+    /// It has scripts `{% … %}`, and nothing here runs them.
+    pub has_scripts: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -74,10 +76,18 @@ pub struct Client {
     last: u64,
     /// The names of the environments are on their way for the list.
     environments: Option<Receiver<Vec<String>>>,
+    /// What the threads have to say to the person.
+    notes: Option<(Sender<String>, Receiver<String>)>,
     pub window: window::Kept,
 }
 
 impl Client {
+    /// Where a thread says something to the person; the bell rings then.
+    pub(super) fn says(&mut self) -> Sender<String> {
+        let notes = self.notes.get_or_insert_with(async_channel::unbounded);
+        notes.0.clone()
+    }
+
     pub(super) fn take_the_environments(&mut self) -> Option<Vec<String>> {
         let names = self.environments.as_ref()?.try_recv().ok()?;
         self.environments = None;
@@ -135,6 +145,7 @@ pub fn send(s: &mut State, at: Option<usize>) {
                 title: request.title(),
                 outcome: Outcome::Waiting,
                 at: SystemTime::now(),
+                has_scripts: request.before.is_some() || request.after.is_some(),
             });
         }
         answers.keep(KEPT);
@@ -147,17 +158,13 @@ pub fn send(s: &mut State, at: Option<usize>) {
         is_cancelled: is_cancelled.clone(),
         left: requests.len(),
     });
-    let data = project
-        .user
-        .as_ref()
-        .map(|paths| paths.data_dir().to_owned());
     let work = Work {
         requests,
         file,
         directory: path.parent().unwrap_or(&project.root).to_owned(),
         root: project.root.clone(),
         environment: client.environment.clone(),
-        aside: data.unwrap_or_else(std::env::temp_dir).join("http"),
+        aside: window::directory_of(&project),
         is_cancelled,
         says,
         bell: s.bell.clone(),
@@ -253,11 +260,15 @@ fn words_of(refusal: &Refusal) -> String {
     .into_owned()
 }
 
-/// The environments of the directories from the root of the project to the one of the file: the nearer one counts first.
-fn environments(root: &Path, directory: &Path) -> Result<Environments, String> {
+/// The environments of the directories from the root of the project to the one of the file: the nearer one counts first. A
+/// file outside of the project has the ones of its root.
+pub(super) fn environments(root: &Path, directory: &Path) -> Result<Environments, String> {
     let above = directory.ancestors().take_while(|it| it.starts_with(root));
     let mut directories: Vec<&Path> = above.collect();
     directories.reverse();
+    if directories.is_empty() {
+        directories.push(root);
+    }
     let mut environments = Environments::default();
     for directory in directories {
         for name in http::FILES {
@@ -345,6 +356,11 @@ pub fn cancel(s: &mut State) {
 /// What the threads said. Whether something changed.
 pub fn poll(s: &mut State) -> bool {
     let mut is_changed = follow_the_choice(s);
+    let notes = s.editor.parts.http.client.notes.as_ref();
+    if let Some(note) = notes.and_then(|(_, notes)| notes.try_recv().ok()) {
+        say(&mut s.editor, note);
+        is_changed = true;
+    }
     let client = &mut s.editor.parts.http.client;
     if client.running.is_empty() {
         return is_changed;
@@ -451,6 +467,9 @@ mod tests {
         write(inside.join(http::FILES[1]), "{");
         let error = environments(&root, &inside).unwrap_err();
         assert!(error.contains(http::FILES[1]), "{error}");
+        // A file of requests that is in no project has the ones of the project of the window.
+        let read = environments(&root, top.path()).unwrap();
+        assert_eq!(read.names().collect::<Vec<_>>(), ["dev"]);
     }
 
     /// R27, RN-97: `>>` takes the next name, `>>!` writes over the file.
@@ -480,6 +499,7 @@ mod tests {
                 title: String::new(),
                 outcome: Outcome::Waiting,
                 at: SystemTime::now(),
+                has_scripts: false,
             });
         }
         for id in [2, 3] {
