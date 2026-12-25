@@ -71,7 +71,7 @@ fn through(text: &str, language: &str, through: &[&str]) -> String {
     });
     let functions: Vec<Changed> = functions.collect();
     let found = in_a_file(&code, &functions, Edited::default());
-    assert_eq!(found.left, [], "{text}");
+    assert!(found.left.is_empty(), "{text}");
     let mut draft = Draft::default();
     for (range, new) in found.edited.edits {
         draft.put(range, new);
