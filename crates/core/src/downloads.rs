@@ -518,7 +518,7 @@ pub struct Curl {
 }
 
 /// Where the system keeps its `curl`.
-fn system_curl() -> Vec<PathBuf> {
+pub(crate) fn system_curl() -> Vec<PathBuf> {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").map(PathBuf::from);
         let root = root.filter(|root| root.is_absolute());

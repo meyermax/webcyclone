@@ -659,6 +659,14 @@ impl Git {
                 (argument, String::new()),
             )
         };
+        let all_of = |key: &str, branches: String| PickItem {
+            icon: Some(Icon::Action(ActionIcon::Branch)),
+            ..item(
+                Label::Message(Message::new(key)),
+                FILTER_BRANCH,
+                ("branch", branches),
+            )
+        };
         Some(Ok(match list {
             LOG_BRANCHES => {
                 let mut items = vec![
@@ -677,8 +685,15 @@ impl Git {
                     },
                 ];
                 // Without a repository the list has "all" only.
-                if let Ok(branches) = self.read_branches().await {
+                if let Ok(refs) = self.read_now(crate::branch_tree::read).await {
+                    let branches = self.with_favorites(refs);
                     let chosen = filter.branch.as_deref();
+                    // The filter takes several names with a space between them (G32, G44).
+                    let favorites = branches.favorites.iter().map(String::as_str);
+                    let favorites = favorites.collect::<Vec<_>>().join(" ");
+                    if !favorites.is_empty() {
+                        items.push(all_of("log.filter.favorites", favorites));
+                    }
                     let local = branches.local.iter().map(|branch| {
                         (
                             format!("{LOCAL}{}", branch.name),

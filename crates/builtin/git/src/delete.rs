@@ -64,18 +64,17 @@ const SEEN: &str = "seen";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// The person said yes to the deletion of the branch, by its full name, at this commit.
-    Confirmed {
-        branch: String,
-        seen: ObjectId,
-    },
-    Restore(Gone),
+    Confirmed { branch: String, seen: ObjectId },
+    /// The branches of the last deletion: one, or all that Clean Up Branches… took.
+    Restore(Vec<Gone>),
 }
 
 impl Step {
+    /// The first one, for the words of the status item.
     fn branch(&self) -> &str {
         match self {
             Self::Confirmed { branch, .. } => branch,
-            Self::Restore(gone) => &gone.branch,
+            Self::Restore(gone) => gone.first().map_or("", |gone| &gone.branch),
         }
     }
 
@@ -104,8 +103,8 @@ pub struct Gone {
 /// The last deletions, for the buttons of their notifications.
 #[derive(Default)]
 pub(crate) struct Deleted {
-    here: Option<(Option<PathBuf>, Gone)>,
-    on_server: Option<(Option<PathBuf>, Gone)>,
+    here: Option<(Option<PathBuf>, Vec<Gone>)>,
+    on_server: Option<(Option<PathBuf>, Vec<Gone>)>,
 }
 
 /// What a deletion takes away.
@@ -283,6 +282,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
         notification(
+            "git.restored-branches",
+            Severity::Information,
+            "delete.restored-many",
+            Vec::new(),
+        ),
+        notification(
             "git.delete-protected",
             Severity::Warning,
             "delete.protected",
@@ -326,7 +331,7 @@ impl Git {
     }
 
     /// The last deletion of a branch here or on a server, in the repository that the window works with.
-    fn last_deleted(&self, on_server: bool) -> Option<Gone> {
+    fn last_deleted(&self, on_server: bool) -> Option<Vec<Gone>> {
         let here = self.location().map(|location| location.workdir);
         let deleted = self.deleted();
         let last = match on_server {
@@ -366,13 +371,15 @@ impl Git {
         Some(match command {
             RESTORE | RESTORE_ON_SERVER => self.enqueue(restore(gone)),
             VIEW_COMMITS => {
-                self.log.set_branch(Some(gone.tip.to_string()));
+                let tips = gone.iter().map(|gone| gone.tip.to_string());
+                self.log
+                    .set_branch(Some(tips.collect::<Vec<_>>().join(" ")));
                 self.host.tool_windows.show(WINDOW.into(), true)
             }
-            _ if gone.related.is_empty() => self.say("git.nothing-deleted"),
+            _ if gone.iter().all(|gone| gone.related.is_empty()) => self.say("git.nothing-deleted"),
             _ => gone
-                .related
                 .into_iter()
+                .flat_map(|gone| gone.related)
                 .try_for_each(|branch| self.enqueue(Operation::Delete { branch })),
         })
     }
@@ -383,7 +390,7 @@ impl Git {
             Step::Confirmed { branch, seen } => {
                 self.delete_branch(operation, branch, Some(*seen)).await
             }
-            Step::Restore(gone) => Some(self.restore_branch(operation, gone).await),
+            Step::Restore(gone) => Some(self.restore(operation, gone).await),
         }
     }
 
@@ -524,7 +531,8 @@ impl Git {
         // The buttons are of the last deletion: the notification of an earlier one would bring back this branch.
         let _ = self.host.notifications.hide(other.into());
         let told = Told::new(id).with("branch", short(&gone.branch));
-        let last = Some((self.location().map(|location| location.workdir), gone));
+        let repository = self.location().map(|location| location.workdir);
+        let last = Some((repository, vec![gone]));
         let mut deleted = self.deleted();
         match is_local {
             true => deleted.here = last,
@@ -533,7 +541,63 @@ impl Git {
         told
     }
 
-    async fn restore_branch(&self, operation: &Operation, gone: &Gone) -> Told {
+    /// The branches that Clean Up Branches… deleted at once.
+    pub(crate) fn remember_deleted(&self, gone: Vec<Gone>) {
+        for other in [DELETED, DELETED_FOLLOWER] {
+            let _ = self.host.notifications.hide(other.into());
+        }
+        let repository = self.location().map(|location| location.workdir);
+        self.deleted().here = Some((repository, gone));
+    }
+
+    /// Deletes a local branch that git finds merged; `None`: it is not there any more.
+    pub(crate) async fn delete_merged(
+        &self,
+        operation: &Operation,
+        branch: &str,
+    ) -> Result<Option<Gone>, Failure> {
+        let name = branch.to_owned();
+        let found = self.read_now(move |repository| look(repository, &name));
+        let Some(found) = found.await? else {
+            return Ok(None);
+        };
+        let arguments = ["branch", "-d", short(branch)].map(str::to_owned);
+        self.run_git(operation, Access::Write, arguments.to_vec())
+            .await?;
+        self.forget_in_the_log(branch, None);
+        Ok(Some(found.gone))
+    }
+
+    async fn restore(&self, operation: &Operation, all: &[Gone]) -> Told {
+        let is_local = all.iter().all(|gone| gone.branch.starts_with(LOCAL));
+        let (mut left, mut failed) = (Vec::new(), None);
+        for gone in all {
+            if let Err(told) = self.restore_branch(operation, gone).await {
+                left.push(gone.clone());
+                failed = Some(told);
+            }
+        }
+        {
+            let mut deleted = self.deleted();
+            let last = match is_local {
+                true => &mut deleted.here,
+                false => &mut deleted.on_server,
+            };
+            // The button may be pressed again for what did not come back.
+            if let Some((_, gone)) = last.as_mut().filter(|(_, last)| *last == all) {
+                *gone = left;
+            }
+            last.take_if(|(_, gone)| gone.is_empty());
+        }
+        match (failed, all) {
+            (Some(failed), _) => failed,
+            (None, [gone]) => Told::new("git.restored-branch").with("branch", short(&gone.branch)),
+            (None, all) => Told::new("git.restored-branches").with("count", all.len().to_string()),
+        }
+    }
+
+    /// Brings one back; else what to tell.
+    async fn restore_branch(&self, operation: &Operation, gone: &Gone) -> Result<(), Told> {
         let name = short(&gone.branch);
         let tip = gone.tip.to_string();
         let ran = match gone.branch.starts_with(LOCAL) {
@@ -551,7 +615,7 @@ impl Git {
                     Some((remote.clone(), branch.to_owned()))
                 });
                 let Some((remote, branch)) = there.max_by_key(|(remote, _)| remote.len()) else {
-                    return Told::new("git.no-remote");
+                    return Err(Told::new("git.no-remote"));
                 };
                 let what = format!("{tip}:{LOCAL}{branch}");
                 let arguments = ["push", "--porcelain", remote.as_str(), what.as_str()];
@@ -561,7 +625,7 @@ impl Git {
             }
         };
         if let Err(failure) = ran {
-            return self.failed(&failure, operation);
+            return Err(self.failed(&failure, operation));
         }
         if let Some((remote, merge)) = &gone.upstream {
             for (key, value) in [("remote", remote), ("merge", merge)] {
@@ -574,14 +638,6 @@ impl Git {
                     .await;
             }
         }
-        {
-            let mut deleted = self.deleted();
-            let last = match gone.branch.starts_with(LOCAL) {
-                true => &mut deleted.here,
-                false => &mut deleted.on_server,
-            };
-            last.take_if(|(_, last)| *last == *gone);
-        }
-        Told::new("git.restored-branch").with("branch", name)
+        Ok(())
     }
 }

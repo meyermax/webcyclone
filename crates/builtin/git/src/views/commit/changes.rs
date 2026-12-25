@@ -48,6 +48,7 @@ use crate::{
     diff::DiffKey,
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
+    merge::commands::RESOLVE,
     patch::{COPY, CREATE},
     repository::Operation,
     shelf::commands::SAVE,
@@ -59,6 +60,8 @@ const TRUST: &str = "app.trust-project";
 
 /// The key of the list of the changes: it takes the focus of the tab.
 pub const CHANGES: &str = "commit-changes";
+/// The key of the words that open the window with the conflicts (GT-154).
+pub const RESOLVE_KEY: &str = "commit-resolve";
 /// The key of the field of the message.
 pub const MESSAGE: &str = "commit-message";
 /// The keys of the flag Amend, of the two buttons and of what the last commit said.
@@ -261,6 +264,7 @@ pub(super) fn label_of(
         }
         RowKind::Section(section) => {
             let key = match section {
+                Section::Conflicts => "commit.conflicts",
                 Section::Changes => "commit.changes",
                 Section::Untracked => "commit.untracked",
                 Section::Amended => "commit.amended-files",
@@ -334,6 +338,12 @@ impl Core {
         }
     }
 
+    fn has_a_conflict(&self, change: usize) -> bool {
+        let tree = self.commit.lock().tree.clone().unwrap_or_default();
+        let change = tree.changes().get(change);
+        change.is_some_and(|change| change.kind == Kind::Conflicted)
+    }
+
     /// The preview shows the file the person went to.
     fn follow_the_cursor(&self) {
         if self.commit.lock().previews {
@@ -399,6 +409,8 @@ impl Core {
             return;
         };
         match &row.what {
+            // The merge of the file, where both sides are.
+            RowKind::File { change } if self.has_a_conflict(*change) => self.run(RESOLVE, tx),
             RowKind::File { .. } => match self.source.opens_the_source() {
                 true => self.run(JUMP_TO_SOURCE, tx),
                 false => self.run(SHOW_COMMIT_DIFF, tx),
@@ -546,7 +558,8 @@ impl Drawing {
         let (label, detail) = label_of(given, shown, (&self.tree, &self.lists), self.grouped);
         let (icon, color, description, locked) = match &shown.what {
             RowKind::Section(section) => {
-                let locked = self.locked && *section == Section::Changes;
+                let of_git = matches!(section, Section::Changes | Section::Conflicts);
+                let locked = self.locked && of_git;
                 (None, look.panel_text(), None, locked)
             }
             RowKind::Directory { .. } => {
@@ -594,6 +607,7 @@ impl Drawing {
                 press: TxHandler::any(move |_tx: &mut Tx| core.commit.set_expanded(&id, !expanded)),
             }
         });
+        let is_of_the_conflicts = shown.what == RowKind::Section(Section::Conflicts);
         let drawn = Drawn {
             spoken: label.clone(),
             description,
@@ -610,6 +624,7 @@ impl Drawing {
                     .at(&shown.id)
                     .is_none_or(|list| self.lists.is_active(list.id)),
             detail,
+            act: is_of_the_conflicts.then(|| self.resolve()),
             selected: self.cursor.as_deref() == Some(shown.id.as_str()),
             ..Drawn::default()
         };
@@ -632,6 +647,28 @@ impl Drawing {
                 if let Some(host) = &menu_core.given.borrow().host {
                     host.open_menu((at.x, at.y), lines);
                 }
+            }))
+    }
+
+    /// The words beside the files with conflicts that open the window with them (GT-154).
+    fn resolve(&self) -> El {
+        let (given, look) = (&self.given, &self.look);
+        let title = given.text("commit.resolve");
+        let run = given.clone();
+        row()
+            .key(RESOLVE_KEY)
+            .role("button")
+            .label(title.clone())
+            .help(given.tooltip(&given.text("commands.resolve-conflicts"), RESOLVE))
+            .px(4.)
+            .radius(4.)
+            .center_y()
+            .shrink_by(0.)
+            .hover(look.hover())
+            .child(small(title, look.accent()).nowrap().a11y_hidden())
+            .on_press(TxHandler::any(move |tx: &mut Tx| {
+                tx.focus(CHANGES, false);
+                run.run(RESOLVE);
             }))
     }
 

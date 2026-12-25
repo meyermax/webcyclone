@@ -88,13 +88,24 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.build-image` | runs the instructions of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.compose-up` | runs the services of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.start` | starts a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.stop` | stops a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.restart` | starts a container again | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-terminal` | opens a terminal in a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete-now` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
 | `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `packages.install` | runs the package manager of the project in a terminal of the person, and with it the scripts of the packages | run the package manager yourself |
+| `packages.install-types` | runs the package manager of the project in a terminal of the person, and with it the scripts of the packages | run the package manager yourself |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
+| `editor.http-send` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
+| `editor.http-send-all` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
 
 And every command `external-tools.run-…`: it starts a program that the person wrote into the file of their external tools. Run the program yourself.
 
@@ -126,9 +137,12 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `endpoints.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.branch-copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.http-copy-as-curl` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -235,6 +249,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
+| `endpoints.filter` | opens a list where a person chooses | look for the routes with a search in the files |
+| `endpoints.new-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `endpoints.open-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `docker.show-log` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.inspect` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-in-browser` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -290,6 +310,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
 | `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
+| `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
+| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
@@ -459,6 +482,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
+| `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
+| `editor.http-environment` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.http-open-body` | opens what a server answered the person | ask the person to do it in WebCyclone |
+| `editor.http-import-postman` | makes files for the person out of the ones of Postman | ask the person to do it in WebCyclone |
+| `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |

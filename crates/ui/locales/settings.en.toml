@@ -358,6 +358,7 @@ operator = "Operator"
 punctuation = "Brackets and punctuation"
 regexp = "Regular expression"
 attribute = "Attribute"
+tag = "Tag"
 heading = "Heading"
 link = "Link"
 
