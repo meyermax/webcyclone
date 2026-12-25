@@ -1046,6 +1046,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The program docker (R31, docs/decisions/0205).
             "docker.path",
             "git.path",
+            // What runs in a new working tree (G26, docs/decisions/0195).
+            "git.worktree-setup",
             "lsp.eslint",
             "lsp.eslint-config",
             "lsp.eslint-package",

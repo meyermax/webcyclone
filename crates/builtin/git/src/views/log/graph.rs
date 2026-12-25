@@ -7,7 +7,6 @@ use rune::{Color, El, LineCap, Shape, el};
 use webcyclone_plugin_api::themes::ColorRole;
 use webcyclone_view_api::Look;
 
-use super::COMMIT_ROW;
 use crate::log::graph::{EdgeKind, Graph, MAX_COLUMNS};
 
 /// The width of a column.
@@ -35,13 +34,13 @@ pub(super) fn colors(look: &Look) -> Colors {
     .map(|role| look.color(role))
 }
 
-/// The cell of the graph of a row, as wide as the columns the row has.
-pub(super) fn cell(graph: &Graph, row: usize, colors: &Colors) -> El {
+/// The cell of the graph of a row, as wide as the columns the row has and as high as the row.
+pub(super) fn cell(graph: &Graph, row: usize, colors: &Colors, height: f32) -> El {
     el().w(width(graph, row))
-        .h(COMMIT_ROW)
+        .h(height)
         .shrink_by(0.)
         .a11y_hidden()
-        .shape(shape(graph, row, colors))
+        .shape(shape(graph, row, colors, height))
 }
 
 fn width(graph: &Graph, row: usize) -> f32 {
@@ -63,14 +62,14 @@ struct Line {
 }
 
 /// The lines of a row, the lanes that pass it first, and where its commit is with its color.
-fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
-    let middle = COMMIT_ROW / 2.;
+fn lines(graph: &Graph, row: usize, height: f32) -> (Vec<Line>, [f32; 2], u16) {
+    let middle = height / 2.;
     let passing = graph.passing(row);
     let passing = passing.filter(|lane| lane.column < MAX_COLUMNS);
     let mut lines: Vec<Line> = passing
         .map(|lane| Line {
             from: [middle_of(lane.column), 0.],
-            to: [middle_of(lane.column), COMMIT_ROW],
+            to: [middle_of(lane.column), height],
             color: lane.color,
             dashed: lane.dashed,
         })
@@ -80,7 +79,7 @@ fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
     lines.extend(edges.map(|edge| {
         let (top, bottom) = match edge.kind {
             EdgeKind::Into | EdgeKind::Join => (0., middle),
-            EdgeKind::Out => (middle, COMMIT_ROW),
+            EdgeKind::Out => (middle, height),
         };
         Line {
             from: [middle_of(edge.from), top],
@@ -99,8 +98,8 @@ fn color_of(colors: &Colors, color: u16) -> Color {
     colors[usize::from(color) % colors.len()]
 }
 
-fn shape(graph: &Graph, row: usize, colors: &Colors) -> Shape {
-    let (lines, [x, y], color) = lines(graph, row);
+fn shape(graph: &Graph, row: usize, colors: &Colors, height: f32) -> Shape {
+    let (lines, [x, y], color) = lines(graph, row, height);
     let of = |color: u16| color_of(colors, color);
     let mut shape = Shape::with_capacity(lines.len() + 1);
     for line in &lines {
@@ -146,7 +145,7 @@ fn dashes(line: &Line) -> Vec<([f32; 2], [f32; 2])> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log::graph::Layout;
+    use crate::{log::graph::Layout, views::log::COMMIT_ROW};
 
     /// G45, GT-78: a dashed line begins at its start, does not leave it, and has gaps.
     #[test]
@@ -197,7 +196,7 @@ mod tests {
     fn rs5_git6_the_lines_of_a_merge_and_its_fork() {
         let graph = graph(&[(1, &[2, 3]), (2, &[4]), (3, &[4]), (4, &[])]);
         let half = COMMIT_ROW / 2.;
-        let (merge, at, _) = lines(&graph, 0);
+        let (merge, at, _) = lines(&graph, 0, COMMIT_ROW);
         assert_eq!(at, [middle_of(0), half]);
         assert_eq!(
             merge,
@@ -206,18 +205,18 @@ mod tests {
                 line((0, half), (1, COMMIT_ROW), 1)
             ]
         );
-        let (second, at, _) = lines(&graph, 1);
+        let (second, at, _) = lines(&graph, 1, COMMIT_ROW);
         assert_eq!(at, [middle_of(0), half]);
         assert!(
             second.contains(&line((1, 0.), (1, COMMIT_ROW), 1)),
             "a lane passes: {second:?}"
         );
-        let (third, at, color) = lines(&graph, 2);
+        let (third, at, color) = lines(&graph, 2, COMMIT_ROW);
         assert_eq!((at, color), ([middle_of(1), half], 1));
         assert!(third.contains(&line((1, 0.), (1, half), 1)), "{third:?}");
         for row in 0..3 {
             let ends = |row: usize, y: f32| {
-                let (lines, ..) = lines(&graph, row);
+                let (lines, ..) = lines(&graph, row, COMMIT_ROW);
                 let ends = lines.into_iter().flat_map(|line| [line.from, line.to]);
                 let mut ends: Vec<i32> = ends
                     .filter(|end| end[1] == y)
@@ -251,7 +250,7 @@ mod tests {
         let edge = COLUMN * f32::from(MAX_COLUMNS) + ROOM;
         assert_eq!(width(&graph, 19), edge);
         assert_eq!(width(&graph, 0), COLUMN + ROOM);
-        let (lines, at, _) = lines(&graph, 19);
+        let (lines, at, _) = lines(&graph, 19, COMMIT_ROW);
         assert_eq!(at[0], middle_of(MAX_COLUMNS - 1));
         assert_eq!(
             lines.len(),

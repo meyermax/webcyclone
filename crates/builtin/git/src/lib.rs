@@ -69,6 +69,8 @@ pub mod branch_list;
 pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
+// Several branches of the tree at once (G32, docs/decisions/0195).
+pub mod branches_together;
 // The branches that nobody needs any more (G32, docs/decisions/0195).
 pub mod clean_up;
 // A clone where no project is open (G50, docs/decisions/0199).
@@ -136,6 +138,8 @@ pub mod views;
 // Merge…, Rebase… and Pull… with options, branches that went apart (G33, docs/decisions/0195).
 pub mod ways;
 mod worker;
+// The working trees (G26, docs/decisions/0195).
+pub mod worktrees;
 
 use repository::{Location, Opened, Snapshot};
 use run::{PATH_SETTING, Queue, Target};
@@ -228,6 +232,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         branch_renamed: Mutex::default(),
         coming_in: Mutex::default(),
         tags_gone: Mutex::default(),
+        trees: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -333,6 +338,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(against::contributions());
     contributions.extend(incoming::contributions());
     contributions.extend(tags::contributions());
+    contributions.extend(worktrees::contributions());
+    contributions.extend(branches_together::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -426,6 +433,8 @@ pub struct Git {
     coming_in: Mutex<incoming::Incoming>,
     /// The last tags that were deleted or moved (G46).
     tags_gone: Mutex<tags::Deleted>,
+    /// What the buttons about the working trees need (G26).
+    trees: Mutex<worktrees::Known>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -1136,6 +1145,10 @@ impl BackgroundHandler for Git {
                 }
                 review::current::TASK => self.find_the_review().await,
                 review::mode::TASK => self.work_for_the_mode().await,
+                worktrees::SETUP_TASK => {
+                    self.set_up_the_trees().await;
+                    Ok(())
+                }
                 sonar::commands::TASK => self.work_for_sonar().await,
                 incoming::TASK => {
                     self.fetch_by_itself().await;

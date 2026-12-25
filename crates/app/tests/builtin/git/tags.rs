@@ -4,12 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use webcyclone_builtin_git::{branch_actions, tags};
-use webcyclone_core::api::commands::Argument;
+use webcyclone_core::{api::commands::Argument, testing::eventually};
 
 use super::{
     branching::start_in,
+    commit::{commit, start_on},
     network::{clone, reference, server},
-    support::{Fixture, Running, Start},
+    support::{Fixture, Running, Start, write},
 };
 
 fn given(pairs: &[(&str, &str)]) -> Vec<Argument> {
@@ -295,4 +296,29 @@ fn g46_gt117_the_tags_that_go_with_a_branch() {
         told[1].starts_with("git.tags-not-pushed: The branch is on origin"),
         "{told:?}"
     );
+}
+
+/// GT-117, G51: a push of several repositories sends the tags of each.
+#[test]
+fn g46_gt117_the_tags_of_every_pushed_repository() {
+    let fixture = Fixture::new();
+    let (origin, work) = tagged(&fixture);
+    let second = fixture.path("library.git");
+    let (from, to) = (origin.to_str().unwrap(), second.to_str().unwrap());
+    fixture.git(&fixture.top, &["clone", "-q", "--bare", from, to]);
+    let library = clone(&fixture, &second, "work/library");
+    fixture.git(&library, &["tag", "-a", "-m", "Of the library", "v2"]);
+    let running = start_on(&fixture, &work);
+    running.settled();
+    running.host.settings.set(tags::WITH_A_BRANCH, "current");
+    for root in [&work, &library] {
+        write(&root.join("a.txt"), "changed\n");
+    }
+    eventually(|| running.git.commit().lock().elsewhere().len() == 1);
+    running.settled();
+    run(&running, "git.include-all-in-commit", &[]);
+    commit(&running, "Everywhere", "git.commit-and-push");
+    running.operated();
+    assert!(reference(&fixture, &origin, "refs/tags/v1").is_some());
+    assert!(reference(&fixture, &second, "refs/tags/v2").is_some());
 }

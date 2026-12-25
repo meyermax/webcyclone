@@ -903,6 +903,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("commit.list"),
         contexts: vec![CHANGES_KEY],
         place: &core.changes,
+        look,
     };
     let list = list.draw(
         rows.rows.len(),

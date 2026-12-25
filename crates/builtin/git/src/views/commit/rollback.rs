@@ -128,6 +128,7 @@ pub(super) fn view(core: &Rc<Core>, choosing: Choosing, whole: El, look: &Look) 
         label: given.text("commit.choosing.title"),
         contexts: Vec::new(),
         place: &core.changes,
+        look,
     };
     let (rows, keys_core) = (Rc::new(choosing.clone()), core.clone());
     let keys = rows.clone();
