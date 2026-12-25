@@ -177,6 +177,17 @@ const PLACES: &[(&str, &[Group])] = &[
         &[
             ("", &["ui.theme", "ui.zoom", "ui.compact-mode"]),
             (
+                "tool-windows",
+                &[
+                    "ui.tool-window-names",
+                    "ui.tool-window-bars",
+                    "ui.widescreen-tool-windows",
+                    "ui.side-by-side-left",
+                    "ui.side-by-side-right",
+                    "ui.size-of-each-tool-window",
+                ],
+            ),
+            (
                 "presentation",
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
@@ -519,7 +530,9 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "editor.inlay-hints",
                     "editor.inlay-hints-types",
+                    "editor.inlay-hints-values",
                     "editor.inlay-hints-parameters",
+                    "editor.inlay-hints-every-parameter",
                     "editor.inlay-hints-except",
                 ],
             ),
@@ -626,6 +639,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "navigation.structure-sort-by-visibility",
                     "navigation.structure-sort-alphabetically",
                     "navigation.structure-fields",
+                    "navigation.structure-inherited",
+                    "navigation.structure-group-inherited",
                     "navigation.structure-autoscroll-to-source",
                     "navigation.structure-autoscroll-from-source",
                 ],
@@ -634,6 +649,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 "file-structure",
                 &[
                     "navigation.file-structure-sort-alphabetically",
+                    "navigation.file-structure-inherited",
                     "navigation.file-structure-narrow-down",
                 ],
             ),
@@ -672,6 +688,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "status-bar" => t!("settings_groups.status_bar"),
         "presentation" => t!("settings_groups.presentation"),
         "notifications" => t!("settings_groups.notifications"),
+        "tool-windows" => t!("settings_groups.tool_windows"),
         "tree-views" => t!("settings_groups.tree_views"),
         "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),

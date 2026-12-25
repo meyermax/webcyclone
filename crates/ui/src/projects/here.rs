@@ -222,6 +222,9 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     s.shell.places.arrange(&left.arrangement);
     let _ = s.shell.places.restore(&left.places, &left.windows);
     s.shell.sync_shown();
+    if let Some(size) = left.documentation {
+        editor::language::documentation::put_back(&mut s.editor, size);
+    }
     for state in session::of_built_in(&project.registry, left.trees) {
         tool_windows::restore_tree(s, &state.window, &state.tree);
     }

@@ -14,6 +14,12 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "ui.presentation-assistant" => t!("settings_names.ui_presentation_assistant"),
         "ui.status-bar" => t!("settings_names.ui_status_bar"),
         "ui.compact-mode" => t!("settings_names.ui_compact_mode"),
+        "ui.tool-window-names" => t!("settings_names.ui_tool_window_names"),
+        "ui.tool-window-bars" => t!("settings_names.ui_tool_window_bars"),
+        "ui.widescreen-tool-windows" => t!("settings_names.ui_widescreen_tool_windows"),
+        "ui.side-by-side-left" => t!("settings_names.ui_side_by_side_left"),
+        "ui.side-by-side-right" => t!("settings_names.ui_side_by_side_right"),
+        "ui.size-of-each-tool-window" => t!("settings_names.ui_size_of_each_tool_window"),
         "ui.quiet-notifications" => t!("settings_names.ui_quiet_notifications"),
         "ui.hidden-status-widgets" => t!("settings_names.ui_hidden_status_widgets"),
         "ui.double-tap-interval" => t!("settings_names.ui_double_tap_interval"),
@@ -176,7 +182,11 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.file-types" => t!("settings_names.editor_file_types"),
         "editor.inlay-hints" => t!("settings_names.editor_inlay_hints"),
         "editor.inlay-hints-parameters" => t!("settings_names.editor_inlay_hints_parameters"),
+        "editor.inlay-hints-every-parameter" => {
+            t!("settings_names.editor_inlay_hints_every_parameter")
+        }
         "editor.inlay-hints-types" => t!("settings_names.editor_inlay_hints_types"),
+        "editor.inlay-hints-values" => t!("settings_names.editor_inlay_hints_values"),
         "editor.inlay-hints-except" => t!("settings_names.editor_inlay_hints_except"),
         "editor.code-vision" => t!("settings_names.editor_code_vision"),
         "editor.code-vision-usages" => t!("settings_names.editor_code_vision_usages"),
@@ -224,6 +234,13 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.navigation_structure_sort_alphabetically")
         }
         "navigation.structure-fields" => t!("settings_names.navigation_structure_fields"),
+        "navigation.structure-inherited" => t!("settings_names.navigation_structure_inherited"),
+        "navigation.structure-group-inherited" => {
+            t!("settings_names.navigation_structure_group_inherited")
+        }
+        "navigation.file-structure-inherited" => {
+            t!("settings_names.navigation_file_structure_inherited")
+        }
         "navigation.structure-autoscroll-to-source" => {
             t!("settings_names.navigation_structure_autoscroll_to_source")
         }
