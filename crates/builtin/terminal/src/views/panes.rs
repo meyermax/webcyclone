@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{
     CLEAR, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, RENAME_TAB, RETURN_TO_WINDOW, SELECT_OUTPUT, SPLIT_DOWN,
-    SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
+    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, RENAME_TAB, RETURN_TO_WINDOW, SCROLL_TO_END,
+    SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -446,11 +446,18 @@ impl Terminal {
         };
         let is_split = self.shown().len() > 1;
         let has_others = self.groups.len() > 1;
+        let runs = self.active_tab().filter(|tab| tab.ended.is_none());
+        let pause = match runs.is_some_and(|tab| tab.session.is_paused()) {
+            true => "window.go_on",
+            false => "commands.pause",
+        };
         let of_the_text = [
             Some((COPY, "commands.copy", true)),
             Some((PASTE, "commands.paste", true)),
             Some((CLEAR, "commands.clear", true)),
             Some((FIND, "commands.find", true)),
+            Some((PAUSE, pause, runs.is_some())),
+            Some((SCROLL_TO_END, "commands.scroll_to_end", true)),
             None,
         ];
         let of_the_command = [

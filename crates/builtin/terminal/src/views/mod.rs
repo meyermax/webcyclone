@@ -73,9 +73,10 @@ use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 use crate::{
     CLEAR, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, FIND, FIND_MATCH_CASE,
     FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_COMMAND,
-    NEXT_FRAME, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_COMMAND, PREVIOUS_FRAME,
-    PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request,
-    SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    NEXT_FRAME, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PREVIOUS_COMMAND,
+    PREVIOUS_FRAME, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO,
+    RETURN_TO_WINDOW, Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT,
+    Shared, UNSPLIT, WINDOW,
     blocks::Which,
     frames, integration,
     kept::{self, Kept},
@@ -677,6 +678,8 @@ impl NativeView for TerminalView {
             COMPLETE,
             PREVIOUS_FRAME,
             NEXT_FRAME,
+            PAUSE,
+            SCROLL_TO_END,
         ];
         // A tab of the editors has no tabs of its own: the window does what is about them.
         let of_the_window = [
@@ -724,6 +727,8 @@ impl NativeView for TerminalView {
                 OPEN_AS_EDITOR_TAB => return terminal.open_in_the_editors(),
                 RETURN_TO_WINDOW => terminal.return_to_the_window(),
                 COMPLETE => terminal.complete(),
+                PAUSE => terminal.toggle_pause(),
+                SCROLL_TO_END => terminal.change_in_front(Change::ScrollToBottom),
                 PREVIOUS_FRAME => terminal.change_in_front(Change::GoToFrame { is_up: true }),
                 NEXT_FRAME => terminal.change_in_front(Change::GoToFrame { is_up: false }),
                 PREVIOUS_COMMAND | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND
@@ -1100,6 +1105,14 @@ impl Terminal {
         tab.fresh = true;
         if let Some(text) = tab.session.change(change) {
             self.write_clipboard(text);
+        }
+    }
+
+    /// Stops the output of the terminal in front, or lets it go on (R6). A program that ended writes nothing more.
+    fn toggle_pause(&mut self) {
+        if let Some(tab) = self.active_tab().filter(|tab| tab.ended.is_none()) {
+            tab.session.pause(!tab.session.is_paused());
+            self.changed = true;
         }
     }
 
@@ -1516,6 +1529,10 @@ impl Terminal {
         let Some(bytes) = keys::to_bytes(event, tx.key_base(), mode, option_as_meta) else {
             return false;
         };
+        // Whoever types wants to see what comes of it.
+        if tab.session.is_paused() {
+            tab.session.pause(false);
+        }
         tab.session.change(Change::ScrollToBottom);
         tab.session.change(Change::ClearSelection);
         // A program that does not read loses what is typed over 16 MiB; nobody types that much.
@@ -2078,6 +2095,9 @@ impl Terminal {
         }
         if tab.waiting {
             return Some(tab.waiting_text());
+        }
+        if tab.session.is_paused() && tab.ended.is_none() {
+            return Some(texts::text("window.paused"));
         }
         tab.ended.as_ref().map(Self::ended_text)
     }

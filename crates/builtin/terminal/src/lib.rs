@@ -118,6 +118,9 @@ pub const TAB: &str = "tab";
 /// at, else the one of the selection, else the last one in sight.
 pub const PREVIOUS_COMMAND: &str = "terminal.previous-command";
 pub const NEXT_COMMAND: &str = "terminal.next-command";
+/// The output stops and goes on, and its end comes into sight (R6).
+pub const PAUSE: &str = "terminal.pause-output";
+pub const SCROLL_TO_END: &str = "terminal.scroll-to-end";
 /// Up and Down the Stack Trace: the frames in the output, each opens in the editor (R19, [`frames`]). They have no keys of
 /// their own: Next Occurrence of the core, whose keys go through every list of places, runs them, also from the editor
 /// that the frame before opened in.
@@ -206,7 +209,7 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
 /// Find is Cmd+F with Cmd+G, as in the editor and in the terminals of macOS; the ones of Windows and Linux have
 /// Ctrl+Shift+F, since Ctrl+F is a key of the shell. F3 is a key of programs too (`mc`, `htop`): there the next match has
 /// it in the field of the search only ([`FIND_KEYS`]).
-pub const VIEW_KEYS: [(&str, &str, &str); 12] = [
+pub const VIEW_KEYS: [(&str, &str, &str); 13] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
     (CLOSE_TAB, "cmd-w", "ctrl-f4"),
     (NEXT_TAB, "cmd-}", "alt-right"),
@@ -219,6 +222,7 @@ pub const VIEW_KEYS: [(&str, &str, &str); 12] = [
     (FIND_PREVIOUS, "cmd-shift-g", ""),
     (PREVIOUS_COMMAND, "cmd-up", ""),
     (NEXT_COMMAND, "cmd-down", ""),
+    (SCROLL_TO_END, "cmd-end", ""),
 ];
 
 /// The keys of [`COMPLETE`] on macOS and elsewhere: the ones of the completion in the editor, where Ctrl+Space is of the
@@ -232,7 +236,7 @@ pub const SPLIT_KEYS: [(&str, &str); 2] =
 
 /// The commands of [`VIEW_KEYS`] that a tab of the editors has too: the others are about the tabs of the window, and the
 /// editors have the same keys for theirs.
-const OF_A_TERMINAL: [&str; 8] = [
+const OF_A_TERMINAL: [&str; 9] = [
     COPY,
     PASTE,
     CLEAR,
@@ -241,6 +245,7 @@ const OF_A_TERMINAL: [&str; 8] = [
     FIND_PREVIOUS,
     PREVIOUS_COMMAND,
     NEXT_COMMAND,
+    SCROLL_TO_END,
 ];
 
 /// The key that takes a tab into the editors and back, on every platform.
@@ -416,7 +421,7 @@ impl CommandHandler for Handler {
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
                 | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
-                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME => {
+                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END => {
                     self.main_thread.run(command, args).await
                 }
                 ANALYZE => {
@@ -698,6 +703,8 @@ fn contributions() -> Vec<Contribution> {
         (COMPLETE, "commands.complete"),
         (PREVIOUS_FRAME, "commands.previous_frame"),
         (NEXT_FRAME, "commands.next_frame"),
+        (PAUSE, "commands.pause"),
+        (SCROLL_TO_END, "commands.scroll_to_end"),
     ] {
         contributions.push(command(id, title, condition));
     }

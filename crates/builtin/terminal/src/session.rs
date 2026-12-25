@@ -348,6 +348,8 @@ pub struct SessionShared {
     looks_later: AtomicBool,
     /// The commands in the output, with the model in hand only as [`Self::search`].
     blocks: Mutex<Blocks>,
+    /// The person stopped the output (R6): what the program writes waits.
+    paused: AtomicBool,
     /// The setting has the marks of the shell heard.
     follows_commands: AtomicBool,
     /// What the script of the terminal in its own shell says with its marks ([`Own`]).
@@ -531,6 +533,7 @@ impl Session {
             search: Mutex::default(),
             looks_later: AtomicBool::new(false),
             blocks: Mutex::default(),
+            paused: AtomicBool::new(false),
             follows_commands: AtomicBool::new(true),
             token: OnceLock::new(),
             reads: AtomicBool::new(false),
@@ -595,6 +598,17 @@ impl Session {
         }
         self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
+    }
+
+    /// Stops the output, or lets it go on (R6): the screen stays as it is, and the program waits once what it writes has no
+    /// more room, as after Ctrl+S.
+    pub fn pause(&self, is_paused: bool) {
+        self.shared.paused.store(is_paused, Ordering::Release);
+        self.shared.changed.notify();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.paused.load(Ordering::Acquire)
     }
 
     /// Whether a person gave the program something: a key, a paste, the mouse.
@@ -862,6 +876,11 @@ async fn parse(
             Ok(ProcessOutput::Exited(code)) => return code,
             Err(_) => return None,
         };
+        // The part that came while the output was stopped waits here, with all that is after it. A tab that closes goes on
+        // to the end of its program.
+        while shared.paused.load(Ordering::Acquire) && shared.changed.wait().await {
+            serve(shared, model);
+        }
         // A broken model reads to the end of its program, which the core then forgets, and parses nothing.
         let bytes = filter.filter(&bytes);
         let mut marks = filter.take_marks();

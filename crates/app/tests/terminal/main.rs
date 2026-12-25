@@ -13,6 +13,7 @@ mod find;
 mod frames;
 mod host;
 mod keeping;
+mod output;
 mod played;
 mod scroll_bar;
 mod sessions;
