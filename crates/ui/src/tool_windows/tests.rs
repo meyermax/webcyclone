@@ -12,7 +12,7 @@ use super::{
 };
 use crate::testing::{
     SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, register_sample,
-    sample_views, settle, wait_until,
+    sample_views, settle, shown_in_menu, wait_until,
 };
 use crate::{menus::Line, window::State};
 

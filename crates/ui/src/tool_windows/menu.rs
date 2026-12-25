@@ -11,7 +11,7 @@
 use rune::{Align, El, KeyContext, KeyEvent, Side, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
-    ContextKeys, KeymapState, Keys,
+    ContextKeys, Keymap, Keys,
     api::{
         menus::{Menu, TitleItem},
         settings::Settings as _,
@@ -185,7 +185,7 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(project) = &s.project else {
         return;
     };
-    let lines = of_a_view(lines, project.keymap.keymap());
+    let lines = of_a_view(lines, &project.keymap.keymap());
     let Some(menu) = view::Open::new(lines, Place::default()) else {
         return;
     };
@@ -203,7 +203,7 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     });
 }
 
-fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &KeymapState) -> Vec<Line> {
+fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
     let lines = lines.into_iter().map(|line| match line {
         ViewMenuLine::Separator => Line::Separator,
         ViewMenuLine::Item {

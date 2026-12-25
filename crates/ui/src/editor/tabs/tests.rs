@@ -298,7 +298,8 @@ fn u8_the_menu_of_a_tab_has_a_submenu() {
     assert_eq!(front_text(&rt), "1text\n", "the text has the focus again");
 
     menu_of(&mut rt, "b.ts");
-    open_the_submenu_of(&mut rt, &menu_lines(&rt), "copy-path", submenu_key);
+    let lines = menu_lines(&rt);
+    open_the_submenu_of(&mut rt, &lines, "copy-path", submenu_key);
     assert!(rt.find(SUBMENU).is_some());
     let (x, y) = rt.find(&tab_key(id_of(&rt, "src/a.ts"))).expect("the tab");
     rt.pointer_down(x, y);

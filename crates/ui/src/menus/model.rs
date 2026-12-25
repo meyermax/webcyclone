@@ -122,7 +122,7 @@ pub fn arranged(
         let Line::Submenu { name, lines, .. } = line else {
             continue;
         };
-        let at = themes.iter().position(|theme| theme.name == name);
+        let at = themes.iter().position(|theme| theme.name == name.as_str());
         *lines = at
             .map(|at| std::mem::take(&mut submenus[at].lines))
             .unwrap_or_default();
