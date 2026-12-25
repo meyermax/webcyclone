@@ -166,6 +166,7 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
     "local-history.revert",
     "local-history.undo-change",
+    "local-history.undo-turn",
     "local-history.do-revert",
     "local-history.clear",
     "local-history.do-clear",

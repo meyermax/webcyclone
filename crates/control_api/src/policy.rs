@@ -426,6 +426,11 @@ pub const CLOSED: &[Closed] = &[
         "write the text you want into the file",
     ),
     person(
+        "local-history.undo-turn",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
         "local-history.do-revert",
         "is the button of a question to the person",
         ASK,

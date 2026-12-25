@@ -65,6 +65,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
 | `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
 | `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-turn` | writes over the files of the project with what they were | write the text you want into the file |
 | `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
 | `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
 | `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |

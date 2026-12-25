@@ -5,8 +5,15 @@
 //! The hook asks this process the same methods as an agent would — `settings.list`, `documents.list`, `documents.text` — and
 //! never holds the message: when something is not there it prints nothing. The person turns it off with the setting
 //! [`SETTING`]; the files with passwords and keys are never named.
+//!
+//! The same hook puts the message into the local history of the project (L37, LG-142, [`BEGIN_TURN`]): what changes after it is
+//! the work of the agent, which the person looks through and takes back.
 
-use std::{path::Path, time::Duration};
+use std::{
+    io::{IsTerminal as _, Read as _},
+    path::Path,
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 use webcyclone_core::api::secret_files::is_secret;
@@ -24,6 +31,9 @@ use crate::{
 pub const USER_PROMPT: &str = "user-prompt";
 /// Claude Code waits for a hook so long.
 pub const PATIENCE: Duration = Duration::from_secs(5);
+/// The command of the local history that notes the message, and its argument.
+pub const BEGIN_TURN: &str = "local-history.begin-turn";
+const TEXT: &str = "text";
 /// Whether the person lets an agent hear it (`agent.share-selection` of the plugin `agent`).
 pub const SETTING: &str = "agent.share-selection";
 
@@ -31,17 +41,39 @@ pub const SETTING: &str = "agent.share-selection";
 /// hook, the words around the selection too, and puts more than that into a file.
 const MOST_LINES: usize = 200;
 const MOST_BYTES: usize = 8 * 1024;
+/// What Claude Code says of the event: the message with it. A bigger one is noted without its words.
+const MOST_INPUT: u64 = 1024 * 1024;
+/// The local history keeps the first line; so many characters have it.
+const WORDS: usize = 300;
 
 /// Prints what the agent hears about an event; an event of another version of the folder is nothing.
 pub fn run(data_dir: &Path, target: &Target, event: &str) {
     if event == USER_PROMPT
-        && let Some(words) = asked(data_dir, target)
+        && let Some(words) = asked(data_dir, target, &message())
     {
         print!("{words}");
     }
 }
 
-fn asked(data_dir: &Path, target: &Target) -> Option<String> {
+/// The beginning of the message of the person, by the input of the hook; empty when it says nothing.
+fn message() -> String {
+    let input = std::io::stdin();
+    let mut said = Vec::new();
+    // Nobody gives it to a hook that a person runs in a terminal.
+    if !input.is_terminal() {
+        let _ = input.lock().take(MOST_INPUT).read_to_end(&mut said);
+    }
+    beginning(&said)
+}
+
+fn beginning(input: &[u8]) -> String {
+    let said: Option<Value> = serde_json::from_slice(input).ok();
+    let words = said.as_ref().and_then(|said| said.get("prompt")?.as_str());
+    let words = words.unwrap_or_default().trim_start();
+    words.chars().take(WORDS).collect()
+}
+
+fn asked(data_dir: &Path, target: &Target, message: &str) -> Option<String> {
     let caller = ctl::caller(Face::Ctl, target.agent.as_ref(), None);
     let chosen = client::connect_chosen(data_dir, &target.choice, &caller).ok()?;
     let project = chosen.project;
@@ -50,6 +82,8 @@ fn asked(data_dir: &Path, target: &Target) -> Option<String> {
         let input = ctl::with_project(method, input, project.as_deref());
         client.call(method, wire::with_meta(input, &caller)).ok()
     };
+    let begins = json!({ "command": BEGIN_TURN, "arguments": { TEXT: message } });
+    let _ = ask("commands.execute", begins);
     let settings = ask("settings.list", json!({ "prefix": SETTING }))?;
     let settings: SettingsListAnswer = serde_json::from_value(settings).ok()?;
     let mut settings = settings.settings.iter();
@@ -197,6 +231,18 @@ mod tests {
             said.contains("lines 1-2 are selected. ") && !said.contains("<selection>"),
             "{said}"
         );
+    }
+
+    #[test]
+    fn l37_lg142_the_beginning_of_a_message() {
+        let of = |input: &str| beginning(input.as_bytes());
+        let input = r#"{"hook_event_name":"UserPromptSubmit","prompt":"\n Почини сумму\nи тесты"}"#;
+        assert_eq!(of(input), "Почини сумму\nи тесты");
+        for nothing in ["", "no json", "{}", r#"{"prompt":1}"#] {
+            assert_eq!(of(nothing), "", "{nothing}");
+        }
+        let long = json!({ "prompt": "д".repeat(WORDS + 5) }).to_string();
+        assert_eq!(of(&long).chars().count(), WORDS);
     }
 
     #[test]

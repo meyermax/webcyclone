@@ -1059,6 +1059,9 @@ fn l10_lg134_a_reference_goes_into_the_prompt() {
     assert_eq!(played().typed(), typed);
 }
 
+/// What the person says to Claude Code in [`heard`].
+const MESSAGE: &str = "Fix the sum\nin src/sum.ts";
+
 /// What the hook of the folder of the session prints, run by `sh` as Claude Code does.
 fn heard(faces: &Faces, profile: &Profile) -> String {
     let project = profile.project().canonicalize().unwrap();
@@ -1070,6 +1073,9 @@ fn heard(faces: &Faces, profile: &Profile) -> String {
     let hooks: Value = serde_json::from_str(&text).unwrap();
     let command = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"];
     let command = command.as_str().unwrap().to_owned();
+    let input = folder.join("input-of-the-test.json");
+    let event = json!({ "hook_event_name": "UserPromptSubmit", "prompt": MESSAGE });
+    std::fs::write(&input, event.to_string()).unwrap();
     let answer = faces.api.through(move || {
         let output = Command::new("/bin/sh")
             .args(["-c", &command])
@@ -1077,7 +1083,7 @@ fn heard(faces: &Faces, profile: &Profile) -> String {
             .env("CLAUDE_PLUGIN_ROOT", &folder)
             .env("HOME", home())
             .current_dir("/")
-            .stdin(Stdio::null())
+            .stdin(std::fs::File::open(&input).unwrap())
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -1123,6 +1129,29 @@ fn l10_lg133_claude_code_hears_where_the_person_is() {
     running.until("Claude Code starts", |running| !tabs(running).is_empty());
     running.open_file("src/sum.ts");
     assert_eq!(heard(&faces, &quiet), "");
+}
+
+/// L37, LG-142: a message to Claude Code begins a turn in the local history, whether it hears where the person is or not.
+#[test]
+fn l37_lg142_a_message_begins_a_turn() {
+    use webcyclone_core::local_history::{Condition, LocalHistory, store::What};
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let setting = SHARE_SELECTION.strip_prefix("agent.").unwrap();
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = false\n")).unwrap();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    let history = |running: &Running| -> LocalHistory {
+        running.update(|s| s.project.as_ref().unwrap().local_history.clone())
+    };
+    running.until("the history begins", |running| {
+        history(running).condition() == Condition::Ready
+    });
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    assert_eq!(heard(&faces, &profile), "");
+    let turn = history(&running).last_turn().map(|record| record.what);
+    assert_eq!(turn, Some(What::Turn("Fix the sum".into())));
 }
 
 /// L35, LG-125, LG-126: a request about the selected code stands in the prompt of Claude Code and waits for the person to send
