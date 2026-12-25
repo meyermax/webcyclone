@@ -265,7 +265,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .a11y_hidden()
     };
     let caret_band = band(format!("editor-caret-line-{id}"));
-    let arrows = runs::margin::Lane {
+    let lane_of_arrows = runs::margin::Lane {
         left: gutter.before_the_arrows(),
         line,
         height: s.editor.height.points_of(id),
@@ -300,11 +300,11 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 s.editor.height.points_of(id),
             )
         }))
-        .children(test_runs::margin::view(tab, rows, look, &arrows))
-        .children(runs::margin::view(s, tab, rows, look, &arrows))
+        .children(test_runs::margin::view(tab, rows, look, &lane_of_arrows))
+        .children(runs::margin::view(s, tab, rows, look, &lane_of_arrows))
         .children(s.project.iter().flat_map(|project| {
             let root = project.tests.root();
-            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &arrows)
+            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_arrows)
         }))
         .children(run_marks::view(
             s,
