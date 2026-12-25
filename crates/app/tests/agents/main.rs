@@ -32,13 +32,6 @@ mod control;
 mod control_actions;
 mod control_calls;
 mod faces;
-#[cfg(all(
-    unix,
-    feature = "builtin-agent",
-    feature = "builtin-git",
-    feature = "builtin-project-tree"
-))]
-mod inline;
 // The tests of the terminal use the rest of it.
 #[cfg(feature = "builtin-terminal")]
 #[allow(dead_code)]
