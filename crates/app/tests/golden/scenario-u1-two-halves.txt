@@ -387,12 +387,12 @@
                                           "role": "toolbar",
                                           "children": [
                                             {
-                                              "states": [
-                                                "disabled"
+                                              "actions": [
+                                                "click"
                                               ],
-                                              "key": "tool-window-action-project-tree.project-project-tree.new",
-                                              "name": "New File or Directory…",
-                                              "role": "button"
+                                              "role": "button",
+                                              "key": "tool-window-action-project-tree.project-editor.new-in-project",
+                                              "name": "New…"
                                             },
                                             {
                                               "actions": [

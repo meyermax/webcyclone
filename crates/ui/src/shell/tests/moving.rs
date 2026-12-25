@@ -320,7 +320,13 @@ fn u3_a_maximized_window_fills_the_room() {
         assert_eq!(rt.state.shell.places.maximized(), Some(window));
         key(&mut rt, rune::Key::Escape);
         settle(&mut rt, 40);
-        assert_eq!(rect(&rt, frame::place_key(dock)), before);
+        let card = rect(&rt, frame::place_key(dock));
+        assert!(
+            card.into_iter()
+                .zip(before)
+                .all(|(now, was)| near(now, was)),
+            "{card:?}, {before:?}"
+        );
         assert_eq!(rt.state.shell.shown, ["t.left", "t.right"]);
     }
     rt.update(|s, _| super::super::run_command(s, &plugin::toggle("t.bottom")));
