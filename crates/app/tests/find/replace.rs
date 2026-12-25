@@ -177,6 +177,45 @@ fn n11_replace_goes_on_to_the_next_line() {
     assert_eq!(window.on_disk(MENU), "// one\n// two a pin\n");
 }
 
+/// N11: a line that became two moves the ones after it, in the list too.
+#[test]
+fn n11_a_replacement_of_two_lines_moves_the_others() {
+    let mut window = window();
+    window.replacing("needle", r"a\npin");
+    window.click(webcyclone_ui::find_in_files::REGEX);
+    window.click(REPLACE);
+    window.done();
+    assert_eq!(
+        window.on_disk(GUIDE),
+        "# Guide\n\nA a\npin in the guide.\nneedle again\n"
+    );
+    assert_eq!(window.lines()[0], "docs/guide.md:5 needle again");
+    window.click(REPLACE);
+    window.done();
+    assert!(window.on_disk(GUIDE).ends_with("\na\npin again\n"));
+}
+
+/// N11: a file that is as it was before the replacement needs no Undo: the others go back without a word about it.
+#[test]
+fn n11_undo_passes_over_what_is_back_already() {
+    let mut window = window();
+    let (guide, menu) = (window.on_disk(GUIDE), window.on_disk(MENU));
+    window.replacing("needle", "pin");
+    window.press("alt-shift-enter enter");
+    window.done();
+    window.change_on_disk(GUIDE, &guide);
+    window.execute(UNDO, Vec::new());
+    let root = window.project.root().to_owned();
+    wait_until(&mut window.rt, "the other file", move |_| {
+        fs::read_to_string(root.join(MENU)).unwrap() == menu
+    });
+    window.done();
+    settle(&mut window.rt, 2);
+    assert_eq!(window.on_disk(GUIDE), guide);
+    let said = webcyclone_ui::shell::cards::lines(&window.rt.state.shell.messages);
+    assert!(!said.contains(GUIDE), "{said}");
+}
+
 /// N11: the groups of an expression and the case of what is replaced; a group that is not there says so, and nothing can
 /// be replaced by it.
 #[test]
@@ -235,6 +274,10 @@ fn n11_a_read_only_file_stays() {
 #[test]
 fn n11_a_directory_and_the_two_modes_of_the_window() {
     let mut window = window();
+    // The window Project knows by its rows what is a directory.
+    wait_until(&mut window.rt, "the window Project", |s| {
+        s.tool_windows.rows("project-tree.project").len() > 3
+    });
     let arguments = vec![Argument::new("element", "docs")];
     window.execute("project-tree.replace-in-directory", arguments);
     wait_until(&mut window.rt, "the window", |s| s.find_in_files.is_open);

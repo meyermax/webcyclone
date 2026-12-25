@@ -58,12 +58,15 @@ fn n9_the_preview_shows_the_place_that_was_chosen() {
     rt.update(|s, _| show(s, Some(&at("a.ts", 2, 0, 6))));
     assert_eq!(preview(&rt.state).place(), Some(("a.ts", 2)), "at once");
 
-    rt.update(|s, _| show(s, Some(&at("b.ts", 0, 0, 5))));
-    assert_eq!(
-        preview(&rt.state).place(),
-        Some(("a.ts", 2)),
-        "the file that is shown stays until the other one is read"
-    );
+    // Looked at before the frame, which may have the other file already.
+    rt.update(|s, _| {
+        show(s, Some(&at("b.ts", 0, 0, 5)));
+        assert_eq!(
+            preview(s).place(),
+            Some(("a.ts", 2)),
+            "the file that is shown stays until the other one is read"
+        );
+    });
     until(&mut rt, "b.ts");
     assert_eq!(preview(&rt.state).text(), Some("other\n"));
 
