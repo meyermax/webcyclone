@@ -203,6 +203,8 @@ pub struct Project {
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What Docker has: the plugin `docker` and the window share it (R30).
+    pub docker: editor::docker::follow::Parts,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -501,12 +503,13 @@ pub fn open(
         &services,
     );
     problems.extend(registry.register(endpoints, TrustLevel::BuiltIn).err());
-    let docker = editor::docker::plugin::plugin(
+    let (plugin, docker) = editor::docker::plugin::plugin(
         registry.host_of(&host, editor::docker::plugin::PLUGIN),
+        registry.clone(),
         calls.clone(),
         &runtime,
     );
-    problems.extend(registry.register(docker, TrustLevel::BuiltIn).err());
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window,
@@ -571,6 +574,7 @@ pub fn open(
         navigation,
         bookmarks,
         todo,
+        docker,
         watcher,
         paths: project_paths,
         messages,

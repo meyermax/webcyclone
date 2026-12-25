@@ -1,5 +1,5 @@
 //! The marks before the numbers of the lines that run something: a request of a file `.http` (R27), the
-//! image of a Dockerfile (R31). A part finds them when
+//! image of a Dockerfile (R31), a service of Compose (R30). A part finds them when
 //! it reads a new version of the text, with their lines, so a frame draws the ones in sight and counts nothing.
 
 use rune::{Cursor, El, Tx, el};
@@ -26,6 +26,8 @@ pub enum Press {
     Send(usize),
     /// Builds the image, or the stage, whose `FROM` starts at the byte.
     Build(usize),
+    /// Starts the service, or all of them, whose name starts at the byte; a menu when it runs.
+    Service(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub fn has_a_lane(tab: &Tab) -> bool {
 }
 
 pub fn view(
+    s: &State,
     tab: &Tab,
     rows: &Rows,
     look: &Look,
@@ -69,15 +72,17 @@ pub fn view(
     let in_sight = words::rows_in_sight(tab, rows, line_height, height);
     let id = tab.id;
     let is_dark = look.dark;
-    let run = icons::picture(&Icon::Action(ActionIcon::Run));
     let marks = of(tab).iter().filter_map(|mark| {
         let row = rows.of(rows.shown(mark.line));
         let press = mark.press;
         in_sight.contains(&row).then(|| {
+            let now = docker::running(s, tab, mark);
+            let (icon, title) = now.unwrap_or_else(|| (ActionIcon::Run, mark.title.clone()));
+            let picture = icons::picture(&Icon::Action(icon));
             el().key(mark.key.clone())
                 .role("button")
-                .label(mark.title.clone())
-                .help(mark.title.clone())
+                .label(title.clone())
+                .help(title)
                 .pin(
                     Some(left),
                     Some(PAD_Y + row as f32 * line_height),
@@ -88,12 +93,13 @@ pub fn view(
                 .h(line_height)
                 .center()
                 .cursor(Cursor::Pointer)
-                .child(run.element(is_dark, PICTURE, None).a11y_hidden())
-                .on_press(move |s: &mut State, _: &mut Tx| {
+                .child(picture.element(is_dark, PICTURE, None).a11y_hidden())
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     enter_tab(&mut s.editor, id);
                     match press {
                         Press::Send(start) => http::client::send(s, Some(start)),
                         Press::Build(start) => docker::build(s, start),
+                        Press::Service(start) => docker::press_service(s, start, tx),
                     }
                 })
         })

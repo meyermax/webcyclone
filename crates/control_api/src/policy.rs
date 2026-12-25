@@ -626,6 +626,41 @@ pub const CLOSED: &[Closed] = &[
         "runs the instructions of a file on this computer",
         RUN_IT_YOURSELF,
     ),
+    person(
+        "docker.compose-up",
+        "runs the services of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.start", "starts a container", RUN_IT_YOURSELF),
+    person("docker.stop", "stops a container", RUN_IT_YOURSELF),
+    person(
+        "docker.restart",
+        "starts a container again",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.open-terminal",
+        "opens a terminal in a container",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.delete", "deletes from Docker", RUN_IT_YOURSELF),
+    person("docker.delete-now", "deletes from Docker", RUN_IT_YOURSELF),
+    asks(
+        "docker.show-log",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.inspect",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.open-in-browser",
+        "opens the browser of the person",
+        ASK,
+    ),
+    clipboard("docker.copy-name"),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",

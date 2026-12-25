@@ -154,6 +154,7 @@ pub struct OfWindow {
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
     pub find: find::InWindow,
+    pub docker: docker::InWindow,
     pub http: http::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,

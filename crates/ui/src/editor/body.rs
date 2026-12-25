@@ -264,6 +264,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             )
         }))
         .children(run_marks::view(
+            s,
             tab,
             rows,
             look,

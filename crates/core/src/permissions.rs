@@ -165,6 +165,14 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.http-send-all",
     // The instructions of a Dockerfile run on the computer (R31, docs/decisions/0205).
     "docker.build-image",
+    // The containers of the person (R30).
+    "docker.compose-up",
+    "docker.start",
+    "docker.stop",
+    "docker.restart",
+    "docker.open-terminal",
+    "docker.delete",
+    "docker.delete-now",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
