@@ -256,7 +256,7 @@ impl Git {
     ) -> Result<(), ApiError> {
         let key = DiffKey::texts(&old.0, &new.0);
         let texts = Given {
-            old: old.1.into(),
+            old: Some(Arc::from(old.1)),
             new: Some(Arc::from(new.1)),
             language: language.into(),
         };

@@ -230,9 +230,8 @@ impl Git {
                 Revision::Head => "HEAD".to_owned(),
                 Revision::Commit(id) => id.clone(),
                 Revision::ParentOf(id) => format!("{id}^"),
-                Revision::Index | Revision::WorkingTree | Revision::File | Revision::Text => {
-                    continue;
-                }
+                // Not a commit: nobody knows who wrote its lines.
+                _ => continue,
             };
             // A side without the file has no lines: git says so, and the other one is annotated all the same.
             if let Some(path) = in_repository(path)
@@ -663,7 +662,8 @@ fn about(repository: &gix::Repository, revision: &Revision) -> Option<Message> {
             let parent = commit_of(repository, id)?.parent_ids().next()?;
             parent.detach()
         }
-        Revision::Index | Revision::WorkingTree | Revision::File | Revision::Text => return None,
+        // Not a commit.
+        _ => return None,
     };
     let commit = repository.find_commit(id).ok()?;
     let decoded = commit.decode().ok()?;
