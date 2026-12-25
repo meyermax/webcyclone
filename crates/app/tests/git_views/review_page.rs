@@ -289,7 +289,8 @@ fn g28_gt187_gt188_what_the_server_hears() {
 
     click(&mut rt, &button_key(MERGE));
     wait_for(&mut rt, "the fields of the merge", |rt| has(rt, MESSAGE));
-    assert!(!server.was_asked("/merge"), "not before the button");
+    let merge = format!("PUT {REVIEW}/merge");
+    assert!(!server.was_asked(&merge), "not before the button");
     type_text(&mut rt, "Cards");
     click(&mut rt, SQUASH);
     let mut merged = in_full(server, &told.base, &head);
