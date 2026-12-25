@@ -34,7 +34,7 @@ use super::{
 };
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor::Editor,
+    editor::{Editor, runs},
     key_contexts,
     project::Project,
     shell::{Focus, away, frame::slot_key},
@@ -43,7 +43,8 @@ use crate::{
 
 /// What does not fit between the factories a plugin gives and the views its manifest contributes: a factory of nothing,
 /// a window or a tab of the plugin without a factory (it says so when it is shown). For the errors of the start of a
-/// project; the same check as `native_views::check` of `main`.
+/// project; the same check as `native_views::check` of `main`. The window Run comes with the first run
+/// (docs/decisions/0201), its factory is there from the start.
 pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiError> {
     let windows = registry.all::<ToolWindow>().into_iter();
     let windows = windows.filter(|entry| matches!(entry.value.content, ContentKind::Native(_)));
@@ -55,7 +56,7 @@ pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiE
     let own: Vec<&str> = own.map(|(_, id)| id.as_str()).collect();
     let mut errors = Vec::new();
     for id in views.ids() {
-        if !own.contains(&id.as_str()) {
+        if !own.contains(&id.as_str()) && id != runs::WINDOW {
             errors.push(ErrorCode::NativeViewsUnknown.error(
                 format!("plugin {plugin}, native view {id}"),
                 "the plugin gives a view for something it does not contribute",
