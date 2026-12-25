@@ -25,7 +25,7 @@ const fn language(
 }
 
 /// By the name.
-pub const LANGUAGES: [Embedded; 13] = [
+pub static LANGUAGES: [Embedded; 13] = [
     language("CSS", "css", &[]),
     language("GraphQL", "graphql", &["GQL"]),
     language("HTML", "html", &["SVG"]),

@@ -226,7 +226,9 @@ fn name_before(text: &str) -> Option<&str> {
     if before.ends_with(['=', '!', '<', '>']) {
         return None;
     }
-    let line = &before[before.rfind(['\n', ';', ',', '{', '(']).map_or(0, |at| at + 1)..];
+    let line = &before[before
+        .rfind(['\n', ';', ',', '{', '('])
+        .map_or(0, |at| at + 1)..];
     if line.contains('?') && !line.contains("?:") {
         return None;
     }
@@ -267,10 +269,11 @@ pub fn injections(
                             && !before.ends_with(char::is_whitespace)
                             && rule.fits(path_before(before))
                     }
-                    Around::Call(number) => call_around(structure, text, at)
-                        .is_some_and(|(path, own)| {
+                    Around::Call(number) => {
+                        call_around(structure, text, at).is_some_and(|(path, own)| {
                             (number == 0 || number == own) && rule.fits(path)
-                        }),
+                        })
+                    }
                     Around::Name => name_before(before).is_some_and(|name| rule.fits(name)),
                 })?;
                 let said = Said {
@@ -306,7 +309,7 @@ pub fn string_at(structure: &Structure, text: &str, caret: usize) -> Option<(Ran
         inside.start <= caret && caret <= inside.end
     });
     // The innermost node: the code of `${…}` is no string.
-    let (at, node) = here.by_ref().last()?;
+    let (at, node) = here.next_back()?;
     if !matches!(node.kind, Kind::String | Kind::Template) || !may_have_one(structure, text, at) {
         return None;
     }

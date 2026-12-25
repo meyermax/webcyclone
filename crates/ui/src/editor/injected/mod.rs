@@ -287,7 +287,7 @@ fn at_the_caret(editor: &Editor) -> Option<Here> {
     }
     let read;
     let structure = match tab.structure() {
-        Some(structure) => structure,
+        Some(structure) => structure.as_ref(),
         None => {
             read = Structure::of(&tab.language, &tab.snapshot);
             &read
@@ -365,21 +365,19 @@ fn take_away(editor: &mut Editor) {
         range = line..range.end + 1;
     }
     let after = caret - range.len();
-    if super::edits::make(
-        editor,
-        id,
-        &[(range, String::new())],
-        Some((after, after)),
-    ) {
+    if super::edits::make(editor, id, &[(range, String::new())], Some((after, after))) {
         completion::heard(editor, id);
     }
 }
 
 /// The list of the languages at the caret.
 fn choose(s: &mut State) {
-    let lines = LANGUAGES
-        .iter()
-        .map(|language| Line::Item(Item::new(language.name.to_owned(), language.name.to_owned())));
+    let lines = LANGUAGES.iter().map(|language| {
+        Line::Item(Item::new(
+            language.name.to_owned(),
+            language.name.to_owned(),
+        ))
+    });
     let list = List {
         chosen: Some(|s, name| {
             let language = Embedded::of(name);
@@ -411,7 +409,8 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             None => choose(s),
             Some(name) => {
                 let Some(language) = Embedded::of(name) else {
-                    let known = LANGUAGES.map(|language| language.name).join(", ");
+                    let known: Vec<_> = LANGUAGES.iter().map(|it| it.name).collect();
+                    let known = known.join(", ");
                     return Some(Err(ErrorCode::CommandsInvalidArguments.error(
                         format!("command {INJECT}"),
                         format!("no language `{name}` for a string"),

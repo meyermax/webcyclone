@@ -91,9 +91,10 @@ impl Colored {
         let flags = Flags::read(&text[literal.flags.clone()]).unwrap_or_default();
         let reading = read::read(&text[literal.pattern.clone()], flags);
         let from = literal.pattern.start;
-        let parts = reading.parts.into_iter().map(|(range, part)| {
-            (from + range.start..from + range.end, kind_of(part))
-        });
+        let parts = reading
+            .parts
+            .into_iter()
+            .map(|(range, part)| (from + range.start..from + range.end, kind_of(part)));
         Some(Self {
             range: literal.range(),
             parts: parts.collect(),

@@ -89,7 +89,9 @@ fn pieces(text: &str, in_the_code: bool) -> Vec<(&str, bool)> {
         let mut letters = rest.chars();
         let first = letters.next().map_or(1, char::len_utf8);
         // An escape is one piece: its second letter begins nothing.
-        let second = letters.next().filter(|_| in_the_code && rest.starts_with('\\'));
+        let second = letters
+            .next()
+            .filter(|_| in_the_code && rest.starts_with('\\'));
         at += first + second.map_or(0, char::len_utf8);
     }
     pieces.push((&text[from..], false));
@@ -208,7 +210,13 @@ fn save(s: &mut State) {
     let (tab, inside, code) = (card.tab, card.inside.clone(), written(text, card.form));
     close(editor);
     if fits && is_another_one {
-        completion::put(editor, tab, inside, &completion::Put::Text(code), Vec::new());
+        completion::put(
+            editor,
+            tab,
+            inside,
+            &completion::Put::Text(code),
+            Vec::new(),
+        );
     }
 }
 
