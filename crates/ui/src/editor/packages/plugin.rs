@@ -2,7 +2,7 @@
 //! packages changed on the disk or in them, so that an install of thousands of files is one look.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ops::Range as Offsets,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -41,6 +41,7 @@ use webcyclone_core::{
 use super::{
     installed::{self, Install, Wrong},
     list::{self, At, Dependency},
+    range,
 };
 use crate::editor::text;
 
@@ -70,6 +71,9 @@ struct Seen {
     offered: Vec<(String, Wrong)>,
     /// The installs that were started here and have not ended.
     installing: usize,
+    /// The latest versions of the packages that have a newer one than the installed, as the check of the day found them (N29,
+    /// `crate::editor::language::package::latest`). Nothing is asked here.
+    latest: BTreeMap<String, String>,
 }
 
 #[derive(Clone)]
@@ -165,6 +169,11 @@ fn is_its(path: &str) -> bool {
 impl Packages {
     fn lock(&self) -> MutexGuard<'_, Seen> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The check of the day has found these.
+    pub fn learn_the_latest(&self, latest: BTreeMap<String, String>) {
+        self.lock().latest = latest;
     }
 
     /// Looks when nothing has changed for a while.
@@ -288,19 +297,27 @@ impl Packages {
         Ok(())
     }
 
-    /// What is wrong in this version of the document at the range.
-    fn wrong_at(&self, document: &Document, range: Range) -> Vec<(Dependency, Wrong)> {
+    /// The text of this version of a `package.json`.
+    fn text_of(&self, document: &Document) -> Option<String> {
         let text = self.host.documents.text(document.path.clone());
         let text = text.filter(|text| text.version == document.version && is_its(&document.path));
-        let (Some(text), Some(directory)) = (text, self.directory_of(&document.path)) else {
-            return Vec::new();
-        };
-        let mut wrong = installed::wrong(&text.text, &directory);
-        wrong.retain(|wrong| {
-            let found = diagnostic(&text.text, wrong).range;
-            found.start <= range.end && range.start <= found.end
+        text.map(|text| text.text)
+    }
+
+    /// The packages at the range that have a newer version than their own range names, with the range that names it.
+    fn outdated_at(&self, text: &str, range: Range) -> Vec<(Dependency, String)> {
+        let latest = self.lock().latest.clone();
+        let packages = list::dependencies(text).into_iter();
+        let outdated = packages.filter_map(|package| {
+            let whole = range_of(text, &(package.name_at.start..package.wanted_at.end));
+            let latest = latest.get(&package.name)?;
+            // A tag, a folder and an address stay: they are no range of versions.
+            range::allows(&package.wanted, latest)?;
+            let new = taken(&package.wanted, latest);
+            let is_meant = touches(whole, range) && new != package.wanted;
+            is_meant.then_some((package, new))
         });
-        wrong
+        outdated.collect()
     }
 
     fn completions(&self, place: &Place) -> Option<Vec<CompletionItem>> {
@@ -351,6 +368,10 @@ impl Packages {
     }
 }
 
+fn touches(one: Range, other: Range) -> bool {
+    one.start <= other.end && other.start <= one.end
+}
+
 fn range_of(text: &str, at: &Offsets<usize>) -> Range {
     Range {
         start: text::position(text, at.start),
@@ -383,12 +404,28 @@ fn diagnostic(text: &str, (dependency, wrong): &(Dependency, Wrong)) -> Diagnost
 
 /// The range that allows the version that is there, written as the one of the person: `~17.0.2` for `~18.2.0`.
 fn taken(wanted: &str, version: &str) -> String {
-    let way = match wanted.chars().next() {
-        Some('~') => "~",
-        Some(first) if first.is_ascii_digit() => "",
-        _ => "^",
+    let is_pinned = range::Version::of(wanted).is_some();
+    let way = match wanted.starts_with('~') {
+        true => "~",
+        false if is_pinned => "",
+        false => "^",
     };
     format!("{way}{version}")
+}
+
+#[cfg(test)]
+#[test]
+fn r26_a_new_range_is_written_as_the_old_one() {
+    for (wanted, new) in [
+        ("^18.2.0", "^19.1.0"),
+        ("~18.2", "~19.1.0"),
+        ("18.2.0", "19.1.0"),
+        ("18.x", "^19.1.0"),
+        (">=16 <19", "^19.1.0"),
+        ("*", "^19.1.0"),
+    ] {
+        assert_eq!(taken(wanted, "19.1.0"), new, "{wanted}");
+    }
 }
 
 impl DocumentHandler for Packages {
@@ -494,27 +531,38 @@ impl LanguageHandler for Packages {
             if kind.is_some_and(|kind| kind != CodeActionKind::QuickFix) {
                 return Ok(Vec::new());
             }
-            let wrong = self.wrong_at(&document, range);
-            let directory = self.directory_of(&document.path);
-            let (Some(_), Some(directory)) = (wrong.first(), directory) else {
+            let text = self.text_of(&document);
+            let (Some(text), Some(directory)) = (text, self.directory_of(&document.path)) else {
                 return Ok(Vec::new());
             };
-            let manager = installed::install_of(&directory, self.paths.root()).manager;
+            let mut wrong = installed::wrong(&text, &directory);
+            wrong.retain(|wrong| touches(diagnostic(&text, wrong).range, range));
             let fix = |title: String, preferred: bool, data: String| CodeAction {
                 title,
                 kind: CodeActionKind::QuickFix,
                 preferred,
                 data,
             };
-            let title = t!("editor.packages.run_install", manager = manager.program());
-            let mut fixes = vec![fix(title.into_owned(), true, TO_INSTALL.into())];
+            let mut fixes = Vec::new();
+            if !wrong.is_empty() {
+                let manager = installed::install_of(&directory, self.paths.root()).manager;
+                let title = t!("editor.packages.run_install", manager = manager.program());
+                fixes.push(fix(title.into_owned(), true, TO_INSTALL.into()));
+            }
+            let written = |dependency: &Dependency, new: &str| {
+                let Offsets { start, end } = dependency.wanted_at;
+                format!("{start} {end} {new}")
+            };
             for (dependency, wrong) in &wrong {
                 if let Wrong::Other(version) = wrong {
                     let new = taken(&dependency.wanted, version);
                     let title = t!("editor.packages.take", range = new).into_owned();
-                    let Offsets { start, end } = dependency.wanted_at;
-                    fixes.push(fix(title, false, format!("{start} {end} {new}")));
+                    fixes.push(fix(title, false, written(dependency, &new)));
                 }
+            }
+            for (dependency, new) in self.outdated_at(&text, range) {
+                let title = t!("editor.packages.update", range = new).into_owned();
+                fixes.push(fix(title, false, written(&dependency, &new)));
             }
             Ok(fixes)
         })
