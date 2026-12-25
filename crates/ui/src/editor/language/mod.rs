@@ -352,6 +352,11 @@ impl Language {
         Some(self.list.as_ref()?.chosen()?.item.label.clone())
     }
 
+    /// The chosen item of the list, by its place among the ones of the provider.
+    pub(in crate::editor) fn chosen_row(&self) -> Option<usize> {
+        self.list.as_ref()?.chosen_index()
+    }
+
     /// What the provider said about the chosen item: the import that comes with it, its documentation.
     pub fn chosen_details(&self) -> Option<&CompletionDetails> {
         let chosen = self.list.as_ref()?.chosen()?;
@@ -1230,6 +1235,8 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let mods = event.mods;
     if let Key::Text(typed) = &event.key
         && !(mods.ctrl || mods.cmd)
+        // Alt+Space is Quick Definition, also of the chosen item (N4).
+        && !(mods.alt && typed == " ")
     {
         return accept_by(editor, typed);
     }
@@ -1244,6 +1251,10 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
             // The menu of the options is over the list: it goes first.
             if let Some(list) = editor.language.list.as_mut().filter(|list| list.options) {
                 list.options = false;
+                return true;
+            }
+            // So does the code of the chosen item, which is beside it.
+            if super::code_view::definition::close_of_a_row(editor) {
                 return true;
             }
             editor.language.close() | tools::close(editor)

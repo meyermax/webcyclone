@@ -2,20 +2,24 @@
 //! the ones that match and the ones they are inside of; Enter puts the caret on the name. It opens at once and shows the
 //! symbols when the provider answers (AR-4); the ones the window Structure has are not asked for again.
 
+use std::sync::Arc;
+
 use rune::{El, TextStyle, Tx, TxHandler, text};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{languages::Location, search::SearchTarget, text::Range},
     fuzzy_score,
+    line_changes::Group,
 };
 
 use webcyclone_view_api::{Says as _, UI_TEXT_SIZE};
 
 use super::{
     UserPlace, icon_of,
-    options::{LIST_BY_NAME, ListOptions, NARROW},
-    structure::Symbols,
-    symbols::SymbolTree,
+    options::{LIST_BY_NAME, LIST_INHERITED, ListOptions, NARROW},
+    signs::{self, Signs},
+    structure::{Symbols, detail_of},
+    symbols::{Above, SymbolTree},
 };
 use crate::{
     editor::{code_view::settings, language::ask::Question},
@@ -24,36 +28,50 @@ use crate::{
     window::State,
 };
 
+/// The key context of its field: there the keys that opened it turn the members from above (NV-83).
+pub const CONTEXT: &str = "file-structure";
+
 /// What a palette is when it is File Structure.
 #[derive(Default)]
 pub struct FileStructure {
     place: Option<UserPlace>,
     pub symbols: Symbols,
     pub options: ListOptions,
+    /// The lines of the document that changed, as they were when the palette opened: nobody types into it since.
+    changed: Vec<Group>,
     /// The question on its way; it is cancelled when the palette closes.
     asking: Option<Question>,
 }
 
-/// Opens File Structure for the document in front; one that is open stays as it is.
+/// Opens File Structure for the document in front. The keys of one that is open bring what the types have from above, or
+/// take it away (NV-83).
 pub fn open(s: &mut State, tx: &mut Tx) {
     if palettes::is_open(s, Kind::FileStructure) {
-        return;
+        return switch(s, LIST_INHERITED);
     }
     let place = super::user_place(s);
     let options = ListOptions::read(s);
+    let changed = place
+        .as_ref()
+        .map(|place| signs::groups_of(s, &place.document.path));
+    let changed = changed.unwrap_or_default().to_vec();
     let Some(structure) = &mut s.navigation.structure else {
         return;
     };
     let (symbols, asking) = match &place {
         None => (Symbols::Nothing, None),
         Some(place) => match structure.symbols_of(&place.document) {
-            Some(tree) => {
+            Some(tree) if tree.above() == options.above() => {
                 let version = place.document.version;
                 (Symbols::Found { version, tree }, None)
             }
-            None => {
-                let asking = structure.ask_once(&place.document);
-                (Symbols::Asking, Some(asking))
+            tree => {
+                let asking = structure.ask_once(&place.document, options.above());
+                let version = place.document.version;
+                // Its own symbols are known, or on their way too.
+                let own = tree.map(|tree| Arc::new(tree.with_members(Vec::new(), Above::Hidden)));
+                let own = own.map(|tree| Symbols::Found { version, tree });
+                (own.unwrap_or(Symbols::Asking), Some(asking))
             }
         },
     };
@@ -63,6 +81,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
             place,
             symbols,
             options,
+            changed,
             asking,
         },
         tx,
@@ -82,7 +101,9 @@ pub(super) fn take(s: &mut State, answers: Vec<(u64, Symbols)>) -> bool {
             .as_ref()
             .is_some_and(|asking| asking.is(id))
         {
-            structure.asking = None;
+            if symbols.is_whole(structure.options.above()) {
+                structure.asking = None;
+            }
             structure.symbols = symbols;
             changed = true;
         }
@@ -105,7 +126,7 @@ pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<
     let order = options.order().of_all(tree);
     if query.is_empty() {
         let rows = order.iter();
-        let rows = rows.map(|&index| row(tree, index, place, query, false));
+        let rows = rows.map(|&index| row(structure, tree, index, place, query, false));
         let rows: Vec<Row> = rows.collect();
         let with_caret = tree.innermost(place.caret);
         let highlighted = with_caret.and_then(|at| order.iter().position(|&index| index == at));
@@ -130,34 +151,51 @@ pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<
         .filter_map(|(row, &index)| Some((scores[index]?, row)))
         .min_by_key(|(score, row)| (std::cmp::Reverse(*score), *row));
     let highlighted = best.map(|(_, row)| row);
-    let rows = shown
-        .into_iter()
-        .map(|index| row(tree, index, place, query, scores[index].is_none()));
+    let rows = shown.into_iter().map(|index| {
+        row(
+            structure,
+            tree,
+            index,
+            place,
+            query,
+            scores[index].is_none(),
+        )
+    });
     (rows.collect(), highlighted)
 }
 
 /// The row of a symbol: `is_around` a match, it is shown for where the match is.
-fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_around: bool) -> Row {
+fn row(
+    structure: &FileStructure,
+    tree: &SymbolTree,
+    index: usize,
+    place: &UserPlace,
+    query: &str,
+    is_around: bool,
+) -> Row {
     let symbol = tree.symbol(index);
+    let own = (place.document.path.clone(), symbol.selection.start);
+    let (path, start) = tree.place(index, &place.document.path).unwrap_or(own);
     Row {
         label: symbol.name.clone(),
         matches: match is_around {
             true => Vec::new(),
             false => matched(query, &symbol.name),
         },
-        detail: symbol.detail.clone(),
+        detail: detail_of(tree, index),
         keys: None,
         available: true,
         group: None,
         // The start of the name: the editor remembers where the caret was (NAV-7).
         target: Target::Found(SearchTarget::Location(Location {
-            path: place.document.path.clone(),
-            range: Range::at(symbol.selection.start),
+            path,
+            range: Range::at(start),
         })),
         decor: Decor {
             depth: tree.depth(index),
             icon: Some(icon_of(symbol.kind)),
             faint: is_around,
+            signs: Some(Signs::of(tree, index, &structure.changed)),
             ..Decor::default()
         },
     }
@@ -184,6 +222,12 @@ pub(crate) fn options_row(s: &State) -> El {
             LIST_BY_NAME,
             t!("structure.options.alphabetically").into_owned(),
             now.by_name,
+        ))
+        .child(option(
+            s,
+            LIST_INHERITED,
+            t!("file_structure.inherited").into_owned(),
+            now.inherited,
         ))
         .child(option(
             s,
@@ -218,7 +262,15 @@ fn switch(s: &mut State, setting: &'static str) {
     settings::toggle(s, setting);
     let options = ListOptions::read(s);
     if let Some(palette) = &mut s.palettes.open {
-        palette.structure.options = options;
+        let open = &mut palette.structure;
+        let is_another = open.options.above() != options.above();
+        open.options = options;
+        if is_another
+            && let Some(place) = &open.place
+            && let Some(structure) = &mut s.navigation.structure
+        {
+            open.asking = Some(structure.ask_once(&place.document, options.above()));
+        }
     }
     palettes::refresh(s, true);
 }

@@ -15,7 +15,7 @@ use crate::{
             language_command,
         },
         problems::{ProblemsWindow, inspection, options::VIEW_OPTIONS, tree},
-        refactor::asked,
+        refactor::{asked, moving::Services},
     },
     find_window::{self, Found},
     plugin::{COLLAPSE_ALL, EXPAND_SELECTED},
@@ -79,6 +79,8 @@ pub struct Shared {
     pub find: find_window::Service,
     /// The trees of the window Hierarchy (N28, docs/decisions/0186).
     pub(super) hierarchies: Mutex<hierarchy::tree::Trees>,
+    /// What its trees of files are read with, once the window is there.
+    pub(super) files_of_the_project: OnceLock<Services>,
 }
 
 impl Shared {
@@ -143,6 +145,7 @@ impl LanguageWindows {
             tool_windows,
             runtime,
             hierarchies: Mutex::default(),
+            files_of_the_project: OnceLock::new(),
         };
         let _ = self.shared.set(Arc::new(shared));
     }

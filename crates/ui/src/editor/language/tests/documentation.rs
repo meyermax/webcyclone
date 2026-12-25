@@ -239,6 +239,18 @@ fn n29_nv23_the_documentation_has_the_size_a_person_gave_it() {
     settle(&mut rt, 2);
     let again = rect(&rt, view::HOVER);
     assert!((again[2] - higher[2]).abs() < 1.5 && (again[3] - higher[3]).abs() < 1.5);
+
+    // The next run of the program has it from the file of the projects, which may say any size.
+    let kept = documentation::kept(&rt.state.editor).unwrap();
+    let (_project, mut rt, _language) = started("");
+    assert_eq!(documentation::kept(&rt.state.editor), None);
+    rt.update(move |s, _| documentation::put_back(&mut s.editor, kept));
+    asked_for(&mut rt);
+    settle(&mut rt, 2);
+    let later = rect(&rt, view::HOVER);
+    assert!((later[2] - higher[2]).abs() < 1.5 && (later[3] - higher[3]).abs() < 1.5);
+    rt.update(|s, _| documentation::put_back(&mut s.editor, [1e6, -4.]));
+    assert_eq!(documentation::kept(&rt.state.editor), Some([1200., 60.]));
 }
 
 /// N29, NV-23: how long the pointer rests is a setting, and so is whether the documentation comes for it at all; the keys
