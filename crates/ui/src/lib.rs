@@ -32,6 +32,7 @@ pub mod project;
 pub mod projects;
 pub mod runtime;
 pub mod schemes;
+pub mod scopes;
 pub mod scratches;
 pub mod scroll_bars;
 pub mod seen;

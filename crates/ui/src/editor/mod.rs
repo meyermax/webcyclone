@@ -52,6 +52,7 @@ pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
+pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;

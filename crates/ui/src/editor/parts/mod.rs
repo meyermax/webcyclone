@@ -16,6 +16,7 @@ pub mod kinds;
 pub mod menu;
 pub mod problems;
 pub mod refactor;
+pub mod scopes;
 pub mod source;
 pub mod splits;
 pub mod tabs;
@@ -137,6 +138,7 @@ pub const PARTS: [Part; 15] = [
     bookmarks::PART,
     todo::PART,
     autosave::PART,
+    scopes::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
@@ -152,6 +154,7 @@ pub struct OfWindow {
     pub menu: menu::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
+    pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub splits: splits::InWindow,
     pub tabs: tabs::InWindow,

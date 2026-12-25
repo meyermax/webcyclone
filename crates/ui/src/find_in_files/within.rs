@@ -115,6 +115,8 @@ pub enum FileSet {
     Changed,
     Tests,
     Production,
+    /// A scope of the person or of the project ([`crate::scopes`]), by its name; not in [`FileSet::ALL`].
+    Named,
 }
 
 /// The files of tests, by their names and their directory, as Go to Test knows them.
@@ -151,6 +153,7 @@ impl FileSet {
             Self::Changed => t!("find_in_files.changed_files"),
             Self::Tests => t!("find_in_files.test_files"),
             Self::Production => t!("find_in_files.production_files"),
+            Self::Named => t!("find_in_files.scope"),
         }
         .into_owned()
     }
@@ -163,6 +166,7 @@ impl FileSet {
             Self::Changed => "changed",
             Self::Tests => "tests",
             Self::Production => "production",
+            Self::Named => "named",
         }
     }
 }
@@ -177,7 +181,7 @@ pub enum Area {
     Flat,
     /// The package of a file: of the one that was in front.
     Module(Option<String>),
-    /// A set; for the current file, which one it was.
+    /// A set; for the current file, which one it was, for a scope its name.
     Set(FileSet, Option<String>),
 }
 
@@ -237,6 +241,22 @@ impl Plan {
                 plan.asks(options);
             }
             Area::Set(FileSet::Tests, _) => plan.asks_in(options, TESTS.map(str::to_owned).into()),
+            Area::Set(FileSet::Named, name) => {
+                let scopes = &s.editor.parts.scopes;
+                let scope = name.as_ref().and_then(|name| scopes.find(name));
+                // Of a scope that is no more nothing is known.
+                if let Some(scope) = scope {
+                    let masks = scope.masks.iter().map(|mask| mask.trim().to_owned());
+                    let (without, only): (Vec<_>, Vec<_>) =
+                        masks.partition(|mask| mask.starts_with('!'));
+                    let mut options = options.clone();
+                    options.files.extend(without);
+                    match only.is_empty() {
+                        true => plan.asks(options),
+                        false => plan.asks_in(&options, only),
+                    }
+                }
+            }
             Area::Set(FileSet::Current, file) => plan.asks_about(options, file.iter().cloned()),
             Area::Set(FileSet::Open, _) => {
                 let open = s.editor.tabs.iter().map(|tab| tab.name.clone());
@@ -450,11 +470,11 @@ fn escaped(path: &str) -> String {
 /// Masks of files, read as the plugin `search` reads them, by the rules of `.gitignore`: one without a slash is of the name
 /// of a file or of a directory anywhere, one with a slash is a path from the root; what is in a directory of a mask counts.
 #[derive(Debug)]
-struct Masks(Regex);
+pub(crate) struct Masks(Regex);
 
 impl Masks {
     /// `None` without a mask that can be read.
-    fn of(masks: &[String]) -> Option<Self> {
+    pub(crate) fn of(masks: &[String]) -> Option<Self> {
         let patterns: Vec<String> = masks.iter().filter_map(|mask| pattern(mask)).collect();
         if patterns.is_empty() {
             return None;
@@ -465,7 +485,7 @@ impl Masks {
         expression.ok().map(Self)
     }
 
-    fn has(&self, path: &str) -> bool {
+    pub(crate) fn has(&self, path: &str) -> bool {
         self.0.is_match(path)
     }
 }
