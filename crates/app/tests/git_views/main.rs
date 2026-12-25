@@ -27,6 +27,7 @@ mod review_page;
 mod reviews;
 mod server;
 mod settings;
+mod tags;
 mod tasks;
 mod texts;
 mod title;

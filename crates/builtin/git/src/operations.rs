@@ -177,6 +177,8 @@ pub enum Operation {
     },
     /// What is done with a commit of the log (G8, `crate::history`).
     History(crate::history::Step),
+    /// A tag is made, moved, deleted, sent or brought back (G46, `crate::tags`).
+    Tag(Box<crate::tags::Step>),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -200,6 +202,7 @@ impl Operation {
             | Self::CreateReview(_) => true,
             Self::History(step) => step.is_of_the_network(),
             Self::Join(step) => step.is_of_the_network(),
+            Self::Tag(step) => step.is_of_the_network(),
             _ => false,
         }
     }
@@ -254,6 +257,7 @@ impl Operation {
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Deleting(_)
+            | Self::Tag(_)
             | Self::Track { .. }
             | Self::CreateOnly { .. }
             | Self::CleanUp { .. }
@@ -288,6 +292,7 @@ impl Operation {
             Self::Checkout { branch } => with_branch("progress.checkout", branch),
             Self::Delete { branch } => with_branch("progress.delete", branch),
             Self::Deleting(step) => step.message(),
+            Self::Tag(step) => step.message(),
             Self::Merge { branch } => with_branch("progress.merge", branch),
             Self::Rebase { branch } => with_branch("progress.rebase", branch),
             Self::CheckoutAndRebase { branch, onto } => {
@@ -816,6 +821,7 @@ impl Git {
             }
             Operation::Delete { branch } => self.delete_branch(operation, branch, None).await,
             Operation::Deleting(step) => self.delete_step(operation, step).await,
+            Operation::Tag(step) => Some(self.tags_operate(operation, step).await),
             Operation::CheckoutAndRebase { branch, onto } => {
                 let arguments = strings(&["rebase", "--autostash", onto, short(branch)]);
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -1311,6 +1317,7 @@ impl Git {
                 target.shown = format!("{}/{short}", target.remote);
             }
         }
+        self.push_the_tags_too(operation, &branch, &target).await;
         let pushed = pushed
             .into_iter()
             .find(|(reference, _)| *reference == target.branch);

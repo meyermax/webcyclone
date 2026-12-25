@@ -609,6 +609,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.push-window-only-for-protected",
                     "git.protected-branches",
                     "git.push-rejected-update",
+                    "git.push-tags",
                 ],
             ),
             (

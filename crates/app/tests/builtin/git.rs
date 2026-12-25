@@ -50,5 +50,6 @@ mod smart;
 mod stash;
 mod status;
 mod support;
+mod tags;
 mod trust;
 mod ways;

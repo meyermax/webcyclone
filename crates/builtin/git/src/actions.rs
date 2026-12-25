@@ -35,6 +35,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git, branch_list,
     branch_options::TOGGLE_FAVORITE,
+    branch_tree::TAG,
     branches::{self, LOCAL, NameProblem, REMOTE},
     history::Rewritten,
     operations::{self, Cancelled, Operation, short},
@@ -736,6 +737,14 @@ fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec
         items.push(item(plain("branches.delete"), DELETE_BRANCH));
     } else if branch.starts_with(REMOTE) {
         items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
+    } else {
+        let of_the_tag = |key: &str, command: &str| PickItem {
+            command: target(command, vec![Argument::new("tag", branch)]),
+            ..item(plain(key), command)
+        };
+        items.push(of_the_tag("tags.push", crate::tags::PUSH));
+        items.push(item(plain("branches.delete"), DELETE_BRANCH));
+        items.push(of_the_tag("tags.delete-there", crate::tags::DELETE_THERE));
     }
     items.push(favorite);
     items
@@ -770,6 +779,10 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // Tags (G46, docs/decisions/0195).
+                    if let Some(done) = self.tags_command(&command, &args).await {
                         return done;
                     }
                     // What an update brought in (G22, docs/decisions/0195).
@@ -912,6 +925,7 @@ impl CommandHandler for Git {
                 PUSH => self.show_push(None),
                 PUSH_NOW => self.enqueue(Operation::Push),
                 CHECKOUT => self.checkout_or_ask(branch).await,
+                DELETE_BRANCH if branch.starts_with(TAG) => self.delete_tag(&branch),
                 DELETE_BRANCH => self.enqueue(Operation::Delete { branch }),
                 MERGE => self.enqueue(Operation::Merge { branch }),
                 REBASE => self.enqueue(Operation::Rebase { branch }),
@@ -940,6 +954,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.remotes_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.tag_items(&list, context.as_deref()).await {
+                        return Ok(items);
                     }
                     if let Some(items) = self.update_items(&list) {
                         return Ok(items);

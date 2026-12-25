@@ -61,6 +61,7 @@ fn g56_gt205_the_page_says_which_git_it_is() {
         "git.update-method",
         "git.fetch-every",
         "git.fetch-tags",
+        "git.push-tags",
     ] {
         let list = format!("{}-trigger", field_key(list));
         assert!(has(rt, &list), "{list}");

@@ -174,6 +174,11 @@ const TYPE: &str = "opens a field where a person types";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
+/// Tags (G46).
+const MAKE_A_TAG: &str = "git.make-tag with `tag`, `commit` and `text`, the message or nothing";
+const SENDS_A_TAG: &str = "sends a tag to the server, where other people see it";
+const TAGS_OF_THE_SERVER: &str = "tell the person that the tag is ready to be pushed";
+const GOES_ON_THE_SERVER: &str = "asks the person to confirm that a tag goes on the server";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
 const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
@@ -1181,6 +1186,16 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
+    // Tags (G46, docs/decisions/0195).
+    asks("git.new-tag", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-named", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-at", TYPE, MAKE_A_TAG),
+    asks("git.push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.branch-push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.delete-last-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.branch-delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.restore-tag-on-server", SENDS_A_TAG, TAGS_OF_THE_SERVER),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",

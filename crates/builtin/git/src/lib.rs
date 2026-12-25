@@ -125,6 +125,8 @@ pub mod smart;
 pub mod stash;
 mod status;
 /// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
+// Tags (G46, docs/decisions/0195).
+pub mod tags;
 pub mod tasks;
 // How Update Project brings the commits in (G56).
 mod untracked;
@@ -223,6 +225,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         branches_deleted: Mutex::default(),
         branch_renamed: Mutex::default(),
         coming_in: Mutex::default(),
+        tags_gone: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -324,6 +327,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(ways::contributions());
     contributions.extend(against::contributions());
     contributions.extend(incoming::contributions());
+    contributions.extend(tags::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -412,6 +416,8 @@ pub struct Git {
     branch_renamed: Mutex<Option<String>>,
     /// When the servers were asked last, and what the last update brought in (G22, G23).
     coming_in: Mutex<incoming::Incoming>,
+    /// The last tags that were deleted or moved (G46).
+    tags_gone: Mutex<tags::Deleted>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
