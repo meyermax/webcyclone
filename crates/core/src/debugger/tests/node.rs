@@ -330,3 +330,44 @@ console.log(JSON.stringify(look('x')));
     session.go(&thread, Go::Resume);
     assert_eq!(run.ends(), "[[1,2],\"xy\"]\n");
 }
+
+/// R7, R8, RN-42, RN-54: an error stops the program by its name and under a condition; Force Run to Cursor passes a
+/// breakpoint on its way.
+#[test]
+#[ignore = "needs Node.js"]
+fn r8_real_the_errors_and_the_way_past_a_breakpoint() {
+    let main = "'use strict';
+function find(id) {
+  throw id % 2 ? new TypeError('no ' + id) : new RangeError('even ' + id);
+}
+for (const id of [3, 6, 7]) {
+  try { find(id); } catch {}
+}
+const one = 1;
+const two = 2;
+console.log(one + two);
+";
+    let mut run = Run::new(&[("main.js", main)], &[("main.js", 7)]);
+    let breakpoint = Breakpoint::new(0, run.root.join("main.js"), Spot::new(7, 0));
+    run.session.want(Wanted {
+        root: run.root.clone(),
+        breakpoints: vec![breakpoint],
+        errors: Errors::All,
+        error_names: vec!["TypeError".into()],
+        error_condition: "id > 5".into(),
+        ..Wanted::default()
+    });
+    run.starts("main.js");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "main.js:3");
+    let stop = run.session.threads().remove(0).stop.unwrap();
+    let Why::Error(error) = &stop.why else {
+        panic!("{:?}", stop.why);
+    };
+    assert!(error.starts_with("TypeError: no 7"), "{error}");
+    let last = run.root.join("main.js");
+    run.session.go(&thread, Go::OnlyTo(last, Spot::new(9, 0)));
+    assert_eq!(run.stands(2).1, "main.js:10");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "3\n");
+}
