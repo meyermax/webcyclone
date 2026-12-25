@@ -268,6 +268,8 @@ fn scroll(tab: &Tab, line: f32, height: f32, tx: &mut Tx) {
         return;
     }
     if scrolls.beside.get() == Some(now) {
+        // The text came to where it was sent: from here on it is scrolled by the person.
+        scrolls.is_follower.set(false);
         return;
     }
     scrolls.beside.set(Some(now));
