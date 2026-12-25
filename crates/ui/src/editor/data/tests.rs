@@ -10,7 +10,9 @@ use std::{
 use rune::Runtime;
 use webcyclone_core::{
     SettingsLayer,
-    api::{documents::Documents as _, settings::Settings as _, values::Value},
+    api::{
+        documents::Documents as _, languages::RenameAnswer, settings::Settings as _, values::Value,
+    },
     data_files::store::{ALWAYS, NETWORK, NEVER},
 };
 
@@ -359,9 +361,8 @@ fn l4_lg064_a_file_of_gitlab_ci() {
         ]
     );
 
-    let end = CI.find("  extra").unwrap();
-    put_caret(&mut rt, end);
-    typed(&mut rt, "  w");
+    put_caret(&mut rt, CI.find("\n  extra").unwrap());
+    typed(&mut rt, "\nw");
     press_keys(&mut rt, "ctrl-space");
     wait_until(&mut rt, "the keys", |s| {
         s.editor.language.completion_labels() == ["when"]
@@ -394,12 +395,8 @@ fn l4_lg064_a_file_of_gitlab_ci() {
     press_keys(&mut rt, "alt-enter");
     let title = "Add missing properties: script";
     wait_until(&mut rt, "the fix", |s| {
-        s.editor
-            .language
-            .tools
-            .fixes()
-            .iter()
-            .any(|fix| fix == title)
+        let pick = s.editor.language.tools.pick();
+        pick.is_some_and(|pick| pick.rows.iter().any(|(own, _)| own == title))
     });
     press_keys(&mut rt, "enter");
     wait_until(&mut rt, "the key is there", |s| {
@@ -433,12 +430,15 @@ fn l4_lg063_the_anchors_of_a_file() {
     let found = found.expect("the anchor").value;
     assert_eq!(found[0].range.start, at("&one"));
 
+    let provider = "data-files.documents";
     let renamed = calls
-        .rename(&document, at("*one"), "two")
+        .rename(provider, &document, at("*one"), "two")
         .expect("a provider");
     let renamed = crate::editor::tests::answer_of(&mut rt, renamed).unwrap();
-    let edits: usize = renamed.iter().map(|document| document.edits.len()).sum();
-    assert_eq!(edits, 3);
+    let RenameAnswer::Edits(edits) = renamed else {
+        panic!("{renamed:?}");
+    };
+    assert_eq!(edits[0].edits.len(), 3);
 
     put_caret(&mut rt, text.len());
     rt.update(|s, _| {
