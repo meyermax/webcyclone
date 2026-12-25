@@ -213,7 +213,7 @@ mod tests {
         ];
         let mut all = vec![crate::plugin::OPEN_SETTINGS, plugin::CREATE_LAUNCHER];
         all.extend(of_projects);
-        all.insert(7, SHOW_HIDDEN_TABS);
+        all.insert(8, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);
         assert_eq!(enabled(Of::Waiting), of_projects);
         let always = [plugin::OPEN, plugin::OPEN_PROJECT, plugin::RECENT_PROJECTS];
