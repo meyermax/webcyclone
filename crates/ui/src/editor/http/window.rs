@@ -286,7 +286,7 @@ impl View {
         let mut kept = self.picture.borrow_mut();
         if kept.as_ref().is_none_or(|(of, ..)| *of != id) {
             let images = self.images.borrow();
-            let image = images.as_ref()?.load(Arc::from(answer.body.as_slice()));
+            let image = images.as_ref()?.load(answer.body.as_slice());
             *kept = Some((id, image, false));
         }
         let (_, image, was_decoded) = kept.as_mut()?;
