@@ -208,6 +208,9 @@ const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it wit
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
+/// What the commands of the runs do.
+const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
+
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
 const DEBUGS: &str = "works with the program that the person debugs";
@@ -547,6 +550,13 @@ pub const CLOSED: &[Closed] = &[
     asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The tests of the project in the window of the person (docs/decisions/0204).
+    // What the person runs (docs/decisions/0201).
+    asks("runs.run", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.run-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.stop", "ends a program that the person runs", ASK),
     asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),

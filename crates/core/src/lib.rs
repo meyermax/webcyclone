@@ -53,6 +53,7 @@ mod project;
 mod project_paths;
 mod registry;
 pub mod routes;
+pub mod run_configurations;
 mod runtime;
 pub mod rust_build;
 pub mod rust_toolchain;
