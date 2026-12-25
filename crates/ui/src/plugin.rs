@@ -26,7 +26,7 @@ use crate::{
     palettes::text_options,
     schemes,
     settings_window::exchange,
-    shell::{moving, status_widgets},
+    shell::{history, moving, status_widgets},
     theme::THEME_SETTING,
     view_modes,
 };
@@ -327,6 +327,7 @@ pub fn plugin(
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
         .chain(moving::contributions())
+        .chain(history::contributions())
         .chain(view_modes::contributions())
         .chain(exchange::contributions())
         .collect(),
@@ -391,6 +392,7 @@ impl CommandHandler for Ui {
                         || schemes::COMMANDS.contains(&command)
                         || status_widgets::COMMANDS.contains(&command)
                         || moving::is_command(command)
+                        || command == history::TOGGLE
                         || view_modes::COMMANDS.contains(&command)
                         || exchange::COMMANDS.contains(&command) =>
                 {

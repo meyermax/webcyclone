@@ -358,7 +358,11 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
         &key,
         notification.severity,
         body_text(s, &notification.text, 400.),
-        Box::new(move |s| hide(s, &closing)),
+        Box::new(move |s| {
+            if let Some(project) = &s.project {
+                project.services.notifications.close(&closing);
+            }
+        }),
     ));
     // A third-party plugin does not speak as WebCyclone: the card says whose it is (docs/decisions/0084).
     if let Some(from) = &notification.from {
@@ -390,7 +394,9 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
     };
     let (hidden, command) = (id.to_owned(), action.command.clone());
     let pressed = TxHandler::new(move |s: &mut State, _tx: &mut Tx| {
-        hide(s, &hidden);
+        if let Some(project) = &s.project {
+            project.services.notifications.answer(&hidden);
+        }
         super::run_command(s, &command);
     });
     let (key, title) = (action_key(id, index), action.title.clone());
@@ -398,13 +404,6 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
     surface::small(surface::button(&key, title, face, look, pressed))
         .focusable(false)
         .keyboard_focus_only()
-}
-
-/// Hides a notification, as the service does for its plugin; it may be gone already.
-fn hide(s: &mut State, id: &str) {
-    if let Some(project) = &s.project {
-        let _ = project.services.notifications.hide(id.to_owned());
-    }
 }
 
 fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severity) -> El {
@@ -430,13 +429,24 @@ fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severi
 /// The person closed the card of a message: what was in the card of what is not used does not come back.
 fn close_message(s: &mut State, key: &str) {
     let cards = &mut s.shell.cards;
+    let mut history = s.shell.history.borrow_mut();
     if key == NOT_USED_KEY {
         cards.not_used.clear();
         if let Some(project) = &s.project {
             project.messages.set_on_screen(Vec::new());
         }
+        history.read_messages(|message| message.kind == MessageKind::NotUsed);
     } else {
+        let closed = cards.commands.iter().find(|card| card.key == key);
+        if let Some(card) = closed {
+            history.read_messages(|message| {
+                message.kind == card.kind && lines(std::slice::from_ref(message)) == card.text
+            });
+        }
         cards.commands.retain(|card| card.key != key);
+    }
+    if let Some(project) = &s.project {
+        history.refresh(project);
     }
 }
 

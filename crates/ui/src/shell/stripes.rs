@@ -15,6 +15,7 @@
 //! reader of the screen hears "checked" for a shown window either way.
 
 use rune::{Color, El, PointerPress, TextStyle, Tx, col, el, row, text};
+use rust_i18n::t;
 use webcyclone_core::{
     Keys,
     api::tool_windows::{Dock, ToolWindow},
@@ -23,7 +24,7 @@ use webcyclone_core::{
 use webcyclone_view_api::Says as _;
 
 use super::{
-    moving,
+    history, moving,
     places::{Half, Places, Slot},
 };
 use crate::{
@@ -444,8 +445,28 @@ fn button_view(s: &State, button: Button) -> El {
     let look = look_of(s, &button.id);
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
-    let content = match &button.icon {
-        Some(icon) => icons::picture(icon)
+    let is_history = button.id == history::WINDOW;
+    let picture = match is_history {
+        true => Some(icons::bell()),
+        false => button.icon.as_ref().map(icons::picture),
+    };
+    let unread = is_history
+        .then(|| s.shell.history.borrow().unread())
+        .flatten();
+    let title = match unread {
+        Some(_) => t!("notifications.unread", window = button.title).into_owned(),
+        None => button.title.clone(),
+    };
+    let dot = unread.map(|severity| {
+        el().key(history::UNREAD_KEY)
+            .pin(None, Some(5.), Some(5.), None)
+            .size(6., 6.)
+            .radius(3.)
+            .fill(history::dot(severity, &s.look))
+            .a11y_hidden()
+    });
+    let content = match picture {
+        Some(picture) => picture
             .element(s.look.dark, look::STRIPE_ICON, foreground)
             .key(format!("stripe-icon-{}", button.id)),
         None => {
@@ -465,7 +486,7 @@ fn button_view(s: &State, button: Button) -> El {
         .fill(background)
         .hover(s.look.button_hover())
         .role("button")
-        .label(button.title)
+        .label(title)
         .says_checked(look != Look::Hidden)
         .help(tooltip)
         .keyboard_focus_only()
@@ -476,13 +497,14 @@ fn button_view(s: &State, button: Button) -> El {
                 moving::open_menu(s, &window, at, tx);
             }
         })
-        .child(content);
+        .child(content)
+        .children(dot);
     moving::source(s, &window, view)
 }
 
 /// "…": More Tool Windows.
 fn more_view(s: &State) -> El {
-    let title = rust_i18n::t!("commands.more_tool_windows").into_owned();
+    let title = t!("commands.more_tool_windows").into_owned();
     let shortcut = s.project.as_ref().and_then(|project| {
         project
             .keymap

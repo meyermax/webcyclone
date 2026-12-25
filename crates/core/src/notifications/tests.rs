@@ -164,3 +164,75 @@ fn pl9_what_only_informs_hides_by_itself_and_stays_in_the_history() {
     assert_eq!(history.len(), HISTORY);
     assert_eq!(history[0].text, format!("TypeScript {}", HISTORY - 1));
 }
+
+/// What the window of the history shows of an entry: its text, whether it was read, whether its buttons act.
+fn entries(store: &NotificationStore) -> Vec<(String, bool, bool)> {
+    let past = store.past("en").into_iter();
+    past.map(|past| (past.notification.text, past.is_read, past.can_act))
+        .collect()
+}
+
+/// U12: the person who closes a notification has read it, and its buttons stay; the plugin that hides it says it is over.
+#[test]
+fn u12_what_the_person_closed_can_be_acted_on_and_what_is_over_can_not() {
+    let store = NotificationStore::new(registry());
+    let entry = |text: &str, is_read, can_act| (text.to_owned(), is_read, can_act);
+    store.show("a.missing".into(), version("7")).unwrap();
+    assert_eq!(entries(&store), [entry("TypeScript 7", false, true)]);
+    store.close("a.missing");
+    assert!(store.shown("en").is_empty());
+    assert_eq!(entries(&store), [entry("TypeScript 7", true, true)]);
+    assert!(!store.past("en")[0].is_answered);
+    store.answer("a.missing");
+    assert!(store.past("en")[0].is_answered);
+
+    // One more is about something else: only the last one has the buttons.
+    store.show("a.missing".into(), version("8")).unwrap();
+    assert_eq!(
+        entries(&store),
+        [
+            entry("TypeScript 8", false, true),
+            entry("TypeScript 7", true, false)
+        ]
+    );
+    let mut updates = store.subscribe();
+    store.close("a.missing");
+    updates.try_next();
+    store.hide("a.missing".into()).unwrap();
+    assert!(
+        updates.try_next().contains("a.missing"),
+        "the history changed"
+    );
+    assert_eq!(entries(&store)[0], entry("TypeScript 8", true, false));
+    store.hide("a.missing".into()).unwrap();
+    assert!(updates.try_next().is_empty());
+}
+
+/// U12: seeing the history reads it all; an entry that is taken out takes its card along, and only its own.
+#[test]
+fn u12_the_history_is_read_and_forgotten() {
+    let store = NotificationStore::new(registry());
+    store.show("a.missing".into(), version("7")).unwrap();
+    store.show("a.update".into(), version("7")).unwrap();
+    assert!(store.read_all());
+    assert!(!store.read_all());
+    assert!(entries(&store).iter().all(|(_, is_read, _)| *is_read));
+
+    store.show("a.missing".into(), version("8")).unwrap();
+    let shows: Vec<u64> = store
+        .past("en")
+        .iter()
+        .map(|past| past.notification.show)
+        .collect();
+    let [latest, _, first] = shows[..] else {
+        panic!("{shows:?}");
+    };
+    store.forget(first);
+    assert_eq!(store.past("en").len(), 2);
+    assert_eq!(store.shown("en").len(), 2, "the card is of the later one");
+    store.forget(latest);
+    let ids: Vec<String> = store.shown("en").into_iter().map(|it| it.id).collect();
+    assert_eq!(ids, ["a.update"]);
+    store.forget(latest);
+    assert_eq!(store.past("en").len(), 1);
+}

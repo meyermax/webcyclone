@@ -6,9 +6,13 @@
 //! hides by itself [`HIDES_AFTER`] after it was shown; the interface counts that time only while the pointer
 //! is not over its card. A warning, an error and a notification with buttons stay until they are closed or
 //! hidden. Whatever was shown stays in [`NotificationStore::history`].
+//!
+//! The person reads the history in a window (U12, docs/decisions/0188), so an entry of it knows whether it was read and
+//! whether its buttons still mean something: the plugin that hides a notification says that what it was about is over; the
+//! person who closes it ([`NotificationStore::close`]) has only read it.
 
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -57,6 +61,11 @@ struct Past {
     /// The call of `show` it is from: it is still on the screen while the shown one is of that call.
     show: u64,
     at: SystemTime,
+    is_read: bool,
+    /// The person pressed one of its buttons.
+    is_answered: bool,
+    /// The plugin hid it: what it was about is over.
+    is_over: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -96,6 +105,13 @@ pub struct PastNotification {
     pub at: SystemTime,
     /// Not closed, hidden, gone by itself or shown again since.
     pub shown: bool,
+    /// The person closed it, pressed its button or saw it in the history.
+    pub is_read: bool,
+    /// The person pressed one of its buttons.
+    pub is_answered: bool,
+    /// Its buttons do what they say: the plugin has not hidden it, and it was not shown again since, which may be about
+    /// something else.
+    pub can_act: bool,
 }
 
 /// A button of a notification. Pressing it runs the command and hides the notification.
@@ -138,7 +154,9 @@ impl NotificationStore {
     /// while the notification shown is of the same call of `show`.
     pub fn past(&self, locale: &str) -> Vec<PastNotification> {
         let state = lock(&self.state);
+        let mut later = BTreeSet::new();
         let past = state.history.iter().rev().filter_map(|past| {
+            let is_the_last = later.insert(past.id);
             let entry = self.registry.get::<Notification>(past.id)?;
             let notification = self.to_draw(past.id, &past.arguments, past.show, locale)?;
             let shown = state
@@ -151,9 +169,63 @@ impl NotificationStore {
                 arguments: past.arguments.clone(),
                 at: past.at,
                 shown,
+                is_read: past.is_read,
+                is_answered: past.is_answered,
+                can_act: is_the_last && !past.is_over,
             })
         });
         past.collect()
+    }
+
+    /// The person closed the notification: it is hidden and read, and what it was about goes on.
+    pub fn close(&self, notification: &str) {
+        self.read(notification, false);
+    }
+
+    /// The same for the person who pressed one of its buttons.
+    pub fn answer(&self, notification: &str) {
+        self.read(notification, true);
+    }
+
+    fn read(&self, notification: &str, is_answered: bool) {
+        let Ok(entry) = self.entry(notification) else {
+            return;
+        };
+        let mut state = lock(&self.state);
+        let of_it = state.history.iter_mut().filter(|past| past.id == entry.id);
+        for past in of_it {
+            past.is_read = true;
+            past.is_answered |= is_answered;
+        }
+        state.shown.remove(&entry.id);
+        state.subscribers.notify([notification.to_owned()]);
+    }
+
+    /// The person sees the history: everything in it is read. Whether something was not.
+    pub fn read_all(&self) -> bool {
+        let mut state = lock(&self.state);
+        let mut changed = false;
+        for past in state.history.iter_mut().filter(|past| !past.is_read) {
+            past.is_read = true;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Takes the entry of that call of `show` out of the history, and its card with it.
+    pub fn forget(&self, show: u64) {
+        let mut state = lock(&self.state);
+        let Some(at) = state.history.iter().position(|past| past.show == show) else {
+            return;
+        };
+        let id = state.history.remove(at).map(|past| past.id);
+        state
+            .shown
+            .retain(|shown_id, shown| Some(*shown_id) != id || shown.show != show);
+        let entry = id.and_then(|id| self.registry.get::<Notification>(id));
+        if let Some(entry) = entry {
+            state.subscribers.notify([entry.value.id.clone()]);
+        }
     }
 
     /// Hides a notification that hides by itself, if it is still the one of that call of `show`: the interface
@@ -229,7 +301,7 @@ impl NotificationStore {
     }
 }
 
-/// The service of the host. The interface hides a notification that the user closed the same way.
+/// The service of the host.
 impl Notifications for NotificationStore {
     fn show(&self, notification: String, arguments: Vec<MessageArgument>) -> Result<(), ApiError> {
         let entry = self.entry(&notification)?;
@@ -273,7 +345,16 @@ impl Notifications for NotificationStore {
     fn hide(&self, notification: String) -> Result<(), ApiError> {
         let entry = self.entry(&notification)?;
         let mut state = lock(&self.state);
-        if state.shown.remove(&entry.id).is_some() {
+        let mut changed = state.shown.remove(&entry.id).is_some();
+        let of_it = state
+            .history
+            .iter_mut()
+            .filter(|past| past.id == entry.id && !past.is_over);
+        for past in of_it {
+            (past.is_over, past.is_read) = (true, true);
+            changed = true;
+        }
+        if changed {
             state.subscribers.notify([notification]);
         }
         Ok(())
@@ -295,6 +376,9 @@ fn remember(
         arguments,
         show,
         at: SystemTime::now(),
+        is_read: false,
+        is_answered: false,
+        is_over: false,
     });
 }
 

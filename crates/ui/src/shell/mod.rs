@@ -17,12 +17,14 @@
 //!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
-//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
+//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
+//! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
 pub mod cards;
 pub mod frame;
+pub mod history;
 pub mod moving;
 pub mod places;
 pub mod recent;
@@ -31,7 +33,10 @@ pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
 
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use rune::{Cx, El, Key, KeyEvent, Tx};
 use webcyclone_core::{
@@ -78,6 +83,8 @@ pub struct Shell {
     pub status: status_bar::StatusBar,
     /// The cards over the corner of the window.
     pub cards: cards::Cards,
+    /// What the window Notifications shows; its view has the same.
+    pub history: Rc<RefCell<history::History>>,
     inboxes: Option<Inboxes>,
 }
 
@@ -138,6 +145,7 @@ impl Shell {
         shell.status.read_items(project);
         shell.status.read_operations(project);
         shell.cards.read_notifications(project);
+        shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
         shell
     }
@@ -220,6 +228,7 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
     let now = tx.clock();
     for message in messages {
         s.shell.messages.push(message.clone());
+        s.shell.history.borrow_mut().hear(&message);
         s.shell.cards.message(message, now);
     }
     let over = s.shell.messages.len().saturating_sub(MESSAGES_KEPT);
@@ -228,6 +237,7 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
         project
             .messages
             .set_on_screen(s.shell.cards.not_used_errors());
+        s.shell.history.borrow_mut().refresh(project);
     }
     s.shell.cards.wake(now, tx);
     tx.animated();
@@ -376,6 +386,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         // A change that is not of the input of a person: the cards and the places move with their springs.
         tx.animated();
     }
+    changed |= history::poll(s, notifications, tx);
     changed || moved
 }
 
@@ -416,6 +427,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             status_bar::toggle_list(s);
             None
         }
+        history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
         _ if status_widgets::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
         _ => return Done::NotMine(args),

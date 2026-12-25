@@ -5,6 +5,18 @@ application = "Application"
 
 [notifications]
 close = "Close the notification"
+# The window Notifications (U12, docs/decisions/0188).
+title = "Notifications"
+unread = "%{window}, unread"
+suggestions = "Suggestions"
+timeline = "Timeline"
+clear_all = "Clear All"
+remove = "Remove from the History"
+nothing = "No notifications"
+just_now = "Just now"
+minutes_ago = "%{count} min ago"
+hours_ago = "%{count} h ago"
+days_ago = "%{count} d ago"
 # Expand Selected of a tree stopped at its limit (UI-13, docs/decisions/0140).
 expand_selected_stopped = "Expand Selected showed %{limit} nodes and stopped there: the folders past them stay collapsed. Select one and expand it to go on."
 # Open in Find Window before Find in Files looked for anything in this window (UI-21, docs/decisions/0145).
@@ -82,6 +94,7 @@ next_tab = "Select Next Tab"
 previous_tab = "Select Previous Tab"
 hide_active_tool_window = "Hide Active Tool Window"
 maximize_tool_window = "Maximize Tool Window"
+toggle_notifications = "Notifications"
 move_tool_window_left_top = "Move Tool Window to Left Top"
 move_tool_window_left_bottom = "Move Tool Window to Left Bottom"
 move_tool_window_bottom_left = "Move Tool Window to Bottom Left"
