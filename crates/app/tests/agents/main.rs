@@ -35,8 +35,8 @@ mod faces;
 #[cfg(all(
     unix,
     feature = "builtin-agent",
-    feature = "builtin-plugins",
-    feature = "builtin-terminal"
+    feature = "builtin-git",
+    feature = "builtin-project-tree"
 ))]
 mod inline;
 // The tests of the terminal use the rest of it.
