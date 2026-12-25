@@ -40,7 +40,7 @@ fn list(rt: &mut Runtime<State>) -> [f32; 4] {
 }
 
 fn ends(rt: &mut Runtime<State>) {
-    press(rt, Key::Escape, Mods::default());
+    press(rt, Key::Escape, Mods::NONE);
     wait_for(rt, "no list", |rt| rt.state.palettes.open.is_none());
 }
 

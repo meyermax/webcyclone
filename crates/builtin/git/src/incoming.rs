@@ -160,7 +160,7 @@ impl Git {
     /// When a server answered last since the project opened, as a person reads it: `2026-12-26 14:05`.
     pub(crate) fn last_answer(&self) -> Option<String> {
         let answered = jiff::Timestamp::try_from(self.incoming().answered?).ok()?;
-        let answered = answered.to_zoned(jiff::tz::TimeZone::system());
+        let answered = jiff::tz::TimeZone::system().to_datetime(answered);
         Some(answered.strftime("%Y-%m-%d %H:%M").to_string())
     }
 

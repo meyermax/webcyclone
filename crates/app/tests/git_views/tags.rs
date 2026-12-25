@@ -27,7 +27,7 @@ fn g46_gt119_a_tag_is_made_with_the_keys() {
     git(root, &["commit", "-q", "-m", "second"]);
     trusted(&project);
     let mut rt = window(&project);
-    let enter = |rt: &mut Runtime<State>| press(rt, Key::Enter, Mods::default());
+    let enter = |rt: &mut Runtime<State>| press(rt, Key::Enter, Mods::NONE);
     execute(&mut rt, "git.new-tag", Vec::new());
     field(&mut rt, "Name of the new tag");
     type_text(&mut rt, "v1");
