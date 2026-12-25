@@ -117,7 +117,7 @@ impl Inspector {
         // It waits for as long as the test runs.
         self.stream.set_read_timeout(None).unwrap();
         thread::spawn(move || {
-            while let Some(message) = self.next() {
+            while let Some(message) = self.hear() {
                 let method = message["method"].as_str().unwrap_or_default().to_owned();
                 let params = message["params"].to_string();
                 let given = answer(&method, &params).unwrap_or_else(|| "{}".to_owned());
