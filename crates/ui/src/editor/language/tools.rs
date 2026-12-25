@@ -27,13 +27,14 @@ use super::{
 };
 use crate::{
     editor::{
-        packages,
+        injected, packages,
         plugin::OPEN_FILE,
         problems::intentions::{self, Entry, FixAll, Preview},
         refactor::{
             intentions::list::{self, Row},
             rename,
         },
+        regexp,
         source::{
             generate::{self, create::Create},
             go_to_test,
@@ -684,6 +685,8 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let typos = (wanted == Wanted::List && is_here).then(|| {
         let mut rows = packages::types::rows(editor);
         rows.extend(spelling::rows(editor));
+        rows.extend(regexp::rows(editor));
+        rows.extend(injected::rows(editor));
         rows
     });
     let such = (wanted == Wanted::List)
