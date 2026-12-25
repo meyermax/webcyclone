@@ -288,6 +288,8 @@ pub(super) struct Row {
     pub(super) detail: Option<String>,
     /// Muted, at the right.
     pub(super) time: Option<String>,
+    /// What can be done about the row, at the right.
+    pub(super) act: Option<El>,
     pub(super) selected: bool,
 }
 
@@ -309,6 +311,7 @@ impl Default for Row {
             counts: None,
             detail: None,
             time: None,
+            act: None,
             selected: false,
         }
     }
@@ -385,6 +388,7 @@ impl Row {
         if let Some(time) = self.time {
             plate = plate.child(text(time).color(look.muted()).pl(PADDING).nowrap());
         }
+        plate = plate.children(self.act);
         plate = match form.margin > 0. {
             true => ground(plate, self.selected, focused, look),
             false if self.selected => plate.fill(look.selected_row()),
