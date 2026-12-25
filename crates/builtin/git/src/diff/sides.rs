@@ -20,7 +20,9 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 
-use super::{Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides};
+use super::{
+    Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides, texts::Given,
+};
 use crate::{
     Git, base,
     repository::{Opened, Read, ReadError},
