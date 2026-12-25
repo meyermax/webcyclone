@@ -26,7 +26,11 @@ pub(super) fn press(s: &mut State, press: &InputPress, tx: &mut Tx) -> bool {
     let Some(at) = press.offset() else {
         return false;
     };
-    let Some((command, context)) = command(s, press.clicks(), press.mods()) else {
+    let (point, mods) = (press.point(), press.mods());
+    let (now, interval) = (tx.clock(), tx.double_click_interval());
+    let in_a_row = &mut s.palettes.clicks;
+    let clicks = in_a_row.count(press.clicks(), (point.x, point.y), mods, now, interval);
+    let Some((command, context)) = command(s, clicks, mods) else {
         return false;
     };
     match command.as_str() {

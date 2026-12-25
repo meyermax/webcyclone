@@ -268,8 +268,10 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     if let Some(open) = &mut s.switcher.open
         && open.spot == Spot::OfTheWindow
     {
-        // It is always there: only what was looked for goes.
+        // It is always there, with the focus: only what was looked for goes.
+        let has_the_focus = open.query.focused;
         open.query = TextEdit::new("");
+        open.query.focused = has_the_focus;
         open.list.find("");
         return;
     }

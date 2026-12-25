@@ -93,6 +93,8 @@ pub struct Palettes {
     code: extras::Code,
     /// The actions the person ran, in a window without a program behind it.
     ran: Vec<String>,
+    /// The clicks in the text of an editor with Shift held.
+    pub(crate) clicks: keys::Clicks,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }

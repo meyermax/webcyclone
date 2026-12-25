@@ -123,3 +123,22 @@ fn u46_ui132_the_keys_come_before_the_clicks() {
         assert_eq!(keys::label(&side), "⇧Mouse Button 5");
     }
 }
+
+/// UI-132: with Shift held the window counts the clicks in a row itself.
+#[test]
+fn u46_ui132_the_clicks_with_shift_are_counted() {
+    let mut clicks = keys::Clicks::default();
+    let mut click = |x: f32, mods: Mods, now: f64| clicks.count(1, (x, 10.), mods, now, 0.5);
+    let both = Mods {
+        alt: true,
+        ..Mods::SHIFT
+    };
+    assert_eq!(click(10., Mods::SHIFT, 1.), 1);
+    assert_eq!(click(12., Mods::SHIFT, 1.4), 2);
+    assert_eq!(click(12., Mods::SHIFT, 1.8), 3);
+    assert_eq!(click(12., Mods::SHIFT, 2.4), 1, "after a pause");
+    assert_eq!(click(30., Mods::SHIFT, 2.5), 1, "somewhere else");
+    assert_eq!(click(30., both, 2.6), 1, "with other keys held");
+    assert_eq!(click(30., Mods::default(), 2.7), 1);
+    assert_eq!(click(30., both, 2.8), 1, "after one without Shift");
+}

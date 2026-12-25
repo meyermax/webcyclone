@@ -170,8 +170,8 @@ fn u16_ui131_alt_enter_gives_the_action_its_keys() {
     settle(&mut rt, 2);
     assert_eq!(open_kind(&rt), None);
     assert!(rt.state.assign_keys.is_open());
-    let command = crate::testing::element(&rt, crate::assign_keys::COMMAND_ID);
-    assert_eq!(command.label.as_deref(), Some("Test.one"));
+    let command = crate::testing::element_text(&rt, crate::assign_keys::COMMAND_ID).unwrap();
+    assert!(command.contains("\"Test.one\""), "{command}");
     ran_nothing(&mut rt, &log);
 }
 

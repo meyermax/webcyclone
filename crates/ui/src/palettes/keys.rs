@@ -301,6 +301,41 @@ pub fn click(clicks: u32, mods: Mods) -> Option<Keystroke> {
     })
 }
 
+/// Counts the clicks in a row with Shift held: Rune says of each of them in a text that it is the first one.
+#[derive(Default)]
+pub(crate) struct Clicks {
+    count: u32,
+    /// When and where the last one was, and what was held.
+    last: Option<(f64, (f32, f32), Mods)>,
+}
+
+impl Clicks {
+    /// How many this one is, which Rune takes for the one number `said`; `interval` is the longest pause between two.
+    pub(crate) fn count(
+        &mut self,
+        said: u32,
+        (x, y): (f32, f32),
+        mods: Mods,
+        now: f64,
+        interval: f64,
+    ) -> u32 {
+        if !mods.shift {
+            self.last = None;
+            return said;
+        }
+        let goes_on = self.last.is_some_and(|(then, (old_x, old_y), held)| {
+            let is_near = (x - old_x).abs() <= NEAR && (y - old_y).abs() <= NEAR;
+            held == mods && now - then <= interval && is_near
+        });
+        self.count = if goes_on { self.count + 1 } else { 1 };
+        self.last = Some((now, (x, y), mods));
+        self.count
+    }
+}
+
+/// How far the pointer may go between two clicks in a row.
+const NEAR: f32 = 4.;
+
 /// A press of a button at the side of the mouse; `None`: another button.
 pub fn side_button(button: PointerButton, mods: Mods) -> Option<Keystroke> {
     let key = match button {
