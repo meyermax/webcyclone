@@ -200,6 +200,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
     let of_a_file = [
         "New File or Directory…",
+        "New File from Template…",
         "—",
         "Cut File",
         "Copy File",
