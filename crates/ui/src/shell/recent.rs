@@ -62,18 +62,31 @@ impl RecentFile {
         roots.collect()
     }
 
-    /// Puts the project first, under the lock the other processes take too, and returns the list as it is written. A
-    /// file that cannot be read is written anew.
+    /// Puts the project first, and returns the list as it is written.
     pub fn add(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
+        self.change(|list| {
+            list.retain(|known| known != root);
+            list.insert(0, root.to_owned());
+            list.truncate(LIMIT);
+        })
+    }
+
+    /// Takes the project out (U21), and returns the list as it is written.
+    pub fn remove(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
+        self.change(|list| list.retain(|known| known != root))
+    }
+
+    /// Changes the list under the lock the other processes take too. A file that cannot be read is written anew.
+    fn change(&self, change: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<Vec<PathBuf>> {
         let Some(file) = &self.file else {
-            return Ok(vec![root.to_owned()]);
+            let mut list = Vec::new();
+            change(&mut list);
+            return Ok(list);
         };
         let directory = file.parent().unwrap_or(Path::new("."));
         let lock = webcyclone_core::lock_for_writing(&directory.join(LOCK))?;
         let mut list = self.read().unwrap_or_default();
-        list.retain(|known| known != root);
-        list.insert(0, root.to_owned());
-        list.truncate(LIMIT);
+        change(&mut list);
         let written = write(file, &list);
         // The lock goes with the file handle too.
         let _ = lock.unlock();
@@ -142,6 +155,12 @@ mod tests {
         let text = std::fs::read_to_string(paths.data_dir().join(FILE)).unwrap();
         assert!(text.starts_with(HEADER), "{text}");
         assert!(text.contains("projects = [\"/a\", \"/b\"]"), "{text}");
+        assert_eq!(file.remove(Path::new("/a")).unwrap(), [PathBuf::from("/b")]);
+        assert_eq!(
+            file.remove(Path::new("/gone")).unwrap(),
+            [PathBuf::from("/b")]
+        );
+        assert_eq!(file.read().unwrap(), [PathBuf::from("/b")]);
         for at in 0..LIMIT + 3 {
             file.add(&PathBuf::from(format!("/p{at}"))).unwrap();
         }
