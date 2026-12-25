@@ -456,12 +456,7 @@ impl Git {
         // an earlier commit whose index was not set is not replaced before that index is set.
         self.repair_before_a_commit(turn, target).await?;
         self.mark_commit(turn, target, parent).await?;
-        let mut arguments = vec!["commit", "-F", "-"];
-        // UI-27: the last commit is replaced; the hooks run as for any commit.
-        if plan.amend.is_some() {
-            arguments.push("--amend");
-        }
-        let commit = GitRun::new(Access::Write, arguments).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         if let Err(failure) = self
             .queue
             .run_in_turn(turn, target, temporary(commit))
@@ -620,8 +615,7 @@ impl Git {
             .with_input(nul_separated(&paths))
         };
         self.queue.run_in_turn(turn, target, add).await?;
-        let commit =
-            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         self.queue.run_in_turn(turn, target, commit).await?;
         Ok(Vec::new())
     }

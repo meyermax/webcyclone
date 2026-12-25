@@ -918,6 +918,17 @@ pub const CLOSED: &[Closed] = &[
         "adds the files a person selected in the window Commit, and asks about the ones the repository ignores",
         "run git add in a terminal",
     ),
+    // The message of a commit and its hooks (G7).
+    asks(
+        "git.message-history",
+        CHOOSE,
+        "git.use-message with `text`, the message",
+    ),
+    asks(
+        "git.toggle-hooks",
+        "turns off the hooks that check the commits of a person",
+        ASK,
+    ),
     asks(
         "git.drop-shelved",
         "asks the person to confirm that shelved changes are dropped for good",

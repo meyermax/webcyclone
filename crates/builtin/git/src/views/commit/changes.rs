@@ -15,7 +15,7 @@ use std::{rc::Rc, sync::Arc};
 
 use rune::{
     Color, El, Key, KeyEvent, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col,
-    row, text, text_input,
+    el, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -38,10 +38,12 @@ use crate::{
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
         commands::CHANGES_KEY,
+        message::{HISTORY, TOGGLE_HOOKS},
     },
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
-    views::parts::{BOX, Given, SMALL_TEXT, checkbox, flag, small},
+    repository::Operation,
+    views::parts::{BOX, Given, SMALL_TEXT, Tool, checkbox, flag, small},
 };
 
 /// Trusts the project (the command of the core): the hooks of the repository may run then.
@@ -53,6 +55,8 @@ pub const CHANGES: &str = "commit-changes";
 pub const MESSAGE: &str = "commit-message";
 /// The keys of the flag Amend, of the two buttons and of what the last commit said.
 pub const AMEND: &str = "commit-amend";
+/// The key of the flag of the hooks (G7).
+pub const HOOKS: &str = "commit-hooks";
 pub const COMMIT_BUTTON: &str = "commit-commit";
 pub const AND_PUSH: &str = "commit-and-push";
 pub const SAID: &str = "commit-said";
@@ -92,6 +96,7 @@ struct Can {
     ignore: bool,
     no_amend: Option<NoAmend>,
     amend: bool,
+    without_hooks: bool,
 }
 
 impl Can {
@@ -128,6 +133,7 @@ impl Can {
             ignore: has_new,
             no_amend: state.no_amend(),
             amend: state.amend,
+            without_hooks: state.without_hooks,
         }
     }
 }
@@ -508,12 +514,12 @@ impl Drawing {
 
 /// The tab, in the element of the window.
 pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) -> El {
-    let (can, busy, locked, said, rows) = {
+    let (can, busy, operation, said, rows) = {
         let mut state = core.commit.lock();
         (
             Can::of(&mut state),
             state.busy,
-            state.is_locked(),
+            state.operation,
             state.said.clone(),
             state.rows(),
         )
@@ -531,7 +537,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
     let mut whole = whole
         .child(toolbar(core, &can, look))
         .child(list(core, &given, look));
-    if locked {
+    if operation.is_some() {
         whole = whole.child(
             small(
                 given.text("commit.operation"),
@@ -561,7 +567,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
         )
         .child(amend(core, &given, &can, look))
         .child(field(core, &given, message, look))
-        .child(buttons(core, &given, busy, can.amend, look))
+        .child(buttons(core, &given, busy, can.amend, operation, look))
         .children(said.map(|said| said_block(core, &given, said, look)))
 }
 
@@ -729,8 +735,8 @@ pub(super) fn nothing(
     place.w_full().grow(1.).min_h(0.).child(words)
 }
 
-/// The flag Amend above the message (UI-27, decision 59): gray with the reason in its tooltip where there is nothing to
-/// amend.
+/// What is above the message: the flag Amend (UI-27, decision 59), gray with the reason in its tooltip where there is
+/// nothing to amend, the flag of the hooks, and the button of the messages before (G7).
 fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
     let reason = given.text(match can.no_amend {
         Some(NoAmend::NoCommit) => "commit.amend-no-commit",
@@ -741,29 +747,90 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         true => Check::Checked,
         false => Check::Unchecked,
     };
-    let enabled = can.no_amend.is_none();
-    let label = given.text("commit.amend");
-    let color = match enabled {
-        true => look.panel_text(),
-        false => look.muted(),
+    let amend = Flag {
+        key: AMEND,
+        label: "commit.amend",
+        reason,
+        check,
+        enabled: can.no_amend.is_none(),
+        command: TOGGLE_AMEND,
     };
-    let flag = checkbox(row().key(AMEND), check)
-        .label(label.clone())
-        .description(reason.clone())
-        .help(reason)
-        .gap(6.)
+    let hooks = Flag {
+        key: HOOKS,
+        label: "commit.hooks",
+        reason: given.text("commit.hooks-tooltip"),
+        check: match can.without_hooks {
+            true => Check::Unchecked,
+            false => Check::Checked,
+        },
+        enabled: true,
+        command: TOGGLE_HOOKS,
+    };
+    let title = given.text("commands.message-history");
+    let history = Tool {
+        key: HISTORY,
+        command: HISTORY,
+        title: &title,
+        picture: Picture::Icon(Icon::Action(ActionIcon::History)),
+        enabled: true,
+        on: None,
+    };
+    row()
+        .w_full()
+        .px(8.)
+        .pt(4.)
+        .gap(12.)
         .center_y()
-        .child(flag(given, check, enabled, BOX, look).a11y_hidden())
-        .child(text(label).color(color).a11y_hidden());
-    let flag = match enabled {
-        true => flag
-            .focusable(true)
-            .keyboard_focus_only()
-            .preserve_focus_on_press(true)
-            .on_press(core.command(TOGGLE_AMEND)),
-        false => flag.disabled(true),
-    };
-    row().w_full().px(8.).pt(4.).child(flag.h(AMEND_LINE))
+        .child(amend.draw(core, given, look))
+        .child(hooks.draw(core, given, look))
+        .child(el().grow(1.))
+        .child(history.in_low_bar(given, look, core.command(HISTORY)))
+}
+
+/// A flag above the message.
+struct Flag {
+    key: &'static str,
+    /// The key of its label, and what its tooltip says.
+    label: &'static str,
+    reason: String,
+    check: Check,
+    enabled: bool,
+    command: &'static str,
+}
+
+impl Flag {
+    fn draw(self, core: &Rc<Core>, given: &Given, look: &Look) -> El {
+        let Self {
+            key,
+            label,
+            reason,
+            check,
+            enabled,
+            command,
+        } = self;
+        let label = given.text(label);
+        let color = match enabled {
+            true => look.panel_text(),
+            false => look.muted(),
+        };
+        let flag = checkbox(row().key(key), check)
+            .label(label.clone())
+            .description(reason.clone())
+            .help(reason)
+            .gap(6.)
+            .center_y()
+            .child(flag(given, check, enabled, BOX, look).a11y_hidden())
+            .child(text(label).color(color).a11y_hidden());
+        let flag = match enabled {
+            true => flag
+                .focusable(true)
+                .keyboard_focus_only()
+                .preserve_focus_on_press(true)
+                .on_press(core.command(command)),
+            false => flag.disabled(true),
+        };
+        flag.h(AMEND_LINE)
+    }
 }
 
 /// The field of the message, four lines high; a longer message scrolls in it.
@@ -803,11 +870,24 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
     col().w_full().px(8.).pt(4.).child(place)
 }
 
-/// Commit and Commit and Push; with Amend they say so.
-fn buttons(core: &Rc<Core>, given: &Given, busy: bool, amend: bool, look: &Look) -> El {
+/// Commit and Commit and Push; with Amend they say so, and the first one what it ends when something waits.
+fn buttons(
+    core: &Rc<Core>,
+    given: &Given,
+    busy: bool,
+    amend: bool,
+    operation: Option<Operation>,
+    look: &Look,
+) -> El {
     let (commit, push) = match amend {
         true => ("commit.amend-commit", "commit.amend-commit-and-push"),
         false => ("commit.commit", "commit.commit-and-push"),
+    };
+    let commit = match operation {
+        Some(Operation::Merge) => "commit.commit-merge",
+        Some(Operation::CherryPick) => "commit.commit-cherry-pick",
+        Some(Operation::Revert) => "commit.commit-revert",
+        _ => commit,
     };
     let button = |key: &'static str, label: String, command: &'static str, face: Face| {
         let tooltip = given.tooltip(&label, command);

@@ -40,7 +40,9 @@ mod shelf;
 #[cfg(test)]
 mod tests;
 
-pub use changes::{AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, change_key, check_key};
+pub use changes::{
+    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, HOOKS, MESSAGE, SAID, change_key, check_key,
+};
 pub use shelf::{SHELF, shelf_key};
 
 /// The factory of the window with the tabs Commit and Shelf (UI-27): for the plugin and for the tests, which give a shelf
@@ -70,6 +72,8 @@ struct Core {
     message_focused: Cell<bool>,
     /// Where the focus was in the tab Commit last, in the message and not in the list: it comes back there.
     in_the_message: Cell<bool>,
+    /// A command asked for the message: it takes the focus in the next frame (G7).
+    wants_the_message: Cell<bool>,
     /// Grows with what the person does to the rows of the shelf: they are built again.
     version: Cell<u64>,
 }
@@ -104,6 +108,7 @@ impl CommitWindow {
             revealed: Cell::new(revealed),
             message_focused: Cell::default(),
             in_the_message: Cell::default(),
+            wants_the_message: Cell::default(),
             version: Cell::new(0),
             commit,
             source,
@@ -239,6 +244,10 @@ impl NativeView for CommitWindow {
         if let Some(tab) = core.commit.take_tab_request() {
             core.select_tab(tab);
         }
+        if core.commit.take_message_request() {
+            core.in_the_message.set(true);
+            core.wants_the_message.set(true);
+        }
         core.follow_the_changes();
         core.follow_the_shelf();
         // The message the plugin set goes into the field.
@@ -254,6 +263,9 @@ impl NativeView for CommitWindow {
 
     fn settle(&self, tx: &mut Tx) {
         let core = &self.core;
+        if core.wants_the_message.take() {
+            tx.focus(MESSAGE, false);
+        }
         match core.shown.get() {
             WindowTab::Commit => core.changes.settle(CHANGES, tx),
             WindowTab::Shelf => core.entries.settle(SHELF, tx),

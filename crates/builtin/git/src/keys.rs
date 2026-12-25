@@ -12,8 +12,13 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
-    diff::commands as diff, files, log::commands as log, stash,
+    actions, branch_actions as tree,
+    commit::{commands as commit, message},
+    confirm, conflicts,
+    diff::commands as diff,
+    files,
+    log::commands as log,
+    stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -35,6 +40,9 @@ const ON_FILES: &str = "!view && (editor || tool-window == project-tree.project)
 /// The tab Commit, the field of the message too.
 const IN_THE_COMMIT_TAB: &str =
     "tool-window == git.commit-window && tool-window-tab == commit && !editor && !view";
+/// Everywhere else.
+const NOT_IN_THE_COMMIT_TAB: &str =
+    "tool-window != git.commit-window || tool-window-tab != commit || editor || view";
 /// The list of the tab Shelf.
 const IN_THE_SHELF: &str =
     "tool-window == git.commit-window && tool-window-tab == shelf && git-shelf && !editor && !view";
@@ -148,7 +156,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 31] = [
+pub(crate) const KEYS: [Keys; 33] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -157,9 +165,29 @@ pub(crate) const KEYS: [Keys; 31] = [
         None,
     ),
     keys(log::TOGGLE, "toolwindow.git", &["cmd-9"], &["alt-9"], None),
-    // The reference opens the window Commit with the focus in the message; the action of the plugin commits
-    // what is chosen, and with an empty message shows the window and says why (docs/decisions/0061).
-    keys(commit::COMMIT, "vcs.commit", &["cmd-k"], &["ctrl-k"], None),
+    // Commit… brings the person into the message, and the same keys commit from there (G7, docs/decisions/0196), as the
+    // keys of a dialog that say it is ready.
+    keys(
+        message::SHOW,
+        "vcs.commit",
+        &["cmd-k"],
+        &["ctrl-k"],
+        Some(NOT_IN_THE_COMMIT_TAB),
+    ),
+    keys(
+        commit::COMMIT,
+        "vcs.commit",
+        &["cmd-k", "cmd-enter"],
+        &["ctrl-k", "ctrl-enter"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    keys(
+        message::HISTORY,
+        "vcs.showMessageHistory",
+        &["ctrl-m"],
+        &["ctrl-m"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
     keys(
         commit::COMMIT_AND_PUSH,
         "vcs.commitAndPush",

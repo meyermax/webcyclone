@@ -22,6 +22,8 @@
 //! - `git.shelve` puts the checked files into the stash with the message of the commit, or asks for one;
 //! - `git.group-changes-by-directory` shows the files under their directories or in a list, kept for the next start;
 //! - `git.show-ignored-files` shows what the repository ignores in a section of its own (`super::ignored`);
+//! - `git.show-commit`, `git.message-history`, `git.use-message` and `git.toggle-hooks` are about the message and the hooks
+//!   (`super::message`);
 //! - `git.select-opened-file-in-changes`, `git.expand-all-in-commit-window`, `git.collapse-all-in-commit-window`,
 //!   `git.jump-to-change-source`, `git.toggle-amend`;
 //! - the actions of a shelved entry or file of the tab Shelf are in `crate::shelf`.
@@ -391,6 +393,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             .into(),
         );
     }
+    contributions.extend(super::message::contributions());
     contributions
 }
 
@@ -402,6 +405,9 @@ impl Git {
         command: &str,
         _args: Vec<Argument>,
     ) -> Option<Result<(), ApiError>> {
+        if let Some(done) = self.message_command(command, &_args) {
+            return Some(done);
+        }
         let without = match command {
             TOGGLE_WINDOW => return Some(self.host.tool_windows.toggle(WINDOW.into())),
             SHOW_SHELF => {
@@ -670,6 +676,7 @@ impl Git {
                 return None;
             }
         };
+        self.remember_message(&plan.message);
         self.commit.committed(
             plan,
             committed.commit.clone(),
@@ -718,7 +725,7 @@ impl Git {
     }
 }
 
-fn text(arguments: &[Argument], name: &str) -> Option<String> {
+pub(super) fn text(arguments: &[Argument], name: &str) -> Option<String> {
     let argument = arguments.iter().find(|argument| argument.name == name)?;
     match &argument.value {
         Value::Text(text) => Some(text.clone()),

@@ -566,3 +566,52 @@ fn rs2_git2_a_commit_and_an_amend_from_the_window() {
     let commits = git(project.root(), &["log", "--format=%s"]);
     assert_eq!(commits.trim(), "Second\nfirst", "the commit was replaced");
 }
+
+/// G7, GT-40, GT-41: the keys of Commit… bring the person from the editor into the message, and commit from there; so do
+/// Command and Enter. The list of the messages before gives one back, and the focus is in the message again.
+#[cfg(target_os = "macos")]
+#[test]
+fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
+    let (project, mut rt) = started();
+    let subjects = |project: &TestProject| git(project.root(), &["log", "--format=%s"]);
+    let before = subjects(&project);
+    open_file(&mut rt, FILE);
+    settle(&mut rt, 3);
+    command_key(&mut rt, 'k', false, false);
+    wait_for(&mut rt, "the message has the focus", |rt| {
+        has(rt, MESSAGE) && element(rt, MESSAGE).focused
+    });
+    type_text(&mut rt, "By the keys");
+    assert_eq!(subjects(&project), before, "nothing is committed yet");
+    command_key(&mut rt, 'k', false, false);
+    let said = |rt: &Runtime<State>, subject: &str| {
+        words(rt, SAID).is_some_and(|said| said.contains(&format!(": {subject}")))
+    };
+    wait_for(&mut rt, "the commit", |rt| said(rt, "By the keys"));
+
+    write(&project, FILE, "let other;\n");
+    wait_for(&mut rt, "the next change", |rt| {
+        has(rt, &change_key(&format!("file:{FILE}")))
+    });
+    let control = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Text("m".into()), control);
+    let messages = dialog(&mut rt, Kind::PickList, "Commit Message History");
+    assert_eq!(messages[0], "By the keys");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the message has the focus again", |rt| {
+        element(rt, MESSAGE).focused
+    });
+    let command = Mods {
+        cmd: true,
+        logo: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Enter, command);
+    wait_for(&mut rt, "the second commit", |_| {
+        let subjects = subjects(&project);
+        subjects.matches("By the keys").count() == 2
+    });
+}

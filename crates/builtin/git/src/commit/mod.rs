@@ -27,6 +27,7 @@ use std::{
 pub mod choice;
 pub(crate) mod commands;
 pub(crate) mod ignored;
+pub(crate) mod message;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
@@ -173,6 +174,23 @@ pub struct Plan {
     pub operation: Option<Operation>,
     /// Every change there is, for a commit during an operation.
     pub changes: Vec<Change>,
+    /// `--no-verify` (GT-50).
+    pub without_hooks: bool,
+}
+
+impl Plan {
+    /// The arguments of the commit, whose message is the input.
+    pub(crate) fn arguments(&self) -> Vec<&'static str> {
+        let mut arguments = vec!["commit", "-F", "-"];
+        // UI-27: the last commit is replaced; the hooks run as for any commit.
+        if self.amend.is_some() {
+            arguments.push("--amend");
+        }
+        if self.without_hooks {
+            arguments.push("--no-verify");
+        }
+        arguments
+    }
 }
 
 /// A chosen change, whole, or without the groups the user left out.
@@ -243,6 +261,11 @@ pub struct State {
     pub last_commit: Option<LastCommit>,
     /// Grows when the stash changed: the tab of the shelf reads it again.
     pub shelf_news: u64,
+    /// A command asked for the field of the message (G7), and the message git wrote for what waits.
+    message_request: bool,
+    of_git: Option<message::OfGit>,
+    /// The next commits run no hook that could refuse them (GT-50).
+    pub without_hooks: bool,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,
     /// The files Commit File… is about, until their changes are read (GT-32).
@@ -705,6 +728,7 @@ impl Commit {
             files,
             operation: state.operation,
             changes: tree.changes().to_vec(),
+            without_hooks: state.without_hooks,
         };
         state.said = None;
         self.changed(state);

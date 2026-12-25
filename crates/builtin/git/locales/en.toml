@@ -114,6 +114,10 @@ expand-all-in-commit-window = "Expand All in Commit Window"
 collapse-all-in-commit-window = "Collapse All in Commit Window"
 jump-to-change-source = "Jump to Source of Change"
 toggle-amend = "Amend Commit"
+show-commit = "Commit…"
+message-history = "Commit Message History"
+use-message = "Use an Earlier Commit Message"
+toggle-hooks = "Run Git Hooks"
 unshelve = "Unshelve"
 unshelve-and-drop = "Unshelve and Drop"
 drop-shelved = "Drop Shelved Changes…"
@@ -449,6 +453,11 @@ amend-tooltip = "Replace the last commit with the chosen changes and the message
 amend-no-commit = "Amend: the branch has no commit yet"
 amend-during-operation = "Amend: a merge, a rebase, a cherry-pick or a revert waits for a commit of its own"
 amend-commit = "Amend Commit"
+commit-merge = "Commit Merge"
+commit-cherry-pick = "Commit Cherry-Pick"
+commit-revert = "Commit Revert"
+hooks = "Run Git hooks"
+hooks-tooltip = "Turned off, a commit does not run the hooks that check it (git commit --no-verify)"
 amend-commit-and-push = "Amend Commit and Push"
 amending = "Amending…"
 shelve-title = "Shelve Changes"
@@ -495,6 +504,11 @@ ignore = "Add to .gitignore"
 exclude = "Add to .git/info/exclude"
 show-ignored = "Show Ignored Files"
 hide-ignored = "Hide Ignored Files"
+
+# The list of the messages of the commits made before (G7).
+[commit.messages]
+title = "Commit Message History"
+placeholder = "Find a message"
 
 # What the color of a file in the window Commit says, for whoever does not see it.
 [commit.kinds]
