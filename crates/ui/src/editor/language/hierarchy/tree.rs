@@ -1120,6 +1120,6 @@ interface Place {
         let at = trees.place_of(&row.id).unwrap();
         assert_eq!((at.path.as_str(), at.range), ("b.ts", place));
         let base = trees.place_of(&first).unwrap();
-        assert_eq!(base.range, Range::at(Position::default()));
+        assert_eq!(base.range, Range::at(Position::new(0, 0)));
     }
 }

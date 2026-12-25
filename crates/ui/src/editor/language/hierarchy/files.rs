@@ -29,7 +29,7 @@ pub fn file(path: &str) -> HierarchyItem {
         detail: None,
         location: Location {
             path: path.to_owned(),
-            range: Range::at(Position::default()),
+            range: Range::at(Position::new(0, 0)),
         },
         data: path.to_owned(),
     }
