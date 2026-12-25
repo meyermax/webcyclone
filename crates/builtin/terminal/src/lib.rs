@@ -875,9 +875,10 @@ mod tests {
         for contribution in &contributions {
             // Toggle, the new tab in a directory that the window Project runs (UI-23), and the name of a tab that the
             // question gives while it has the focus (U27), what a person chose for a new tab (U55): from outside the
-            // terminal.
+            // terminal. The window Run is another one, where a run may have no terminal yet (R5).
             let from_outside = [
                 TOGGLE,
+                TOGGLE_RUN,
                 NEW_TAB_IN_DIRECTORY,
                 RENAME_TAB_TO,
                 NEW_SESSION,
