@@ -703,5 +703,10 @@ fn u10_several_files_are_deleted_with_one_question() {
     let root = project.root();
     assert_eq!(trashed.trashed(), [root.join("c.ts"), root.join("lib")]);
     assert!(root.join("a.ts").exists() && root.join("d.ts").exists());
-    assert_eq!(cards(&rt), [""; 0]);
+    let cards = cards(&rt);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert!(
+        cards[0].contains("none.ts"),
+        "only of the one that is not there"
+    );
 }
