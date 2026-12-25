@@ -43,8 +43,8 @@ mod shelf;
 mod tests;
 
 pub use changes::{
-    AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS, SAID,
-    change_key, check_key,
+    AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS,
+    RESOLVE_KEY, SAID, change_key, check_key,
 };
 pub use patch::{
     PATCH_ALL, PATCH_LIST, REVERSED, STRIP, STRIP_LESS, STRIP_MORE, patch_check_key, patch_key,
