@@ -77,6 +77,8 @@ pub struct Startup {
     /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
     /// tests start none.
     pub open_file: OpenFile,
+    /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
+    pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -166,6 +168,7 @@ impl Startup {
                 // What the system says goes nowhere: the person sees that nothing opened.
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
+            system: None,
             shared: None,
         }
     }
@@ -311,6 +314,7 @@ pub fn open(
         runtime,
         reveal,
         open_file,
+        system,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -444,7 +448,7 @@ pub fn open(
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
-        system: Arc::new(SystemService::new(project_paths.clone())),
+        system: Arc::new(system.unwrap_or_else(|| SystemService::new(project_paths.clone()))),
         native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,

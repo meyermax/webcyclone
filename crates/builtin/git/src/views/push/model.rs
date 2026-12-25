@@ -1,0 +1,263 @@
+//! What the window Push Commits knows, without the screen (G24, docs/decisions/0199): the plan of the push, the target
+//! that the person named, the selected row and the files of it.
+
+use std::sync::Arc;
+
+use webcyclone_plugin_api::BoxFuture;
+
+use super::super::alarm::Alarm;
+use crate::{
+    log::{ChangedFile, ObjectId},
+    push::{Destination, Goes, Order, Plan, PushSource, Range},
+};
+
+type Waits<T> = Option<BoxFuture<'static, Result<T, String>>>;
+
+/// The files of the selected row.
+#[derive(Default)]
+pub(super) struct Files {
+    /// What they are of; `None`: nothing is sent.
+    range: Option<Range>,
+    /// `None` while they are read.
+    pub(super) read: Option<Result<Vec<ChangedFile>, String>>,
+    reading: Waits<Vec<ChangedFile>>,
+    pub(super) selected: usize,
+}
+
+/// The name of the target while the person changes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Naming {
+    pub(super) name: String,
+    /// Git does not take it.
+    pub(super) is_wrong: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Model {
+    /// `None` until the first reading is done.
+    pub(super) plan: Option<Result<Plan, String>>,
+    reading: Waits<Plan>,
+    /// The target that the person named; without it Push goes where it goes by itself.
+    to: Option<Destination>,
+    /// Whether the target becomes the upstream, as the person said.
+    as_upstream: Option<bool>,
+    pub(super) editing: Option<Naming>,
+    /// The first row is all the commits, the others are the commits.
+    pub(super) row: usize,
+    pub(super) files: Files,
+    /// Grows with what the rows show.
+    pub(super) version: u64,
+}
+
+impl Model {
+    /// Reads the plan again; the one there is stays until the new one comes.
+    pub(super) fn read(&mut self, source: &dyn PushSource, branch: &str) {
+        self.reading = Some(source.plan(branch, self.to.clone()));
+    }
+
+    /// Takes what came.
+    pub(super) fn look(&mut self, source: &dyn PushSource, alarm: &Arc<Alarm>) {
+        if let Some(reading) = &mut self.reading
+            && let Some(plan) = alarm.look(reading.as_mut())
+        {
+            self.reading = None;
+            let selected = self.selected_commit();
+            self.plan = Some(plan);
+            // The same commit stays selected; without it all of them are.
+            let row = self.commit_ids().position(|id| Some(id) == selected);
+            self.row = row.map_or(0, |at| at + 1);
+            self.version += 1;
+            self.read_the_files(source);
+        }
+        if let Some(reading) = &mut self.files.reading
+            && let Some(read) = alarm.look(reading.as_mut())
+        {
+            self.files.reading = None;
+            self.files.read = Some(read);
+            self.version += 1;
+        }
+    }
+
+    pub(super) fn is_reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    pub(super) fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()?.as_ref().ok()
+    }
+
+    pub(super) fn goes(&self) -> Option<&Goes> {
+        self.plan()?.goes.as_ref()
+    }
+
+    fn commit_ids(&self) -> impl Iterator<Item = ObjectId> {
+        let commits = self.plan().map_or(&[][..], |plan| &plan.commits);
+        commits.iter().map(|commit| commit.id)
+    }
+
+    fn selected_commit(&self) -> Option<ObjectId> {
+        self.commit_ids().nth(self.row.checked_sub(1)?)
+    }
+
+    /// How many rows the list of the commits has: none when nothing is sent.
+    pub(super) fn rows(&self) -> usize {
+        match self.commit_ids().count() {
+            0 => 0,
+            commits => commits + 1,
+        }
+    }
+
+    // The selection.
+
+    pub(super) fn select(&mut self, row: usize, source: &dyn PushSource) {
+        self.row = row.min(self.rows().saturating_sub(1));
+        self.version += 1;
+        self.read_the_files(source);
+    }
+
+    /// The commits of the selected row, from the oldest to the newest.
+    fn range(&self) -> Option<Range> {
+        if let Some(id) = self.selected_commit() {
+            return Some(Range {
+                oldest: id,
+                newest: id,
+            });
+        }
+        let plan = self.plan()?;
+        Some(Range {
+            oldest: plan.oldest?,
+            newest: plan.tip,
+        })
+    }
+
+    fn read_the_files(&mut self, source: &dyn PushSource) {
+        let range = self.range();
+        if self.files.range == range {
+            return;
+        }
+        self.files = Files {
+            range,
+            reading: range.map(|range| source.files(range)),
+            ..Files::default()
+        };
+    }
+
+    /// The files that are read.
+    pub(super) fn shown_files(&self) -> &[ChangedFile] {
+        match &self.files.read {
+            Some(Ok(files)) => files,
+            _ => &[],
+        }
+    }
+
+    pub(super) fn select_file(&mut self, file: usize) {
+        self.files.selected = file.min(self.shown_files().len().saturating_sub(1));
+        self.version += 1;
+    }
+
+    pub(super) fn move_file(&mut self, by: isize) {
+        self.select_file(self.files.selected.saturating_add_signed(by));
+    }
+
+    pub(super) fn selected_file(&self) -> Option<(Range, &ChangedFile)> {
+        let file = self.shown_files().get(self.files.selected)?;
+        Some((self.files.range?, file))
+    }
+
+    // The target.
+
+    pub(super) fn goes_to(&mut self, to: Destination) {
+        self.to = Some(to);
+        self.as_upstream = None;
+        self.editing = None;
+    }
+
+    /// The name of the target to be changed; `None` without a remote.
+    pub(super) fn edit(&mut self) -> Option<String> {
+        let name = short(self.goes()?).to_owned();
+        self.editing = Some(Naming {
+            name: name.clone(),
+            is_wrong: false,
+        });
+        Some(name)
+    }
+
+    pub(super) fn typed(&mut self, name: String) {
+        if let Some(editing) = &mut self.editing {
+            *editing = Naming {
+                name,
+                is_wrong: false,
+            };
+        }
+    }
+
+    /// Takes the name that was typed; `false` when git does not take it, and it is said.
+    pub(super) fn finish_the_name(&mut self) -> bool {
+        let remote = self.goes().map(|goes| goes.target.remote.clone());
+        let Some((remote, editing)) = remote.zip(self.editing.as_mut()) else {
+            return false;
+        };
+        let to = Destination {
+            remote,
+            branch: editing.name.trim().to_owned(),
+        };
+        if !to.is_valid() {
+            editing.is_wrong = true;
+            return false;
+        }
+        self.goes_to(to);
+        true
+    }
+
+    /// Whether the push makes the target the upstream: `None` when it is one already.
+    pub(super) fn makes_upstream(&self) -> Option<bool> {
+        let goes = self.goes().filter(|goes| goes.may_be_upstream)?;
+        Some(self.as_upstream.unwrap_or(goes.target.set_upstream))
+    }
+
+    pub(super) fn toggle_upstream(&mut self) {
+        self.as_upstream = self.makes_upstream().map(|on| !on);
+    }
+
+    // The push.
+
+    /// Whether Force Push is for this target: a branch that the remote has, and not a protected one.
+    pub(super) fn may_force(&self) -> bool {
+        let goes = self.goes();
+        !self.is_reading()
+            && self.editing.is_none()
+            && goes.is_some_and(|goes| {
+                !goes.is_new && !goes.is_protected && !goes.target.as_configured
+            })
+    }
+
+    /// What Force Push sends: also a branch without a commit of its own, which takes the ones of the server away.
+    pub(super) fn forced(&self) -> Option<Order> {
+        self.may_force().then(|| self.ordered()).flatten()
+    }
+
+    /// What Push sends now; `None` when there is nothing to send, or when it is not read yet.
+    pub(super) fn order(&self) -> Option<Order> {
+        if self.is_reading() {
+            return None;
+        }
+        self.plan().filter(|plan| plan.can_push())?;
+        self.ordered()
+    }
+
+    /// The branch and its target with what the person said about the upstream.
+    fn ordered(&self) -> Option<Order> {
+        let plan = self.plan()?;
+        let mut target = plan.goes.as_ref()?.target.clone();
+        target.set_upstream = self.makes_upstream().unwrap_or(false);
+        Some(Order {
+            branch: plan.branch.clone(),
+            target,
+        })
+    }
+}
+
+/// The name of the branch of the target; empty when git itself finds it.
+pub(super) fn short(goes: &Goes) -> &str {
+    crate::operations::short(&goes.target.branch)
+}

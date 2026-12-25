@@ -24,6 +24,7 @@ use webcyclone_core::{
     Registry, Runtime, SystemProcesses, TrustLevel, VcsWatcher,
     api::{
         BoxFuture, Host,
+        clipboard::Clipboard,
         errors::ApiError,
         notifications::Notifications,
         texts::MessageArgument,
@@ -209,6 +210,30 @@ impl Notifications for Told {
     }
 }
 
+/// The clipboard of the test, never the one of the system: what the plugin copied last.
+#[derive(Default)]
+pub struct Copied(Mutex<Option<String>>);
+
+impl Copied {
+    /// The text, once.
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+impl Clipboard for Copied {
+    fn read_text(&self) -> BoxFuture<'_, Result<Option<String>, ApiError>> {
+        Box::pin(async { Ok(self.0.lock().unwrap().clone()) })
+    }
+
+    fn write_text(&self, text: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            *self.0.lock().unwrap() = Some(text);
+            Ok(())
+        })
+    }
+}
+
 /// How the plugin is started.
 pub struct Start {
     pub trusted: bool,
@@ -245,6 +270,7 @@ pub struct Running {
     pub trust: ProjectTrust,
     pub vcs: Arc<Recorder>,
     pub told: Arc<Told>,
+    pub copied: Arc<Copied>,
     pub store: NotificationStore,
     /// The processes of the plugin: what is waited for before the project closes (review A).
     pub processes: SystemProcesses,
@@ -283,12 +309,14 @@ pub fn start(root: &Path, how: Start) -> Running {
         store: store.clone(),
         shown: Mutex::default(),
     });
+    let copied = Arc::new(Copied::default());
     let system_processes = processes.clone();
     let mut services = Host {
         project,
         processes: Arc::new(processes),
         vcs: vcs.clone(),
         notifications: told.clone(),
+        clipboard: copied.clone(),
         ..host.host()
     };
     if how.disk_documents {
@@ -317,6 +345,7 @@ pub fn start(root: &Path, how: Start) -> Running {
         trust,
         vcs,
         told,
+        copied,
         store,
         processes: system_processes,
         _watcher: project_watcher,
