@@ -71,7 +71,9 @@ fn r32_rn113_a_tool_runs_in_a_tab() {
     until(&mut rt, "the tab of the tool", |rt| {
         tabs(rt).last().is_some_and(|tab| tab == "Look for it*")
     });
-    let root = project.root().to_string_lossy().into_owned();
+    // The way without links, which is the one for other programs.
+    let root = project.root().canonicalize().unwrap();
+    let root = root.to_string_lossy().into_owned();
     let file = format!("{root}/src/a.ts");
     let (words, directory) = last_run(4);
     assert_eq!(words, ["grep", "-n", "none; $(two)", file.as_str()]);
