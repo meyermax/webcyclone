@@ -87,6 +87,8 @@ pub mod files;
 pub mod history;
 // The pages on GitLab and GitHub (G31, docs/decisions/0199).
 pub mod hosting;
+// Fetch by itself, and what an update brought in (G22, G23, docs/decisions/0195).
+pub mod incoming;
 pub mod jira;
 pub mod keys;
 pub mod lines_history;
@@ -123,6 +125,8 @@ pub mod smart;
 pub mod stash;
 mod status;
 /// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
+// Tags (G46, docs/decisions/0195).
+pub mod tags;
 pub mod tasks;
 // How Update Project brings the commits in (G56).
 mod untracked;
@@ -220,6 +224,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         changes_kept: Mutex::default(),
         branches_deleted: Mutex::default(),
         branch_renamed: Mutex::default(),
+        coming_in: Mutex::default(),
+        tags_gone: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -320,6 +326,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(clean_up::contributions());
     contributions.extend(ways::contributions());
     contributions.extend(against::contributions());
+    contributions.extend(incoming::contributions());
+    contributions.extend(tags::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -406,6 +414,10 @@ pub struct Git {
     branches_deleted: Mutex<delete::Deleted>,
     /// The branch that was renamed last and still tracks the one with the old name (G32).
     branch_renamed: Mutex<Option<String>>,
+    /// When the servers were asked last, and what the last update brought in (G22, G23).
+    coming_in: Mutex<incoming::Incoming>,
+    /// The last tags that were deleted or moved (G46).
+    tags_gone: Mutex<tags::Deleted>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -1096,6 +1108,10 @@ impl BackgroundHandler for Git {
                 }
                 review::current::TASK => self.find_the_review().await,
                 review::mode::TASK => self.work_for_the_mode().await,
+                incoming::TASK => {
+                    self.fetch_by_itself().await;
+                    Ok(())
+                }
                 _ => Ok(()),
             }
         })

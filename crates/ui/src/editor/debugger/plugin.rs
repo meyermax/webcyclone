@@ -394,7 +394,8 @@ fn commands() -> Vec<(
             DEBUG_FILE,
             "editor.debugger.commands.debug_file",
             editor(),
-            ["ctrl-shift-d", "ctrl-shift-f9"],
+            // Debug Context Configuration of the runs has the keys (R2).
+            ["", ""],
         ),
         (
             ATTACH,
@@ -412,7 +413,8 @@ fn commands() -> Vec<(
             STOP,
             "editor.debugger.commands.stop",
             there(),
-            ["cmd-f2", "ctrl-f2"],
+            // Stop of the runs has them everywhere (R1).
+            ["", ""],
         ),
         (
             RESUME,

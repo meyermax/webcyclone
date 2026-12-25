@@ -49,6 +49,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "todo.filters" => t!("settings_names.todo_filters"),
         "app.control-api" => t!("settings_names.app_control_api"),
         "app.reopen-projects" => t!("settings_names.app_reopen_projects"),
+        "app.tabs-of-branches" => t!("settings_names.app_tabs_of_branches"),
         "plugins.port-threshold" => t!("settings_names.plugins_port_threshold"),
         "agent.claude-path" => t!("settings_names.agent_claude_path"),
         "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
@@ -63,6 +64,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "git.protected-branches" => t!("settings_names.git_protected_branches"),
         "git.push-rejected-update" => t!("settings_names.git_push_rejected_update"),
         "git.update-method" => t!("settings_names.git_update_method"),
+        "git.fetch-every" => t!("settings_names.git_fetch_every"),
+        "git.fetch-tags" => t!("settings_names.git_fetch_tags"),
+        "git.push-tags" => t!("settings_names.git_push_tags"),
         "git.repositories-inside" => t!("settings_names.git_repositories_inside"),
         "editor.highlight-changes" => t!("settings_names.editor_highlight_changes"),
         "editor.highlight-whitespace-changes" => {

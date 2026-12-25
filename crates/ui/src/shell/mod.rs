@@ -15,7 +15,7 @@
 //! - [`moving`]: Move To, the place of a tool window that the person chooses (U1);
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
-//! - [`title_menu`]: the menus of that row (U24);
+//! - [`title_menu`]: the menus of that row (U24), [`title_branch`]: the branch in it (G36);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
@@ -42,6 +42,7 @@ pub mod status_bar;
 pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
+pub mod title_branch;
 pub mod title_menu;
 
 use std::{
@@ -96,6 +97,8 @@ pub struct Shell {
     pub cards: cards::Cards,
     /// The menu of the title bar while it is open.
     pub(crate) title_menu: Option<title_menu::Opened>,
+    /// The branch was pressed last in the status bar and not in the title bar: its lists open there (G36).
+    pub(crate) branch_is_below: bool,
     /// What the window Notifications shows; its view has the same.
     pub history: Rc<RefCell<history::History>>,
     /// What the commands of the layouts wait for.
