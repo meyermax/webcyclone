@@ -27,8 +27,8 @@ use crate::{
         Side,
         chunks::{Chunk, Kind},
         commands::{
-            APPLY, CANCEL, COMPARE, EDIT, NEXT, PREVIOUS, RESOLVE_SIMPLE, TAKE_CHANGES,
-            TAKE_THEIRS, TAKE_YOURS, WHOLE_THEIRS, WHOLE_YOURS,
+            APPLY, CANCEL, COMPARE, EDIT, IN_THE_CHUNKS, NEXT, PREVIOUS, RESOLVE_SIMPLE,
+            TAKE_CHANGES, TAKE_THEIRS, TAKE_YOURS, WHOLE_THEIRS, WHOLE_YOURS,
         },
         model::{Merge, Text, Waiting},
     },
@@ -122,9 +122,10 @@ pub(super) fn view(core: &Rc<Core>, field: &TextEdit, look: &Look) -> El {
         .child(bar(core, &inner, of, look))
         .child(headers(given, look))
         .child(body(core, &inner, of, look).grow(1.).min_h(0.));
-    if inner.written.is_some() {
-        root = root.child(written(core, field, given, look));
-    }
+    root = match inner.written.is_some() {
+        true => root.child(written(core, field, given, look)),
+        false => root.key_context(IN_THE_CHUNKS),
+    };
     root.child(footer(&inner, of, look))
 }
 

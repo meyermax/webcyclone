@@ -53,6 +53,8 @@ pub const APPLY: &str = "git.merge-apply";
 pub const CANCEL: &str = "git.merge-cancel";
 pub const WHOLE_YOURS: &str = "git.merge-accept-yours";
 pub const WHOLE_THEIRS: &str = "git.merge-accept-theirs";
+/// The key context of a merge whose result nobody types: the keys of Undo are the ones of the chunks.
+pub const IN_THE_CHUNKS: &str = "git-merge-chunks";
 /// The pairs of the list Compare Contents (GT-153).
 pub const COMPARES: [(&str, &str); 5] = [
     (

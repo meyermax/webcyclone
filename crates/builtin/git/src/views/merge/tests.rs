@@ -284,6 +284,9 @@ fn g21_gt151_the_result_is_written_by_hand() {
     crate::views::testing::focus(&mut rt, FIELD);
     let field = |rt: &Runtime<Stage>| element(rt, FIELD).text;
     assert_eq!(field(&rt).as_deref(), Some("three\n"));
+    // Undo is the one of the field meanwhile.
+    let of_the_chunks = |rt: &Runtime<Stage>| rt.active_key_context().has_tag(IN_THE_CHUNKS);
+    assert!(!of_the_chunks(&rt));
     let press = |rt: &mut Runtime<Stage>, key: Key, cmd: bool| {
         let mods = Mods {
             cmd,
@@ -297,6 +300,7 @@ fn g21_gt151_the_result_is_written_by_hand() {
     press(&mut rt, Key::Enter, true);
     assert!(found(&rt, FIELD).is_none());
     assert_eq!(shown(&rt)[2], "mine 3 by hand other");
+    assert!(of_the_chunks(&rt));
     run(&mut rt, EDIT);
     crate::views::testing::focus(&mut rt, FIELD);
     press(&mut rt, Key::Text("lost".into()), false);

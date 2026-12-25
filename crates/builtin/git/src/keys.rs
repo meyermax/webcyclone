@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
-    diff::commands as diff, log::commands as log, stash,
+    diff::commands as diff, log::commands as log, merge::commands as merge, stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -44,7 +44,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 40] = [
+pub const WRITES: [&str; 47] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -66,6 +66,14 @@ pub const WRITES: [&str; 40] = [
     conflicts::ABORT,
     confirm::ABORT_CONFIRMED,
     confirm::STOP_CONFIRMED,
+    conflicts::SKIP,
+    confirm::SKIP_CONFIRMED,
+    // The conflicts (docs/decisions/0198).
+    merge::ACCEPT_YOURS,
+    merge::ACCEPT_THEIRS,
+    merge::WHOLE_YOURS,
+    merge::WHOLE_THEIRS,
+    merge::APPLY,
     diff::REVERT_DIFFERENCE,
     // The tree of the branches (UI-24, docs/decisions/0149).
     tree::CHECKOUT,
@@ -97,10 +105,15 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 /// in a tool window on Windows and Linux they change its size.
 const IN_A_DIFFERENCE: &str =
     "(view == git.diff || view == git.all-diffs) && !editor && !tool-window";
-/// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
-const WITH_A_PREVIOUS_FILE: &str =
-    "view == git.diff && git-diff-previous-file && !editor && !tool-window";
-const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
+/// A difference opened from a list, with a file before the one it shows, or after it (UI-28); the tab with all the files.
+const WITH_A_PREVIOUS_FILE: &str = "(view == git.all-diffs || view == git.diff && git-diff-previous-file) && !editor && !tool-window";
+const WITH_A_NEXT_FILE: &str =
+    "(view == git.all-diffs || view == git.diff && git-diff-next-file) && !editor && !tool-window";
+
+/// The merge of a file, and the same while no text is typed there: the field has an undo of its own.
+const IN_A_MERGE: &str = "view == git.merge-of-file && !editor && !tool-window";
+const IN_THE_CHUNKS: &str =
+    "view == git.merge-of-file && git-merge-chunks && !editor && !tool-window";
 
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
@@ -135,7 +148,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 29] = [
+pub(crate) const KEYS: [Keys; 33] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -312,6 +325,36 @@ pub(crate) const KEYS: [Keys; 29] = [
         &["cmd-shift-d"],
         &["ctrl-shift-d"],
         Some(IN_A_DIFFERENCE),
+    ),
+    // The merge of a file (G21, docs/decisions/0198) goes through its changes as a difference does; the data has no
+    // action for its undo, which has the keys of the system.
+    keys(
+        merge::NEXT,
+        "diff.nextDifference, vcs.nextChange",
+        &["f7", "ctrl-alt-shift-down"],
+        &["f7", "ctrl-alt-shift-down"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::PREVIOUS,
+        "diff.prevDifference, vcs.prevChange",
+        &["shift-f7", "ctrl-alt-shift-up"],
+        &["shift-f7", "ctrl-alt-shift-up"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::UNDO,
+        "the convention of the systems",
+        &["cmd-z"],
+        &["ctrl-z"],
+        Some(IN_THE_CHUNKS),
+    ),
+    keys(
+        merge::REDO,
+        "the convention of the systems",
+        &["cmd-shift-z"],
+        &["ctrl-shift-z"],
+        Some(IN_THE_CHUNKS),
     ),
     // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field
     // "Text or hash" does: the keys focus it. Show Diff of a file of a commit and Copy Revision Number are the actions

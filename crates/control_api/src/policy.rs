@@ -931,6 +931,38 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // The conflicts and the lists of a difference (docs/decisions/0198).
+    asks(
+        "git.skip-commit",
+        "asks the person to confirm that a commit is left out of a rebase",
+        ASK,
+    ),
+    asks(
+        "git.resolve-conflicts",
+        "opens a tab where a person resolves the conflicts",
+        "resolve the conflicts in the files yourself",
+    ),
+    asks(
+        "git.conflicts-merge",
+        "opens a tab where a person merges a file",
+        "resolve the conflicts in the file yourself",
+    ),
+    asks("git.merge-compare", CHOOSE, "compare the files yourself"),
+    asks(
+        "git.merge-edit",
+        TYPE,
+        "resolve the conflicts in the file yourself",
+    ),
+    asks(
+        "git.diff-ignore-differences",
+        CHOOSE,
+        "set the setting git.diff-ignore",
+    ),
+    asks(
+        "git.diff-options",
+        CHOOSE,
+        "set the settings git.diff-highlighting, git.diff-context-lines and the others of git.diff-*",
+    ),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
