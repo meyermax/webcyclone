@@ -451,22 +451,30 @@ pub fn tab(text: &str, caret: &Caret) -> Option<Change> {
     let depth = indent_of(words);
     // The first one of its level has nothing to go into.
     let (other, outer) = item_above(above, depth).filter(|(other, _)| indent_of(other) == depth)?;
-    // What is in that item already says how far to the right.
+    // What is in that item already, from the caret up.
     let inside = above.lines().rev().map_while(|line| match item_of(line) {
         Some(_) if indent_of(line) <= depth => None,
-        item => Some(item.map(|item| &line[..item.before])),
+        item => Some(item.map(|item| (line, item))),
     });
-    let before = match inside.flatten().last() {
-        Some(before) => before.to_owned(),
-        None => format!(
-            "{}{}",
-            &other[..outer.before],
-            " ".repeat(outer.sign_end + 1 - outer.before)
-        ),
+    let inside: Vec<(&str, Item)> = inside.flatten().collect();
+    let first = inside.last();
+    let before = match first {
+        Some((line, item)) => line[..item.before].to_owned(),
+        None => {
+            let blanks = " ".repeat(outer.sign_end + 1 - outer.before);
+            format!("{}{blanks}", &other[..outer.before])
+        }
     };
-    let sign = match item.sign {
-        Sign::Bullet(sign) => sign.to_string(),
-        Sign::Number(_, end) => format!("1{end}"),
+    let last = first.and_then(|(first, _)| {
+        let mut items = inside.iter();
+        items.find(|(line, _)| indent_of(line) == indent_of(first))
+    });
+    let sign = match (item.sign, last) {
+        (Sign::Bullet(sign), _) => sign.to_string(),
+        (Sign::Number(..), Some((line, last))) if matches!(last.sign, Sign::Number(..)) => {
+            next_sign(line, last).split_off(last.before)
+        }
+        (Sign::Number(_, end), _) => format!("1{end}"),
     };
     put(text, caret, line, &item, &before, &sign)
 }

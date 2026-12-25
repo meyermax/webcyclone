@@ -235,7 +235,7 @@ fn headings(s: &mut State) {
         t!("editor.markdown.levels.heading_5"),
         t!("editor.markdown.levels.heading_6"),
     ];
-    let commands = HEADINGS.iter().zip(titles).enumerate();
+    let commands = HEADINGS.into_iter().zip(titles).enumerate();
     let lines = commands.map(|(at, ((command, _), title))| {
         Line::Item(Item {
             title: title.into_owned(),
