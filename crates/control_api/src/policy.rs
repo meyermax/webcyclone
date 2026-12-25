@@ -1035,6 +1035,16 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.checkout-revision-named with `text`: a tag, a branch or a hash",
     ),
+    asks(
+        "git.force-checkout",
+        "asks the person to confirm that the changes of files are thrown away",
+        "git.smart-checkout, which keeps the changes",
+    ),
+    asks(
+        "git.show-files-in-the-way",
+        CHOOSE,
+        "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
+    ),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",
@@ -1352,6 +1362,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.review-new-template", CHOOSE, NEW_SET),
     // What the person says there (G29).
     asks("git.review-comment", TYPE, ASK),
+    asks("git.review-comment-line", TYPE, ASK),
     asks("git.review-send-drafts", OTHERS_SEE, ASK),
     asks("git.review-ask-for-changes", TYPE, ASK),
     asks("git.review-attach", TYPE, ASK),

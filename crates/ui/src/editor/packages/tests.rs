@@ -178,3 +178,37 @@ fn r26_rn87_what_is_there_is_offered() {
         text(&rt)
     );
 }
+
+/// RN-87, LG-109: a package with a newer version, as the check of the day found it, has a fix that names the version; the
+/// others have none.
+#[test]
+fn r26_rn87_the_latest_version_is_a_fix() {
+    let project = project();
+    let mut rt = window(&project);
+    open_file(&mut rt, "package.json");
+    let latest = [("zod", "4.1.0"), ("elsewhere", "9.0.0")];
+    let latest = latest.map(|(name, version)| (name.to_owned(), version.to_owned()));
+    let packages = &rt.state.project.as_ref().unwrap().packages;
+    packages.learn_the_latest(latest.into());
+    let update = "Update to the latest version, ^4.1.0";
+    let fixes_at = |rt: &mut Runtime<State>, place: &str| {
+        put_caret(rt, FILE.find(place).unwrap() + 1);
+        press_keys(rt, "alt-enter");
+        answered(rt);
+        let fixes = fixes(rt);
+        if !fixes.iter().any(|fix| fix == update) {
+            press(rt, Key::Escape);
+        }
+        fixes
+    };
+    let of_another = fixes_at(&mut rt, "vite");
+    assert!(
+        !of_another.iter().any(|fix| fix == update),
+        "{of_another:?}"
+    );
+    let of_it = fixes_at(&mut rt, "zod");
+    assert_eq!(of_it[0], update, "{of_it:?}");
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(text(&rt), FILE.replace("^3.1.0", "^4.1.0"));
+}

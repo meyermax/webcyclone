@@ -15,6 +15,8 @@ use std::{borrow::Cow, ops::Range, sync::Arc};
 use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
 use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message, vcs::Annotation};
 
+use crate::review::{ReviewState, detail::Say, lines::Talk, server::Trouble};
+
 pub mod changes;
 pub mod commands;
 pub mod compare;
@@ -233,6 +235,16 @@ pub trait DiffSource: Send + Sync + 'static {
         _key: &DiffKey,
     ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
         Box::pin(std::future::ready(Ok(Default::default())))
+    }
+
+    /// What is said at the lines of the reviews (G29): of a difference that is of one, `ReviewState::talk_of` has it.
+    fn reviews(&self) -> Option<Arc<ReviewState>> {
+        None
+    }
+
+    /// Says something there. Other people see it, but a draft.
+    fn say(&self, _talk: &Talk, _say: Say) -> BoxFuture<'static, Result<(), Trouble>> {
+        Box::pin(std::future::ready(Ok(())))
     }
 
     /// Shows a commit of a line in the log.

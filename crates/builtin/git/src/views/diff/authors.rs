@@ -48,7 +48,7 @@ impl Authors {
         let (before, now) = match row {
             Row::Same { old, new } => (Some(old), Some(new)),
             Row::Changed { old, new, .. } | Row::Quiet { old, new } => (old, new),
-            Row::Fold { .. } => return None,
+            Row::Fold { .. } | Row::Talk { .. } => return None,
         };
         match (old, self.new.is_empty()) {
             (true, _) => of(&self.old, before?),

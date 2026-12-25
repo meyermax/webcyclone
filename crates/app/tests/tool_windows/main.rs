@@ -30,7 +30,7 @@ use webcyclone_core::{
     api::tool_windows::{ContentKind, Dock, ToolWindow},
 };
 use webcyclone_ui::{
-    State,
+    State, icons,
     menus::Line,
     testing::{TestProject, click, element_text, headless, settle, wait_until},
     tool_windows::{content_key, menu_item_key, row_key, submenu_key},
@@ -75,6 +75,25 @@ fn trusted(project: &TestProject) {
 fn double_click(rt: &mut Runtime<State>, key: &str) {
     click(rt, key);
     click(rt, key);
+}
+
+/// U1: no two tool windows of the program have the same picture on the stripe.
+#[test]
+fn u1_every_tool_window_has_a_picture_of_its_own() {
+    let project = project().file("README.md", "");
+    let rt = open(&project);
+    let registry = &rt.state.project.as_ref().expect("the project").registry;
+    let mut seen = std::collections::BTreeMap::new();
+    for window in registry.all::<ToolWindow>() {
+        let (id, icon) = (window.value.id.clone(), window.value.icon.as_ref());
+        let picture = icons::of_window(&id, icon).unwrap_or_else(|| panic!("{id} has none"));
+        for dark in [false, true] {
+            let path = (dark, picture.path_for(dark, 20.));
+            let other = seen.insert(path, id.clone());
+            assert!(other.is_none(), "{id} and {other:?} have {}", path.1);
+        }
+    }
+    assert!(seen.len() > 20, "{seen:?}");
 }
 
 /// RU-4, AR-5: the window Project is data of the plugin `project-tree`: a tree at the left, with its title and the

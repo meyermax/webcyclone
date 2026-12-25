@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_plugin_host::recording;
 
-use crate::recording::{
+use crate::agents::recording::{
     COUNTING, call_method, notifications, recording_of, said, settle_until, start,
 };
 
@@ -197,7 +197,7 @@ fn ag11_ag4_an_agent_deletes_a_recording_and_commits_it() {
         json!(["plugins/acme.counter/recordings/old.json"]),
         "{committed}"
     );
-    let names = |running: &crate::support::Running| -> Vec<String> {
+    let names = |running: &crate::agents::support::Running| -> Vec<String> {
         let listed = call_method(
             running,
             "recording.list",
@@ -364,7 +364,7 @@ fn ag4_a_recording_a_person_stops_is_theirs() {
 #[test]
 fn ag11_ag1_a_recording_of_the_application_replays_through_the_three_faces() {
     let (profile, running) = start();
-    let api = crate::control_calls::api(&profile, &running);
+    let api = crate::agents::control_calls::api(&profile, &running);
     api.call(
         "recording.start",
         json!({ "plugin": "acme.counter", "name": "faces" }),

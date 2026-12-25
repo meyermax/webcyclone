@@ -213,6 +213,8 @@ pub struct Project {
     pub todo: editor::todo::plugin::Parts,
     /// What Docker has: the plugin `docker` and the window share it (R30).
     pub docker: editor::docker::follow::Parts,
+    /// The packages of `package.json` (R26): the window tells them the latest versions.
+    pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
     pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
@@ -613,6 +615,7 @@ pub fn open(
     let signals = Arc::new(Signals::follow(
         &operations,
         &root,
+        &services.notifications,
         settings.clone(),
         signal,
     ));
@@ -650,6 +653,7 @@ pub fn open(
         bookmarks,
         todo,
         docker,
+        packages,
         local_history,
         watcher,
         paths: project_paths,

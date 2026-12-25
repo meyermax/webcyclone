@@ -8,13 +8,7 @@ use std::{
 };
 
 use rune::{Key, Mods, Runtime};
-use webcyclone_core::{
-    TrustLevel, UserPath,
-    api::{
-        settings::Setting,
-        values::{Value, ValueKind},
-    },
-};
+use webcyclone_core::{TrustLevel, UserPath, api::settings::Setting};
 
 use super::{
     BAR, ENVIRONMENT_BUTTON, NEW_FILE, SEND_ALL_BUTTON,
@@ -315,12 +309,8 @@ fn with(project: &TestProject) -> Runtime<State> {
     let mut rt = window(project);
     // The Node.js of the person is a setting of the servers of the languages, which this window has not.
     let node = Setting {
-        key: "lsp.node".into(),
-        kind: ValueKind::Text,
-        default: Value::Text(String::new()),
-        description_key: "node".into(),
-        choices: Vec::new(),
         program: true,
+        ..webcyclone_core::testing::setting("lsp.node", String::new())
     };
     let servers = webcyclone_core::testing::plugin("lsp", vec![node.into()]);
     let registry = &rt.state.project.as_ref().unwrap().registry;

@@ -19,7 +19,7 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::table;
 use webcyclone_core::{Paths, api::notifications::Notifications as _};
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api_with},
     support::{FILE, Profile, Running},
 };
@@ -229,7 +229,7 @@ pub const THROUGH: &[(&str, &[&str])] = &[
 ];
 
 /// The engine and the converter compiled once for the tests of a run.
-use crate::support::cache;
+use crate::agents::support::cache;
 
 /// The fields of an answer that differ from call to call by their nature, not by the face: the ids of changes, times,
 /// the size of a recording (it has its times), what a plugin cost.

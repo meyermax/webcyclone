@@ -144,12 +144,16 @@ fn conversations(comments: &[Value], threads: &Threads) -> Vec<Entry> {
 
 fn spot(value: &Value) -> Option<Spot> {
     let path = value["path"].as_str()?.to_owned();
-    // The line of a comment whose place is gone is the one it was written at.
+    // The line of a comment whose place is gone is the one it was written at, in the commit of that time.
     let line = [&value["line"], &value["original_line"]];
     let line = line.into_iter().find_map(Value::as_u64)?;
     let line = Some(line.checked_sub(1)? as usize);
     let is_old = value["side"].as_str() == Some("LEFT");
-    let commit = value["commit_id"].as_str().unwrap_or_default();
+    let commit = match value["line"].is_u64() {
+        true => &value["commit_id"],
+        false => &value["original_commit_id"],
+    };
+    let commit = commit.as_str().unwrap_or_default();
     Some(Spot {
         old_path: path.clone(),
         path,
@@ -429,9 +433,11 @@ mod tests {
         let mut gone = comment(4, None);
         gone["line"] = Value::Null;
         gone["original_line"] = 7.into();
+        gone["original_commit_id"] = "h0".into();
         gone["side"] = "LEFT".into();
         let spot = super::spot(&gone).unwrap();
         assert_eq!((spot.old_line, spot.new_line), (Some(6), None));
+        assert_eq!(spot.revisions.head, "h0", "the commit it was written at");
     }
 
     #[test]

@@ -708,6 +708,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.branch_list_command(&command, &args).await {
                         return done;
                     }
+                    // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
+                    if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
                     // The tree of the branches (UI-24, step 6b, docs/decisions/0149).
                     if let Some(done) = self.branch_tree_command(&command, &args).await {
                         return done;
@@ -834,6 +838,9 @@ impl PickListHandler for Git {
                         return Ok(items);
                     }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
+                        return Ok(items);
+                    }
+                    if let Some(items) = self.smart_items(&list, context.as_deref()) {
                         return Ok(items);
                     }
                     if let Some(items) = self.push_items(&list).await {

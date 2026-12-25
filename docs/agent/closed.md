@@ -134,6 +134,7 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.http-copy-as-curl` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -281,6 +282,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
+| `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
+| `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
@@ -376,6 +379,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-new-labels` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
 | `git.review-new-template` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
 | `git.review-comment` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-comment-line` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-send-drafts` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
 | `git.review-ask-for-changes` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-attach` | opens a field where a person types | ask the person to do it in WebCyclone |
@@ -418,6 +422,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
 | `editor.http-environment` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.http-open-body` | opens what a server answered the person | ask the person to do it in WebCyclone |
+| `editor.http-import-postman` | makes files for the person out of the ones of Postman | ask the person to do it in WebCyclone |
 | `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
