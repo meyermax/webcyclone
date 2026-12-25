@@ -48,7 +48,7 @@ use webcyclone_core::{
 
 use self::{
     ask::{Question, Questions},
-    completion::{Item, Shown, is_part_of_a_name},
+    completion::{Item, Shown, is_part_of_a_name_in},
 };
 use super::{
     Editor,
@@ -507,7 +507,8 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<&str>) {
     let last = typed
         .and_then(|typed| typed.chars().last())
         .map(String::from);
-    let goes_on = typed.is_some_and(|typed| typed.chars().all(is_part_of_a_name));
+    let is_of_a_name = |sign: char| is_part_of_a_name_in(language, sign);
+    let goes_on = typed.is_some_and(|typed| typed.chars().all(is_of_a_name));
 
     // The list.
     if editor.language.list.is_some() {
@@ -811,7 +812,7 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
     };
     // What is typed at the carets before this one moves the start of the name.
     if here.has_more_carets {
-        list.start = word_start(&here.text, here.caret);
+        list.start = word_start_in(&here.record.language, &here.text, here.caret);
     }
     // What a template goes around is a range of the text as it was.
     let is_old = list.is_around() && list.version != here.record.version;
@@ -819,7 +820,8 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
         return false;
     }
     let query = &here.text[list.start..here.caret];
-    if !query.chars().all(is_part_of_a_name) {
+    let is_of_a_name = |sign: char| is_part_of_a_name_in(&here.record.language, sign);
+    if !query.chars().all(is_of_a_name) {
         return false;
     }
     let stays = list.refine(query);
@@ -1380,7 +1382,7 @@ pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
     };
     editor.language.close_list();
     let version = here.record.version;
-    let end = word_end(&here.text, here.caret);
+    let end = word_end_in(&here.record.language, &here.text, here.caret);
     if let Some(own) = list.chosen().and_then(|item| item.own.as_ref()) {
         let end = if replace { end } else { here.caret };
         let put = own::put_of(editor, own, list.start, end);
@@ -1449,18 +1451,27 @@ fn here_version(editor: &Editor) -> Option<u32> {
 
 /// The bytes where the word at the caret starts and ends.
 pub(crate) fn word_start(text: &str, caret: usize) -> usize {
+    word_start_in("", text, caret)
+}
+
+pub(crate) fn word_end(text: &str, caret: usize) -> usize {
+    word_end_in("", text, caret)
+}
+
+/// The same for a name of a language ([`is_part_of_a_name_in`]).
+fn word_start_in(language: &str, text: &str, caret: usize) -> usize {
     let before = text[..caret].chars().rev();
     let length: usize = before
-        .take_while(|character| is_part_of_a_name(*character))
+        .take_while(|character| is_part_of_a_name_in(language, *character))
         .map(char::len_utf8)
         .sum();
     caret - length
 }
 
-pub(crate) fn word_end(text: &str, caret: usize) -> usize {
+fn word_end_in(language: &str, text: &str, caret: usize) -> usize {
     let after = text[caret..].chars();
     let length: usize = after
-        .take_while(|character| is_part_of_a_name(*character))
+        .take_while(|character| is_part_of_a_name_in(language, *character))
         .map(char::len_utf8)
         .sum();
     caret + length
