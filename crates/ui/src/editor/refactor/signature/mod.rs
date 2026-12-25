@@ -1,14 +1,18 @@
 //! The parameters of a function with all of its calls (N48, N49, NV-149, NV-154, docs/decisions/0187): which function it
 //! is, what the places that say it are, and new arguments for its calls.
 
+pub mod callers;
 pub mod calls;
 pub mod change;
 #[cfg(test)]
 mod change_tests;
 pub mod changing;
+pub mod former;
 pub mod object;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod through_tests;
 
 use super::{
     code::{Code, Refused},
@@ -58,6 +62,21 @@ pub fn function_at(code: &Code, caret: usize) -> Result<Function, Refused> {
         true => Ok(function),
         false => Err(Refused::NotUnderstood),
     }
+}
+
+/// The function with a name whose body a place is in: what has no name is a part of the one around it. `None`: it is in none,
+/// or in one that cannot get another signature.
+pub fn function_around(code: &Code, at: &std::ops::Range<usize>) -> Option<Function> {
+    let syntax = &code.syntax;
+    let mut around = syntax.from(syntax.at(at));
+    let function = around.find_map(|id| {
+        let is_one = syntax.kind(id).is_a_function();
+        is_one.then(|| with_a_name(code, id)).flatten()
+    })?;
+    let is_good = syntax.child(function.node, Role::Body).is_some()
+        && !has_signatures(code, function.node)
+        && syntax.is_whole(function.node);
+    is_good.then_some(function)
 }
 
 /// `None`: nothing calls it by a name.

@@ -231,6 +231,7 @@ fn said(refused: &Refused) -> String {
         Refused::MayBeUndefined(name) => {
             t!("editor.refactor.refused.may_be_undefined", name = name)
         }
+        Refused::IsAsBefore => t!("editor.refactor.refused.is_as_before"),
     }
     .into_owned()
 }

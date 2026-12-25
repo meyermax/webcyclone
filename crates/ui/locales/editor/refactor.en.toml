@@ -28,6 +28,7 @@ convert_parameters = "Convert Parameters to Destructured Object"
 change_parameters = "Convert the Parameters of a Function"
 change_signature = "Change Signature…"
 change_function = "Change the Signature of a Function"
+update_usages = "Update Usages of the Changed Signature"
 extract_an_interface = "Extract an Interface of a Class"
 safe_delete = "Safe Delete…"
 safe_delete_file = "Safe Delete of a File or Directory"
@@ -186,6 +187,14 @@ rest_is_last = "The parameter with ... has to be the last one"
 no_value = "%{value} is not one value for the calls"
 is_a_field = "%{name} is a field too: rename it with Rename"
 not_understood = "The code cannot have such parameters or such a type"
+passes = "Pass new parameters through the callers"
+update = "Update Usages"
+values = "What the calls of %{name} give for its new parameters. Without a value they stay as they are:"
+
+[editor.refactor.callers]
+title = "Propagate Parameters"
+text = "The functions that get the new parameters of %{name} and give them on:"
+is_cut = "Only the first %{count} functions are listed"
 
 [editor.refactor.words]
 title = "Declare the name with"
@@ -195,6 +204,7 @@ documentation = "Generate JSDoc"
 documentation_keys = "⌥⇧O"
 
 [editor.refactor.intentions]
+update_usages = "Update Usages of '%{name}'"
 flip = "Flip '%{operator}'"
 invert_if = "Invert 'if' Condition"
 merge_if = "Merge Nested 'if' Statements"
@@ -259,6 +269,7 @@ not_plain_parameters = "A parameter is a pattern already or declares a property 
 has_signatures = "%{name} is declared by several signatures or has no body"
 may_be_undefined = "The code allows %{name} to have no value: destructuring would fail then"
 not_a_script = "This works in TypeScript and JavaScript"
+is_as_before = "The parameters of the function at the caret were not changed since the last edit elsewhere"
 
 [editor.refactor.declarations]
 title = "Move"

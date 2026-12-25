@@ -80,6 +80,8 @@ pub enum Refused {
     HasSignatures(String),
     /// The code asks whether the variable has a value.
     MayBeUndefined(String),
+    /// The person did not change the parameters of the function in the text.
+    IsAsBefore,
 }
 
 /// The indentation that a line of the text begins with.

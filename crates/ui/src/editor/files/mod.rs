@@ -603,6 +603,10 @@ impl Files {
         let Some(services) = self.services() else {
             return Ok(());
         };
+        if let Some(question) = services.who_passes(&self.calls, args).await? {
+            let asked = Asked::Callers(Box::new(question));
+            return self.ask(CHANGE_FUNCTION, asked).await;
+        }
         let pending = services.changing_a_function(&self.calls, args).await?;
         self.show_or_do(CHANGE_FUNCTION, pending, args).await
     }
@@ -679,7 +683,10 @@ impl Files {
                 let file_of = |name: &str| services.file_of(name);
                 plan::apply(&services.documents, file_of, &plan, str::to_owned).await
             };
-            return self.to_the_end(DO_REFACTOR, Box::pin(work)).await.map(drop);
+            self.to_the_end(DO_REFACTOR, Box::pin(work)).await?;
+            // A window that is closed keeps nothing.
+            let _ = self.ask(DO_REFACTOR, Asked::IsDone).await;
+            return Ok(());
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;
