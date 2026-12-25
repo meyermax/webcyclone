@@ -1,9 +1,12 @@
 //! The links of the subjects and the messages, and what is looked up of the selected commit (G13, docs/decisions/0197).
 
 use super::*;
-use crate::log::{
-    about::{Containing, Signature, Verdict},
-    issues::Issues,
+use crate::{
+    jira::Progress,
+    log::{
+        about::{Containing, Signature, Verdict},
+        issues::Issues,
+    },
 };
 
 const JIRA: &str = r"[A-Z]+-\d+ ;; https://jira.example.com/browse/$0";
@@ -222,4 +225,35 @@ fn g13_gt109_the_signature_of_the_commit() {
         assert_eq!(line.text, Some(expected));
         assert_eq!(line.text_color, Some(color), "{words}");
     }
+}
+
+/// G55, GT-202: the issue that the message of the selected commit names stands under it with its status, what else there is
+/// under the pointer; a press opens it. The next commit has none.
+#[test]
+fn g55_gt202_the_issue_of_a_commit() {
+    let mut window = with_a_task();
+    let source = window.source.clone();
+    *source.cards.lock().unwrap() = vec![Card {
+        key: "PAY-7".into(),
+        title: "Pay by card".into(),
+        kind: "Task".into(),
+        status: "In Review".into(),
+        progress: Progress::InProgress,
+        assignee: "Ann".into(),
+        address: "http://localhost/browse/PAY-7".into(),
+    }];
+    let files = [(ChangeKind::Modified, "a.ts")];
+    source.commit_has(1, "PAY-7: the button", &files);
+    source.commit_has(2, "Nothing here", &files);
+    window.click(&commit_key(1));
+    let key = issue_key("PAY-7");
+    let spoken = label(&window.rt, &key).unwrap_or_default();
+    for words in ["PAY-7", "Pay by card", "Task", "In Review", "Ann"] {
+        assert!(spoken.contains(words), "{words}: {spoken}");
+    }
+    window.click(&key);
+    assert_eq!(opened_urls(&window), ["http://localhost/browse/PAY-7"]);
+    assert_eq!(window.selected(), Some(1));
+    window.click(&commit_key(2));
+    assert!(window.rt.find(&key).is_none());
 }

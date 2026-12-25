@@ -1,5 +1,5 @@
 //! What the panel looks up of the only selected commit once its details are there (G13, docs/decisions/0197): the
-//! branches and the tags that have it, and what its signature is worth. The answers of another commit are dropped with
+//! branches and the tags that have it, what its signature is worth, and the issues of Jira that its message names (G55). The answers of another commit are dropped with
 //! what waited for them.
 
 use std::sync::Arc;
@@ -7,9 +7,12 @@ use std::sync::Arc;
 use webcyclone_plugin_api::BoxFuture;
 
 use super::super::alarm::Alarm;
-use crate::log::{
-    Details, LogSource, ObjectId,
-    about::{Containing, Signature},
+use crate::{
+    jira::Card,
+    log::{
+        Details, LogSource, ObjectId,
+        about::{Containing, Signature},
+    },
 };
 
 /// Something that is asked, and what is known of it meanwhile.
@@ -46,6 +49,7 @@ pub(super) struct About {
     commit: Option<ObjectId>,
     containing: Answer<Containing>,
     signature: Answer<Signature>,
+    cards: Answer<Vec<Card>>,
     /// The person asked for all the names.
     pub(super) has_all_names: bool,
 }
@@ -59,6 +63,10 @@ impl About {
         self.signature.known.as_ref()
     }
 
+    pub(super) fn cards(&self) -> &[Card] {
+        self.cards.known.as_deref().unwrap_or_default()
+    }
+
     /// The panel has these commits now: the only one is looked up.
     pub(super) fn show(&mut self, commits: &[Details], source: &dyn LogSource) {
         *self = Self::default();
@@ -70,6 +78,7 @@ impl About {
         if details.is_signed {
             self.signature.asked = Some(source.signature(details.id));
         }
+        self.cards.asked = Some(source.cards(&details.message));
     }
 
     /// The references changed: what is known stays until the new answer is there.
@@ -81,6 +90,7 @@ impl About {
 
     pub(super) fn look(&mut self, alarm: &Arc<Alarm>) -> bool {
         let containing = self.containing.look(alarm);
-        self.signature.look(alarm) || containing
+        let signature = self.signature.look(alarm);
+        self.cards.look(alarm) || signature || containing
     }
 }
