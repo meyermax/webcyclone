@@ -1013,6 +1013,16 @@
                   "states": [
                     "disabled"
                   ],
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "name": "⌥⌘A",
+                      "role": "label"
+                    }
+                  ],
+                  "description": "⌥⌘A",
                   "key": "tool-window-menu-item-project-tree.project-git.add-file",
                   "name": "Add",
                   "role": "menu-item"
@@ -1050,6 +1060,22 @@
                   "description": "⌥⌘Z",
                   "key": "tool-window-menu-item-project-tree.project-git.rollback-file",
                   "name": "Rollback…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.create-patch-of-file",
+                  "name": "Create Patch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.copy-patch-of-file",
+                  "name": "Copy as Patch to Clipboard"
                 },
                 {
                   "role": "splitter"

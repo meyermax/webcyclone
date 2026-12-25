@@ -23,7 +23,7 @@ use webcyclone_core::{
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     },
     http::{self, Answer, Imported, LONGEST_ANSWER, pretty_json},
-    write_whole,
+    write_whole, writes,
 };
 use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE};
 
@@ -197,7 +197,10 @@ fn write_and_open(s: &mut State, make: impl FnOnce(&Path) -> (PathBuf, Vec<u8>) 
         forget_the_old_answers(&directory, SystemTime::now());
         let (path, bytes) = make(&directory);
         // The directory of a file may be a new one inside of it.
-        let made = made.and_then(|()| path.parent().map_or(Ok(()), fs::create_dir_all));
+        let made = made.and_then(|()| {
+            path.parent()
+                .map_or(Ok(()), |it| writes::create_dir_all(it, None))
+        });
         let written = made.and_then(|()| {
             let partial = path.with_extension("partial");
             write_whole(&path, &partial, &bytes)
@@ -227,7 +230,8 @@ pub(super) fn directory_of(project: &Project) -> PathBuf {
 
 /// An answer may have a secret in it: nobody else on the computer reads the directory.
 fn make_directory(directory: &Path) -> io::Result<()> {
-    fs::create_dir_all(directory)?;
+    writes::create_dir_all(directory, Some(0o700))?;
+    // It may be there from before, with other rights.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

@@ -209,6 +209,8 @@ pub struct Project {
     pub navigation: navigation::plugin::Parts,
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
+    pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
     /// What Docker has: the plugin `docker` and the window share it (R30).
@@ -540,6 +542,12 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
+        registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::scratches::plugin(crate::scratches::Parts {
         host: registry.host_of(&host, crate::scratches::PLUGIN),
         calls: calls.clone(),
@@ -651,6 +659,7 @@ pub fn open(
         language: editor.language,
         navigation,
         bookmarks,
+        debugger,
         todo,
         docker,
         packages,

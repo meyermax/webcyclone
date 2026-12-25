@@ -25,7 +25,7 @@ use webcyclone_core::{
         self, Answer, Chance, Environments, Fill, HttpFile, Left, Outgoing, Refusal, Request,
         Secure, SignInRefused, Source, Told,
     },
-    write_whole,
+    write_whole, writes,
 };
 
 use super::client::{Checked, Outcome, Remembered, Said};
@@ -378,7 +378,7 @@ fn save(path: &Path, is_over: bool, body: &[u8]) -> std::io::Result<()> {
         number += 1;
     }
     if let Some(directory) = free.parent() {
-        fs::create_dir_all(directory)?;
+        writes::create_dir_all(directory, None)?;
     }
     let mut partial = free.clone().into_os_string();
     partial.push(".partial");

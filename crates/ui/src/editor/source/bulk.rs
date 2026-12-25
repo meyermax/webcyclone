@@ -133,7 +133,6 @@ struct Open {
     has_statuses: bool,
     services: Services,
     root: std::path::PathBuf,
-    paths: Arc<ProjectPaths>,
     statuses: Arc<Statuses>,
     stage: Stage,
 }
@@ -257,9 +256,6 @@ pub(in crate::editor) fn open(
     let (Some(project), Some(services)) = (project, tools::services(editor)) else {
         return;
     };
-    let Some(paths) = editor.link.as_ref().map(|link| link.paths.clone()) else {
-        return;
-    };
     let vcs = &project.services.vcs;
     let is_directory = path.is_none();
     let open = Open {
@@ -273,7 +269,6 @@ pub(in crate::editor) fn open(
         has_statuses: vcs.provider().is_some(),
         services,
         root: project.root.clone(),
-        paths,
         statuses: vcs.statuses(),
         stage: Stage::Asking,
     };
@@ -498,22 +493,33 @@ fn question(editor: &mut Editor, file: String) -> Option<Question> {
         }
         What::Reformat => vec![Step::Format(Parts::Whole)],
     };
+    of_file(editor, file, steps, Said::Bulk)
+}
+
+/// Asks for the steps of one file, with a tab or without; `say` makes of what comes of it what the window hears.
+pub(super) fn of_file(
+    editor: &mut Editor,
+    file: String,
+    steps: Vec<Step>,
+    say: fn(Found) -> Said,
+) -> Option<Question> {
     if let Some(id) = editor.named(&file).map(|tab| tab.id) {
         let (told, heard) = async_channel::bounded(1);
         tidy::start(editor, id, steps, Then::Tell(told), None);
         let task = async move {
             let said = heard.recv().await;
-            Said::Bulk(Found::Tab(file, said.unwrap_or(Ok(false))))
+            say(Found::Tab(file, said.unwrap_or(Ok(false))))
         };
         return ask(editor, task);
     }
+    let services = tools::services(editor)?;
     let link = editor.link.as_ref()?;
     let says = is_on(&link.settings, saving::EDITORCONFIG);
     let detects = is_on(&link.settings, kinds::settings::DETECTS);
     let by_default = kinds::settings::indentation_of(editor, indents::Said::default());
     let work = Work {
-        services: open.services.clone(),
-        paths: open.paths.clone(),
+        services,
+        paths: link.paths.clone(),
         store: link.store.clone(),
         language: language_of(editor, &file),
         indentation: move |mut said: indents::Said| {
@@ -526,7 +532,7 @@ fn question(editor: &mut Editor, file: String) -> Option<Question> {
     };
     ask(editor, async move {
         let found = work.done(&file).await;
-        Said::Bulk(Found::File(file, found))
+        say(Found::File(file, found))
     })
 }
 
@@ -690,7 +696,7 @@ fn hash(text: &str) -> u64 {
 }
 
 /// Writes the files, all of them at once; a file that is another one by now stays.
-async fn write(services: &Services, ready: Vec<Ready>) -> Found {
+pub(super) async fn write(services: &Services, ready: Vec<Ready>) -> Found {
     let documents = &services.shared.documents;
     let (mut edits, mut failed) = (Vec::new(), Vec::new());
     for Ready {

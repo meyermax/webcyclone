@@ -1,7 +1,7 @@
 //! A Dockerfile (R31), the tool window Docker and a file of Compose (R30) in the window, with a program `docker` of the
 //! test.
 
-use std::{fs, os::unix::fs::PermissionsExt as _};
+use std::{fs, io::Write as _, os::unix::fs::PermissionsExt as _, path::Path};
 
 use rune::Runtime;
 use webcyclone_core::api::commands::Argument;
@@ -108,8 +108,15 @@ fn r31_lg071_the_images_of_the_computer() {
 const COMPOSE: &str = "compose.yaml";
 const SERVICES: &str = "services:\n  api:\n    build: .\n  db:\n    image: postgres\n";
 
+/// The container is in another state, and Docker tells of it.
+fn now(root: &Path, state: &str) {
+    fs::write(root.join("state"), state).unwrap();
+    let told = fs::OpenOptions::new().append(true).open(root.join("told"));
+    writeln!(told.unwrap(), "event").unwrap();
+}
+
 /// A `docker` with one container of Compose, whose state is in a file beside it: `start` and `stop` write it, `events` tells
-/// when it changed. Every call is written down, but for the lists.
+/// of each change, also of two that come one right after the other. Every call is written down, but for the lists.
 fn docker(project: TestProject) -> TestProject {
     let root = project.root().to_owned();
     let script = format!(
@@ -119,9 +126,9 @@ case "$1" in
   ps) state=$(cat state); echo '{{"ID":"a1","Names":"shop-api-1","Image":"shop-api","State":"'$state'","Status":"'$state' now","Ports":"0.0.0.0:3000->3000/tcp","Labels":"com.docker.compose.project=shop,com.docker.compose.service=api,com.docker.compose.project.config_files={root}/{COMPOSE}"}}' ;;
   image) echo '{{"ID":"i1","Repository":"node","Tag":"22","Size":"1GB"}}' ;;
   volume|network) ;;
-  events) was=$(cat state); while [ -f state ]; do now=$(cat state); [ "$was" = "$now" ] || echo start; was=$now; sleep 0.05; done ;;
-  start) echo "$@" >> calls; echo running > state ;;
-  stop) echo "$@" >> calls; echo exited > state ;;
+  events) said=0; while [ -f told ]; do all=$(grep -c . told); while [ $said -lt $all ]; do said=$((said + 1)); echo start; done; sleep 0.05; done ;;
+  start) echo "$@" >> calls; echo running > state; echo start >> told ;;
+  stop) echo "$@" >> calls; echo exited > state; echo stop >> told ;;
   *) echo "$@" >> calls; echo "no such command: $1" >&2; exit 1 ;;
 esac
 "#,
@@ -130,7 +137,8 @@ esac
     let program = root.join("docker-of-the-test");
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(root.join("state"), "running").unwrap();
+    fs::write(root.join("told"), "").unwrap();
+    now(&root, "running");
     let settings = format!("[docker]\npath = {:?}\n", program.display().to_string());
     project.file(COMPOSE, SERVICES).settings(&settings)
 }
@@ -171,7 +179,7 @@ fn r30_rn107_the_window_has_the_containers() {
         state(s).as_deref() == Some("exited now")
     });
     // Somebody else starts it: the events tell.
-    fs::write(project.root().join("state"), "running").unwrap();
+    now(project.root(), "running");
     wait_until(&mut rt, "it runs", |s| {
         state(s).as_deref() == Some("running now")
     });
@@ -226,7 +234,7 @@ fn r30_rn108_the_services_of_a_file_have_marks() {
     ];
     assert_eq!(titles, expected);
     press_keys(&mut rt, "escape");
-    fs::write(project.root().join("state"), "exited").unwrap();
+    now(project.root(), "exited");
     wait_until(&mut rt, "the service stopped", |s| {
         let known = s.project.as_ref().unwrap().docker.lock();
         known

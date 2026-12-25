@@ -21,6 +21,7 @@ use super::{Body, Fill, Request, Tags};
 use crate::{
     downloads::{system_curl, to_base64, unique},
     system_programs::find_system_program,
+    writes,
 };
 
 /// More of an answer is not kept.
@@ -347,13 +348,12 @@ impl Drop for Aside {
 }
 
 fn aside(directory: &Path, body: &[u8]) -> io::Result<Aside> {
-    fs::create_dir_all(directory)?;
+    writes::create_dir_all(directory, Some(0o700))?;
     let path = directory.join(format!("request-{}", unique()));
     let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&path)?;
+    let mut file = writes::open(options.write(true).create_new(true), &path)?;
     let aside = Aside(path);
     file.write_all(body)?;
     Ok(aside)
@@ -532,7 +532,7 @@ fn run(
     directory: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Ran, String> {
-    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    writes::create_dir_all(directory, Some(0o700)).map_err(|error| error.to_string())?;
     // `--disable` counts only as the first one: the configuration of the person is not read.
     let child = Command::new(program)
         .args(["--disable", "--config", "-"])
