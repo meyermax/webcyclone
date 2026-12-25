@@ -279,6 +279,11 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
     ),
     person(
+        "app.create-launcher",
+        "puts the command `webcyclone` into a directory where the shell of the person looks for programs",
+        "ask the person to choose Create Command-Line Launcher in WebCyclone",
+    ),
+    person(
         "plugins.port",
         "is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port",
         "call the method plugins.port: you get the task, and its change rolls back",

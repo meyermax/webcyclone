@@ -19,6 +19,9 @@ use crate::{
         NOTHING_TO_ROLL_BACK, NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE,
         SHOW_AGENT_CHANGES, UNDO_AGENT_CHANGES,
     },
+    launcher::{
+        self, CREATE_LAUNCHER, LAUNCHER_CREATED, LAUNCHER_NOT_CREATED, LAUNCHER_NOT_IN_PATH,
+    },
     permissions::{
         self, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS,
     },
@@ -49,6 +52,8 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
         (SHOW_AGENT_CHANGES, "commands.show_agent_changes"),
         // The compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): the question.
         (DOWNLOAD_RUST_COMPILER, "commands.download_rust_compiler"),
+        // The command `webcyclone` of a terminal (U20, docs/decisions/0190).
+        (CREATE_LAUNCHER, "commands.create_launcher"),
     ];
     let mut contributions: Vec<Contribution> = commands
         .into_iter()
@@ -150,6 +155,21 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
             .into(),
         );
         for (id, severity, text_key) in [
+            (
+                LAUNCHER_CREATED,
+                Severity::Information,
+                "notifications.launcher_created",
+            ),
+            (
+                LAUNCHER_NOT_IN_PATH,
+                Severity::Warning,
+                "notifications.launcher_not_in_path",
+            ),
+            (
+                LAUNCHER_NOT_CREATED,
+                Severity::Warning,
+                "notifications.launcher_not_created",
+            ),
             (
                 PLUGIN_TESTS_PASSED,
                 Severity::Information,
@@ -323,6 +343,7 @@ pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Res
         return Some(Ok(()));
     }
     match command {
+        CREATE_LAUNCHER => launcher::run(&here, s),
         RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
         PORT_PLUGIN => port::run(&here, args, s),
         PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),

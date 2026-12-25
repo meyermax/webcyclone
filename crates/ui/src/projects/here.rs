@@ -1,10 +1,17 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
-use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
+use webcyclone_core::{
+    ContextKeys, Keymap, Registry, SettingsStore,
+    api::{commands::Argument, text::Position},
+};
 
 use super::{
     Looks, Mail, Program, WindowKind, menu, plugin,
@@ -22,7 +29,7 @@ use crate::{
     editor::{self, splits::layout::Kept},
     leaving::{self, After},
     messages::{Message, MessageKind},
-    palettes::{self, Bindings},
+    palettes::{self, Bindings, open::open_file},
     project::Project,
     shell, switcher,
     theme::ThemeChanges,
@@ -55,6 +62,8 @@ pub struct Here {
     restoring: Option<Inbox<Restored>>,
     /// Tabs of the same project that waited in another window: they open once the ones of this one are open.
     more_tabs: Option<TabPlaces>,
+    /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
+    files: Vec<(PathBuf, Option<Position>)>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
     kept: Vec<TabPlace>,
     /// When the window looks how its project is, and when it looked last.
@@ -83,6 +92,7 @@ impl Default for Here {
             follow: None,
             restoring: None,
             more_tabs: None,
+            files: Vec::new(),
             kept: Vec::new(),
             look_at: None,
             looked: None,
@@ -340,6 +350,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         s.projects.restoring = Some(read_tabs(s, &project, more));
     }
+    if s.projects.restoring.is_none()
+        && let Some(project) = &s.project
+    {
+        for (path, place) in std::mem::take(&mut s.projects.files) {
+            let opened = open_file(&project.runner, &path.to_string_lossy(), place);
+            if let Err(error) = opened {
+                project.messages.command_failed(error);
+            }
+        }
+    }
     if s.project.is_none() {
         changed |= without_a_project(s, now, tx);
     }
@@ -419,6 +439,7 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
             // After the ones of this project itself, which may still be on their way.
             s.projects.more_tabs = Some(tabs);
         }
+        Mail::Open(path, place) => s.projects.files.push((path, place)),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -820,6 +841,16 @@ pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
 pub(crate) fn stays(s: &State) {
     if let Some(program) = &s.projects.program {
         program.stays();
+    }
+}
+
+/// Opens what a terminal gave the program of this window, with the places of the carets (U20); without any path the
+/// window nearest to the front comes to the front.
+pub fn open_from_outside(s: &State, paths: Vec<(PathBuf, Option<Position>)>) {
+    match &s.projects.program {
+        Some(program) if paths.is_empty() => program.reopen(),
+        Some(program) => program.open_from_outside(paths),
+        None => {}
     }
 }
 

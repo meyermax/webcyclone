@@ -299,3 +299,47 @@ fn rs4_rel3_a_signal_ends_the_program_and_its_socket() {
     let (status, refused) = program.ctl("app.info", json!({}));
     assert_ne!(status, 0, "{refused}");
 }
+
+/// U20, UI-175: the command `webcyclone` of a terminal opens a file at its line in the program that runs, by a path from
+/// the directory of the terminal, and ends at once; what is not there is said and opens nothing.
+#[test]
+fn u20_ui175_the_command_of_a_terminal_opens_a_file_in_the_program_that_runs() {
+    let program = Program::start();
+    let home = program.dir.path();
+    let webcyclone = |args: &[&str]| {
+        let ran = Command::new(BINARY)
+            .arg(webcyclone_app::terminal_command::MARK)
+            .args(args)
+            .current_dir(home.join("project/src"))
+            .env("WEBCYCLONE_CONFIG_DIR", program.data())
+            .env("HOME", home)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the command runs");
+        let said = String::from_utf8(ran.stderr).expect("UTF-8");
+        (ran.status.code(), said)
+    };
+    assert_eq!(webcyclone(&["main.ts:1:8"]), (Some(0), String::new()));
+    let answer = program.until("documents.list", json!({}), |answer| {
+        answer["active"]["path"] == json!("src/main.ts")
+    });
+    let caret = json!({"line": 0, "character": 7});
+    assert_eq!(answer["active"]["caret"], caret, "{answer}");
+    // Again, at another place: the same document.
+    assert_eq!(webcyclone(&["--line", "1", "main.ts"]).0, Some(0));
+    let start = json!({"line": 0, "character": 0});
+    let answer = program.until("documents.list", json!({}), |answer| {
+        answer["active"]["caret"] == start
+    });
+    assert_eq!(answer["documents"].as_array().map(Vec::len), Some(1));
+
+    let (status, said) = webcyclone(&["other.ts:3"]);
+    assert_eq!(status, Some(2), "{said}");
+    assert!(
+        said.contains("there is no") && said.contains("other.ts:3"),
+        "{said}"
+    );
+    // `ctl` is a part of the command.
+    let (status, said) = webcyclone(&["ctl", "app.info"]);
+    assert_eq!((status, said), (Some(0), String::new()));
+}
