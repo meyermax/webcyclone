@@ -42,17 +42,14 @@ pub(crate) async fn search(
         let known = files.directories();
         let mut found: Vec<(i32, Box<str>)> = Vec::new();
         for path in known.paths {
-            // The root has no name.
-            if !path.is_empty()
-                && !added.contains(&path)
+            // The root has no name: no query fits it.
+            if !added.contains(&path)
                 && let Some(rank) = wanted.rank(&mut matcher, &path)
             {
                 found.push((rank, path));
             }
         }
-        found.sort_unstable_by(|(rank, path), (other_rank, other)| {
-            other_rank.cmp(rank).then_with(|| path.cmp(other))
-        });
+        sort(&mut found);
         found.truncate(limit);
         let results = found.iter().map(|(rank, path)| {
             let mut result = wanted.result(&mut matcher, path, *rank);
@@ -69,6 +66,13 @@ pub(crate) async fn search(
         added.extend(found.into_iter().map(|(_, path)| path));
         files.changed(known.generation).await;
     }
+}
+
+/// The best first, of equal ones by their paths.
+fn sort(found: &mut [(i32, Box<str>)]) {
+    found.sort_unstable_by(|(rank, path), (other_rank, other)| {
+        other_rank.cmp(rank).then_with(|| path.cmp(other))
+    });
 }
 
 #[cfg(test)]
@@ -94,16 +98,17 @@ mod tests {
             let mut matcher = Matcher::default();
             let ranked = paths
                 .iter()
-                .filter_map(|path| Some((wanted.rank(&mut matcher, path)?, (*path).to_owned())));
-            let mut ranked: Vec<_> = ranked.collect();
-            ranked.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
-            ranked.into_iter().map(|(_, path)| path).collect()
+                .filter_map(|path| Some((wanted.rank(&mut matcher, path)?, Box::from(*path))));
+            let mut ranked: Vec<(i32, Box<str>)> = ranked.collect();
+            sort(&mut ranked);
+            ranked.into_iter().map(|(_, path)| path.into()).collect()
         };
-        let paths = ["src/cart-items", "lib/shop/cart", "src/cart", "src/art"];
+        let paths = ["", "src/cart-items", "lib/shop/cart", "src/cart", "src/art"];
         assert_eq!(
             order("cart/", &paths),
             ["src/cart", "lib/shop/cart", "src/cart-items"]
         );
+        assert_eq!(order("cart/", &["b/cart", "a/cart"]), ["a/cart", "b/cart"]);
         assert_eq!(order("shop/cart/", &paths), ["lib/shop/cart"]);
     }
 }

@@ -125,6 +125,12 @@ impl Groups {
         self.writing.as_ref().is_none_or(Receiver::is_closed)
     }
 
+    /// Whether an undo would take back the move of a file: the window hears of it after the disk has it.
+    #[cfg(test)]
+    pub(super) fn has_a_move(&self) -> bool {
+        self.kept.last().is_some_and(|group| group.moved.is_some())
+    }
+
     /// The change that an undo which made `now` of `was` in a tab took back.
     fn take(&mut self, tab: u64, was: &str, now: &str) -> Option<Group> {
         let is_it =

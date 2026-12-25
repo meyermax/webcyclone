@@ -1,6 +1,7 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
 //! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
-//! Safe Delete (N50), Inline and the conversions of exports, imports and variables (N48).
+//! Safe Delete (N50), Inline and the conversions of exports, imports and variables (N48), Move of what a file declares
+//! (N19).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -15,7 +16,7 @@ use crate::{
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            conversions, delete, destructure, exports, extract,
+            conversions, declarations, delete, destructure, exports, extract,
             form::Form,
             form_view,
             in_place::{self, Naming},
@@ -78,6 +79,7 @@ pub(super) const PART: Part = Part {
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
             inline::INLINE => return Some(inline::inline(s)),
             changing::CHANGE_SIGNATURE => return Some(changing::ask(s)),
+            declarations::MOVE_SYMBOL => return Some(declarations::ask(s)),
             _ => {}
         }
         // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
@@ -171,6 +173,11 @@ fn contributions() -> Vec<Contribution> {
             changing::CHANGE_SIGNATURE,
             "editor.refactor.commands.change_signature",
             18,
+        ),
+        (
+            declarations::MOVE_SYMBOL,
+            "editor.refactor.commands.move_symbol",
+            20,
         ),
         (inline::INLINE, "editor.refactor.commands.inline", 50),
         (

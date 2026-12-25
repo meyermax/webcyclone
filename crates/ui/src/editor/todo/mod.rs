@@ -134,6 +134,12 @@ pub(in crate::editor) fn show_in_the_preview(
     preview::run(s, &[path])
 }
 
+/// The place of the selected note, of a file its first one: its code is shown beside the list.
+pub fn selected_place(s: &State) -> Option<Location> {
+    let node = Node::of(&s.tool_windows.selected_node(plugin::WINDOW)?)?;
+    s.project.as_ref()?.todo.lock().place_of(&node)
+}
+
 /// The notes in sight, in their colors.
 pub fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     let of_the_tab = &tab.parts.code_view;

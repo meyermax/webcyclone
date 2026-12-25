@@ -144,6 +144,12 @@ mod tests {
         assert_eq!(found_in(&files, "menu main"), ["src/MainMenu.tsx"]);
         assert_eq!(found_in(&files, "lib"), [""; 0], "a directory");
         assert_eq!(found_in(&files, "lib/ma"), ["lib/main.ts"]);
+        assert_eq!(found_in(&files, "lib/"), [""; 0], "the search has it");
+        let better_later = ["src/domain.ts", "lib/main.ts"];
+        assert_eq!(
+            found_in(&better_later, "main"),
+            ["lib/main.ts", "src/domain.ts"]
+        );
         assert_eq!(found_in(&files, "  "), [""; 0]);
     }
 
