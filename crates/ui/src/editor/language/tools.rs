@@ -40,6 +40,8 @@ use crate::{
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// What the window Hierarchy starts with (N28).
+pub(in crate::editor) mod hierarchy;
 /// Go to Related Symbol (N54).
 pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
@@ -129,6 +131,8 @@ pub(in crate::editor) enum Found {
         rows: Vec<(String, Option<String>)>,
     },
     Usages(Usages),
+    /// What a tree of the window Hierarchy is about.
+    Hierarchy(super::hierarchy::Opened),
     /// Where a name is declared and what implements it, for Quick Definition.
     Definitions(definition::Definitions),
     Rename {
@@ -342,21 +346,31 @@ async fn answered(
     title: &str,
     say: &Say<Said>,
 ) -> Result<Vec<Location>, ApiError> {
+    let answer = waited(services, request, title, say).await?;
+    Ok(answer.map(|answer| answer.value).unwrap_or_default())
+}
+
+/// The same for any question of a person.
+async fn waited<T>(
+    services: &Services,
+    request: Request<T>,
+    title: &str,
+    say: &Say<Said>,
+) -> Result<T, ApiError> {
     let mut request = std::pin::pin!(request);
     let early = futures_lite::future::or(async { Some(request.as_mut().await) }, async {
         services.runtime.timer(WAITING_NOTE_AFTER).await;
         None
     })
     .await;
-    let answer = match early {
+    match early {
         Some(answer) => answer,
         None => {
             let note = t!("editor.tools.waiting", what = title).into_owned();
             say.say(Said::Tool(Found::Waiting(note)));
             request.await
         }
-    };
-    Ok(answer?.map(|answer| answer.value).unwrap_or_default())
+    }
 }
 
 /// For the usages, the question of the declarations of the name: they are not among its usages (docs/decisions/0037),
@@ -1049,6 +1063,10 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                     preview: None,
                 });
             }
+        }
+        Found::Hierarchy(opened) => {
+            tools.note = None;
+            super::hierarchy::heard(&mut editor.parts.code_view.hierarchy, opened);
         }
         Found::Written(written) => {
             tools.note = None;

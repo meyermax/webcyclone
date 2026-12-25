@@ -77,16 +77,19 @@ const GUTTER_RIGHT: f32 = LANE;
 /// How long the line of a jump goes out, in seconds.
 const FLASH_OUT: f32 = 0.35;
 
-/// A key that the field of Rune takes with every modifier, to move the caret or to select: the keymap sees it before the
-/// field does, so that Ctrl+Right is the next tab and Ctrl+Alt+Shift+Down the next change (UI-1). What the keymap has no
-/// action for stays the field's.
-fn moves_the_caret(event: &KeyEvent) -> bool {
+/// A key that the field of Rune takes with a modifier: the keymap sees it before the field does. Ctrl+Right is the next tab
+/// and Ctrl+Alt+Shift+Down the next change (UI-1); Ctrl+H is Type Hierarchy (N28), though it deletes a letter in every
+/// field of macOS. What the keymap has no action for stays the field's.
+fn is_of_the_field(event: &KeyEvent) -> bool {
     let moves = matches!(
         event.key,
         Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
     );
     let mods = event.mods;
-    moves && (mods.ctrl || mods.alt || mods.cmd || mods.logo)
+    let is_a_control_letter = mods.ctrl
+        && !(mods.alt || mods.cmd || mods.logo)
+        && matches!(&event.key, Key::Text(letter) if letter.len() == 1 && "abdefhknp".contains(letter.as_str()));
+    is_a_control_letter || moves && (mods.ctrl || mods.alt || mods.cmd || mods.logo)
 }
 
 /// The key of the scroll viewport of a tab.
@@ -368,7 +371,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                     && event.mods != Mods::default()
                     && crate::palettes::on_key(s, event, tx)
                 || event.key == Key::Escape && escape(s, event, tx)
-                || moves_the_caret(event) && crate::palettes::on_key(s, event, tx)
+                || is_of_the_field(event) && crate::palettes::on_key(s, event, tx)
         })
         // Cmd+click goes to the declaration, so another caret is Alt+click's.
         .multi_caret_click(MultiCaretClick::Alt)

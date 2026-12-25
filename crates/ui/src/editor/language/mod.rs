@@ -10,6 +10,7 @@
 pub mod ask;
 pub mod completion;
 pub mod documentation;
+pub mod hierarchy;
 pub mod link;
 mod package;
 pub mod parameters;

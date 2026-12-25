@@ -5,8 +5,9 @@
 //! (`crates/editor/src/language/windows.rs`). The nodes of the window Find are the ones of [`crate::find_window`]
 //! (docs/decisions/0182).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use super::hierarchy;
 use crate::{
     editor::{
         plugin::{
@@ -76,6 +77,8 @@ pub struct Shared {
     pub runtime: Arc<dyn Runtime>,
     /// The searches of the window Find.
     pub find: find_window::Service,
+    /// The trees of the window Hierarchy (N28, docs/decisions/0186).
+    pub(super) hierarchies: Mutex<hierarchy::tree::Trees>,
 }
 
 impl Shared {
@@ -139,6 +142,7 @@ impl LanguageWindows {
             diagnostics,
             tool_windows,
             runtime,
+            hierarchies: Mutex::default(),
         };
         let _ = self.shared.set(Arc::new(shared));
     }
@@ -239,6 +243,9 @@ impl ToolWindowHandler for LanguageWindows {
             let Some(shared) = self.shared.get() else {
                 return Ok(Vec::new());
             };
+            if window == hierarchy::WINDOW {
+                return Ok(hierarchy::children(shared, parent.as_deref()).await);
+            }
             if window == FIND_WINDOW
                 && let Some(nodes) = shared.preview_children(parent.as_deref())
             {
@@ -280,6 +287,10 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if let (hierarchy::WINDOW, Some(shared)) = (window.as_str(), self.shared.get()) {
+                hierarchy::event(shared, event);
+                return Ok(());
+            }
             if let (ToolWindowEvent::Selected(node), Some(shared)) = (&event, self.shared.get())
                 && window == PROBLEMS_WINDOW
             {
