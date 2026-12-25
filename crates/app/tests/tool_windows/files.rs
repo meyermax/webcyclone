@@ -512,17 +512,17 @@ fn u9_new_makes_a_file_of_a_kind() {
     settle(&mut window.rt, 2);
     click(
         &mut window.rt,
-        &menu_item_key(TREE, "project-tree.new-typescript"),
+        &menu_item_key(TREE, "project-tree.new-stylesheet"),
     );
-    // The directory of the selected file, which has one of this name.
-    window.answer("dark.css");
+    // The directory of the selected file, which has a file of this name with the extension of the kind.
+    window.answer("dark");
     wait_until(&mut window.rt, "the field says why", |s| {
         let open = s.palettes.open.as_ref();
         let note = open.and_then(|palette| palette.note.as_deref());
         note == Some("The project has a file or a directory with this name")
     });
-    window.answer("dark.d.ts");
-    window.until_selected("lib/themes/dark.d.ts");
+    window.answer("dark.scss");
+    window.until_selected("lib/themes/dark.scss");
     assert_eq!(window.cards(), [""; 0]);
 }
 
