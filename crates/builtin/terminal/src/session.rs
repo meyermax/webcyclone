@@ -48,6 +48,7 @@ use crate::{
     PROVIDER, Signal,
     limits::{MARKS_LIMIT, OutputFilter},
     links::{self, Found, Target},
+    search::{Count, Query, Search},
 };
 
 /// The lines a tab keeps above the screen: about 50 MiB for 200 columns (report of the probe, item 4).
@@ -142,6 +143,14 @@ pub enum Change {
     /// first one of the screen, the lines below it are emptied; the program gets nothing. On the second screen
     /// of a program such as `vim` only the scrollback of the main screen goes (review C of stage 3, finding 3).
     Clear,
+    /// Looks for a text in the whole output and, if `goes`, goes to the nearest match; without a text the search ends
+    /// (U4).
+    Find {
+        query: Option<Query>,
+        goes: bool,
+    },
+    /// Goes to the next match, or to the previous one.
+    FindNext(bool),
 }
 
 /// A cell as the frame draws it.
@@ -154,6 +163,8 @@ pub struct Cell {
     pub bg: ansi::Color,
     pub flags: Flags,
     pub selected: bool,
+    /// It is in a match of the search.
+    pub found: bool,
 }
 
 impl Cell {
@@ -166,6 +177,7 @@ impl Cell {
             bg: ansi::Color::Named(ansi::NamedColor::Background),
             flags: Flags::empty(),
             selected: false,
+            found: false,
         }
     }
 }
@@ -184,6 +196,8 @@ pub struct Snapshot {
     /// How far the screen is scrolled back.
     pub display_offset: usize,
     pub history: usize,
+    /// What the search found, while there is one.
+    pub found: Option<Count>,
     pub made: Instant,
 }
 
@@ -197,6 +211,7 @@ impl Snapshot {
             colors: Colors::default(),
             display_offset: 0,
             history: 0,
+            found: None,
             made: Instant::now(),
         }
     }
@@ -259,6 +274,10 @@ pub struct SessionShared {
     palette: Mutex<Vec<Rgb>>,
     window: Mutex<WindowSize>,
     places: Mutex<Places>,
+    /// The search in the output. It is taken with the model in hand only, so a frame never waits for it.
+    search: Mutex<Option<Search>>,
+    /// A thread waits until the output is to be looked through again.
+    looks_later: AtomicBool,
 }
 
 /// Where the lines of the output were written (RUN-3): the directory of the group in the foreground at the
@@ -420,6 +439,8 @@ impl Session {
                 cell_height: 16,
             }),
             places: Mutex::default(),
+            search: Mutex::default(),
+            looks_later: AtomicBool::new(false),
         });
         let config = Config {
             scrolling_history: SCROLLBACK,
@@ -526,6 +547,30 @@ impl Session {
         self.shared.changed.notify();
     }
 
+    /// The search in the output, off the main thread always: the whole scrollback is looked through. Of the texts that
+    /// come before the task gets to them the last one counts.
+    pub fn find(&self, query: Option<Query>, goes: bool) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| !matches!(change, Change::Find { .. }));
+        changes.push(Change::Find { query, goes });
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
+    /// Goes to the next match or to the previous one, off the main thread as [`Session::find`].
+    pub fn find_next(&self, is_forward: bool) {
+        lock(&self.shared.changes).push(Change::FindNext(is_forward));
+        self.shared.changed.notify();
+    }
+
+    /// The text that is selected, when the model is free.
+    pub fn selected(&self) -> Option<String> {
+        let term = self.model.try_lock_unfair()?;
+        self.shared
+            .contained(|| term.selection_to_string())
+            .flatten()
+    }
+
     /// The copy of the screen for a frame: a new one when the model is free, else the last one the task made,
     /// with a new one asked for. `None` when there is no new copy: draw the last one.
     pub fn snapshot(&self) -> Option<Snapshot> {
@@ -533,7 +578,7 @@ impl Session {
             return None;
         }
         match self.model.try_lock_unfair() {
-            Some(term) => self.shared.contained(|| snapshot(&term)),
+            Some(term) => self.shared.contained(|| picture(&term, &self.shared)),
             None => {
                 self.shared.snapshot_wanted.store(true, Ordering::Release);
                 lock(&self.shared.snapshot).take()
@@ -621,7 +666,7 @@ impl Session {
 
 /// Reads the output of the process and parses it into the model until the process ends: its code.
 async fn parse(
-    shared: &SessionShared,
+    shared: &Arc<SessionShared>,
     model: &FairMutex<Term<Listener>>,
     process: u32,
 ) -> Option<i32> {
@@ -664,6 +709,9 @@ async fn parse(
                 parser.stop_sync(&mut *term);
             }
             parser.advance(&mut *term, &bytes);
+            if let Some(search) = lock(&shared.search).as_mut() {
+                search.outdate();
+            }
             apply_queued(&mut term, shared);
             term.grid().history_size()
                 + usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0)
@@ -685,22 +733,48 @@ async fn parse(
     }
 }
 
-/// The changes the view queued, and the copy of the screen it asked for, under the lock of the model.
-fn apply_queued(term: &mut Term<Listener>, shared: &SessionShared) {
+/// The changes the view queued, the search in what is new and the copy of the screen the view asked for, under the lock
+/// of the model.
+fn apply_queued(term: &mut Term<Listener>, shared: &Arc<SessionShared>) {
     let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
     for change in changes {
         if let Some(copied) = apply(term, shared, change) {
             shared.tell(Told::Copied(copied));
         }
     }
+    if let Some(search) = lock(&shared.search).as_mut() {
+        match search.is_due_in() {
+            None => {}
+            Some(wait) if wait.is_zero() => search.look(term),
+            Some(wait) => look_later(shared, wait),
+        }
+    }
     if shared.snapshot_wanted.swap(false, Ordering::AcqRel) {
-        *lock(&shared.snapshot) = Some(snapshot(term));
+        *lock(&shared.snapshot) = Some(picture(term, shared));
+    }
+}
+
+/// Wakes the task that parses when the output is to be looked through again.
+fn look_later(shared: &Arc<SessionShared>, wait: Duration) {
+    if shared.looks_later.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let of_the_tab = shared.clone();
+    let waits = std::thread::Builder::new()
+        .name("terminal search".to_owned())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            of_the_tab.looks_later.store(false, Ordering::Release);
+            of_the_tab.changed.notify();
+        });
+    if waits.is_err() {
+        shared.looks_later.store(false, Ordering::Release);
     }
 }
 
 /// Makes what the view queued while the model was busy, between two parts of the output or while there is
 /// none, and wakes the view to draw it.
-fn serve(shared: &SessionShared, model: &FairMutex<Term<Listener>>) {
+fn serve(shared: &Arc<SessionShared>, model: &FairMutex<Term<Listener>>) {
     let served = shared.contained(|| {
         let mut term = model.lock();
         apply_queued(&mut term, shared);
@@ -775,11 +849,38 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             let mut window = lock(&shared.window);
             window.num_cols = size.terminal().columns;
             window.num_lines = size.terminal().rows;
+            drop(window);
+            look_again(shared);
         }
         Change::Copy => return term.selection_to_string(),
-        Change::Clear => clear(term),
+        Change::Clear => {
+            clear(term);
+            look_again(shared);
+        }
+        Change::Find { query, goes } => {
+            let mut search = lock(&shared.search);
+            *search = query.as_ref().and_then(Search::new);
+            match search.as_mut() {
+                Some(search) if goes => search.select_the_nearest(term),
+                Some(search) => search.look(term),
+                None => {}
+            }
+        }
+        Change::FindNext(is_forward) => {
+            if let Some(search) = lock(&shared.search).as_mut() {
+                search.step(term, is_forward);
+            }
+        }
     }
     None
+}
+
+/// The lines went elsewhere: the task that parses looks through them again.
+fn look_again(shared: &SessionShared) {
+    if let Some(search) = lock(&shared.search).as_mut() {
+        search.outdate();
+        shared.changed.notify();
+    }
 }
 
 /// [`Change::Clear`].
@@ -820,6 +921,25 @@ pub fn point_at(display_offset: usize, line: usize, column: usize) -> Point {
     viewport_to_point(display_offset, Point::new(line, Column(column)))
 }
 
+/// A copy of the screen with what the search found on it.
+fn picture(term: &Term<Listener>, shared: &SessionShared) -> Snapshot {
+    let mut snapshot = snapshot(term);
+    if let Some(search) = lock(&shared.search).as_mut() {
+        for (row, from, to) in search.on_the_screen(term) {
+            let row = snapshot.rows.get_mut(row);
+            for cell in row
+                .and_then(|row| row.get_mut(from..to))
+                .into_iter()
+                .flatten()
+            {
+                cell.found = true;
+            }
+        }
+        snapshot.found = Some(search.count());
+    }
+    snapshot
+}
+
 /// A copy of the screen with the selection resolved.
 pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
     let lines = term.screen_lines();
@@ -844,6 +964,7 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
             bg: cell.bg,
             flags: cell.flags,
             selected: selection.is_some_and(|range| range.contains(indexed.point)),
+            found: false,
         });
     }
     let cursor = content.cursor;
@@ -855,6 +976,7 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
         colors: *content.colors,
         display_offset: offset,
         history: term.grid().history_size(),
+        found: None,
         made: Instant::now(),
     }
 }

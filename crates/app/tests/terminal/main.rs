@@ -5,6 +5,7 @@
 //! accessibility tree of Rune (the tabs, the lines of the screen, the line under it), the elements by their keys, the
 //! bytes the shell got.
 
+mod find;
 mod host;
 mod played;
 mod scroll_bar;

@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const MARKS: &str = "changes the bookmarks of the person";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -412,6 +413,10 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
+    asks("terminal.find", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-previous", TYPE, IN_THE_TERMINAL),
     // A window for a person.
     asks(
         "ui.find-action",
