@@ -4,16 +4,17 @@ Compare Files | cmd-d | Plugin Git | These keys run it where Show Diff is bound 
 Cyclic Expand Word | alt-/ | Default keymap | The keys type text where the binding works.
 Cyclic Expand Word (Backward) | alt-shift-/ | Default keymap | The keys type text where the binding works.
 Extract Method… | alt-cmd-m | Default keymap | The system takes these keys: Minimize the window.
-Find in Tool Window | cmd-f | Default keymap | Search Git Log by Text or Hash takes these keys where both work. Find in the Terminal takes these keys where both work.
+Find in Tool Window | cmd-f | Default keymap | Go to Hash/Branch/Tag… takes these keys where both work. Find in the Terminal takes these keys where both work.
 Find in the Terminal | cmd-f | Plugin Terminal | These keys run it where Find in Tool Window is bound to them too.
 Find in the Terminal: Match Case | alt-c | Plugin Terminal | These keys run it where Match Case is bound to them too. These keys run it where Search Everywhere: Match Case is bound to them too. The keys type text where the binding works.
+Go to Hash/Branch/Tag… | cmd-f | Plugin Git | These keys run it where Find in Tool Window is bound to them too.
 Go to Next Split | alt-tab | Default keymap | The keys type text where the binding works.
 Go to Previous Split | alt-shift-tab | Default keymap | The keys type text where the binding works.
 Jump to Source | cmd-down | Default keymap | Next Command in the Terminal takes these keys where both work.
 Match Case | alt-c | Default keymap | Find in the Terminal: Match Case takes these keys where both work. The keys type text where the binding works.
 Next Command in the Terminal | cmd-down | Plugin Terminal | These keys run it where Jump to Source is bound to them too.
 Next Tab of Tool Window | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
-Open in Find Window | cmd-enter | Default keymap | Push takes these keys where both work.
+Open in Find Window | cmd-enter | Default keymap | Push takes these keys where both work. Start Rebasing takes these keys where both work.
 Previous Tab of Tool Window | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Push | cmd-enter | Plugin Git | These keys run it where Open in Find Window is bound to them too.
 Quick Definition | alt-space | Default keymap | The keys type text where the binding works.
@@ -22,11 +23,11 @@ Return to Tool Window | alt-shift-enter | Plugin Terminal | These keys run it wh
 Search Everywhere: Match Case | alt-c | Default keymap | Find in the Terminal: Match Case takes these keys where both work. The keys type text where the binding works.
 Search Everywhere: Regex | alt-x | Default keymap | The keys type text where the binding works.
 Search Everywhere: Words | alt-w | Default keymap | The keys type text where the binding works.
-Search Git Log by Text or Hash | cmd-f | Plugin Git | These keys run it where Find in Tool Window is bound to them too.
 Select Next Tab | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
 Select Previous Tab | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Show Context Actions | alt-enter | Default keymap | The keys type text where the binding works.
 Show Diff | cmd-d | Plugin Git | Compare Files takes these keys where both work.
 Show Project History | alt-shift-c | Default keymap | The keys type text where the binding works.
 Start New Line | shift-enter | Default keymap | The keys type text where the binding works.
+Start Rebasing | cmd-enter | Plugin Git | These keys run it where Open in Find Window is bound to them too.
 Words | alt-w | Default keymap | The keys type text where the binding works.
