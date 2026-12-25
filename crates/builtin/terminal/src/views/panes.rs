@@ -295,19 +295,18 @@ impl Terminal {
         }
     }
 
-    /// A shell beside the terminal that has the keys (or under it), in the directory that one is in.
+    /// A shell beside the terminal that has the keys (or under it), the same one and in the directory that one is in; beside
+    /// a server another connection to it.
     pub(super) fn split(&mut self, is_row: bool) {
         let Some(tab) = self.active_tab() else {
             return self.new_tab();
         };
-        let (beside, process) = (tab.id, tab.session.process());
+        // Beside the program of another plugin a shell.
+        let (beside, process, runs) = (tab.id, tab.session.process(), tab.runs.clone());
         // Asked of the core once, as at a close.
         let foreground = process.and_then(|process| self.host.processes.foreground(process).ok());
         let directory = foreground.flatten().and_then(|it| it.directory);
-        let name = self.shell_name();
-        let mut command = shell::command(&self.shared.settings(), self.size.terminal());
-        command.directory = directory.or(command.directory);
-        let id = self.start(name, command, None);
+        let id = self.start_session_of(runs, directory);
         let mut groups = self.groups.iter_mut();
         let group = groups.find(|group| group.place.panes().contains(&beside));
         match group {

@@ -12,6 +12,7 @@ mod host;
 mod keeping;
 mod played;
 mod scroll_bar;
+mod sessions;
 mod split;
 
 use std::{

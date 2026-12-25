@@ -12,6 +12,7 @@
 //! - [`session`]: one tab — the model, the task that parses, the copy of the screen for the frame;
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`shell`]: what the shell of a new tab is;
+//! - [`sessions`]: what else a tab may run, another shell or `ssh`, and the list to choose it from;
 //! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
 //! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module that draws (on Rune, the
 //!   station R5 of stage R, docs/decisions/0155).
@@ -25,6 +26,7 @@ pub mod limits;
 pub mod links;
 pub mod search;
 pub mod session;
+pub mod sessions;
 pub mod settings;
 pub mod shell;
 mod signal;
@@ -48,6 +50,8 @@ use webcyclone_plugin_api::{
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     native_views::EditorView,
+    pick_list_handler::PickListHandler,
+    pick_lists::{PickAnchor, PickItem, PickList},
     processes::{Process, ProcessCommand},
     settings_handler::SettingsHandler,
     storage::Store,
@@ -59,6 +63,7 @@ use webcyclone_plugin_api::{
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
+use sessions::Runs;
 pub use signal::Signal;
 
 /// The tool window and the id of the factory of its view.
@@ -109,6 +114,16 @@ pub const EDITOR_TAB: &str = "terminal.editor";
 /// is not in Find Action; the window Project runs it with the directory of its row.
 pub const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
 const DIRECTORY: &str = "directory";
+/// A new tab with something else than the shell of the settings (U55, UI-149): the first command shows the list
+/// [`SESSIONS`], the second one asks for a server; what a person chose goes to the last two — `shell`, the path of a shell,
+/// and `text`, a server for `ssh`. Those two start a program that the caller names, so only a person runs them.
+pub const NEW_SESSION: &str = "terminal.new-predefined-session";
+pub const START_SSH_SESSION: &str = "terminal.start-ssh-session";
+pub const NEW_SHELL_SESSION: &str = "terminal.new-shell-session";
+pub const NEW_SSH_SESSION: &str = "terminal.new-ssh-session";
+pub const SHELL_PATH: &str = "shell";
+pub const SESSIONS: &str = "terminal.sessions";
+pub const SERVER_PROMPT: &str = "terminal.ssh-server";
 
 /// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
 pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
@@ -224,6 +239,8 @@ pub enum Request {
     Shown,
     /// A new tab with the shell in a directory of the project (`terminal.new-tab-in-directory`).
     ShellIn(String),
+    /// A new tab with what a person chose (U55).
+    Session(Runs),
 }
 
 impl Shared {
@@ -292,6 +309,7 @@ pub fn plugin(host: Host) -> (Plugin, NativeViews) {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(handler.clone()),
+            pick_list_handler: Some(handler.clone()),
             settings_handler: Some(handler.clone()),
             terminal_handler: Some(handler),
             ..Handlers::default()
@@ -316,14 +334,34 @@ impl CommandHandler for Handler {
                 }
                 // Taken by the view when it is there, made at the first show (`Request`), then the window in front.
                 NEW_TAB_IN_DIRECTORY => {
-                    let directory = args.iter().find_map(|argument| match &argument.value {
-                        Value::Text(directory) if argument.name == DIRECTORY => {
-                            Some(directory.clone())
+                    let directory = text_of(&args, DIRECTORY);
+                    self.shared.ask(Request::ShellIn(directory));
+                    self.host.tool_windows.show(WINDOW.into(), true)
+                }
+                NEW_SESSION => {
+                    let lists = &self.host.pick_lists;
+                    lists.show(SESSIONS.into(), None, PickAnchor::Center)
+                }
+                START_SSH_SESSION => {
+                    let dialogs = &self.host.dialogs;
+                    dialogs.ask_text(SERVER_PROMPT.into(), String::new(), None, Vec::new())
+                }
+                NEW_SHELL_SESSION | NEW_SSH_SESSION => {
+                    let runs = match command == NEW_SSH_SESSION {
+                        true => Runs::server(&text_of(&args, NAME)),
+                        false => {
+                            let path = text_of(&args, SHELL_PATH);
+                            // The shell of a new tab is the one of the settings, with its arguments.
+                            Some(match path == shell::program(&self.shared.settings()) {
+                                true => Runs::Shell,
+                                false => Runs::ShellAt(path),
+                            })
                         }
-                        _ => None,
-                    });
-                    self.shared
-                        .ask(Request::ShellIn(directory.unwrap_or_default()));
+                    };
+                    let Some(runs) = runs else {
+                        return Ok(());
+                    };
+                    self.shared.ask(Request::Session(runs));
                     self.host.tool_windows.show(WINDOW.into(), true)
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
@@ -333,8 +371,34 @@ impl CommandHandler for Handler {
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW => {
                     self.main_thread.run(command, args).await
                 }
-                _ => Err(unexpected(&command)),
+                _ => Err(unexpected(&format!("command {command}"))),
             }
+        })
+    }
+}
+
+/// The text of an argument of a command; empty: it is not there.
+fn text_of(args: &[Argument], name: &str) -> String {
+    let text = args.iter().find_map(|argument| match &argument.value {
+        Value::Text(text) if argument.name == name => Some(text.clone()),
+        _ => None,
+    });
+    text.unwrap_or_default()
+}
+
+/// The list of what a new tab may run (U55).
+impl PickListHandler for Handler {
+    fn items(
+        &self,
+        list: String,
+        _context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        Box::pin(async move {
+            if list != SESSIONS {
+                return Err(unexpected(&format!("pick list {list}")));
+            }
+            let own = shell::program(&self.shared.settings());
+            Ok(sessions::items(&*self.host.processes, &own).await)
         })
     }
 }
@@ -381,12 +445,12 @@ impl TerminalHandler for Handler {
     }
 }
 
-fn unexpected(command: &str) -> ApiError {
+fn unexpected(place: &str) -> ApiError {
     ApiError {
         code: "terminal.unexpected-call".into(),
-        place: format!("command {command}"),
-        message: "the plugin has no such command".into(),
-        expected: "a command of the manifest".into(),
+        place: place.into(),
+        message: "the plugin has nothing of this name".into(),
+        expected: "a command or a list of the manifest".into(),
         fix: "call it as the manifest says".into(),
         source: None,
     }
@@ -490,6 +554,43 @@ fn contributions() -> Vec<Contribution> {
             title_key: "rename.title".into(),
             placeholder_key: Some("rename.placeholder".into()),
             command: RENAME_TAB_TO.into(),
+        }
+        .into(),
+        command(NEW_SESSION, "commands.new_session", None),
+        command(START_SSH_SESSION, "commands.start_ssh_session", None),
+        Command {
+            id: NEW_SHELL_SESSION.into(),
+            title_key: "commands.new_shell_session".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: SHELL_PATH.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        Command {
+            id: NEW_SSH_SESSION.into(),
+            title_key: "commands.new_ssh_session".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: NAME.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        PickList {
+            id: SESSIONS.into(),
+            title_key: "sessions.title".into(),
+            placeholder_key: Some("sessions.filter".into()),
+        }
+        .into(),
+        TextPrompt {
+            id: SERVER_PROMPT.into(),
+            title_key: "sessions.server_title".into(),
+            placeholder_key: Some("sessions.server_placeholder".into()),
+            command: NEW_SSH_SESSION.into(),
         }
         .into(),
         // OpenIDEA, toolwindow.terminal (see NOTICE): Alt+F12 shows the window everywhere and hides it from
@@ -604,8 +705,17 @@ mod tests {
         }
         for contribution in &contributions {
             // Toggle, the new tab in a directory that the window Project runs (UI-23), and the name of a tab that the
-            // question gives while it has the focus (U27): from outside the terminal.
-            let from_outside = [TOGGLE, NEW_TAB_IN_DIRECTORY, RENAME_TAB_TO];
+            // question gives while it has the focus (U27), what a person chose for a new tab (U55): from outside the
+            // terminal.
+            let from_outside = [
+                TOGGLE,
+                NEW_TAB_IN_DIRECTORY,
+                RENAME_TAB_TO,
+                NEW_SESSION,
+                START_SSH_SESSION,
+                NEW_SHELL_SESSION,
+                NEW_SSH_SESSION,
+            ];
             if let Contribution::Command(command) = contribution
                 && !from_outside.contains(&command.id.as_str())
             {

@@ -143,12 +143,14 @@ impl Terminal {
         tab.waiting = true;
         tab.came_back = true;
         tab.directory = kept.directory.clone();
+        tab.runs = kept.runs.clone();
         self.tabs.push(tab);
     }
 
-    /// The shells of the tabs that came back start once they are in front.
+    /// The shells of the tabs that came back start once they are in front. A connection to a server waits for a person: it
+    /// may ask for a password, and nobody asked for it.
     pub(super) fn start_the_shown(&mut self) {
-        let waits = |tab: &&Tab| tab.waiting && tab.came_back;
+        let waits = |tab: &&Tab| tab.waiting && tab.came_back && !tab.is_to_a_server();
         if !self.tabs.iter().any(|tab| waits(&tab)) {
             return;
         }
@@ -207,6 +209,7 @@ impl Terminal {
             id: tab.id,
             name: tab.name.clone(),
             directory: tab.directory_now(),
+            runs: tab.runs.clone(),
         });
         let terminals: Vec<_> = terminals.collect();
         let is_kept = |id: &usize| terminals.iter().any(|terminal| terminal.id == *id);

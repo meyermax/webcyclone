@@ -29,6 +29,20 @@ rename_tab = "Rename Terminal Tab…"
 rename_tab_to = "Rename Terminal Tab"
 open_as_editor_tab = "Open as Editor Tab"
 return_to_window = "Return to Tool Window"
+new_session = "New Predefined Session…"
+start_ssh_session = "Start SSH Session…"
+new_shell_session = "New Terminal Tab with a Shell"
+new_ssh_session = "New SSH Session"
+
+# What a new tab may run besides the shell of the settings (U55, docs/decisions/0190).
+[sessions]
+title = "New Predefined Session"
+filter = "Search"
+shells = "Shells"
+servers = "SSH"
+another_server = "SSH Session…"
+server_title = "SSH Session"
+server_placeholder = "user@host, host:port or a name from ~/.ssh/config"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -62,6 +76,7 @@ killed = "Process finished"
 failed = "The shell could not start: %{reason}"
 not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add its directory to PATH in the files of the shell."
 broken = "The screen of this tab failed, and its program was ended: %{reason}"
+waiting_server = "The connection to %{server} does not come back by itself. Press a key or click here to connect."
 waiting = "This project is not trusted, so the shell has not started by itself. Press a key or click here to start it."
 
 # What closing the project or quitting would end, in the question then (docs/decisions/0073).

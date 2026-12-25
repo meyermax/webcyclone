@@ -18,7 +18,7 @@ use super::*;
 const CLOSE: &str = if MACOS { "cmd-w" } else { "ctrl-f4" };
 
 /// Frames until `condition` holds of the window.
-fn until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&mut Runtime<State>) -> bool) {
+pub fn until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&mut Runtime<State>) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !condition(rt) {
         assert!(Instant::now() < deadline, "waited in vain: {what}");
@@ -27,14 +27,14 @@ fn until(rt: &mut Runtime<State>, what: &str, condition: impl Fn(&mut Runtime<St
     }
 }
 
-fn execute(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
+pub fn execute(rt: &Runtime<State>, command: &str, args: Vec<Argument>) {
     let project = rt.state.project.as_ref().expect("a project");
     let done = project.runner.execute_by_person(command.into(), args);
     done.unwrap_or_else(|error| panic!("{command}: {error:?}"));
 }
 
 /// The window of the program with the window Terminal, whose first screen has the keys.
-fn window(project: &TestProject) -> Runtime<State> {
+pub fn window(project: &TestProject) -> Runtime<State> {
     let mut rt = headless(State::opening(project.startup(), None), false);
     until_open(&mut rt);
     rt.state.project.as_ref().unwrap().trust.set(true);
@@ -46,7 +46,7 @@ fn window(project: &TestProject) -> Runtime<State> {
     rt
 }
 
-fn has_the_keys(rt: &mut Runtime<State>, key: &str) {
+pub fn has_the_keys(rt: &mut Runtime<State>, key: &str) {
     until(rt, &format!("the focus in {key}"), |rt| {
         focused(rt).as_deref() == Some(key)
     });

@@ -4,8 +4,8 @@
 //! `terminal.restore` leaves the output out, or all of it.
 //!
 //! A key of the store has one thing, so that the output of a tab, the big one, is written when it changed only:
-//! `tabs` says which tabs there are and what is in each, `name-<id>`, `directory-<id>` and `output-<id>` are of a
-//! terminal, `tab-name-<id>` of a tab. The ids stay the same from run to run.
+//! `tabs` says which tabs there are and what is in each, `name-<id>`, `runs-<id>`, `directory-<id>` and `output-<id>` are
+//! of a terminal, `tab-name-<id>` of a tab. The ids stay the same from run to run.
 
 use std::fmt::Write as _;
 
@@ -23,7 +23,7 @@ use webcyclone_plugin_api::{
     storage::{Storage, Store},
 };
 
-use crate::{limits::MARKS_LIMIT, settings::Restore};
+use crate::{limits::MARKS_LIMIT, sessions::Runs, settings::Restore};
 
 /// The key of the list of the tabs.
 const TABS: &str = "tabs";
@@ -31,6 +31,7 @@ const TABS: &str = "tabs";
 const VERSION: &str = "1";
 const NAME: &str = "name-";
 const DIRECTORY: &str = "directory-";
+const RUNS: &str = "runs-";
 const OUTPUT: &str = "output-";
 const TAB_NAME: &str = "tab-name-";
 
@@ -67,6 +68,8 @@ pub struct KeptTerminal {
     pub id: usize,
     pub name: String,
     pub directory: Option<String>,
+    /// What it ran, when it was not the shell of the settings (U55).
+    pub runs: Runs,
 }
 
 fn get(storage: &dyn Storage, key: &str, id: usize) -> Option<String> {
@@ -103,6 +106,9 @@ impl Kept {
                 id,
                 name: get(storage, NAME, id)?,
                 directory: get(storage, DIRECTORY, id),
+                runs: get(storage, RUNS, id)
+                    .and_then(|runs| Runs::read(&runs))
+                    .unwrap_or_default(),
             })
         });
         let terminals = terminals.collect::<Option<_>>()?;
@@ -139,6 +145,7 @@ impl Kept {
         for (key, ids) in [
             (NAME, &ids),
             (DIRECTORY, &ids),
+            (RUNS, &ids),
             (OUTPUT, &ids),
             (TAB_NAME, &tab_ids),
         ] {
@@ -152,6 +159,7 @@ impl Kept {
                 format!("{DIRECTORY}{id}"),
                 terminal.directory.clone(),
             );
+            put(storage, format!("{RUNS}{id}"), terminal.runs.written());
         }
         for tab in &self.tabs {
             put(storage, format!("{TAB_NAME}{}", tab.id), tab.name.clone());
@@ -360,6 +368,7 @@ mod tests {
             id,
             name: name.into(),
             directory: directory.map(str::to_owned),
+            runs: Runs::Shell,
         }
     }
 
@@ -383,7 +392,10 @@ mod tests {
             ],
             terminals: vec![
                 terminal(1, "Local", Some("/work/a b")),
-                terminal(4, "Local (4)", None),
+                KeptTerminal {
+                    runs: Runs::Server("me@build:22".into()),
+                    ..terminal(4, "Local (4)", None)
+                },
                 terminal(3, "Local (3)", Some("/work")),
             ],
         }
@@ -436,6 +448,20 @@ mod tests {
                 .unwrap();
             assert_eq!(Kept::read(&memory), Ok(None), "{other:?}");
         }
+    }
+
+    /// U55: what a terminal ran and this version does not know is a shell.
+    #[test]
+    fn u55_what_is_not_known_is_a_shell() {
+        let memory = Memory::default();
+        two_tabs().write(&memory);
+        let written = memory.get(Store::Project, "runs-4".into()).unwrap();
+        assert_eq!(written.as_deref(), Some("ssh me@build:22"));
+        let other = Some("container build".into());
+        memory.set(Store::Project, "runs-4".into(), other).unwrap();
+        let kept = Kept::read(&memory).unwrap().unwrap();
+        assert!(kept.terminals.iter().all(|it| it.runs == Runs::Shell));
+        assert_eq!(kept.terminals.len(), 3);
     }
 
     /// The setting `terminal.restore`: what it does not let the store have goes at once.

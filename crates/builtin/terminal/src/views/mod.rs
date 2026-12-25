@@ -22,6 +22,7 @@ mod keeping;
 pub mod keys;
 mod palette;
 mod panes;
+mod sessions;
 mod tasks;
 mod texts;
 
@@ -50,7 +51,7 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 use webcyclone_view_api::{
-    Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
+    Glyph, Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
 pub use editor_tab::in_editor_tab;
@@ -72,6 +73,7 @@ use crate::{
     kept::{self, Kept},
     links::{self, Target},
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
+    sessions::Runs,
     settings::Settings,
     shell,
 };
@@ -81,6 +83,8 @@ pub const VIEW_KEY: &str = "terminal";
 pub const SCREEN: &str = "terminal-screen";
 pub const TABS: &str = "terminal-tabs";
 pub const NEW_TAB_BUTTON: &str = "terminal-new-tab";
+/// The arrow beside it: the list of the other shells and of the servers (U55).
+pub const SESSIONS_BUTTON: &str = "terminal-new-session";
 /// The line under the screen ([`Terminal::status_line`]).
 pub const STATUS_ID: &str = "terminal-status";
 /// What scrolls through the scrollback, with the bar beside it: the screen stays at its top ([`history`]).
@@ -192,6 +196,8 @@ struct Tab {
     came_back: bool,
     /// The directory of the shell when the one of a new tab is not meant: the one it was in.
     directory: Option<String>,
+    /// What it runs (U55); of no meaning for the run of another plugin.
+    runs: Runs,
     /// Its program wrote something since its output was kept.
     unkept: bool,
 }
@@ -224,6 +230,7 @@ impl Tab {
             screen: None,
             came_back: false,
             directory: None,
+            runs: Runs::Shell,
             unkept: false,
         }
     }
@@ -841,9 +848,7 @@ impl Terminal {
 
     /// A new tab with the shell of the user.
     fn new_tab(&mut self) {
-        let name = self.shell_name();
-        let command = shell::command(&self.shared.settings(), self.size.terminal());
-        self.open(name, command, None);
+        self.new_session(Runs::Shell);
     }
 
     /// The name of the next shell: "Local", "Local (2)"…
@@ -881,7 +886,7 @@ impl Terminal {
         let Some(tab) = self.tabs.get(index).filter(|tab| tab.waiting) else {
             return;
         };
-        let mut command = shell::command(&self.shared.settings(), tab.size.terminal());
+        let mut command = self.command_of(&tab.runs, tab.size.terminal());
         command.directory = tab.directory.clone().or(command.directory);
         self.start_session(tab, command, None);
         self.tabs[index].waiting = false;
@@ -893,6 +898,10 @@ impl Terminal {
     /// Opens a tab and starts its program; it becomes the active one.
     fn open(&mut self, name: String, command: ProcessCommand, run: Option<u32>) {
         let id = self.start(name, command, run);
+        self.in_a_new_tab(id);
+    }
+
+    fn in_a_new_tab(&mut self, id: usize) {
         self.groups.push(Group::new(id));
         self.bring(id);
         self.look_again();
@@ -954,7 +963,7 @@ impl Terminal {
             .tabs
             .iter()
             .filter(|tab| tab.ended.is_none() && !tab.waiting);
-        let watched = tabs.map(|tab| (tab.run.map(|_| tab.name.clone()), tab.session.process()));
+        let watched = tabs.map(|tab| (tab.always_runs(), tab.session.process()));
         *self
             .background
             .watched
@@ -964,14 +973,14 @@ impl Terminal {
     }
 
     /// What runs in a tab that closing it would end: the program in the foreground, when it is not the shell waiting
-    /// for a command, or the run of another plugin. Asked of the core once, at the close.
+    /// for a command, the run of another plugin or a connection to a server. Asked of the core once, at the close.
     fn running_program(&self, tab: &Tab) -> Option<String> {
         if tab.ended.is_some() || tab.waiting {
             return None;
         }
         let process = tab.session.process()?;
-        if tab.run.is_some() {
-            return Some(tab.name.clone());
+        if let Some(program) = tab.always_runs() {
+            return Some(program);
         }
         let foreground = self.host.processes.foreground(process).ok()??;
         (!foreground.leader).then_some(foreground.program)
@@ -1053,7 +1062,7 @@ impl Terminal {
         for request in self.shared.take_requests() {
             asked |= matches!(
                 request,
-                Request::Run { .. } | Request::Shown | Request::ShellIn(_)
+                Request::Run { .. } | Request::Shown | Request::ShellIn(_) | Request::Session(_)
             );
             match request {
                 Request::Run {
@@ -1063,13 +1072,7 @@ impl Terminal {
                 } => {
                     // By its name through the shell of the user, with its PATH (docs/decisions/0060); by its absolute
                     // path, as every program of a third-party plugin comes, as it is (docs/decisions/0090).
-                    let settings = self.shared.settings();
-                    let not_found = Message::new("tab.not_found")
-                        .with("program", command.program.clone())
-                        .with("shell", shell::program(&settings));
-                    let not_found = texts::message(&not_found);
-                    let size = self.size.terminal();
-                    let command = shell::run_command(&settings, command, size, &not_found);
+                    let command = self.command_by_the_shell(command, self.size.terminal());
                     self.open(title, command, Some(run));
                 }
                 // The window is shown again after its last tab was closed: a new shell. Shown by the user, a waiting
@@ -1081,7 +1084,10 @@ impl Terminal {
                     }
                     if self.tabs.is_empty() {
                         self.new_tab();
-                    } else if self.active_tab().is_some_and(|tab| tab.waiting) {
+                    } else if self
+                        .active_tab()
+                        .is_some_and(|tab| tab.waiting && !tab.is_to_a_server())
+                    {
                         self.start_waiting(self.active);
                     }
                 }
@@ -1101,6 +1107,7 @@ impl Terminal {
                     command.directory = (!directory.is_empty()).then_some(directory);
                     self.open(name, command, None);
                 }
+                Request::Session(runs) => self.new_session(runs),
             }
         }
         asked
@@ -1255,7 +1262,7 @@ impl Terminal {
                     let tab = &mut self.tabs[index];
                     if tab.ended.is_none() {
                         tab.ended = Some(Ended::Code(code));
-                        closes = settings.close_on_exit;
+                        closes = settings.close_on_exit && !tab.has_failed_to_connect(code);
                     }
                 }
             }
@@ -1917,7 +1924,7 @@ impl Terminal {
             return Some(texts::message(&message));
         }
         if tab.waiting {
-            return Some(texts::text("tab.waiting"));
+            return Some(tab.waiting_text());
         }
         tab.ended.as_ref().map(Self::ended_text)
     }
@@ -2055,19 +2062,40 @@ impl Terminal {
             }
             tab_element
         });
-        let new_state = state.clone();
-        let new_tab = el()
-            .key(NEW_TAB_BUTTON)
-            .role("button")
-            .label(texts::text("window.new_tab"))
-            .size(22., 22.)
-            .center()
-            .radius(4.)
-            .hover_fill(look.hover())
-            .on_press(TxHandler::any(move |_tx: &mut Tx| {
-                guarded(&new_state, (), Terminal::new_tab);
-            }))
-            .child(text("+").font(style).color(look.muted()).a11y_hidden());
+        let button = |key: &str, label: &str, width, face, press: fn(&mut Terminal)| {
+            let state = state.clone();
+            el().key(key)
+                .role("button")
+                .label(texts::text(label))
+                .size(width, 22.)
+                .center()
+                .radius(4.)
+                .hover_fill(look.hover())
+                .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                    guarded(&state, (), press);
+                }))
+                .child(face)
+        };
+        let face = text("+").font(style).color(look.muted()).a11y_hidden();
+        let new_tab = button(
+            NEW_TAB_BUTTON,
+            "window.new_tab",
+            22.,
+            face,
+            Terminal::new_tab,
+        );
+        let sessions = self.window.as_ref().map(|window| {
+            let tint = Some(look.muted());
+            let arrow = window.glyph(Glyph::Expanded, 12., look.dark, tint);
+            let arrow = arrow.a11y_hidden();
+            button(
+                SESSIONS_BUTTON,
+                "commands.new_session",
+                16.,
+                arrow,
+                Terminal::choose_a_session,
+            )
+        });
         row()
             .key(TABS)
             // A press on a tab or on a button leaves the keys with the screen.
@@ -2078,7 +2106,7 @@ impl Terminal {
             .w_full()
             .items_center()
             .children(tabs)
-            .child(el().px(4.).child(new_tab))
+            .child(row().px(4.).child(new_tab).children(sessions))
     }
 
     /// The screen in the scrollback of its tab: what scrolls is as high as all the lines, and the screen stays at the top
