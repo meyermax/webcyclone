@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    grey, guides, parts, run_marks,
+    grey, guides, parts, run_marks, runs,
     splits::view::enter_tab,
     test_runs, words,
 };
@@ -121,8 +121,8 @@ pub(super) struct Gutter {
     lead: f32,
     /// Who last changed the lines (G16).
     blame: f32,
-    /// The arrows of the tests (R13).
-    tests: f32,
+    /// The arrows of the tests and of the scripts (R4, R13).
+    arrows: f32,
     /// The marks of inheritance have their place before all of it.
     marks: f32,
     /// The marks of the changes.
@@ -144,7 +144,10 @@ impl Gutter {
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
             blame: blame::column::width(&tab.parts.blame, style),
-            tests: when(tab.parts.test_runs.has_marks(), test_runs::margin::LANE),
+            arrows: when(
+                tab.parts.test_runs.has_marks() || tab.parts.runs.has_marks(),
+                runs::margin::LANE,
+            ),
             marks: when(
                 tab.parts.code_view.marks.is_on() || run_marks::has_a_lane(tab),
                 marks::LANE,
@@ -161,12 +164,12 @@ impl Gutter {
         self.before_the_marks() + self.marks + self.strip + self.numbers
     }
 
-    fn before_the_tests(&self) -> f32 {
+    fn before_the_arrows(&self) -> f32 {
         self.lead + self.blame + GUTTER_LEFT
     }
 
     fn before_the_marks(&self) -> f32 {
-        self.before_the_tests() + self.tests
+        self.before_the_arrows() + self.arrows
     }
 
     /// The numbers the lines have; a text in the middle of its place has none.
@@ -262,8 +265,8 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .a11y_hidden()
     };
     let caret_band = band(format!("editor-caret-line-{id}"));
-    let lane_of_tests = test_runs::margin::Lane {
-        left: gutter.before_the_tests(),
+    let lane_of_arrows = runs::margin::Lane {
+        left: gutter.before_the_arrows(),
         line,
         height: s.editor.height.points_of(id),
     };
@@ -297,10 +300,11 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 s.editor.height.points_of(id),
             )
         }))
-        .children(test_runs::margin::view(tab, rows, look, &lane_of_tests))
+        .children(test_runs::margin::view(tab, rows, look, &lane_of_arrows))
+        .children(runs::margin::view(s, tab, rows, look, &lane_of_arrows))
         .children(s.project.iter().flat_map(|project| {
             let root = project.tests.root();
-            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_tests)
+            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_arrows)
         }))
         .children(run_marks::view(
             s,

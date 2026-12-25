@@ -42,6 +42,7 @@ pub const MENUS: &[(Place, &[Entry])] = &[
     (Place::Navigate, NAVIGATE),
     (Place::Code, CODE),
     (Place::Refactor, REFACTOR),
+    (Place::Run, RUN),
     (Place::Tools, TOOLS),
     (Place::Git, GIT),
     (Place::Window, WINDOW),
@@ -304,6 +305,7 @@ const CODE: &[Entry] = &[
     Line,
     Do("editor.reformat"),
     Do("editor.reformat-file"),
+    Do("editor.reformat-with-prettier"),
     Do("editor.auto-indent-lines"),
     Do("editor.optimize-imports"),
     Do("editor.convert-indents-to-spaces"),
@@ -369,6 +371,45 @@ const EXTRACT: &[Entry] = &[
     Do("editor.extract-method"),
     Do("editor.extract-type-alias"),
     Do("editor.extract-interface"),
+];
+
+// What a person runs (docs/decisions/0201), then the debugger (docs/decisions/0203).
+const RUN: &[Entry] = &[
+    Do("runs.run"),
+    Do("runs.debug"),
+    Do("runs.stop"),
+    Line,
+    Do("runs.run-anything"),
+    Do("runs.choose-and-run"),
+    Do("runs.choose-and-debug"),
+    Do("runs.show-running"),
+    Do("runs.edit-configurations"),
+    Do("runs.choose-runtime"),
+    Line,
+    Do("runs.run-at-caret"),
+    Do("runs.debug-at-caret"),
+    Do("runs.cover-at-caret"),
+    Do("tests.run-all"),
+    Line,
+    Do("debugger.attach-to-process"),
+    Do("debugger.resume"),
+    Do("debugger.pause"),
+    Under(|| t!("menu.debugging"), DEBUGGING),
+    Line,
+    Do("debugger.toggle-breakpoint"),
+    Do("debugger.breakpoints"),
+    Do("debugger.mute-breakpoints"),
+];
+
+const DEBUGGING: &[Entry] = &[
+    Do("debugger.step-over"),
+    Do("debugger.step-into"),
+    Do("debugger.smart-step-into"),
+    Do("debugger.step-out"),
+    Do("debugger.run-to-cursor"),
+    Line,
+    Do("debugger.evaluate-expression"),
+    Do("debugger.show-execution-point"),
 ];
 
 const TOOLS: &[Entry] = &[

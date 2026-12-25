@@ -22,7 +22,7 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     document_handler::DocumentHandler,
-    documents::DocumentEvent,
+    documents::{Document, DocumentChange, DocumentEvent},
     errors::ApiError,
     listeners::DocumentListener,
     manifest::Contribution,
@@ -541,6 +541,13 @@ pub(crate) fn no_views(command: &str) -> ApiError {
 
 impl DocumentHandler for Git {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        if let DocumentEvent::Opened(Document { path, .. })
+        | DocumentEvent::Closed(path)
+        | DocumentEvent::Changed(DocumentChange { path, .. }) = &event
+        {
+            // Its issues go with its lines (L30).
+            self.files_of_sonar(std::iter::once(path.as_str()));
+        }
         match event {
             // The new side is the text of the document from now on, or the file on the disk again.
             DocumentEvent::Opened(document) => self.changes.file(&document.path),

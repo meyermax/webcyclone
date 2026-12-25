@@ -1055,6 +1055,12 @@ command = "editor.reformat-file"
 keys = "alt-shift-cmd-l"
 context = "editor"
 
+# The key that people know from the reference (docs/decisions/0209).
+[[bindings]]
+command = "editor.reformat-with-prettier"
+keys = "alt-shift-cmd-p"
+context = "editor"
+
 # OpenIDEA, GotoTest (see NOTICE).
 [[bindings]]
 command = "editor.go-to-test"

@@ -48,6 +48,10 @@ pub enum Glyph {
     /// The long lines of a text wrap; the text goes to its end.
     SoftWrap,
     ScrollToEnd,
+    /// A program that runs is started again, and is ended; a tab that stays.
+    Rerun,
+    Stop,
+    Pin,
 }
 
 /// The window as a view of a plugin sees it. Everything is called on the main thread, but [`CodeColors::kinds`].

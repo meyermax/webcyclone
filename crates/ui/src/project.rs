@@ -369,6 +369,7 @@ pub fn open(
 
     let user_path = user_path.unwrap_or_else(UserPath::of_the_user);
     let path_of_the_tests = user_path.clone();
+    let path_of_the_runs = user_path.clone();
     let processes = SystemProcesses::new(
         registry.clone(),
         project_paths.clone(),
@@ -566,6 +567,7 @@ pub fn open(
         window.clone(),
         project_paths.clone(),
         settings.clone(),
+        path_of_the_runs,
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
