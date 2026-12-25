@@ -38,10 +38,11 @@ use webcyclone_core::{
 use super::{
     Editor, Tab,
     bookmarks::plugin::text_of,
-    code_view::{folding::folds::Change, settings::is_on},
+    code_view::settings::is_on,
     language::RENAME,
     refactor::intentions::list::{Refactoring, Row},
     structure::{Kind, Structure},
+    text::Change,
     words as sight,
 };
 use crate::{projects, window::State};

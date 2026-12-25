@@ -501,7 +501,7 @@ fn git5_a_push_is_git_push_in_every_configuration_of_the_review() {
         would.sort();
         let upstream_before = says(&fixture, &work, &["rev-parse", "--abbrev-ref", "@{u}"]);
         let running = start_in(&fixture, &work, Start::default());
-        running.command("git.push", Vec::new()).unwrap();
+        running.command("git.push-now", Vec::new()).unwrap();
         let told = running.told();
         let after = servers(&fixture, &bares);
         let mut moved: Vec<String> = after

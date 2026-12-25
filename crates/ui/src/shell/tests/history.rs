@@ -198,7 +198,12 @@ fn u40_a_kind_is_only_in_the_window_or_nowhere() {
     assert!(checked(&rt, How::Card) && !checked(&rt, How::Window));
 
     let choose = |rt: &mut Runtime<State>, how: How, line: &str| {
-        click(rt, &choice_key("t.info", how));
+        // The kinds of the core are before the ones of the test: a person scrolls to the row.
+        let choice = choice_key("t.info", how);
+        let shown = choice.clone();
+        rt.update(move |_, tx| tx.scroll_into_view(shown));
+        settle(rt, 20);
+        click(rt, &choice);
         let value = Value::Texts(vec![line.to_owned()]);
         wait_until(rt, "the setting", |s| {
             let settings = &s.project.as_ref().unwrap().settings;
