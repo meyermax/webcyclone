@@ -171,6 +171,19 @@ fn run_here(s: &mut State, here: &Here) {
     begin(s, wanted);
 }
 
+/// Runs the test at a line of an open file, or the tests of the suite there (N37).
+pub(crate) fn run_at(s: &mut State, path: &str, line: usize) {
+    let tab = s.editor.front().filter(|tab| tab.name == path);
+    let here = tab.map(|tab| Here {
+        tab: tab.id,
+        line: Some(line),
+        is_covered: false,
+    });
+    if let Some(here) = here {
+        run_here(s, &here);
+    }
+}
+
 /// Shows the window and runs what is wanted.
 fn begin(s: &mut State, wanted: Wanted) {
     if add_window(s)

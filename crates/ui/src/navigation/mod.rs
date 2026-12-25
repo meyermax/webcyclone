@@ -81,11 +81,13 @@ pub const STRUCTURE_SAFE_DELETE: &str = "navigation.structure-safe-delete";
 pub const STRUCTURE_REFACTOR_THIS: &str = "navigation.structure-refactor-this";
 /// Marks the line of the symbol; the caret and the focus stay where they are.
 pub const STRUCTURE_BOOKMARK: &str = "navigation.structure-toggle-bookmark";
+/// Runs the test that the symbol is, or the tests in it.
+pub const STRUCTURE_RUN: &str = "navigation.structure-run";
 /// The tool window Structure.
 pub const STRUCTURE: &str = "navigation.structure";
 
 /// The commands that the window does on its main thread, with the keys of their titles.
-pub(crate) const IN_THE_WINDOW: [(&str, &str); 21] = [
+pub(crate) const IN_THE_WINDOW: [(&str, &str); 22] = [
     (RECENT_FILES, "commands.recent_files"),
     (RECENTLY_CHANGED_FILES, "commands.recently_changed_files"),
     (RECENT_LOCATIONS, "commands.recent_locations"),
@@ -110,6 +112,7 @@ pub(crate) const IN_THE_WINDOW: [(&str, &str); 21] = [
     (STRUCTURE_SAFE_DELETE, "commands.structure_safe_delete"),
     (STRUCTURE_REFACTOR_THIS, "commands.structure_refactor_this"),
     (STRUCTURE_BOOKMARK, "commands.structure_toggle_bookmark"),
+    (STRUCTURE_RUN, "commands.structure_run"),
 ];
 
 /// Whether the window does the command itself, in the keystroke that runs it.
@@ -214,6 +217,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         STRUCTURE_RENAME => at_symbol(s, &args, RENAME, tx),
         STRUCTURE_SAFE_DELETE => at_symbol(s, &args, SAFE_DELETE, tx),
         STRUCTURE_REFACTOR_THIS => at_symbol(s, &args, REFACTOR_THIS, tx),
+        STRUCTURE_RUN => {
+            if let Some((path, at)) = place_of(s, &args) {
+                crate::editor::test_runs::run_at(s, &path, at.line as usize);
+            }
+        }
         STRUCTURE_BOOKMARK => {
             if let Some((path, at)) = place_of(s, &args)
                 && let Some(project) = &s.project

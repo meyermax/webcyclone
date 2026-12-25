@@ -656,6 +656,7 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks("navigation.structure-toggle-bookmark", MARKS, ASK),
+    asks("navigation.structure-run", RUNS_TESTS, RUN_THE_TESTS),
     asks(
         "navigation.select-in",
         CHOOSE,

@@ -36,6 +36,10 @@ pub const PROJECT_ELEMENT: &str = "project-element";
 /// available then. A key of the core for its built-in plugins, as [`PROJECT_ELEMENT`].
 pub const SEVERAL_ELEMENTS: &str = "several-elements";
 
+/// The text in front has tests (R13): the menu of a row of the window Structure runs one of them (N37). A key of the core
+/// for its own commands; not one that `keymap.wit` lists for plugins.
+pub const TESTS: &str = "tests";
+
 /// What [`PROJECT_ELEMENT`] says of a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectElement {
