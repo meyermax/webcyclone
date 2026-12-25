@@ -20,7 +20,7 @@ use webcyclone_ui::{
         TestProject, WAIT, click, element_text, focused, open_file, open_the_submenu_of,
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
-    tool_windows::{menu_item_key, row_key, submenu_key},
+    tool_windows::{menu_item_key, options_key, row_key, submenu_key},
 };
 
 use super::{TREE, double_click, open, support};
@@ -117,6 +117,25 @@ impl Window {
         open_the_submenu_of(&mut self.rt, &lines, item, |name| submenu_key(TREE, name));
         click(&mut self.rt, &menu_item_key(TREE, item));
         settle(&mut self.rt, 1);
+    }
+
+    /// An item of the menu "⋮" of the title (U7).
+    fn turn(&mut self, item: &str) {
+        click(&mut self.rt, &options_key(TREE));
+        settle(&mut self.rt, 2);
+        let lines = self.rt.state.tool_windows.menu(TREE).unwrap_or_default();
+        open_the_submenu_of(&mut self.rt, &lines, item, |name| submenu_key(TREE, name));
+        click(&mut self.rt, &menu_item_key(TREE, item));
+        settle(&mut self.rt, 1);
+    }
+
+    /// The names of the rows from the top down.
+    fn until_rows(&mut self, expected: &[&str]) {
+        wait_until(&mut self.rt, "the rows are in the order", |s| {
+            let rows = s.tool_windows.rows(TREE);
+            let names = rows.iter().map(|row| row.trim());
+            names.eq(expected.iter().copied())
+        });
     }
 
     /// The field that asks for a name: its text and why it asks again.
@@ -881,4 +900,104 @@ fn u6_a_file_is_found_by_typing_in_the_tree() {
         s.editor.named("lib/util.ts").is_some()
     });
     assert_eq!(searched(&window), None);
+}
+
+/// U7: the menu "⋮" of the window Project has the looks and the behavior of the tree; what is on has a check mark.
+/// Without Folders Always on Top the directories stand among the files, and Sort by Type puts the files with one extension
+/// together. The rows are in the new order at once.
+#[test]
+fn u7_the_menu_of_the_title_orders_the_rows() {
+    let project = support::project()
+        .file("b.ts", "1;\n")
+        .file("a10.ts", "1;\n")
+        .file("a9.ts", "1;\n")
+        .file("d.css", "\n")
+        .file("c/x.ts", "1;\n");
+    let mut rt = open(&project);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let mut window = Window {
+        project,
+        rt,
+        clipboard,
+    };
+    click(&mut window.rt, &options_key(TREE));
+    settle(&mut window.rt, 2);
+    let lines = window.rt.state.tool_windows.menu(TREE);
+    assert_eq!(
+        shown_in_menu(&lines.expect("the menu is open")),
+        [
+            "Appearance ▸ Folders Always on Top, Sort by Type, —, Show Tree Indent Guides, Use Smaller Indents in Trees",
+            "—",
+            "Behavior ▸ Enable Preview Tab, Open Files with Single Click, Open Folders with Single Click, —, \
+             Always Select Opened File",
+        ]
+    );
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    window.until_rows(&["c", "a9.ts", "a10.ts", "b.ts", "d.css"]);
+    window.turn("editor.toggle-tree-folders-first");
+    window.until_rows(&["a9.ts", "a10.ts", "b.ts", "c", "d.css"]);
+    window.turn("editor.toggle-tree-sort-by-type");
+    window.until_rows(&["c", "d.css", "a9.ts", "a10.ts", "b.ts"]);
+}
+
+/// U7: with Always Select Opened File the tree goes to the file that comes to the front, and at once to the one that is
+/// there when the person turns it on. A file opened from the tree does not take the selection back.
+#[test]
+fn u7_the_tree_goes_to_the_file_of_the_editor() {
+    let mut window = window();
+    window.focus_editor("lib/util.ts");
+    window.focus_editor("notes.txt");
+    settle(&mut window.rt, 10);
+    assert_eq!(window.chosen(), Vec::<String>::new());
+    let selected = |window: &Window| window.rt.state.tool_windows.selected_element(TREE);
+    assert_eq!(selected(&window).as_deref(), Some("lib"), "as it was");
+    window.turn("editor.toggle-tree-follows-editor");
+    window.until_selected("notes.txt");
+    window.focus_editor("src/a/deep.ts");
+    window.until_selected("src/a/deep.ts");
+
+    double_click(&mut window.rt, &row_key(TREE, "lib/util.ts"));
+    window.select("src");
+    wait_until(&mut window.rt, "the file is in front", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.name == "lib/util.ts")
+    });
+    settle(&mut window.rt, 20);
+    assert_eq!(selected(&window).as_deref(), Some("src"));
+}
+
+/// U7: one press opens a file, or a directory, once the person wants it so; the second press of a double click does not
+/// close the directory again.
+#[test]
+fn u7_one_press_opens_a_file_or_a_directory() {
+    let mut window = window();
+    window.select("notes.txt");
+    settle(&mut window.rt, 20);
+    assert!(window.rt.state.editor.named("notes.txt").is_none());
+    let is_on = |s: &State, setting: &str| {
+        use webcyclone_core::api::{settings::Settings as _, values::Value};
+        let settings = &s.project.as_ref().expect("the project").settings;
+        matches!(settings.get(setting.into()), Ok(Value::Boolean(true)))
+    };
+    window.turn("editor.toggle-tree-files-on-click");
+    window.turn("editor.toggle-tree-directories-on-click");
+    wait_until(&mut window.rt, "both are on", |s| {
+        is_on(s, "project-tree.open-files-on-click")
+            && is_on(s, "project-tree.open-directories-on-click")
+    });
+    click(&mut window.rt, &row_key(TREE, "notes.txt"));
+    wait_until(&mut window.rt, "the file is open", |s| {
+        s.editor.named("notes.txt").is_some()
+    });
+    let has_util = |window: &Window| {
+        let rows = window.rt.state.tool_windows.rows(TREE);
+        rows.iter().any(|row| row.contains("util.ts"))
+    };
+    assert!(has_util(&window));
+    double_click(&mut window.rt, &row_key(TREE, "lib"));
+    settle(&mut window.rt, 5);
+    assert!(!has_util(&window), "the first press closed it");
 }

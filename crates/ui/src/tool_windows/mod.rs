@@ -15,6 +15,7 @@ mod load;
 mod menu;
 mod native;
 mod occurrences;
+pub(crate) mod options;
 mod panel;
 pub mod sample;
 mod service;
@@ -55,7 +56,7 @@ pub use table_view::{column_key, table_row_key};
 pub(crate) use view::check_box;
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
-    content_key, content_tab_key, minimize_key, row_key, rows_key, title_key,
+    content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
 };
 
 use crate::{
@@ -93,6 +94,8 @@ pub struct ToolWindows {
     /// The files and the directories that Cut of the window Project took, a path on a line, until Paste moves them or Copy
     /// takes others (UI-23, U10, `ui.show-cut`): the rows of the trees with these paths are muted.
     cut: Option<String>,
+    /// How the levels of the trees look (U7).
+    levels: options::Levels,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -423,6 +426,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let notifications = &project.services.notifications;
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
     }
+    let levels = options::Levels::of(&project);
+    changed |= std::mem::replace(&mut s.tool_windows.levels, levels) != levels;
     // Who went elsewhere looks for nothing any more (U6).
     let places = &s.shell.places;
     for (id, panel) in &mut s.tool_windows.panels {
@@ -498,6 +503,9 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             -1
         };
         crate::find_window::step_tab(s, by, tx);
+        return Done::Did(Ok(()));
+    }
+    if options::run(s, command) {
         return Done::Did(Ok(()));
     }
     let tool_windows = &mut s.tool_windows;

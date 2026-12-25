@@ -9,6 +9,7 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod menu;
+mod order;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,15 +22,19 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     dialogs::TextPrompt,
+    document_handler::DocumentHandler,
+    documents::DocumentEvent,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
-    listeners::ProjectListener,
+    listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem, TitleItem},
     notifications::Notification,
     project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
     project_handler::ProjectHandler,
+    settings::Setting,
+    settings_handler::SettingsHandler,
     texts::Message,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{
@@ -64,6 +69,43 @@ const OPEN_FILE: &str = "editor.open-file";
 const PREVIEW_FILE: &str = "editor.preview-file";
 const PREVIEW: &str = "editor.tabs-preview";
 const TOGGLE_PREVIEW: &str = "editor.toggle-tabs-preview";
+/// What a person chooses in the menu "⋮" (U7, docs/decisions/0189): the commands of the core that turn the settings, the
+/// settings, and the texts of the ones that are of this plugin. The core looks at the ones of a press on a row.
+const FOLDERS_FIRST: &str = "project-tree.folders-first";
+const SORT_BY_TYPE: &str = "project-tree.sort-by-type";
+const FOLLOW_EDITOR: &str = "project-tree.follow-editor";
+const OPTIONS: [(i32, &str, &str); 7] = [
+    (10, "editor.toggle-tree-folders-first", FOLDERS_FIRST),
+    (10, "editor.toggle-tree-sort-by-type", SORT_BY_TYPE),
+    (20, "editor.toggle-tree-guides", "editor.tree-guides"),
+    (20, "editor.toggle-tree-compact", "editor.tree-compact"),
+    (
+        30,
+        "editor.toggle-tree-files-on-click",
+        "project-tree.open-files-on-click",
+    ),
+    (
+        30,
+        "editor.toggle-tree-directories-on-click",
+        "project-tree.open-directories-on-click",
+    ),
+    (40, "editor.toggle-tree-follows-editor", FOLLOW_EDITOR),
+];
+const SETTINGS: [(&str, bool, &str); 5] = [
+    (FOLDERS_FIRST, true, "settings.folders-first"),
+    (SORT_BY_TYPE, false, "settings.sort-by-type"),
+    (
+        "project-tree.open-files-on-click",
+        false,
+        "settings.open-files-on-click",
+    ),
+    (
+        "project-tree.open-directories-on-click",
+        false,
+        "settings.open-directories-on-click",
+    ),
+    (FOLLOW_EDITOR, false, "settings.follow-editor"),
+];
 const CREATE_FILE: &str = "editor.create-file";
 const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
@@ -98,11 +140,14 @@ pub fn plugin(host: Host) -> Plugin {
         copied: Mutex::default(),
         renaming: Mutex::default(),
         unnamed: Mutex::default(),
+        editor: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(tree.clone()),
+            document_handler: Some(tree.clone()),
+            settings_handler: Some(tree.clone()),
             tool_window_handler: Some(tree.clone()),
             project_handler: Some(tree),
             ..Handlers::default()
@@ -166,8 +211,8 @@ fn contributions() -> Vec<Contribution> {
                 window: WINDOW.into(),
                 setting: Some(PREVIEW.into()),
             }),
-            group: 10,
-            order: 1,
+            group: 30,
+            order: 0,
         }
         .into(),
         Command {
@@ -259,11 +304,48 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        // Which file is in front (U7).
+        DocumentListener {
+            languages: Vec::new(),
+            selections: true,
+        }
+        .into(),
     ]
     .into_iter()
+    .chain(options())
     // The menu of the right button and the keys of its items (UI-23).
     .chain(menu::contributions())
     .collect()
+}
+
+/// The items of the menu "⋮" and their settings (U7).
+fn options() -> impl Iterator<Item = Contribution> {
+    let items = (1..)
+        .zip(OPTIONS)
+        .map(|(order, (group, command, setting))| {
+            MenuItem {
+                command: command.into(),
+                menu: Menu::ToolWindowTitle(TitleItem {
+                    window: WINDOW.into(),
+                    setting: Some(setting.into()),
+                }),
+                group,
+                order,
+            }
+            .into()
+        });
+    let settings = SETTINGS.map(|(key, is_on, description_key)| {
+        Setting {
+            key: key.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(is_on),
+            description_key: description_key.into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into()
+    });
+    items.chain(settings)
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
@@ -288,6 +370,41 @@ struct ProjectTree {
     renaming: Mutex<Option<String>>,
     /// What Paste of several could not put under its own name yet: the person is asked about one after another (U10).
     unnamed: Mutex<Vec<String>>,
+    /// The file of the editor in front, for the tree that follows it (U7).
+    editor: Mutex<Followed>,
+}
+
+/// Which file is in front of the editors, and which ones the person opened from the tree.
+#[derive(Default)]
+struct Followed {
+    /// A path of the project or an absolute one.
+    front: Option<String>,
+    /// The files the tree opens or shows now, in their order: when they come to the front, the person may be at another row
+    /// already, and the tree does not take them back.
+    opened_here: Vec<String>,
+}
+
+impl Followed {
+    /// The person chose a file in the tree.
+    fn opens(&mut self, path: &str) {
+        if self.front.as_deref() != Some(path) {
+            self.opened_here.push(path.to_owned());
+        }
+    }
+
+    /// Another file is in front: whether the tree has to go to it.
+    fn came(&mut self, path: &str) -> bool {
+        if self.front.as_deref() == Some(path) {
+            return false;
+        }
+        self.front = Some(path.to_owned());
+        let here = self.opened_here.iter().position(|opened| opened == path);
+        if let Some(at) = here {
+            // The ones before it were passed by.
+            self.opened_here.drain(..=at);
+        }
+        here.is_none()
+    }
 }
 
 struct Revealing {
@@ -315,11 +432,11 @@ impl ProjectTree {
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
         entries.retain(|entry| !HIDDEN.contains(&entry.name.as_str()));
-        entries.sort_by_cached_key(|entry| {
-            let is_directory = entry.kind == EntryKind::Directory;
-            // The exact name orders names that differ only in case.
-            (!is_directory, entry.name.to_lowercase(), entry.name.clone())
-        });
+        let order = order::Order {
+            folders_first: self.is_on(FOLDERS_FIRST),
+            by_type: self.is_on(SORT_BY_TYPE),
+        };
+        order.sort(&mut entries);
 
         let not_files = entries.iter().filter(|entry| entry.kind != EntryKind::File);
         let not_files = not_files.map(|entry| entry.name.clone()).collect();
@@ -356,10 +473,25 @@ impl ProjectTree {
         Ok(nodes)
     }
 
+    /// Whether a setting that is on or off is on.
+    fn is_on(&self, setting: &str) -> bool {
+        let value = self.host.settings.get(setting.into());
+        matches!(value, Ok(Value::Boolean(true)))
+    }
+
     /// Whether the person wants to see the file they choose at once, in the tab of the preview.
     fn shows_previews(&self) -> bool {
-        let shows = self.host.settings.get(PREVIEW.into());
-        matches!(shows, Ok(Value::Boolean(true)))
+        self.is_on(PREVIEW)
+    }
+
+    /// Always Select Opened File (U7): the tree goes to the file that came to the front, whether it is shown or not. A file
+    /// outside of the project is not in the tree.
+    fn follow(&self, path: &str) -> Result<(), ApiError> {
+        let is_new = self.editor().came(path);
+        match is_new && self.is_on(FOLLOW_EDITOR) && !path.starts_with('/') {
+            true => self.reveal(path),
+            false => Ok(()),
+        }
     }
 
     /// Whether the node may be opened. A node that is gone since it was shown may: the editor says
@@ -390,6 +522,10 @@ impl ProjectTree {
 
     fn unnamed(&self) -> MutexGuard<'_, Vec<String>> {
         self.unnamed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn editor(&self) -> MutexGuard<'_, Followed> {
+        self.editor.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
@@ -644,10 +780,12 @@ impl ToolWindowHandler for ProjectTree {
         Box::pin(async move {
             match event {
                 ToolWindowEvent::Activated(path) if self.is_file(&path) => {
+                    self.editor().opens(&path);
                     let args = vec![Argument::new("path", path)];
                     self.host.commands.execute(OPEN_FILE.into(), args)
                 }
                 ToolWindowEvent::Selected(path) if self.shows_previews() && self.is_file(&path) => {
+                    self.editor().opens(&path);
                     let args = vec![Argument::new("path", path)];
                     self.host.commands.execute(PREVIEW_FILE.into(), args)
                 }
@@ -716,6 +854,34 @@ impl ProjectHandler for ProjectTree {
     }
 }
 
+impl DocumentHandler for ProjectTree {
+    fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match event {
+                DocumentEvent::SelectionChanged(active) => self.follow(&active.path),
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
+impl SettingsHandler for ProjectTree {
+    /// The order of the rows is another one, or the tree follows the editor from now on.
+    fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match key.as_str() {
+                FOLDERS_FIRST | SORT_BY_TYPE => self.host.tool_windows.refresh(WINDOW.into(), None),
+                FOLLOW_EDITOR if value == Value::Boolean(true) => {
+                    let active = self.host.documents.active();
+                    let active = active.filter(|active| !active.path.starts_with('/'));
+                    active.map_or(Ok(()), |active| self.reveal(&active.path))
+                }
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
 /// The core calls only what the manifest contributes, so this is a defect of the plugin.
 fn unexpected(what: &str, id: &str) -> ApiError {
     ApiError {
@@ -742,6 +908,26 @@ mod tests {
         assert_eq!(shown_path("/work/shop", home), "/work/shop");
         assert_eq!(shown_path("/work/shop", None), "/work/shop");
         assert_eq!(shown_path("/work/shop", Some("")), "/work/shop");
+    }
+
+    /// U7: the tree goes to a file that came to the front, and not to one that was opened from it: the person may be at
+    /// another row by then.
+    #[test]
+    fn u7_the_tree_follows_what_was_not_opened_from_it() {
+        let mut editor = Followed::default();
+        assert!(editor.came("a.ts"));
+        assert!(!editor.came("a.ts"), "the caret moved");
+        editor.opens("a.ts");
+        assert!(editor.opened_here.is_empty(), "it is in front already");
+        // The arrows went over three files, and the editor showed the second and the last one.
+        for path in ["b.ts", "c.ts", "d.ts"] {
+            editor.opens(path);
+        }
+        assert!(!editor.came("c.ts"));
+        assert!(!editor.came("d.ts"));
+        assert!(editor.opened_here.is_empty());
+        assert!(editor.came("b.ts"), "from a tab");
+        assert!(editor.came("c.ts"));
     }
 
     /// U10: a command is for all the selected rows; the root is not a file, and what is in a selected directory goes with it.

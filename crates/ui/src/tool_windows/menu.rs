@@ -54,7 +54,7 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 3] = [
+static THEMES: [Theme; 5] = [
     Theme {
         name: "copy-path",
         commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
@@ -75,6 +75,25 @@ static THEMES: [Theme; 3] = [
             "project-tree.open-in-terminal",
         ],
     },
+    // Of the menu of the title (U7).
+    Theme {
+        name: "appearance",
+        commands: &[
+            "editor.toggle-tree-folders-first",
+            "editor.toggle-tree-sort-by-type",
+            "editor.toggle-tree-guides",
+            "editor.toggle-tree-compact",
+        ],
+    },
+    Theme {
+        name: "behavior",
+        commands: &[
+            "editor.toggle-tabs-preview",
+            "editor.toggle-tree-files-on-click",
+            "editor.toggle-tree-directories-on-click",
+            "editor.toggle-tree-follows-editor",
+        ],
+    },
 ];
 
 /// What the line of a submenu says.
@@ -83,6 +102,8 @@ fn title_of(theme: &Theme) -> String {
         "copy-path" => t!("menus.themes.copy_path"),
         "refactor" => t!("menus.themes.refactor"),
         "open-in" => t!("menus.themes.open_in"),
+        "appearance" => t!("menus.themes.appearance"),
+        "behavior" => t!("menus.themes.behavior"),
         name => name.into(),
     };
     title.into_owned()

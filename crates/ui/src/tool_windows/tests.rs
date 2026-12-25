@@ -3,10 +3,13 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::api::{settings::Settings as _, values::Value};
+use webcyclone_core::{
+    SettingsLayer,
+    api::{settings::Settings as _, values::Value},
+};
 
 use super::{
-    action_key, content_key, form_view, menu, row_key,
+    action_key, content_key, form_view, menu, options, row_key,
     sample::{self, FORM, LIST, SampleLog, Size, TABLE, TEXT, TREE},
     speed_search::search_key,
     table_view, title_key, view,
@@ -1207,4 +1210,37 @@ fn u6_the_search_opens_with_its_keys_and_closes_when_the_person_goes_on() {
     settle(&mut rt, 2);
     assert!(rt.state.shell.places.has_focus(LIST));
     assert_eq!(searched(&rt), None);
+}
+
+/// U7: the settings of the trees draw a line down from each directory above a row, and put the levels closer.
+#[test]
+fn u7_the_levels_of_a_tree_have_lines_and_stand_closer() {
+    let (_project, mut rt, _log) = with_a_tree();
+    let child = row_key(TREE, "dir-0/file-1.ts");
+    let guide = format!("{child}/guide-0");
+    let turn = |rt: &mut Runtime<State>, setting: &str| {
+        let project = rt.state.project.clone().expect("the project");
+        let set = project
+            .settings
+            .set(SettingsLayer::User, setting, Value::Boolean(true));
+        set.expect("the setting is known").detach();
+        let is_on = |s: &State| {
+            let settings = &s.project.as_ref().expect("the project").settings;
+            matches!(settings.get(setting.into()), Ok(Value::Boolean(true)))
+        };
+        wait_until(rt, "the setting is on", is_on);
+        settle(rt, 2);
+    };
+    assert!(rt.find(&guide).is_none());
+    turn(&mut rt, options::GUIDES);
+    let x = |rt: &Runtime<State>, key: &str| crate::testing::rect(rt, key)[0];
+    assert!(rt.find(&guide).is_some());
+    let of_the_parent = format!("{}/guide-0", row_key(TREE, "dir-0"));
+    assert!(rt.find(&of_the_parent).is_none(), "nothing is above it");
+    let label = format!("{child}/label");
+    let before = x(&rt, &label);
+    assert!(x(&rt, &guide) < before);
+    turn(&mut rt, options::COMPACT);
+    settle(&mut rt, 30);
+    assert_eq!(before - x(&rt, &label), 8.);
 }

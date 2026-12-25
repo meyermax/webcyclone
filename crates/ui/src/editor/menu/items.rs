@@ -26,7 +26,11 @@ use super::{
     },
     copy,
 };
-use crate::{menus::model::Theme, plugin::FIND_IN_FILES, tool_windows::speed_search};
+use crate::{
+    menus::model::Theme,
+    plugin::FIND_IN_FILES,
+    tool_windows::{options, speed_search},
+};
 
 /// Show Context Actions.
 const ACTIONS: i32 = 0;
@@ -130,8 +134,9 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         order,
     });
     let items = items.map(Contribution::from);
-    // The part has the commands of the menus and of the rows of the tool windows too (U6, docs/decisions/0189).
+    // The part has the commands of the menus and of the rows of the tool windows too (U6, U7, docs/decisions/0189).
     let of_the_rows = speed_search::contributions().into_iter();
+    let of_the_rows = of_the_rows.chain(options::contributions());
     let commands = copy::contributions().into_iter().chain(of_the_rows);
     commands.chain(items).collect()
 }

@@ -175,6 +175,18 @@ const PLACES: &[(&str, &[Group])] = &[
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
             ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
+            // The trees of the tool windows, and the one of the project (U7).
+            ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
+            (
+                "project-tree",
+                &[
+                    "project-tree.folders-first",
+                    "project-tree.sort-by-type",
+                    "project-tree.open-files-on-click",
+                    "project-tree.open-directories-on-click",
+                    "project-tree.follow-editor",
+                ],
+            ),
         ],
     ),
     (
@@ -597,6 +609,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "agents" => t!("settings_groups.agents"),
         "status-bar" => t!("settings_groups.status_bar"),
         "presentation" => t!("settings_groups.presentation"),
+        "tree-views" => t!("settings_groups.tree_views"),
+        "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),

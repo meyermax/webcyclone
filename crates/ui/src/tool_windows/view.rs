@@ -29,7 +29,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _};
 use super::{
     Panel, ToolWindows,
     elements::{Element, RowView},
-    form_view,
+    form_view, options,
     panel::{Content, Native, Text},
     speed_search,
     statuses::{self, Outside},
@@ -39,8 +39,8 @@ use crate::{
     code_preview::beside,
     icons,
     look::{
-        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
-        PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
+        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
+        ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
     },
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scroll_bars,
@@ -529,6 +529,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
         return el().h(ROW_HEIGHT);
     };
     let look = &s.look;
+    let levels = s.tool_windows.levels;
     let base = || row().w_full().h(ROW_HEIGHT).px(PLATE_MARGIN);
     let plate = |depth: usize| {
         row()
@@ -537,7 +538,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             .min_w(0.)
             .center_y()
             .radius(PLATE_RADIUS)
-            .pl(PADDING + INDENT * depth as f32)
+            .pl(PADDING + levels.indent * depth as f32)
             .pr(PADDING)
     };
     match elements.row(index) {
@@ -566,6 +567,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 cut,
                 is_excluded,
                 panel.searched().unwrap_or_default(),
+                levels,
                 look,
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
@@ -576,14 +578,14 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let words = t!("tool_windows.loading").into_owned();
             base().role("status").label(words.clone()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(text(words).color(look.muted())),
             )
         }
         Some(RowView::Failed { depth, reason }) => {
             base().role("alert").label(reason.to_string()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
                             .color(look.color(error_role()))
@@ -609,6 +611,7 @@ fn element_row(
     cut: Option<&str>,
     is_excluded: bool,
     searched: &str,
+    levels: options::Levels,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
@@ -623,7 +626,7 @@ fn element_row(
         .min_w(0.)
         .center_y()
         .radius(PLATE_RADIUS)
-        .pl(PADDING + INDENT * depth as f32)
+        .pl(PADDING + levels.indent * depth as f32)
         .pr(PADDING);
     plate = match selected {
         true if has_focus => plate.fill(look.selected_row()),
@@ -631,6 +634,16 @@ fn element_row(
         false => plate.hover(look.hover()),
     };
     if is_tree {
+        // From under the arrow of each directory above it (U7).
+        let above = if levels.has_guides { depth } else { 0 };
+        let guides = (0..above).map(|level| {
+            let x = PADDING + levels.indent * level as f32 + CHEVRON_PLACE / 2.;
+            let guide = el().absolute(x, 0.).w(1.).h(ROW_HEIGHT);
+            guide
+                .fill(look.border())
+                .key(format!("{key}/guide-{level}"))
+        });
+        plate = plate.children(guides);
         let mut place = row().w(CHEVRON_PLACE).h_full().center_y();
         if element.expandable {
             let window = window.to_owned();
@@ -894,6 +907,8 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
         false => mods.ctrl,
     };
     let is_several = (is_also || mods.shift) && selects_several(s, window);
+    let at_once = |is_directory| options::opens_on_click(s, window, is_directory);
+    let at_once = (at_once(true), at_once(false));
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;
@@ -907,6 +922,12 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     let Some(row) = elements.row_of(id) else {
         return;
     };
+    let is_directory = elements.element_at(row).is_some_and(|it| it.expandable);
+    let opens_at = match is_directory {
+        true if at_once.0 => 1,
+        false if at_once.1 => 1,
+        _ => 2,
+    };
     panel.close_search();
     panel.act(&requester, |elements| match is_several {
         true if mods.shift => elements.select_up_to(row),
@@ -914,7 +935,8 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
         false => elements.select(row),
     });
     panel.reveal = false;
-    if clicks == 2 && !is_several {
+    // The second press of a double click does not do again what the first one did (U7).
+    if clicks == opens_at && !is_several {
         panel.activate(row, &requester);
     }
 }

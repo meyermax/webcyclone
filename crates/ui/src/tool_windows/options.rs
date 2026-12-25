@@ -1,0 +1,153 @@
+//! What a person chooses of the trees in the menu "⋮" of the window Project (U7, docs/decisions/0189): Appearance ▸ and
+//! Behavior ▸. Each item turns a setting that is on or off, and has a check mark while it is on. What the files are and
+//! their order is of the plugin of the tree, which declares those settings; a press on a row and the looks of the rows are
+//! of the window, for which they are here.
+
+use webcyclone_core::api::{
+    commands::Command,
+    manifest::Contribution,
+    settings::{Setting, Settings as _},
+    values::{Value, ValueKind},
+};
+
+use crate::{editor::code_view::settings, look::INDENT, project::Project, window::State};
+
+/// The window Project of the plugin of the tree.
+const PROJECT: &str = "project-tree.project";
+const IN_PROJECT: &str = "tool-window == project-tree.project";
+
+/// A press on a file opens it, and one on a directory expands it: no double click is needed.
+pub const FILES_ON_CLICK: &str = "project-tree.open-files-on-click";
+pub const DIRECTORIES_ON_CLICK: &str = "project-tree.open-directories-on-click";
+/// Lines from a directory down to what is in it, in every tree.
+pub const GUIDES: &str = "editor.tree-guides";
+/// The levels of every tree stand closer to each other.
+pub const COMPACT: &str = "editor.tree-compact";
+
+/// How much further right a level is in a tree whose levels stand close.
+const COMPACT_INDENT: f32 = 10.;
+
+/// The commands, the keys of their titles and the settings they turn.
+const TOGGLES: [(&str, &str, &str); 7] = [
+    (
+        "editor.toggle-tree-folders-first",
+        "editor.menu.commands.tree_folders_first",
+        "project-tree.folders-first",
+    ),
+    (
+        "editor.toggle-tree-sort-by-type",
+        "editor.menu.commands.tree_sort_by_type",
+        "project-tree.sort-by-type",
+    ),
+    (
+        "editor.toggle-tree-guides",
+        "editor.menu.commands.tree_guides",
+        GUIDES,
+    ),
+    (
+        "editor.toggle-tree-compact",
+        "editor.menu.commands.tree_compact",
+        COMPACT,
+    ),
+    (
+        "editor.toggle-tree-files-on-click",
+        "editor.menu.commands.tree_files_on_click",
+        FILES_ON_CLICK,
+    ),
+    (
+        "editor.toggle-tree-directories-on-click",
+        "editor.menu.commands.tree_directories_on_click",
+        DIRECTORIES_ON_CLICK,
+    ),
+    (
+        "editor.toggle-tree-follows-editor",
+        "editor.menu.commands.tree_follows_editor",
+        "project-tree.follow-editor",
+    ),
+];
+
+pub(crate) fn contributions() -> impl Iterator<Item = Contribution> {
+    let commands = TOGGLES.iter().map(|(id, title_key, setting)| {
+        let is_of_the_plugin = setting.starts_with("project-tree.");
+        let condition = match is_of_the_plugin {
+            true => IN_PROJECT,
+            false => "tool-window-content == tree",
+        };
+        Command {
+            id: (*id).into(),
+            title_key: (*title_key).into(),
+            condition: Some(condition.into()),
+            parameters: Vec::new(),
+        }
+        .into()
+    });
+    let settings = [
+        (GUIDES, "editor.menu.settings.tree_guides"),
+        (COMPACT, "editor.menu.settings.tree_compact"),
+    ];
+    let settings = settings.into_iter().map(|(key, description_key)| {
+        Setting {
+            key: key.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(false),
+            description_key: description_key.into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into()
+    });
+    commands.chain(settings)
+}
+
+/// Turns the setting of a command of the menu; `false`: it is not one of them.
+pub(super) fn run(s: &mut State, command: &str) -> bool {
+    let found = TOGGLES.iter().find(|(id, _, _)| *id == command);
+    if let Some((_, _, setting)) = found {
+        settings::toggle(s, setting);
+    }
+    found.is_some()
+}
+
+fn is_on(project: &Project, setting: &str) -> bool {
+    let value = project.settings.get(setting.to_owned());
+    matches!(value, Ok(Value::Boolean(true)))
+}
+
+/// Whether one press opens a row of the window: a file, or a directory.
+pub(super) fn opens_on_click(s: &State, window: &str, is_directory: bool) -> bool {
+    let setting = match is_directory {
+        true => DIRECTORIES_ON_CLICK,
+        false => FILES_ON_CLICK,
+    };
+    let project = s.project.as_ref().filter(|_| window == PROJECT);
+    project.is_some_and(|project| is_on(project, setting))
+}
+
+/// How the levels of the trees look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Levels {
+    pub(super) has_guides: bool,
+    pub(super) indent: f32,
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self {
+            has_guides: false,
+            indent: INDENT,
+        }
+    }
+}
+
+impl Levels {
+    /// As the settings have it now.
+    pub(super) fn of(project: &Project) -> Self {
+        Self {
+            has_guides: is_on(project, GUIDES),
+            indent: match is_on(project, COMPACT) {
+                true => COMPACT_INDENT,
+                false => INDENT,
+            },
+        }
+    }
+}

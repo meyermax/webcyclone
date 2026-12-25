@@ -3,6 +3,8 @@
 copy_path = "Copy Path/Reference"
 refactor = "Refactor"
 open_in = "Open In"
+appearance = "Appearance"
+behavior = "Behavior"
 
 # What is typed over a tree or a list to find a row.
 [menus.search]

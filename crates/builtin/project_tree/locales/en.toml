@@ -27,6 +27,13 @@ open_in_right_split = "Open in Right Split"
 reveal_in_finder = "Reveal in Finder"
 open_in_terminal = "Open in Terminal"
 
+[settings]
+folders-first = "Whether the folders stand above the files"
+sort-by-type = "Whether the files with one extension stand together, else all of them are in the order of the names"
+open-files-on-click = "Whether one press opens a file, else a double one does"
+open-directories-on-click = "Whether one press on a folder expands it, else a double one does"
+follow-editor = "Whether the tree selects the file of the editor whenever another one comes to the front"
+
 [notifications]
 no-opened-file = "Open a file to select it in the tree."
 outside = "The file of the editor is outside of the project, so the tree does not have it."
