@@ -1,4 +1,7 @@
-//! The menu of the right button of a tool window (PL-5, UI-23, docs/decisions/0147, 0157): the items that plugins add
+//! The menus of a tool window. The one of the button "⋮" in its title has what is about the window, with a check mark
+//! where a setting is on (`Menu::ToolWindowTitle`, docs/decisions/0194).
+//!
+//! The one of the right button (PL-5, UI-23, docs/decisions/0147, 0157): the items that plugins add
 //! to the menu of the window (`menus.menu-item`, `Menu::ToolWindow`), in their groups with a line between two groups,
 //! each with the keys that run its command where the focus is, gray where the command is not available. The right
 //! button selects the row under the pointer first, so the command gets that row as any command of the window gets the
@@ -6,15 +9,23 @@
 //! menu of the system, so that a test without a window sees it and a screen reader reads it as a menu.
 
 use rune::{Align, El, Key, KeyContext, KeyEvent, Side, TextStyle, Tx, col, row, text};
-use webcyclone_core::{ContextKeys, Keys, api::menus::Menu};
-use webcyclone_view_api::{Look, MenuLine as ViewMenuLine};
+use webcyclone_core::{
+    ContextKeys, Keys,
+    api::{
+        menus::{Menu, TitleItem},
+        settings::Settings as _,
+        values::Value,
+    },
+};
+use webcyclone_view_api::{Glyph, Look, MenuLine as ViewMenuLine, Says as _};
 
 use super::{
     host::WantedMenu,
     panel::Content,
-    view::{content_key, row_key},
+    view::{content_key, options_key, row_key},
 };
 use crate::{
+    icons,
     look::{PLATE_RADIUS, ROW_HEIGHT},
     theme::TEXT_SIZE,
     window::State,
@@ -32,6 +43,8 @@ pub fn menu_item_key(window: &str, command: &str) -> String {
 
 /// The narrowest a menu is: the longest titles of the menu of the window Project fit with their keys.
 const MENU_WIDTH: f32 = 280.;
+/// The place of the check mark before the titles.
+const CHECK: f32 = 14.;
 
 /// A line of the menu as it was made: what a person sees in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,13 +63,22 @@ pub struct ShownItem {
     pub keys: Option<String>,
     /// Gray and not pressed otherwise.
     pub is_available: bool,
+    /// Whether the setting of the item is on; `None`: the item has none.
+    pub is_checked: Option<bool>,
+}
+
+/// Where a menu hangs.
+enum Place {
+    /// Where the pointer was, in the points of the window.
+    At(f32, f32),
+    /// Under the button "⋮" of the title.
+    UnderTheButton,
 }
 
 /// The menu while it is open.
 pub(crate) struct OpenMenu {
     window: String,
-    /// Where the pointer was, in the points of the window.
-    at: (f32, f32),
+    place: Place,
     pub(crate) lines: Vec<MenuLine>,
     /// The item the keys moved to.
     highlighted: Option<usize>,
@@ -87,15 +109,39 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
         return;
     };
     panel.act(&requester, |elements| elements.select(index));
+    let menu = Menu::ToolWindow(window.to_owned());
+    show(s, window, &menu, Place::At(at.0, at.1), tx);
+}
+
+/// The menu of the button "⋮" in the title of the window `window`.
+fn of_title(window: &str) -> Menu {
+    Menu::ToolWindowTitle(TitleItem {
+        window: window.to_owned(),
+        setting: None,
+    })
+}
+
+/// Whether the title has the button "⋮": its menu has an item.
+pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> bool {
+    !lines(s, &of_title(window), context).is_empty()
+}
+
+/// The button "⋮" of the title was pressed.
+pub(super) fn open_of_title(s: &mut State, window: &str, tx: &mut Tx) {
+    show(s, window, &of_title(window), Place::UnderTheButton, tx);
+}
+
+/// Opens a menu of the window, which gets the focus. Without items nothing opens.
+fn show(s: &mut State, window: &str, menu: &Menu, place: Place, tx: &mut Tx) {
     super::take_focus(s, window, tx);
     let context = super::context_keys(s, window);
-    let lines = lines(s, window, &context);
+    let lines = lines(s, menu, &context);
     if lines.is_empty() {
         return;
     }
     s.tool_windows.menu = Some(OpenMenu {
         window: window.to_owned(),
-        at,
+        place,
         lines,
         highlighted: None,
         context,
@@ -127,6 +173,7 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
                 command,
                 title,
                 is_available: available,
+                is_checked: None,
             }),
         })
         .collect();
@@ -138,7 +185,7 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     super::take_focus(s, &window, tx);
     s.tool_windows.menu = Some(OpenMenu {
         window,
-        at,
+        place: Place::At(at.0, at.1),
         lines,
         highlighted: None,
         context,
@@ -147,13 +194,12 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
 
 /// The items of the menu for the selected element: the ones of the catalog, a line between two groups. A command that
 /// takes the element is inactive without one, as a button of the title is.
-fn lines(s: &State, window: &str, context: &ContextKeys) -> Vec<MenuLine> {
+fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<MenuLine> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
     let catalog = project.runner.catalog();
-    let menu = Menu::ToolWindow(window.to_owned());
-    let entries = catalog.menu(&menu, context, &rust_i18n::locale());
+    let entries = catalog.menu(menu, context, &rust_i18n::locale());
     let keymap = project.keymap.keymap();
     let mut lines = Vec::new();
     let mut group = None;
@@ -164,8 +210,13 @@ fn lines(s: &State, window: &str, context: &ContextKeys) -> Vec<MenuLine> {
         group = Some(entry.group);
         let lacks_element = entry.takes_element && context.element().is_none();
         let keys = keymap.shortcuts(&entry.command).first().map(shown_keys);
+        let mark = entry.setting.map(|setting| project.settings.get(setting));
         lines.push(MenuLine::Item(ShownItem {
             keys,
+            is_checked: match mark {
+                Some(Ok(Value::Boolean(is_on))) => Some(is_on),
+                _ => None,
+            },
             command: entry.command,
             title: entry.title,
             is_available: entry.is_available && !lacks_element,
@@ -229,13 +280,14 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border())
-        .anchored_rect(
-            [open.at.0, open.at.1, 0., 0.],
-            Side::Bottom,
-            Align::Start,
-            0.,
-        )
+        .border(1., look.border());
+    menu = match open.place {
+        Place::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
+        Place::UnderTheButton => {
+            menu.anchored(options_key(window).as_str(), Side::Bottom, Align::End, 4.)
+        }
+    };
+    menu = menu
         .anchored_margin(8.)
         .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None)
         // A press elsewhere closes it.
@@ -244,6 +296,10 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
                 s.tool_windows.menu = None;
             }
         });
+    let has_marks = open
+        .lines
+        .iter()
+        .any(|line| matches!(line, MenuLine::Item(item) if item.is_checked.is_some()));
     let mut index = 0;
     for line in &open.lines {
         match line {
@@ -262,6 +318,7 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
                     window,
                     item,
                     open.highlighted == Some(index),
+                    has_marks,
                     look,
                 ));
                 index += 1;
@@ -271,7 +328,7 @@ pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
     Some(menu)
 }
 
-fn item_row(window: &str, item: &ShownItem, highlighted: bool, look: &Look) -> El {
+fn item_row(window: &str, item: &ShownItem, highlighted: bool, has_marks: bool, look: &Look) -> El {
     let color = if item.is_available {
         look.text()
     } else {
@@ -287,8 +344,26 @@ fn item_row(window: &str, item: &ShownItem, highlighted: bool, look: &Look) -> E
         .px(8.)
         .gap(24.)
         .center_y()
-        .radius(PLATE_RADIUS)
-        .child(text(item.title.clone()).color(color).grow(1.).truncate());
+        .radius(PLATE_RADIUS);
+    if let Some(is_checked) = item.is_checked {
+        row = row.says_checked(is_checked);
+    }
+    let title = text(item.title.clone()).color(color).truncate();
+    row = row.child(match has_marks {
+        false => title.grow(1.),
+        true => rune::row()
+            .grow(1.)
+            .min_w(0.)
+            .gap(8.)
+            .center_y()
+            .child(match item.is_checked {
+                Some(true) => {
+                    icons::glyph(Glyph::Check).element(look.dark, CHECK, Some(look.text()))
+                }
+                _ => rune::el().size(CHECK, CHECK),
+            })
+            .child(title.grow(1.)),
+    });
     if let Some(keys) = &item.keys {
         row = row.description(keys.clone()).child(
             text(keys.clone())
