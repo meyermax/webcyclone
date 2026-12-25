@@ -334,7 +334,7 @@ fn r25_rn82_the_lines_that_the_tests_ran() {
     let says = |rt: &Runtime<State>, line: usize| rt.find(&coverage_key(line)).is_some();
     assert!(says(&rt, 0) && says(&rt, 3) && !says(&rt, 1));
     let status = element(&rt, STATUS).text.unwrap_or_default();
-    assert!(status.ends_with("50% of the lines covered"), "{status}");
+    assert!(status.contains("50% of the lines covered"), "{status}");
     rt.update(|s, _| editor::take_focus(&mut s.editor));
     settle(&mut rt, 1);
     crate::testing::type_text(&mut rt, "x");

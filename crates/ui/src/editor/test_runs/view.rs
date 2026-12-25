@@ -278,7 +278,15 @@ impl View {
                 shows.order == Order::Duration,
             ));
         let words = status_words(run);
-        let status = text(words.clone())
+        // How long it took is only shown: a reader of the screen says how the tests went.
+        let shown = match run.is_over() {
+            true => {
+                let time = time_of(run.time().as_secs_f64() * 1_000.);
+                format!("{words} · {time}")
+            }
+            false => words.clone(),
+        };
+        let status = text(shown)
             .key(STATUS)
             .role("status")
             .label(words)
@@ -585,8 +593,6 @@ fn status_words(run: &Run) -> String {
         if counts.ignored > 0 {
             words += &t!("editor.tests.window.ignored", ignored = counts.ignored);
         }
-        let time = time_of(run.time().as_secs_f64() * 1_000.);
-        let words = format!("{words} · {time}");
         match run
             .coverage
             .as_ref()

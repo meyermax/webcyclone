@@ -1,0 +1,40 @@
+diff --git a/node_modules/.bin/jest b/node_modules/.bin/jest
+new file mode 100755
+--- /dev/null
++++ b/node_modules/.bin/jest
+@@ -0,0 +1,9 @@
++#!/bin/sh
++# Plays Jest: says what the reporter of WebCyclone would say.
++say() { printf '%s\n' "$1" | sed "s#ROOT#$PWD#g" >> "$WEBCYCLONE_TESTS"; }
++say '{"is":"file","file":"ROOT/src/greet.test.ts","state":"running"}'
++say '{"is":"test","file":"ROOT/src/greet.test.ts","names":["greet","says hello"],"state":"passed","ms":3,"line":4}'
++say '{"is":"test","file":"ROOT/src/greet.test.ts","names":["greet","says goodbye"],"state":"failed","ms":5,"line":7,"failures":[{"message":"expect(received).toBe(expected)","stack":"Error: expect(received).toBe(expected)\n    at Object.<anonymous> (src/greet.test.ts:8:26)","expected":"Goodbye, Ann","actual":"Hello, Ann"}]}'
++say '{"is":"test","file":"ROOT/src/greet.test.ts","names":["greet","says nothing"],"state":"skipped","line":10}'
++say '{"is":"file","file":"ROOT/src/greet.test.ts","state":"failed","ms":20}'
++exit 1
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,4 +1,5 @@
+ {
+   "name": "sample",
+-  "version": "0.1.0"
++  "version": "0.1.0",
++  "devDependencies": { "jest": "30.0.0" }
+ }
+diff --git a/src/greet.test.ts b/src/greet.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/greet.test.ts
+@@ -0,0 +1,11 @@
++import { greet } from "./greet";
++
++describe("greet", () => {
++  it("says hello", () => {
++    expect(greet("Ann")).toBe("Hello, Ann");
++  });
++  it("says goodbye", () => {
++    expect(greet("Ann")).toBe("Goodbye, Ann");
++  });
++  it.skip("says nothing", () => {});
++});
