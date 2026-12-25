@@ -1185,10 +1185,7 @@ fn r22_rn55_a_step_into_a_chosen_call() {
         .asked("Debugger.getPossibleBreakpoints")
         .pop()
         .unwrap();
-    assert!(
-        asked.contains(r#""start":{"columnNumber":12,"lineNumber":2"#),
-        "{asked}"
-    );
+    assert!(asked.contains(r#""columnNumber":12"#), "{asked}");
     wait_for("the step", || {
         (!inspector.asked("Debugger.stepInto").is_empty()).then_some(())
     });

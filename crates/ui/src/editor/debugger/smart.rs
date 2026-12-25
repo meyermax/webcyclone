@@ -27,7 +27,10 @@ pub fn goals(language: &str, text: &str, at: Position) -> Vec<Goal> {
     let Some(syntax) = Syntax::of(language, text) else {
         return Vec::new();
     };
+    // A map may lead to the line only.
     let place = offset(text, at);
+    let blanks = text[place..].len() - text[place..].trim_start_matches([' ', '\t']).len();
+    let place = place + blanks;
     let here = syntax.at(&(place..place));
     let function = match syntax.kind(here).is_a_function() {
         true => Some(here),
@@ -150,6 +153,7 @@ mod tests {
         assert_eq!(said(code), expected);
         assert_eq!(said("|a.b;\nf();"), [""; 0]);
         assert_eq!(said("return_(|);"), ["return_(…) at retu"]);
+        assert_eq!(said("function f() {\n|  g();\n}"), ["g(…) at g();"]);
     }
 
     /// The head of a loop is a line of its own, and so is the function that a library calls.
