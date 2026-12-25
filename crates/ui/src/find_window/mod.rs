@@ -99,6 +99,11 @@ pub const USAGES_IN_FILE: &str = "editor.find-usages-in-file";
 pub const NEXT_OCCURRENCE: &str = "editor.next-occurrence";
 pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 
+/// The window of the plugin of the terminal and its commands for the frames of a stack trace.
+const TERMINAL_WINDOW: &str = "terminal.window";
+const NEXT_FRAME: &str = "terminal.next-frame";
+const PREVIOUS_FRAME: &str = "terminal.previous-frame";
+
 /// The commands of the tabs work in the window.
 const IN_WINDOW: &str = "tool-window == editor.find-results && !refactoring-preview";
 
@@ -703,7 +708,20 @@ fn of_the_row(s: &mut State, command: &str) {
 
 /// The next place of the last list, or the one before it, is selected there and opened. Whether there is one.
 fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
+    // The terminal goes through the frames of a stack trace itself (R19): from its window, then from the editor that the
+    // last one opened in.
+    if matches!(s.shell.places.focus(), Focus::ToolWindow(window) if window == TERMINAL_WINDOW) {
+        s.find_window.last_list = Some(TERMINAL_WINDOW);
+    }
     let list = s.find_window.last_list.unwrap_or(FIND_WINDOW);
+    if list == TERMINAL_WINDOW {
+        let Some(project) = &s.project else {
+            return false;
+        };
+        let frame = if forward { NEXT_FRAME } else { PREVIOUS_FRAME };
+        project.runner.run_with(frame, Vec::new());
+        return true;
+    }
     if list != FIND_WINDOW {
         return s.tool_windows.go_to_occurrence(list, forward);
     }

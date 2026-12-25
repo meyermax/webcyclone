@@ -203,7 +203,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "ui.navigation-bar",
                 ],
             ),
-            ("notifications", &["ui.quiet-notifications"]),
+            (
+                "notifications",
+                &["ui.system-notifications", "ui.quiet-notifications"],
+            ),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
             (
