@@ -119,7 +119,7 @@ pub use keymap::{
     Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut, Trial,
     current_platform, double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
 };
-pub use languages::{LANGUAGES, check_grammar_files, language_of};
+pub use languages::{LANGUAGES, check_grammar_files, language_of, language_of_plugins};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{
     AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction,

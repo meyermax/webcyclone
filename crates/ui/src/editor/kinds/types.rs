@@ -5,8 +5,9 @@
 use std::{collections::HashMap, path::Path};
 
 use webcyclone_core::{
-    SettingsLayer,
+    LANGUAGES, Registry, SettingsLayer,
     api::{
+        languages::Language,
         settings::{Setting, Settings as _},
         values::{Value, ValueKind},
     },
@@ -182,7 +183,24 @@ fn show_the_languages(editor: &mut Editor, is_about: impl Fn(&str) -> bool) {
     editor.dirty = true;
 }
 
-/// The name of a language for a person.
+/// Every language with its name for a person, by the names: the built-in ones and the ones of plugins.
+pub fn all(registry: &Registry) -> Vec<(String, String)> {
+    let mut languages: Vec<(String, String)> = LANGUAGES
+        .map(|id| (id.to_owned(), title(id).to_owned()))
+        .into();
+    for entry in registry.all::<Language>() {
+        let id = &entry.value.id;
+        // One of a plugin of the person in the place of ours has one line.
+        if languages.iter().all(|(known, _)| known != id) {
+            let name = registry.text(entry.plugin.as_str(), &entry.value.name_key, "en");
+            languages.push((id.clone(), name));
+        }
+    }
+    languages.sort_by_key(|(_, title)| title.to_lowercase());
+    languages
+}
+
+/// The name of a built-in language for a person.
 pub fn title(language: &str) -> &str {
     match language {
         "typescript" => "TypeScript",

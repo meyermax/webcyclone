@@ -6,12 +6,9 @@ use rune::{
     el, rich, row, text,
 };
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{
-        icons::{ActionIcon, Icon},
-        themes::ColorRole,
-    },
-    language_of,
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    themes::ColorRole,
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
@@ -22,6 +19,7 @@ use super::{
 use crate::{
     editor::{
         code,
+        data::language_of,
         find::{
             history,
             view::{keys_of, picture_button},

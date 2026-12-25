@@ -7,9 +7,8 @@ use rune::{
     Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{positions::utf16_len, search::SearchResult, text::Span as Part, themes::ColorRole},
-    language_of,
+use webcyclone_core::api::{
+    positions::utf16_len, search::SearchResult, text::Span as Part, themes::ColorRole,
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
@@ -25,6 +24,7 @@ use crate::{
     code_preview,
     editor::{
         code,
+        data::language_of,
         find::{
             self, Switch, title,
             view::{button, keys_of, picture_button},
