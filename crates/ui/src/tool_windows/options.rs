@@ -11,6 +11,7 @@ use webcyclone_core::api::{
     settings::{Setting, Settings as _},
     values::{Value, ValueKind},
 };
+use webcyclone_view_api::Measures;
 
 use crate::{
     editor::code_view::settings, look::INDENT, project::Project, settings_window, window::State,
@@ -166,6 +167,14 @@ impl Levels {
                 true => COMPACT_INDENT,
                 false => INDENT,
             },
+        }
+    }
+
+    /// The nearer of what the settings of the trees and Compact Mode (U14) ask for.
+    pub(super) fn within(self, measures: &Measures) -> Self {
+        Self {
+            indent: self.indent.min(measures.indent),
+            ..self
         }
     }
 }

@@ -249,11 +249,12 @@ pub fn poll(s: &mut State) -> bool {
     changed
 }
 
-/// Puts the colors of a theme into the window; the font of the code stays.
+/// Puts the colors of a theme into the window; the font of the code and the measures stay.
 pub(crate) fn put(s: &mut State, mut look: Look) -> bool {
     look.code_family.clone_from(&s.look.code_family);
     look.code_size = s.look.code_size;
     look.code_line = s.look.code_line;
+    look.is_compact = s.look.is_compact;
     if look == s.look {
         return false;
     }
