@@ -217,7 +217,7 @@ impl Terminals for TerminalService {
     fn run(&self, title: String, command: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
         Box::pin(async move {
             let place = format!("service terminals, run {title}");
-            if !self.inner.trust.is_trusted() {
+            if !self.inner.trust.allows() {
                 return Err(ErrorCode::TerminalsUntrusted.error(
                     place,
                     "the project is not trusted: a plugin runs nothing in it",

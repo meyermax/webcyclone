@@ -15,6 +15,7 @@
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
+//! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
@@ -24,6 +25,7 @@ pub mod frame;
 pub mod places;
 pub mod recent;
 pub mod status_bar;
+pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
 
@@ -410,6 +412,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             status_bar::toggle_list(s);
             None
         }
+        _ if status_widgets::run(s, command, tx) => None,
         _ => return Done::NotMine(args),
     };
     move_focus(s, moved, tx);

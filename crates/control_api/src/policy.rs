@@ -554,9 +554,39 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "ui.status-bar-widgets",
+        CHOOSE,
+        "settings.set of `ui.hidden-status-widgets`",
+    ),
+    asks(
+        "ui.quick-switch-scheme",
+        CHOOSE,
+        "ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window",
+    ),
+    asks(
         "ui.open-settings",
         "opens the window Settings for a person",
         "settings.list and settings.set",
+    ),
+    asks(
+        "ui.export-settings",
+        "asks the person where the file with their settings goes",
+        "settings.list",
+    ),
+    asks(
+        "ui.import-settings",
+        "asks the person for a file with settings, which take the place of theirs",
+        "settings.set",
+    ),
+    asks(
+        "ui.import-vscode-settings",
+        "asks the person which settings of VS Code they want here",
+        "settings.set",
+    ),
+    asks(
+        "ui.restore-default-settings",
+        "asks the person before their settings go back to the standard",
+        "settings.reset",
     ),
     asks(
         "ui.open-settings-file",
@@ -837,6 +867,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.configure-soft-wrap",
         "opens the window Settings for a person",
         "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-inlay-hints",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.choose-encoding",
+        CHOOSE,
+        "editor.add-byte-order-mark or editor.remove-byte-order-mark",
     ),
     // --- The part `kinds`.
     person(

@@ -1,4 +1,4 @@
-//! Built-in plugin: the light and the dark theme.
+//! Built-in plugin: the light theme, the dark one and the one of high contrast.
 //!
 //! Of our crates it depends only on `webcyclone-plugin-api` (AR-3). The themes are data; the plugin
 //! does not know how they are applied: it asks the core to select one of them.
@@ -14,7 +14,6 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command},
     errors::ApiError,
-    keymap::KeyBinding,
     manifest::{Contribution, Manifest, StringResource},
     themes::{Appearance, Theme},
     values::Value,
@@ -25,6 +24,7 @@ mod palette;
 const TOGGLE: &str = "themes.toggle";
 const LIGHT: &str = "themes.light";
 const DARK: &str = "themes.dark";
+const HIGH_CONTRAST: &str = "themes.high-contrast";
 
 /// A command and a setting of the core. An empty value of the setting is the look the core has
 /// without a theme.
@@ -87,19 +87,18 @@ fn contributions() -> Vec<Contribution> {
             colors: palette::DARK.colors(),
         }
         .into(),
+        Theme {
+            id: HIGH_CONTRAST.into(),
+            name_key: "themes.high_contrast".into(),
+            appearance: Appearance::Dark,
+            colors: palette::HIGH_CONTRAST.colors(),
+        }
+        .into(),
         Command {
             id: TOGGLE.into(),
             title_key: "commands.toggle".into(),
             condition: None,
             parameters: Vec::new(),
-        }
-        .into(),
-        // OpenIDEA, view.quickSwitchScheme: the same keys on every platform (UI-1).
-        KeyBinding {
-            command: TOGGLE.into(),
-            keys: "ctrl-`".into(),
-            platforms: Vec::new(),
-            context: None,
         }
         .into(),
     ]

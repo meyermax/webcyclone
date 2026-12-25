@@ -19,7 +19,7 @@ use webcyclone_core::{
     LeavingMarks, LocalProject, NetworkDownloads, NoCaller, Operations, OwnServices, Paths,
     PickRequests, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SecretService,
     SettingsFiles, SettingsSeverity, SettingsStore, StorageService, SystemProcesses, SystemService,
-    TerminalService, TrustLevel, TrustedProjects, UserPath, VcsWatcher, WATCH_INTERVAL,
+    TerminalService, TrustLevel, Trusted, TrustedProjects, UserPath, VcsWatcher, WATCH_INTERVAL,
     WatchingVcs,
     api::{
         BoxFuture, Host,
@@ -39,6 +39,7 @@ use crate::{
     messages::{MessageRequests, Messages, messages},
     navigation,
     program::{Joined, Parts, Program},
+    projects::trust::follow_the_list,
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
     tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
@@ -117,17 +118,31 @@ pub struct Trusting {
 }
 
 impl Trusting {
-    /// From now on the project with this real root is trusted, also in the next runs. Reads the disk: not on the thread
-    /// that draws.
-    pub(crate) fn add(
+    /// From now on this is trusted, also in the next runs. Reads the disk: not on the thread that draws.
+    pub(crate) fn trust(
         &self,
-        root: &Path,
+        what: Trusted,
     ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
         let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         // The writes of the file come in this order; the end may come later.
-        let added = self.trusted.add(root);
+        let written = self.trusted.trust(what);
         drop(writing);
-        added
+        written
+    }
+
+    /// From now on this trusts nothing, as [`Self::trust`].
+    pub(crate) fn forget(
+        &self,
+        what: Trusted,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
+        let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = self.trusted.forget(what);
+        drop(writing);
+        written
+    }
+
+    pub(crate) fn trusted(&self) -> &TrustedProjects {
+        &self.trusted
     }
 }
 
@@ -576,11 +591,13 @@ fn remember_trust(
     runtime.spawn(Box::pin(async move {
         paths.find_real_root();
         let root = paths.real_root().unwrap_or(paths.root());
+        let changes = trusted.subscribe();
         match trusted.contains(root) {
             Ok(true) => trust.set(true),
             Ok(false) => {}
             Err(error) => messages.not_used(vec![error]),
         }
+        follow_the_list(&trust, root, &trusted, changes).await;
     }));
 }
 

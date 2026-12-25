@@ -7,13 +7,14 @@ use rune::{
     El, GrowthSpec, Key, KeyEvent, Mods, ScrollPos, TextHighlight, TextStyle, Tx, col, el, row,
     text,
 };
-use rune_kit::{CodeEditor, Kit};
+use rune_kit::CodeEditor;
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{File, Jump, Preview, Shown};
 use crate::{
+    color_schemes,
     editor::{code, view::PAD_Y, words},
     icons,
     look::{ICON_GAP, ICON_SIZE},
@@ -105,14 +106,15 @@ fn title(preview: &Preview, file: &File, look: &Look) -> El {
 }
 
 fn code_of(s: &State, preview: &Preview, file: &File) -> El {
-    let look = &s.look;
+    // The code has the ground of its color scheme, as in the editor.
+    let look = &*color_schemes::on_code(&s.look);
     let count = file.lines.count();
     let style = s.code_font.style_of(count);
     let line = style.line_px();
     let digit = rune::text::advance("0", style);
     let digits = (count.max(1).ilog10() as usize + 1).max(DIGITS);
     let margin = (digits as f32 * digit).ceil() + 2. * PAD_X;
-    let (of_the_line, muted, at) = (look.text(), look.muted(), file.line);
+    let (of_the_line, muted, at) = (look.text(), color_schemes::line_number(look), file.line);
     let numbers = col()
         .key(format!("{}-numbers", preview.key))
         .w(margin)
@@ -169,7 +171,7 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
     let (mine, is_editable) = (preview.mine, preview.is_editable());
     let editor = CodeEditor::new(&file.edit)
         .language_opt(code::lexer_of(file.language).map(str::to_owned))
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, file.language))
         .style(style)
         .plain()
         .line_numbers(false)
@@ -191,7 +193,7 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
             !(is_editable && edits(event)) && crate::palettes::on_key(s, event, tx)
         })
         .text_highlights(highlights)
-        .build(&Kit::neutral(look.dark))
+        .build(&code::kit(look, file.language))
         .grow(1.)
         .min_w(0.);
     let (sight, bell) = (preview.sight.clone(), s.bell.clone());
