@@ -169,6 +169,24 @@ fn r13_rn68_the_arrow_of_a_test_runs_it() {
     assert!(asked(&project)[1].contains("^Shop fails$"));
 }
 
+/// R13: the program reads the disk, so what was typed is there before it starts.
+#[test]
+fn r13_what_is_typed_is_saved_before_the_run() {
+    let project = project();
+    jest(project.root(), &EVENTS, "cp shop.test.ts seen.txt\n");
+    let mut rt = window(&project, true);
+    rt.update(|s, _| {
+        editor::take_focus(&mut s.editor);
+    });
+    settle(&mut rt, 1);
+    crate::testing::type_text(&mut rt, "// typed\n");
+    settle(&mut rt, 2);
+    run(&mut rt, plugin::RUN_FILE);
+    until_over(&mut rt, 0);
+    let seen = fs::read_to_string(project.root().join("seen.txt")).unwrap();
+    assert!(seen.starts_with("// typed\ndescribe("), "{seen}");
+}
+
 /// SEC-2: in a project that is not trusted nothing runs, whoever asks.
 #[test]
 fn r13_sec2_an_untrusted_project_runs_no_tests() {
@@ -232,7 +250,8 @@ fn r14_rn73_the_window_of_a_run() {
         let own = rt.state.editor.parts.test_runs.shown.borrow();
         own.rows[at].node
     };
-    click(&mut rt, &row_key(node(&rt, 1)));
+    let suite = node(&rt, 1);
+    click(&mut rt, &row_key(suite));
     assert_eq!(selected(&rt).as_deref(), Some("Shop"));
     assert_eq!(lines(&rt)[0], Line::Title("Shop › fails".into()));
     press_keys(&mut rt, "left");
@@ -335,7 +354,9 @@ fn r25_rn82_the_lines_that_the_tests_ran() {
     assert!(says(&rt, 0) && says(&rt, 3) && !says(&rt, 1));
     let status = element(&rt, STATUS).text.unwrap_or_default();
     assert!(status.contains("50% of the lines covered"), "{status}");
-    rt.update(|s, _| editor::take_focus(&mut s.editor));
+    rt.update(|s, _| {
+        editor::take_focus(&mut s.editor);
+    });
     settle(&mut rt, 1);
     crate::testing::type_text(&mut rt, "x");
     settle(&mut rt, 3);

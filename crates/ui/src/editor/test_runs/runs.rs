@@ -26,10 +26,7 @@ use webcyclone_core::{
 };
 
 use super::plugin::{ENVIRONMENT, PROCESS, Parts, options_of};
-use crate::{
-    bell::Bell,
-    editor::{code_view::settings::choice, plugin::SAVE_ALL},
-};
+use crate::{bell::Bell, editor::code_view::settings::choice};
 
 /// How often what the reporter says is read.
 const OFTEN: Duration = Duration::from_millis(80);
@@ -333,12 +330,6 @@ pub async fn start(
             "trust the project, then run the tests again",
         ));
     }
-    // The program reads the disk. What cannot be saved is said by the editor.
-    let _ = parts
-        .host
-        .commands
-        .execute(SAVE_ALL.into(), Vec::new())
-        .await;
     let path = parts.user_path.get().await.path.clone();
     let root = parts.root();
     let program = program_of(&asked, &root, &path)?;

@@ -20,7 +20,8 @@ use webcyclone_core::{
     test_runs::{Counts, Order, Results, Row, State as Went},
 };
 use webcyclone_view_api::{
-    ContentTab, ContentTabs, Look, NativeView, NativeViews, UI_TEXT_SIZE, ViewHost, not_open,
+    ContentTab, ContentTabs, Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost,
+    not_open,
 };
 
 use super::{

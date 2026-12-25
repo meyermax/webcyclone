@@ -30,6 +30,7 @@ use webcyclone_core::{
         errors::ApiError,
         icons::{ActionIcon, Icon},
         languages::Location,
+        settings::Settings as _,
         text::{Position, Range},
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
         values::Value,
@@ -51,7 +52,7 @@ use super::{
     code_view::settings::{self, choice, is_on},
     follow_the_front,
     language::windows::open_arguments,
-    plugin::OPEN_FILE,
+    plugin::{OPEN_FILE, SAVE_ALL},
 };
 use crate::{
     bell::{Inbox, answer_of, forward},
@@ -186,7 +187,20 @@ fn run_wanted(s: &State, wanted: Wanted) {
     };
     let (parts, runtime) = (project.tests.clone(), project.runtime.clone());
     let (bell, messages) = (s.bell.clone(), project.messages.clone());
+    // The program reads the disk. A run that nobody asked for comes after a save already.
+    let is_quiet = matches!(&wanted, Wanted::Known(asked) if asked.is_quiet);
+    let is_saved_first = !is_quiet && project.trust.is_trusted();
+    let saving = is_saved_first.then(|| project.calls.run_command_by_person(SAVE_ALL, Vec::new()));
     project.runtime.spawn(Box::pin(async move {
+        let saved = match saving {
+            Some(Ok(saving)) => saving.await,
+            Some(Err(error)) => Err(error),
+            None => Ok(()),
+        };
+        // The tests run all the same: the person hears which text they do not have.
+        if let Err(error) = saved {
+            messages.command_failed(error);
+        }
         let started = match plan(&parts, wanted) {
             Ok(asked) => runs::start(parts, runtime, bell, asked).await,
             Err(error) => Err(error),
