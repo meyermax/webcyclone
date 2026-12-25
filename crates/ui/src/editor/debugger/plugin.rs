@@ -142,7 +142,7 @@ fn manifest() -> Manifest {
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
-            toml: include_str!("../../locales/editor/debugger.en.toml").into(),
+            toml: include_str!("../../../locales/editor/debugger.en.toml").into(),
         }],
         implementation: None,
         main: None,

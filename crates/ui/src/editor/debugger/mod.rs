@@ -609,7 +609,7 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
                 .find(|(run, thread, _)| *run == standing.run && *thread == standing.thread);
             match now {
                 Some((.., stop)) if stop.number == standing.stop.number => standing.gone = None,
-                _ => drop(standing.gone.get_or_insert_with(Instant::now)),
+                _ => standing.gone = standing.gone.or_else(|| Some(Instant::now())),
             }
         }
         for (run, thread, stop) in stops {

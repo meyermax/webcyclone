@@ -168,6 +168,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // A branch that the server did not have is what a merge request is made of (G30).
+            "git.pushed-new" | "git.pushed-created" => vec![NotificationAction {
+                title_key: "commands.review-create".into(),
+                command: crate::review::commands::CREATE.into(),
+            }],
             _ => Vec::new(),
         };
         contributions.push(
@@ -628,7 +633,7 @@ impl Git {
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
                 let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
-                    Some(_) => self.conflict_items().await,
+                    Some(waits) => self.conflict_items(waits).await,
                     None => Vec::new(),
                 };
                 branch_list::items(&shown, waiting)
@@ -728,6 +733,15 @@ impl CommandHandler for Git {
                     if let Some(done) = self.conflict_command(&command).await {
                         return done;
                     }
+                    if let Some(done) = self.lines_command(&command).await {
+                        return done;
+                    }
+                    if let Some(done) = self.blame_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.merge_command(&command, &args).await {
+                        return done;
+                    }
                     // The console of the window Git (UI-25, docs/decisions/0150).
                     if let Some(done) = self.console_command(&command, &args).await {
                         return done;
@@ -742,6 +756,17 @@ impl CommandHandler for Git {
                     }
                     // The window Push Commits (G24, docs/decisions/0199).
                     if let Some(done) = self.push_command(&command, &args).await {
+                        return done;
+                    }
+                    // The window Merge Requests (G27, docs/decisions/0200).
+                    if let Some(done) = self.jira_command(&command).await {
+                        return done;
+                    }
+                    // The tasks (R33, docs/decisions/0206).
+                    if let Some(done) = self.task_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.review_command(&command, &args).await {
                         return done;
                     }
                     // Git ▸ of a file (G4, docs/decisions/0196).
@@ -812,6 +837,12 @@ impl PickListHandler for Git {
                         return Ok(items);
                     }
                     if let Some(items) = self.push_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.review_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.task_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {

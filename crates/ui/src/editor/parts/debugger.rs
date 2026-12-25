@@ -3,10 +3,10 @@
 //! thread.
 
 use super::Part;
-use crate::debugger;
+use crate::editor::debugger;
 
 /// What the part keeps for the window.
-pub use crate::debugger::InWindow;
+pub use crate::editor::debugger::InWindow;
 
 /// What the part keeps for the tab of a document: nothing, the breakpoints are the ones of the project.
 #[derive(Default)]

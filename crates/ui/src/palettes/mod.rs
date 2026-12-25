@@ -668,7 +668,7 @@ pub fn is_window_command(command: &str) -> bool {
         || command.starts_with("app.")
         || navigation::is_window_command(command)
         || crate::editor::bookmarks::plugin::is_window_command(command)
-        || crate::debugger::plugin::is_window_command(command)
+        || crate::editor::debugger::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
         // It is about the text that is selected in the keystroke (U47).
         || command == crate::scratches::NEW

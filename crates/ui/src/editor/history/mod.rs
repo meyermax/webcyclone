@@ -72,7 +72,7 @@ pub struct History {
     /// The bookmarks of the project go with the edits and the names of the files, as the places do (N39).
     bookmarks: Shared,
     /// So do its breakpoints (R8).
-    breakpoints: crate::debugger::plugin::Shared,
+    breakpoints: crate::editor::debugger::plugin::Shared,
 }
 
 /// The history before a step, for a closed file that does not open.
@@ -98,7 +98,10 @@ impl Told {
 
 impl History {
     /// The history of a project with these bookmarks and breakpoints.
-    pub(super) fn with(bookmarks: Shared, breakpoints: crate::debugger::plugin::Shared) -> Self {
+    pub(super) fn with(
+        bookmarks: Shared,
+        breakpoints: crate::editor::debugger::plugin::Shared,
+    ) -> Self {
         Self {
             bookmarks,
             breakpoints,

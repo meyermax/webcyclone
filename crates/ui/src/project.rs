@@ -210,7 +210,7 @@ pub struct Project {
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
-    pub debugger: crate::debugger::plugin::Parts,
+    pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
     /// What the files were before every change (U18).
@@ -515,8 +515,8 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
-    let (plugin, debugger) = crate::debugger::plugin::plugin(
-        registry.host_of(&host, crate::debugger::plugin::PLUGIN),
+    let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
+        registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
         window.clone(),
         project_paths.clone(),
     );

@@ -311,7 +311,7 @@ mod tests {
         breakpoints.remove(99);
         assert_eq!(breakpoints.version(), version, "nothing changed");
         breakpoints.clear(None);
-        assert_eq!(lines(&breakpoints), []);
+        assert!(lines(&breakpoints).is_empty());
         assert_ne!(breakpoints.version(), version);
     }
 
