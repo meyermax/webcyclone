@@ -1947,6 +1947,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-tw.list",
                       "name": "List",
                       "role": "button"
@@ -2003,6 +2015,17 @@
             },
             {
               "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                }
+              ],
               "key": "status-right"
             }
           ],

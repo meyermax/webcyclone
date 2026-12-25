@@ -608,6 +608,18 @@
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-right-top"
@@ -670,6 +682,15 @@
                   ],
                   "key": "status-operations",
                   "name": "Indexing the project"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
                 },
                 {
                   "states": [
