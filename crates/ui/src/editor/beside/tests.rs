@@ -18,9 +18,9 @@ use super::{
     *,
 };
 use crate::{
-    editor::plugin::UNDO,
+    editor::{plugin::UNDO, tests::answer_of},
     testing::{
-        TestProject, answer_of, click, element, headless, open_file, press_keys, settle, type_text,
+        TestProject, click, element, headless, open_file, press_keys, settle, type_text,
         until_open, wait_until,
     },
 };
