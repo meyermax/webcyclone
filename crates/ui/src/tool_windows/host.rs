@@ -15,7 +15,7 @@ use rune::{Color, EditLens, El, Tx, TxHandler};
 use webcyclone_core::{KeymapStore, Runtime, api::icons::Icon, documents::disk};
 use webcyclone_view_api::{CodeColors, FileRead, Glyph, Look, MenuLine, ViewHost};
 
-use super::{native, shown_keys};
+use super::{dropped, native, shown_keys};
 use crate::{bell::Bell, editor::code, icons, project::Project, scroll_bars, window::State};
 
 /// The host of the views of a window.
@@ -25,6 +25,8 @@ pub(crate) struct Host {
     wanted: RefCell<Vec<WantedCommand>>,
     /// The menus the views asked for since the last frame.
     menus: RefCell<Vec<WantedMenu>>,
+    /// The place of a view that the pointer is over with files.
+    aim: dropped::Aim,
     bell: Bell,
     /// Where the files of the project are, and what reads them.
     root: PathBuf,
@@ -58,6 +60,7 @@ impl Host {
             keymap: project.keymap.clone(),
             wanted: RefCell::default(),
             menus: RefCell::default(),
+            aim: dropped::Aim::default(),
             bell: bell.clone(),
             root: project.root.clone(),
             runtime: project.runtime.clone(),
@@ -160,6 +163,15 @@ impl ViewHost for OfView {
             true => scroll_bars::both(viewport, 0., look),
             false => scroll_bars::down(viewport, look),
         }
+    }
+
+    fn takes_files(&self, key: &str, place: El, look: &Look) -> El {
+        let of = dropped::Place {
+            view: self.view.clone(),
+            key: self.key.clone(),
+            name: key.to_owned(),
+        };
+        dropped::takes_files(&self.host.aim, of, place, look)
     }
 
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>) {

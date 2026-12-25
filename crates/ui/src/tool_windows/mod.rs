@@ -7,6 +7,7 @@
 //! tests; the panel (`panel`) asks the plugin on the tasks of the project and takes the answers in [`poll`]; the views
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
+pub mod dropped;
 mod elements;
 pub(crate) mod errors;
 mod form;
@@ -105,7 +106,7 @@ pub struct ToolWindows {
     /// How the levels of the trees look (U7).
     levels: options::Levels,
     /// What the directories are marked as (U36).
-    marks: Marks,
+    marks: std::sync::Arc<Marks>,
     /// The files with errors (U37), and the news of them.
     errors: Errors,
     diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
@@ -365,6 +366,30 @@ fn panel_of<'a>(
     tool_windows.panels.get_mut(id)
 }
 
+/// The marks of the directories as the settings have them now (U36). The window Project is asked for its rows again when
+/// what is excluded is hidden from now on or shown, and when it is hidden and something else is excluded (U7). Whether
+/// anything changed.
+fn follow_the_marks(tool_windows: &mut ToolWindows, project: &Project) -> bool {
+    let marks = tool_windows.marks.read(project);
+    let are_new = marks.is_some();
+    if let Some(marks) = marks {
+        tool_windows.marks = std::sync::Arc::new(marks);
+        tool_windows.draw_the_rows_anew();
+    }
+    let hides = options::hides_excluded(project);
+    let Some(requester) = &mut tool_windows.requester else {
+        return are_new;
+    };
+    if hides == requester.hidden.is_some() && !(hides && are_new) {
+        return are_new;
+    }
+    requester.hidden = hides.then(|| tool_windows.marks.clone());
+    if let Some(panel) = tool_windows.panels.get_mut(options::PROJECT) {
+        panel.refresh(&Refresh::Window, requester);
+    }
+    true
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
@@ -372,10 +397,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let shown = s.shell.shown.clone();
     let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
+    let mut changed = follow_the_marks(tool_windows, &project);
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
     };
-    let mut changed = false;
     // The windows in front of their places ask for their content; the others stop asking.
     for id in &shown {
         if panel_of(tool_windows, &project, id).is_none() {
@@ -471,11 +496,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let levels = options::Levels::of(&project);
     if std::mem::replace(&mut s.tool_windows.levels, levels) != levels {
-        s.tool_windows.draw_the_rows_anew();
-        changed = true;
-    }
-    if let Some(marks) = s.tool_windows.marks.read(&project) {
-        s.tool_windows.marks = marks;
         s.tool_windows.draw_the_rows_anew();
         changed = true;
     }

@@ -40,5 +40,6 @@ pub use main_thread::{
 pub use measures::Measures;
 pub use theme::{CODE_FAMILY, CODE_SIZE, Look, UI_TEXT_SIZE};
 pub use views::{
-    ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts, not_open,
+    ContentTab, ContentTabs, Dropped, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts,
+    not_open,
 };
