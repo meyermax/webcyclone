@@ -168,6 +168,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // A branch that the server did not have is what a merge request is made of (G30).
+            "git.pushed-new" | "git.pushed-created" => vec![NotificationAction {
+                title_key: "commands.review-create".into(),
+                command: crate::review::commands::CREATE.into(),
+            }],
             _ => Vec::new(),
         };
         contributions.push(
@@ -744,6 +749,17 @@ impl CommandHandler for Git {
                     if let Some(done) = self.push_command(&command, &args).await {
                         return done;
                     }
+                    // The window Merge Requests (G27, docs/decisions/0200).
+                    if let Some(done) = self.jira_command(&command).await {
+                        return done;
+                    }
+                    // The tasks (R33, docs/decisions/0206).
+                    if let Some(done) = self.task_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.review_command(&command, &args).await {
+                        return done;
+                    }
                     // Git ▸ of a file (G4, docs/decisions/0196).
                     if let Some(done) = self.files_command(&command, &args).await {
                         return done;
@@ -812,6 +828,12 @@ impl PickListHandler for Git {
                         return Ok(items);
                     }
                     if let Some(items) = self.push_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.review_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.task_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
