@@ -433,6 +433,10 @@ fn qa4_every_reason_has_a_text_with_its_data() {
             files: vec!["a".into()],
         },
         Reason::NothingToAmend,
+        Reason::Checks {
+            found: Vec::new(),
+            push: false,
+        },
         Reason::Other,
     ];
     let keys: Vec<&str> = reasons.iter().map(Reason::key).collect();

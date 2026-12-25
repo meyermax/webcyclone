@@ -1,7 +1,10 @@
-//! Add of Git ▸ (G4): the new files of what is selected go into the index, so that git tracks them. What the repository
-//! ignores is none of them.
+//! Add of Git ▸ (G4) and Add to Git of the window Commit (G6, GT-29): the new files of what is selected go into the index,
+//! so that git tracks them. What the repository ignores is none of them: the person is asked about it, and then it goes in
+//! by force.
 
-use super::{NOTHING_TO_ADD, named, run_about};
+use webcyclone_plugin_api::{commands::Argument, errors::ApiError, texts::MessageArgument};
+
+use super::{CONFIRM_ADD_IGNORED, NOTHING_TO_ADD, PATHS, Step, named, run_about};
 use crate::{
     Git,
     commit::{Change, Kind},
@@ -15,7 +18,7 @@ pub(crate) fn is_about(changed: &str, path: &str) -> bool {
 }
 
 /// Whether a path is another one or in it; the empty one is the whole project.
-fn is_in(path: &str, outer: &str) -> bool {
+pub(super) fn is_in(path: &str, outer: &str) -> bool {
     let outer = outer.trim_end_matches('/');
     let rest = path.strip_prefix(outer);
     outer.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -47,6 +50,49 @@ fn to_add(changes: &[Change], paths: &[String]) -> Vec<String> {
 }
 
 impl Git {
+    /// Add: the new files of these paths at once; the ones that the repository ignores after the person said so.
+    pub(super) fn ask_to_add(&self, paths: Vec<String>) -> Result<(), ApiError> {
+        let ignored = self.commit.ignored_among(&paths);
+        if ignored.is_empty() {
+            return self.enqueue(Operation::Files(Step::Add { paths }));
+        }
+        let mut paths = paths;
+        paths.retain(|path| !ignored.contains(path));
+        let tree = self.commit.lock().tree.clone().unwrap_or_default();
+        if !to_add(tree.changes(), &paths).is_empty() {
+            self.enqueue(Operation::Files(Step::Add { paths }))?;
+        }
+        let argument = |name: &str, value: String| MessageArgument {
+            name: name.into(),
+            value,
+        };
+        let texts = vec![
+            argument("count", ignored.len().to_string()),
+            argument("files", named(&ignored)),
+        ];
+        let arguments = vec![Argument::new(PATHS, ignored.join("\n"))];
+        let dialogs = &self.host.dialogs;
+        dialogs.confirm(CONFIRM_ADD_IGNORED.into(), texts, arguments)
+    }
+
+    /// The operation after the question: what the repository ignores goes in by force, and a directory with all that is in
+    /// it.
+    pub(super) async fn add_ignored(
+        &self,
+        operation: &Operation,
+        paths: &[String],
+    ) -> Option<Told> {
+        let location = self.location()?;
+        let root = location.workdir.join(&location.prefix);
+        let paths = paths.iter();
+        let paths: Vec<String> = paths
+            .filter_map(|path| location.in_repository(path, &root))
+            .collect();
+        let run = run_about(["add", "--force"], &paths);
+        let ran = self.run_git_as(operation, run).await;
+        ran.err().map(|failure| self.failed(&failure, operation))
+    }
+
     /// The operation. The color of the files says that it is done.
     pub(super) async fn add_files(&self, operation: &Operation, paths: &[String]) -> Option<Told> {
         let tree = self.commit.lock().tree.clone().unwrap_or_default();

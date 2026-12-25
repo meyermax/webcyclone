@@ -12,6 +12,7 @@ mod controls;
 pub mod generate;
 pub mod go_to_test;
 pub mod imports;
+pub mod prepared;
 pub mod reformat_file;
 pub mod saving;
 pub mod tidy;
@@ -34,6 +35,8 @@ pub(in crate::editor) enum Said {
     Tidied(tidy::Found),
     /// Of the files of a directory ([`bulk`]).
     Bulk(bulk::Found),
+    /// Of the files of a commit ([`prepared`]).
+    Prepared(prepared::Found),
 }
 
 /// The questions in the background, once the window has a project.
@@ -64,7 +67,10 @@ pub(in crate::editor) fn poll(s: &mut State, _tx: &mut Tx) -> bool {
             Said::Imports(found) => imports::heard(editor, id, found),
             Said::Tidied(found) => tidy::heard(editor, id, found),
             Said::Bulk(found) => bulk::heard(editor, id, found),
+            Said::Prepared(found) => prepared::heard(editor, id, found),
         };
     }
-    changed | imports::poll(editor)
+    changed |= imports::poll(editor);
+    prepared::answer(s);
+    changed
 }

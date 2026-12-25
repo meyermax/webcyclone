@@ -48,7 +48,9 @@ fn u13_u41_u42_every_command_of_the_menus_is_there() {
     for item in [
         "View > Tool Windows > Project",
         "View > Tool Windows > Terminal",
+        "Git > Commit…",
         "Git > Push…",
+        "Git > Patch > Apply Patch…",
         "Tools > New Terminal Tab",
     ] {
         assert!(all.iter().any(|path| path == item), "{item}: {all:#?}");

@@ -1,7 +1,9 @@
 //! The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md, docs/decisions/0153): the entries of
 //! the stash, the newest first — the message, the branch, when in words —, each expands into its files with their
 //! directories and states, read the first time. The strip and the menu of the right button have Unshelve, Unshelve and
-//! Drop, Drop and Show Diff of a file: commands of the registry, which get the selected row as their `element`.
+//! Drop, Drop and Show Diff of a file, the menu the others of `crate::shelf::commands`: commands of the registry, which get
+//! the selected row as their `element`. An entry that came back into the files says so; the ones that were dropped lately
+//! are shown when the person wants them (G41).
 //!
 //! The stash is read on threads of the view: when the view is made, and when the plugin says that it may have changed
 //! (`State::shelf_news`); news that come meanwhile read it again after.
@@ -32,7 +34,11 @@ use crate::{
         COLLAPSE_ALL, DROP_SHELVED, EXPAND_ALL, REFRESH, SHOW_SHELVED_DIFF, ShelfRequest, UNSHELVE,
         UNSHELVE_AND_DROP, commands::SHELF_KEY,
     },
-    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind, file_row, split_row},
+    shelf::{
+        ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState,
+        commands::{BRANCH, COMPARE, RENAME, RESTORE, SHOW_DELETED, WITH_INDEX},
+        file_row, split_row,
+    },
     views::parts::Given,
 };
 
@@ -79,6 +85,8 @@ pub(super) struct Shelf {
     /// The files of the entries read so far, by the id of the entry; an id is a commit and never changes.
     files: HashMap<String, Files>,
     expanded: BTreeSet<String>,
+    /// The entries that were dropped lately are shown too (`State::shows_deleted`).
+    shows_deleted: bool,
     pub(super) selected: Option<String>,
     pub(super) rows: Rc<Vec<ShelfRow>>,
     /// The news of the stash the tab read for last (`State::shelf_news`).
@@ -96,6 +104,7 @@ impl Shelf {
             entries: Entries::Reading,
             files: HashMap::new(),
             expanded: BTreeSet::new(),
+            shows_deleted: false,
             selected: None,
             rows: Rc::default(),
             seen_news,
@@ -116,6 +125,9 @@ impl Shelf {
     fn make_rows(&mut self) {
         let mut rows = Vec::new();
         for (at, entry) in self.entry_list().iter().enumerate() {
+            if entry.state == ShelvedState::Deleted && !self.shows_deleted {
+                continue;
+            }
             rows.push(ShelfRow {
                 id: entry.id.clone(),
                 entry: at,
@@ -133,6 +145,19 @@ impl Shelf {
             }
         }
         self.rows = Rc::new(rows);
+    }
+
+    /// A row that is gone is selected no more.
+    fn keep_the_selection(&mut self) {
+        let gone = |id: &String| self.position(id).is_none();
+        if self.selected.as_ref().is_some_and(gone) {
+            self.selected = None;
+        }
+    }
+
+    fn state_of(&self, row: &ShelfRow) -> ShelvedState {
+        let entry = self.entry_list().get(row.entry);
+        entry.map_or_else(Default::default, |entry| entry.state)
     }
 
     fn position(&self, id: &str) -> Option<usize> {
@@ -217,17 +242,25 @@ impl Core {
                 shelf.files.retain(|id, _| ids.contains(id));
             }
             shelf.make_rows();
-            let gone = |id: &String| shelf.position(id).is_none();
-            if shelf.selected.as_ref().is_some_and(gone) {
-                shelf.selected = None;
-            }
+            shelf.keep_the_selection();
             let again = !shelf.is_reading && std::mem::take(&mut shelf.again);
             drop(shelf);
             if again {
                 self.read_the_shelf();
             }
         }
-        let news = self.commit.lock().shelf_news;
+        let (news, shows_deleted) = {
+            let state = self.commit.lock();
+            (state.shelf_news, state.shows_deleted)
+        };
+        {
+            let mut shelf = self.shelf.borrow_mut();
+            if std::mem::replace(&mut shelf.shows_deleted, shows_deleted) != shows_deleted {
+                shelf.make_rows();
+                shelf.keep_the_selection();
+                self.touch();
+            }
+        }
         let seen = std::mem::replace(&mut self.shelf.borrow_mut().seen_news, news);
         if news != seen {
             self.read_the_shelf();
@@ -358,7 +391,8 @@ impl Core {
         true
     }
 
-    /// The menu of the selected row: Unshelve, Unshelve and Drop, Show Diff of a file, Drop.
+    /// The menu of the selected row: Unshelve, Unshelve and Drop, Show Diff and Compare with Local of a file, what is done with
+    /// an entry, Drop. An entry that was dropped lately can only be looked at and restored (G41).
     fn menu_of_the_shelf(&self) -> Vec<MenuLine> {
         let Some((row, _)) = self.selected_entry() else {
             return Vec::new();
@@ -368,17 +402,38 @@ impl Core {
             title: self.text(key),
             available,
         };
-        vec![
+        let (is_file, shows_deleted) = (row.file.is_some(), self.shelf.borrow().shows_deleted);
+        let differences = [
+            item(SHOW_SHELVED_DIFF, "shelf.buttons.show-diff", is_file),
+            item(COMPARE, "shelf.buttons.compare", is_file),
+        ];
+        let deleted = match shows_deleted {
+            true => "shelf.buttons.hide-deleted",
+            false => "shelf.buttons.show-deleted",
+        };
+        let deleted = [MenuLine::Separator, item(SHOW_DELETED, deleted, true)];
+        let is_deleted = self.shelf.borrow().state_of(&row) == ShelvedState::Deleted;
+        if is_deleted {
+            let mut lines = vec![item(RESTORE, "shelf.buttons.restore", true)];
+            lines.extend(differences);
+            lines.extend(deleted);
+            return lines;
+        }
+        let mut lines = vec![
             item(UNSHELVE, "shelf.buttons.unshelve", true),
             item(UNSHELVE_AND_DROP, "shelf.buttons.unshelve-and-drop", true),
-            item(
-                SHOW_SHELVED_DIFF,
-                "shelf.buttons.show-diff",
-                row.file.is_some(),
-            ),
+            // What was staged is known of the whole entry.
+            item(WITH_INDEX, "shelf.buttons.with-index", !is_file),
+            item(BRANCH, "shelf.buttons.branch", !is_file),
+        ];
+        lines.extend(differences);
+        lines.extend([
             MenuLine::Separator,
+            item(RENAME, "shelf.buttons.rename", !is_file),
             item(DROP_SHELVED, "shelf.buttons.drop", true),
-        ]
+        ]);
+        lines.extend(deleted);
+        lines
     }
 
     /// The label of a row, what is muted after it, and when.
@@ -401,11 +456,18 @@ impl Core {
         let branch = entry.branch.as_ref().map(|branch| {
             given.message(&Message::new("shelf.on-branch").with("branch", branch.as_str()))
         });
+        let state = match entry.state {
+            ShelvedState::Shelved => None,
+            ShelvedState::Unshelved => Some(given.text("shelf.unshelved")),
+            ShelvedState::Deleted => Some(given.text("shelf.deleted")),
+        };
+        let detail: Vec<String> = [state, branch].into_iter().flatten().collect();
+        let detail = (!detail.is_empty()).then(|| detail.join(", "));
         let time = shelf
             .zone
             .as_ref()
             .map(|zone| given.message(&time_words(entry.time, Timestamp::now(), zone)));
-        (entry.message.clone(), branch, time)
+        (entry.message.clone(), detail, time)
     }
 
     fn shelf_row(self: &Rc<Self>, index: usize, focused: bool, look: &Look) -> El {
@@ -421,7 +483,13 @@ impl Core {
                 kind_color(file.kind, look),
                 Some(given.text(kind_key(file.kind))),
             ),
-            None => (Icon::Action(ActionIcon::Stash), look.panel_text(), None),
+            None => {
+                let color = match shelf.state_of(shown) {
+                    ShelvedState::Shelved => look.panel_text(),
+                    ShelvedState::Unshelved | ShelvedState::Deleted => look.muted(),
+                };
+                (Icon::Action(ActionIcon::Stash), color, None)
+            }
         };
         let spoken = [Some(label.clone()), kind, detail.clone(), time.clone()];
         let spoken: Vec<String> = spoken.into_iter().flatten().collect();
@@ -517,11 +585,17 @@ pub(super) fn view(core: &Rc<Core>, whole: El, look: &Look) -> El {
 
 /// The strip: Refresh; Unshelve, Unshelve and Drop, Drop, Show Diff; Expand All, Collapse All.
 fn toolbar(core: &Rc<Core>, look: &Look) -> El {
-    let (selected, is_file, has_entries) = {
+    let (selected, is_file, has_entries, shows_deleted) = {
         let shelf = core.shelf.borrow();
         let row = shelf.selected_row();
         let is_file = row.is_some_and(|row| row.file.is_some());
-        (row.is_some(), is_file, !shelf.entry_list().is_empty())
+        let is_there = row.is_some_and(|row| shelf.state_of(row) != ShelvedState::Deleted);
+        (
+            is_there,
+            is_file,
+            !shelf.rows.is_empty(),
+            shelf.shows_deleted,
+        )
     };
     let action = |command, key: &str, picture, enabled| Action {
         command,
@@ -531,13 +605,23 @@ fn toolbar(core: &Rc<Core>, look: &Look) -> El {
         on: None,
     };
     let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
+    let mut deleted = action(
+        SHOW_DELETED,
+        "shelf.buttons.show-deleted",
+        icon(ActionIcon::History),
+        true,
+    );
+    deleted.on = Some(shows_deleted);
     let groups = vec![
-        vec![action(
-            REFRESH,
-            "shelf.buttons.refresh",
-            icon(ActionIcon::Refresh),
-            true,
-        )],
+        vec![
+            action(
+                REFRESH,
+                "shelf.buttons.refresh",
+                icon(ActionIcon::Refresh),
+                true,
+            ),
+            deleted,
+        ],
         vec![
             action(
                 UNSHELVE,
@@ -593,7 +677,7 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
         Entries::Failed(problem) => {
             Some(given.message(&Message::new("shelf.failed").with("reason", problem.as_str())))
         }
-        Entries::Read(entries) if entries.is_empty() => Some(given.text("shelf.empty")),
+        Entries::Read(_) if shelf.rows.is_empty() => Some(given.text("shelf.empty")),
         Entries::Read(_) => None,
     };
     if let Some(words) = empty {

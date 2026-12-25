@@ -121,7 +121,9 @@ fn git7_stash_apply_pop_and_drop() {
         running.list(stash::STASHES, Some(&older)),
         [
             "Apply stash@{1}: On main: Первая заначка -> git.stash-apply",
+            "Apply stash@{1}: On main: Первая заначка and Stage What Was Staged -> git.unshelve-with-index",
             "Apply and Drop stash@{1}: On main: Первая заначка -> git.stash-pop",
+            "New Branch from stash@{1}: On main: Первая заначка… -> git.branch-from-shelved",
             "Drop stash@{1}: On main: Первая заначка… -> git.stash-drop",
         ]
     );
