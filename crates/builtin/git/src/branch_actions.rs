@@ -25,6 +25,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git,
+    against::FILES_DIFF,
     branch_tree::{HEAD, TAG},
     branches::{self, LOCAL, NameProblem, REMOTE},
     diff::DiffKey,
@@ -68,7 +69,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 18] = [
+pub const BRANCH_ACTIONS: [&str; 19] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -87,6 +88,7 @@ pub const BRANCH_ACTIONS: [&str; 18] = [
     PULL_REBASE,
     PULL_MERGE,
     RESET_TO_TRACKED,
+    FILES_DIFF,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -161,8 +163,14 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             .chain([item(CHECKOUT_UPDATE, "branches-panel.menu.checkout-update")])
             .collect(),
             has_current
-                .then(|| item(COMPARE, "branches-panel.menu.compare"))
+                .then(|| {
+                    [
+                        item(COMPARE, "branches-panel.menu.compare"),
+                        item(FILES_DIFF, "branches-panel.menu.files-diff"),
+                    ]
+                })
                 .into_iter()
+                .flatten()
                 .chain([item(DIFF, "branches-panel.menu.diff")])
                 .collect(),
             match has_current {
@@ -213,8 +221,14 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 .chain([item(NEW, "branches-panel.menu.new-from")])
                 .collect(),
             has_current
-                .then(|| item(COMPARE, "branches-panel.menu.compare"))
+                .then(|| {
+                    [
+                        item(COMPARE, "branches-panel.menu.compare"),
+                        item(FILES_DIFF, "branches-panel.menu.files-diff"),
+                    ]
+                })
                 .into_iter()
+                .flatten()
                 .chain([item(DIFF, "branches-panel.menu.diff")])
                 .collect(),
             match has_current {
@@ -293,6 +307,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PULL_REBASE, "commands.branch-pull-rebase"),
         (PULL_MERGE, "commands.branch-pull-merge"),
         (RESET_TO_TRACKED, "commands.branch-reset-to-tracked"),
+        (FILES_DIFF, "commands.branch-files-diff"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -566,6 +581,10 @@ impl Git {
                     self.log.set_branch(Some(compared));
                     self.host.tool_windows.show(WINDOW.into(), false)
                 }
+            },
+            FILES_DIFF => match against_current() {
+                Err(why) => self.say(why),
+                Ok(_) => self.show_files_diff(&full).await,
             },
             DIFF => self.show_branch_diff_files(&full),
             REBASE => match against_current() {
@@ -889,6 +908,7 @@ mod tests {
                 "checkout-update git.branch-checkout-update",
                 "—",
                 "compare git.branch-compare",
+                "files-diff git.branch-files-diff",
                 "diff git.branch-diff",
                 "—",
                 "rebase git.branch-rebase",
@@ -925,7 +945,7 @@ mod tests {
                 "copy-name git.branch-copy-name",
             ]
         );
-        let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[8] else {
+        let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[9] else {
             panic!("an item");
         };
         let names: Vec<(&str, &str)> = message
@@ -947,6 +967,7 @@ mod tests {
                 "new-from git.branch-new",
                 "—",
                 "compare git.branch-compare",
+                "files-diff git.branch-files-diff",
                 "diff git.branch-diff",
                 "—",
                 "rebase git.branch-rebase",
@@ -963,7 +984,7 @@ mod tests {
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));
         assert_eq!(tag[0], "new-from git.branch-new");
-        assert_eq!(tag.len(), 10, "{tag:?}");
+        assert_eq!(tag.len(), 11, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]

@@ -166,7 +166,7 @@ impl Git {
     }
 
     /// The working file is asked about when something of it is lost.
-    async fn ask_to_get(&self, commit: String, path: String) -> Result<(), ApiError> {
+    pub(crate) async fn ask_to_get(&self, commit: String, path: String) -> Result<(), ApiError> {
         let step = Step::Get {
             commit: commit.clone(),
             path: path.clone(),

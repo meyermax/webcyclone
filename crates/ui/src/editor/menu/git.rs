@@ -37,7 +37,7 @@ const SELECTION_HISTORY: &str = "git.show-history-for-selection";
 
 /// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Compare with… and Show
 /// History come with the parts of the plugin that make them, under these ids.
-pub const COMMANDS: [&str; 19] = [
+pub const COMMANDS: [&str; 20] = [
     COMMIT,
     ADD,
     IGNORE,
@@ -47,6 +47,7 @@ pub const COMMANDS: [&str; 19] = [
     FILE_DIFF,
     "git.compare-with-revision",
     "git.compare-with-branch",
+    "git.get-from-branch",
     "git.show-history",
     SELECTION_HISTORY,
     "git.show-current-revision",

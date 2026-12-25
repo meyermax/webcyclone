@@ -337,7 +337,7 @@ impl Git {
         Ok(lost)
     }
 
-    pub(super) async fn read_git(&self, arguments: &[&str]) -> Result<Vec<u8>, Failure> {
+    pub(crate) async fn read_git(&self, arguments: &[&str]) -> Result<Vec<u8>, Failure> {
         let Some(target) = self.target() else {
             return Err(super::no_repository());
         };

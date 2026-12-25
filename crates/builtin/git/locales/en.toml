@@ -517,6 +517,14 @@ show-files-in-the-way = "Show Files in the Way of the Checkout or Merge"
 keep-thrown-away = "Stash the Changes That Force Checkout Threw Away"
 # The name of a branch and what it tracks (G32, docs/decisions/0195).
 branch-copy-name = "Copy Branch Name"
+# A file against a branch, a tag or an earlier version (G34, docs/decisions/0195).
+compare-with-revision = "Compare with Revision…"
+compare-with-branch = "Compare with Branch or Tag…"
+get-from-branch = "Get from Branch…"
+show-current-revision = "Show Current Revision"
+compare-file-against = "Compare a File with a Revision"
+take-file-from = "Take a File from a Revision"
+branch-files-diff = "Show Files Diff of Selected Branch with Current"
 # A merge, a rebase and a pull with options, branches that went apart (G33, docs/decisions/0195).
 merge-with-options = "Merge…"
 rebase-with-options = "Rebase…"
@@ -1405,6 +1413,16 @@ changes-wait = "Your changes that are not committed are put away. Git brings the
 nothing-refused = "There is no checkout or merge that your changes kept from happening"
 nothing-thrown-away = "There are no changes that Force Checkout threw away"
 
+# A file against a branch, a tag or an earlier version (G34, docs/decisions/0195).
+[against]
+revisions = "Compare with Revision"
+filter-revisions = "Filter the versions of the file"
+branches = "Choose a Branch or a Tag"
+folder = "Files That Differ"
+no-file = "Select a file in the window Project, or open it"
+no-revisions = "The file is in no commit yet"
+not-there = "%{revision} has no file %{path}"
+
 # A merge, a rebase and a pull with options, branches that went apart (G33, docs/decisions/0195).
 [ways]
 branches = "Choose a Branch"
@@ -1524,6 +1542,7 @@ new-from = "New Branch from '%{branch}'…"
 checkout-rebase = "Checkout and Rebase onto '%{current}'"
 checkout-update = "Checkout and Update"
 compare = "Compare with '%{current}'"
+files-diff = "Show Files Diff with '%{current}'"
 diff = "Show Diff with Working Tree"
 rebase = "Rebase '%{current}' onto '%{branch}'"
 merge = "Merge '%{branch}' into '%{current}'"
