@@ -25,12 +25,12 @@ use webcyclone_view_api::MenuLine as ViewMenuLine;
 use super::{
     host::WantedMenu,
     options::PROJECT,
-    panel::Content,
+    panel::{Content, Panel},
     view::{action_key, content_key, options_key, row_key},
 };
 use crate::{
     editor::{
-        menu::{marks, open_in},
+        menu::{git, marks, open_in},
         views,
     },
     menus::{
@@ -69,7 +69,11 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 7] = [
+static THEMES: [Theme; 8] = [
+    Theme {
+        name: git::NAME,
+        commands: &git::COMMANDS,
+    },
     Theme {
         name: NEW,
         commands: &[
@@ -152,6 +156,7 @@ fn title_of(theme: &Theme) -> String {
         "mark-directory" => t!("menus.themes.mark_directory"),
         "appearance" => t!("menus.themes.appearance"),
         "behavior" => t!("menus.themes.behavior"),
+        git::NAME => t!("menus.themes.git"),
         name => name.into(),
     };
     title.into_owned()
@@ -382,15 +387,25 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
         .filter(|entry| {
             open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
                 && marks::is_shown(&entry.command, entry.is_available)
+                && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
         });
     let element = context.element().map(|element| vec![element.to_owned()]);
     let selected = match context.elements() {
         [] => element.unwrap_or_default(),
         several => several.to_vec(),
     };
+    let files = match menu {
+        Menu::ToolWindow(window) => s.tool_windows.panel(window).map(Panel::selected_paths),
+        Menu::Editor | Menu::ToolWindowTitle(_) => None,
+    };
+    let files = files.unwrap_or_default();
     let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
         if let Some((title, does)) = marks::item(&s.tool_windows.marks, &entry.command, &selected) {
+            entry.title = title;
+            entry.is_available &= does;
+        }
+        if let Some((title, does)) = git::item(s, &entry.command, &files, context.element()) {
             entry.title = title;
             entry.is_available &= does;
         }
