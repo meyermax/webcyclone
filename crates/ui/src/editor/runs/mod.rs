@@ -5,6 +5,7 @@
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
 //! - [`launch`]: the one start of them all, and what goes on.
+//! - [`margin`]: the arrows before the lines, and what their menus do.
 //! - [`widget`]: the selected run in the title bar, with its buttons.
 //! - [`window`]: Run/Debug Configurations.
 //!
@@ -13,6 +14,7 @@
 pub mod code;
 pub mod kept;
 pub mod launch;
+pub mod margin;
 pub mod plugin;
 pub mod widget;
 pub mod window;
@@ -36,10 +38,11 @@ use webcyclone_core::{
 use self::{
     kept::{Files, Kept},
     launch::Desk,
+    margin::Does,
     plugin::Parts,
 };
 use super::{
-    bookmarks::plugin::text_of,
+    bookmarks::plugin::{PROJECT_WINDOW, text_of},
     follow_the_front,
     plugin::SAVE_ALL,
     test_runs::{self, runs::How},
@@ -226,6 +229,14 @@ pub fn start_the_code(s: &mut State, run: Configuration, how: How) {
     }
 }
 
+/// Does with a run of the code what a menu says.
+fn does(s: &mut State, run: Configuration, does: Does) {
+    match does {
+        Does::Start(how) => start_the_code(s, run, how),
+        Does::Modify => window::open(s, Some(run)),
+    }
+}
+
 fn how_of(args: &[Argument]) -> How {
     match text_of(args, plugin::HOW) {
         Some("debug") => How::Debug,
@@ -244,6 +255,23 @@ pub fn run(
     if !plugin::is_window_command(command) {
         return None;
     }
+    if let Some(wanted) = plugin::does_of(command) {
+        let run = match plugin::is_of_a_row(command) {
+            true => of_a_row(s, text_of(args, plugin::ELEMENT).unwrap_or_default()),
+            false => {
+                follow_the_front(&mut s.editor);
+                s.editor.front().and_then(code::at_the_caret)
+            }
+        };
+        let run = run.filter(|run| wanted.fits(&run.kind));
+        return Some(match run {
+            Some(run) => {
+                does(s, run, wanted);
+                Ok(())
+            }
+            None => Err(nothing_to_run()),
+        });
+    }
     let parts = parts(s)?.clone();
     match command {
         plugin::RUN | plugin::DEBUG => {
@@ -254,7 +282,7 @@ pub fn run(
             let selected = parts.runs.lock().list.selected().map(|it| it.name.clone());
             match selected {
                 Some(name) => start(s, &name, how),
-                None => return Some(run_the_front(s, how, true)),
+                None => return Some(run_the_front(s, how)),
             }
         }
         plugin::EDIT => window::open(s, None),
@@ -271,8 +299,6 @@ pub fn run(
                 begin(s, wanted, before.how);
             }
         }
-        plugin::RUN_HERE => return Some(run_the_front(s, How::Run, false)),
-        plugin::DEBUG_HERE => return Some(run_the_front(s, How::Debug, false)),
         plugin::START => {
             let name = text_of(args, plugin::NAME).unwrap_or_default().to_owned();
             start(s, &name, how_of(args));
@@ -298,19 +324,18 @@ fn stop(s: &mut State, parts: &Parts, which: Option<u64>) -> Result<(), ApiError
     Ok(())
 }
 
-/// Runs what is at the caret of the text in front, or the whole of it. The whole file is no run of the list (RN-04): it is
-/// another one with every tab.
-fn run_the_front(s: &mut State, how: How, is_whole: bool) -> Result<(), ApiError> {
+/// The run of a row of the window Project.
+fn of_a_row(s: &State, element: &str) -> Option<Configuration> {
+    let is_directory = s.tool_windows.is_a_directory(PROJECT_WINDOW, element);
+    code::of_a_row(element, is_directory)
+}
+
+/// Runs the file in front. It is no run of the list (RN-04): it is another one with every tab.
+fn run_the_front(s: &mut State, how: How) -> Result<(), ApiError> {
     follow_the_front(&mut s.editor);
-    let run = s.editor.front().and_then(|tab| match is_whole {
-        true => code::of_the_whole_file(tab),
-        false => code::at_the_caret(tab),
-    });
+    let run = s.editor.front().and_then(code::of_the_whole_file);
     let run = run.ok_or_else(nothing_to_run)?;
-    match is_whole {
-        true => begin(s, Wanted::Own(Box::new(run)), how),
-        false => start_the_code(s, run, how),
-    }
+    begin(s, Wanted::Own(Box::new(run)), how);
     Ok(())
 }
 
@@ -415,7 +440,8 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
         keep(project, own);
     }
     let started = project.runs.launches.lock().version;
-    is_new | (std::mem::replace(&mut own.seen, started) != started)
+    let has_new_scripts = margin::follow(&mut s.editor.tabs);
+    is_new | has_new_scripts | (std::mem::replace(&mut own.seen, started) != started)
 }
 
 /// The runs of the person go into the store, the ones for everybody into their files.

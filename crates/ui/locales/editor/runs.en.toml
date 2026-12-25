@@ -10,6 +10,8 @@ delete = "Delete"
 stop = "Stop: %{count} running"
 stop_all = "Stop All"
 nothing_runs = "Nothing runs: choose what to start"
+all_tests = "All Tests"
+tests_in = "Tests in %{name}"
 
 [editor.runs.commands]
 run = "Run"
@@ -23,6 +25,21 @@ choose_and_debug = "Choose and Debug…"
 show_running = "Stop Background Processes…"
 run_here = "Run Context Configuration"
 debug_here = "Debug Context Configuration"
+cover_here = "Run Context Configuration with Coverage"
+run_row = "Run the Selected File"
+debug_row = "Debug the Selected File"
+cover_row = "Run the Selected Tests with Coverage"
+modify = "Modify Run Configuration…"
+
+# The items of the menus of the text, of the window Project and of the arrows before the lines.
+[editor.runs.menu]
+run = "Run “%{name}”"
+debug = "Debug “%{name}”"
+cover = "Run “%{name}” with Coverage"
+more = "More Run/Debug"
+
+[editor.runs.marks]
+again = "Run “%{name}”: %{state} the last time"
 
 [editor.runs.settings]
 node = "Node.js that runs the files, a path; empty: the first one that your shell finds"

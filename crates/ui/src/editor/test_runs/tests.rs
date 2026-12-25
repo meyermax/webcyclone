@@ -26,14 +26,18 @@ use webcyclone_core::{
 };
 
 use super::{
-    margin::{coverage_key, mark_key},
+    margin::coverage_key,
     plugin::{self, WINDOW},
     runs::Run,
     shown::Line,
     view::{OUTPUT, STATUS, TREE, line_key, row_key},
 };
 use crate::{
-    editor::{self, code_view::menu},
+    editor::{
+        self,
+        code_view::menu,
+        runs::{self, margin::mark_key},
+    },
     testing::{
         TestProject, click, element, headless, open_file, press_keys, rect, settle, wait_until,
     },
@@ -600,12 +604,12 @@ fn r14_rn74_a_test_is_debugged() {
 fn r13_a_row_of_the_window_project() {
     let project = project().file("src/a.spec.ts", "it('a', () => {});\n");
     let mut rt = window(&project, true);
-    let row = |path: &str| vec![Argument::new(plugin::ELEMENT, path)];
-    run_with(&mut rt, plugin::RUN_ROW, row("src"));
+    let row = |path: &str| vec![Argument::new(runs::plugin::ELEMENT, path)];
+    run_with(&mut rt, runs::plugin::RUN_ROW, row("src"));
     let first = until_over(&mut rt, 0);
     assert_eq!(first.title, "src");
     assert!(asked(&project)[0].ends_with("/src/"));
-    run_with(&mut rt, plugin::RUN_ROW, row("src/a.spec.ts"));
+    run_with(&mut rt, runs::plugin::RUN_ROW, row("src/a.spec.ts"));
     until_over(&mut rt, first.id);
     assert!(
         asked(&project)[1].contains("--runTestsByPath")

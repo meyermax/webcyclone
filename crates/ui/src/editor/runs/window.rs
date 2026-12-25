@@ -361,7 +361,10 @@ pub fn open(s: &mut State, new: Option<Configuration>) {
     };
     let mut window = Window::new(project.runs.runs.lock().list.clone());
     if let Some(new) = new {
-        window.add(new);
+        // The run that does the same already, else a new one.
+        let name = window.draft.of_the_code(new);
+        let at = window.draft.all.iter().position(|run| run.name == name);
+        window.choose(at);
     }
     s.editor.parts.runs.window = Some(Box::new(window));
     look_for_scripts(s);

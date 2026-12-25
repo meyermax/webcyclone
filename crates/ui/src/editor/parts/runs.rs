@@ -4,8 +4,8 @@
 use super::Part;
 use crate::editor::runs::{self, window};
 
-/// What the part keeps for the window.
-pub use crate::editor::runs::InWindow;
+/// What the part keeps for the window, and for the tab of a document.
+pub use crate::editor::runs::{InWindow, margin::InTab};
 
 pub(super) const PART: Part = Part {
     name: "runs",

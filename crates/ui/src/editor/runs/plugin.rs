@@ -15,6 +15,7 @@ use webcyclone_core::{
         errors::ApiError,
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
+        menus::{Menu, MenuItem},
         pick_list_handler::PickListHandler,
         pick_lists::{PickAnchor, PickItem, PickList},
         search::CommandTarget,
@@ -26,8 +27,11 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::MainThreadCommands;
 
-use super::launch::Launches;
-use crate::key_contexts;
+use super::{launch::Launches, margin::Does};
+use crate::{
+    editor::{bookmarks::plugin::PROJECT_WINDOW, test_runs::runs::How},
+    key_contexts,
+};
 
 pub const PLUGIN: &str = "runs";
 
@@ -41,6 +45,16 @@ pub const START: &str = "runs.start";
 /// The test, the script or the file at the caret (R2).
 pub const RUN_HERE: &str = "runs.run-at-caret";
 pub const DEBUG_HERE: &str = "runs.debug-at-caret";
+pub const COVER_HERE: &str = "runs.cover-at-caret";
+/// Opens its run in Run/Debug Configurations.
+pub const MODIFY_HERE: &str = "runs.modify-at-caret";
+/// The same with a row of the window Project ([`ELEMENT`]): a file that runs, a file or a directory with tests.
+pub const RUN_ROW: &str = "runs.run-row";
+pub const DEBUG_ROW: &str = "runs.debug-row";
+pub const COVER_ROW: &str = "runs.cover-row";
+pub const MODIFY_ROW: &str = "runs.modify-row";
+/// The path of a row.
+pub const ELEMENT: &str = "element";
 
 /// Starts again what a tab of the window Run has: [`TERMINAL`], the number of its run in the terminal (RN-29); without it the
 /// last start.
@@ -69,6 +83,11 @@ pub const MANAGER: &str = "runs.package-manager";
 /// Everywhere but in a terminal, whose program gets such keys, and in the list of the window Find, which groups and
 /// filters its rows with them.
 const KEYS: &str = "!terminal && (tool-window != editor.find-results || editor || code-preview)";
+
+const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory || project-element == root)";
+/// The negations say to the check of the keymap that the focus is in one place (docs/decisions/0140).
+const KEYS_ON_A_ROW: &str =
+    "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
 
 /// The runs of a project, which its window and the plugin share.
 #[derive(Default)]
@@ -267,7 +286,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 11] = [
+const COMMANDS: [Described; 17] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -319,7 +338,80 @@ const COMMANDS: [Described; 11] = [
         Some(key_contexts::EDITOR),
         ["ctrl-shift-d", "ctrl-shift-f9"],
     ),
+    (
+        COVER_HERE,
+        "editor.runs.commands.cover_here",
+        Some(key_contexts::EDITOR),
+        ["", ""],
+    ),
+    (
+        MODIFY_HERE,
+        "editor.runs.commands.modify",
+        Some(key_contexts::EDITOR),
+        ["", ""],
+    ),
+    (
+        RUN_ROW,
+        "editor.runs.commands.run_row",
+        Some(ON_A_ROW),
+        ["ctrl-shift-r", "ctrl-shift-f10"],
+    ),
+    (
+        DEBUG_ROW,
+        "editor.runs.commands.debug_row",
+        Some(ON_A_ROW),
+        ["ctrl-shift-d", "ctrl-shift-f9"],
+    ),
+    (
+        COVER_ROW,
+        "editor.runs.commands.cover_row",
+        Some(ON_A_ROW),
+        ["", ""],
+    ),
+    (
+        MODIFY_ROW,
+        "editor.runs.commands.modify",
+        Some(ON_A_ROW),
+        ["", ""],
+    ),
 ];
+
+/// What a command does with the run at the caret or of a row; `None`: it is about something else.
+pub fn does_of(command: &str) -> Option<Does> {
+    Some(match command {
+        RUN_HERE | RUN_ROW => Does::Start(How::Run),
+        DEBUG_HERE | DEBUG_ROW => Does::Start(How::Debug),
+        COVER_HERE | COVER_ROW => Does::Start(How::Cover),
+        MODIFY_HERE | MODIFY_ROW => Does::Modify,
+        _ => return None,
+    })
+}
+
+/// Whether a command is about a row of the window Project, not about the text in front.
+pub fn is_of_a_row(command: &str) -> bool {
+    matches!(command, RUN_ROW | DEBUG_ROW | COVER_ROW | MODIFY_ROW)
+}
+
+/// The items of the menu of the text, and the ones of the window Project, after the history and before the bookmarks.
+fn items() -> impl Iterator<Item = Contribution> {
+    let of_the_text = [RUN_HERE, DEBUG_HERE, COVER_HERE, MODIFY_HERE];
+    let of_a_row = [RUN_ROW, DEBUG_ROW, COVER_ROW, MODIFY_ROW];
+    let the_tree = Menu::ToolWindow(PROJECT_WINDOW.into());
+    let menus = [(Menu::Editor, 50, of_the_text), (the_tree, 75, of_a_row)];
+    menus.into_iter().flat_map(|(menu, group, commands)| {
+        (10..)
+            .step_by(10)
+            .zip(commands)
+            .map(move |(order, command)| {
+                Contribution::from(MenuItem {
+                    command: command.into(),
+                    menu: menu.clone(),
+                    group,
+                    order,
+                })
+            })
+    })
+}
 
 fn contributions() -> Vec<Contribution> {
     let mut all = Vec::new();
@@ -334,7 +426,11 @@ fn contributions() -> Vec<Contribution> {
                         command: id.into(),
                         keys: keys.into(),
                         platforms,
-                        context: Some(condition.unwrap_or(KEYS).to_owned()),
+                        context: Some(match condition {
+                            None => KEYS.to_owned(),
+                            Some(ON_A_ROW) => KEYS_ON_A_ROW.to_owned(),
+                            Some(condition) => condition.to_owned(),
+                        }),
                     }
                     .into(),
                 );
@@ -354,6 +450,7 @@ fn contributions() -> Vec<Contribution> {
                     START => vec![parameter(NAME, true), parameter(HOW, false)],
                     STOP => vec![parameter(LAUNCH, false)],
                     RERUN => vec![parameter(TERMINAL, false)],
+                    _ if is_of_a_row(id) => vec![parameter(ELEMENT, false)],
                     _ => Vec::new(),
                 },
             }
@@ -372,6 +469,7 @@ fn contributions() -> Vec<Contribution> {
         };
         all.push(list.into());
     }
+    all.extend(items());
     // Both name programs that run (SEC-1): only the person says them.
     let program = |key: &str, description: &str| {
         Contribution::from(Setting {

@@ -24,7 +24,7 @@ use super::{
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
-    copy, git, marks, open_in,
+    copy, git, marks, open_in, run,
 };
 use crate::{
     menus::model::Theme,
@@ -61,7 +61,7 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 7] = [
+pub static THEMES: [Theme; 8] = [
     Theme {
         name: "open-in",
         commands: &[
@@ -136,6 +136,10 @@ pub static THEMES: [Theme; 7] = [
         name: git::NAME,
         commands: &git::COMMANDS,
     },
+    Theme {
+        name: run::NAME,
+        commands: &run::COMMANDS,
+    },
 ];
 
 /// What the row of a submenu says.
@@ -148,6 +152,7 @@ pub fn title_of(theme: &Theme) -> String {
         "refactor" => t!("editor.menu.themes.refactor"),
         "local-history" => t!("local_history.title"),
         git::NAME => t!("menus.themes.git"),
+        run::NAME => t!("editor.runs.menu.more"),
         name => name.into(),
     };
     title.into_owned()

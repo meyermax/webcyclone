@@ -48,7 +48,6 @@ use self::{
     shown::Shown,
 };
 use super::{
-    bookmarks::plugin::text_of,
     caret_of,
     code_view::settings::{self, choice, is_on},
     debugger, follow_the_front,
@@ -103,22 +102,6 @@ impl InTab {
     }
 }
 
-/// What a press on an arrow or on an item of its menu does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Button {
-    /// Runs the test of a line of a file.
-    Run(Here),
-}
-
-/// A line of a file whose test is run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Here {
-    pub tab: u64,
-    /// From zero; `None`: the whole file.
-    pub line: Option<usize>,
-    pub how: How,
-}
-
 /// What is asked for, before it is known what it is.
 enum Wanted {
     Known(Box<Asked>),
@@ -142,12 +125,6 @@ enum Wanted {
     },
 }
 
-pub fn press(s: &mut State, button: Button) {
-    match button {
-        Button::Run(here) => run_here(s, &here),
-    }
-}
-
 fn parts(s: &State) -> Option<&Parts> {
     s.project.as_ref().map(|project| &project.tests)
 }
@@ -161,25 +138,25 @@ fn nothing_to_run(message: String) -> ApiError {
     )
 }
 
-/// Runs the test of a line of a tab.
-fn run_here(s: &mut State, here: &Here) {
+/// Runs the test of a line of a tab; `None`: all of its tests.
+fn run_here(s: &mut State, tab: u64, line: Option<usize>, how: How) {
     let Some(root) = parts(s).map(Parts::root) else {
         return;
     };
-    let Some(tab) = s.editor.tab(here.tab) else {
+    let Some(tab) = s.editor.tab(tab) else {
         return;
     };
     // The run has a name from now on, and the keys run it again (R2).
-    if let Some((name, tests)) = tests_at(tab, here.line.unwrap_or(usize::MAX)) {
+    if let Some((name, tests)) = tests_at(tab, line.unwrap_or(usize::MAX)) {
         let run = Configuration::new(name, Kind::Tests(tests));
-        super::runs::start_the_code(s, run, here.how);
+        super::runs::start_the_code(s, run, how);
         return;
     }
     let wanted = Wanted::InText {
         file: root.join(&tab.name),
         text: tab.snapshot.clone(),
-        line: here.line,
-        how: here.how,
+        line,
+        how,
     };
     begin(s, wanted);
 }
@@ -192,16 +169,11 @@ pub(super) fn debug_at_the_caret(s: &mut State) -> bool {
         .editor
         .front()
         .filter(|tab| tab.parts.test_runs.has_marks());
-    let here = front.map(|tab| Here {
-        tab: tab.id,
-        line: Some(caret_of(tab).line as usize),
-        how: How::Debug,
-    });
-    let has_tests = here.is_some();
-    if let Some(here) = here {
-        run_here(s, &here);
+    let here = front.map(|tab| (tab.id, caret_of(tab).line as usize));
+    if let Some((tab, line)) = here {
+        run_here(s, tab, Some(line), How::Debug);
     }
-    has_tests
+    here.is_some()
 }
 
 /// Shows the window and runs what is wanted.
@@ -474,7 +446,7 @@ pub(super) fn shows(settings: &SettingsStore) -> Shows {
 pub fn run(
     s: &mut State,
     command: &str,
-    args: &[Argument],
+    _: &[Argument],
     _: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
@@ -489,17 +461,17 @@ pub fn run(
         }
         plugin::RUN_HERE | plugin::COVER_HERE | plugin::DEBUG_HERE | plugin::RUN_FILE => {
             follow_the_front(&mut s.editor);
-            let here = s.editor.front().map(|tab| Here {
-                tab: tab.id,
-                line: (command != plugin::RUN_FILE).then(|| caret_of(tab).line as usize),
-                how: match command {
-                    plugin::COVER_HERE => How::Cover,
-                    plugin::DEBUG_HERE => How::Debug,
-                    _ => How::Run,
-                },
+            let how = match command {
+                plugin::COVER_HERE => How::Cover,
+                plugin::DEBUG_HERE => How::Debug,
+                _ => How::Run,
+            };
+            let here = s.editor.front().map(|tab| {
+                let line = (command != plugin::RUN_FILE).then(|| caret_of(tab).line as usize);
+                (tab.id, line)
             });
-            if let Some(here) = here {
-                run_here(s, &here);
+            if let Some((tab, line)) = here {
+                run_here(s, tab, line, how);
             }
         }
         plugin::RUN_ALL => {
@@ -511,17 +483,6 @@ pub fn run(
                     how: How::Run,
                 },
             );
-        }
-        plugin::RUN_ROW | plugin::COVER_ROW | plugin::DEBUG_ROW => {
-            let path = parts
-                .root()
-                .join(text_of(args, plugin::ELEMENT).unwrap_or_default());
-            let how = match command {
-                plugin::COVER_ROW => How::Cover,
-                plugin::DEBUG_ROW => How::Debug,
-                _ => How::Run,
-            };
-            begin(s, Wanted::Path { path, how });
         }
         plugin::HIDE_COVERAGE => {
             let mut list = parts.runs.lock();

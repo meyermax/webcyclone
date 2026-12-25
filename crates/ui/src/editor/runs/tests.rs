@@ -8,10 +8,12 @@ use webcyclone_core::{
     run_configurations::{Configuration, Kind, Step, kept::FOLDER},
 };
 
-use super::{launch::Phase, plugin, widget, window as configurations};
+use super::{launch::Phase, margin::mark_key, plugin, widget, window as configurations};
 use crate::{
     editor::{
         self,
+        code_view::menu::{self, Line},
+        menu::view as text_menu,
         test_runs::tests::{plays_at, with_a_terminal},
     },
     shell::title_menu,
@@ -424,4 +426,112 @@ fn r3_rn09_the_window_of_the_runs() {
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     assert_eq!(names(&rt.state), ["one", "start:devx"]);
+}
+
+/// RN-25: a script has an arrow: a press runs it, its color says how it went, the right button has the rest; an edit moves it.
+#[test]
+fn r4_rn25_the_arrow_of_a_script() {
+    let project = project();
+    let mut rt = window(&project, "package.json");
+    let label = |rt: &Runtime<State>, line: usize| {
+        let label = element(rt, &mark_key(line)).label.clone();
+        label.unwrap()
+    };
+    assert!(rt.find(&mark_key(1)).is_none());
+    assert_eq!(label(&rt, 2), "Run “build”");
+    click(&mut rt, &mark_key(2));
+    until_over(&mut rt, 1);
+    assert_eq!(selected(&rt.state).as_deref(), Some("build"));
+    assert_eq!(label(&rt, 2), "Run “build”: passed the last time");
+    assert_eq!(label(&rt, 3), "Run “start:dev”");
+    plays_at(&project.root().join("bin/npm"), &[], "exit 1\n");
+    click(&mut rt, &mark_key(2));
+    until_over(&mut rt, 2);
+    assert_eq!(label(&rt, 2), "Run “build”: failed the last time");
+    assert_eq!(asked(project.root()), ["run build", "run build"]);
+
+    let (x, y) = rt.find(&mark_key(3)).unwrap();
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt, 2);
+    let lines = menu::opened(&rt.state).unwrap().lines.iter();
+    let titles = lines.map(|line| match line {
+        Line::Item(item) => item.title.clone(),
+        _ => "—".to_owned(),
+    });
+    let expected = [
+        "Run “start:dev”",
+        "Debug “start:dev”",
+        "—",
+        "Modify Run Configuration…",
+    ];
+    assert_eq!(titles.collect::<Vec<_>>(), expected);
+    click(&mut rt, &menu::item_key(2));
+    settle(&mut rt, 2);
+    // It is a run of the list when the person says OK.
+    assert_eq!(names(&rt.state), ["build"]);
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt.state), ["build", "start:dev"]);
+
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        tab.select(0, 0);
+        editor::take_focus(&mut s.editor);
+    });
+    type_text(&mut rt, "\n");
+    settle(&mut rt, 2);
+    assert_eq!(label(&rt, 4), "Run “start:dev”");
+    assert!(rt.find(&mark_key(2)).is_none());
+}
+
+/// RN-05: the menu of the text names what is at the caret, and has nothing where nothing runs; the commands of a row of the window
+/// Project run what the row is.
+#[test]
+fn r2_rn05_the_menus_name_what_runs() {
+    let project = project();
+    let mut rt = window(&project, "package.json");
+    let menu_at = |rt: &mut Runtime<State>, word: &'static str| {
+        caret(rt, word);
+        rt.update(|s, _| {
+            let tab = s.editor.front().unwrap().id;
+            text_menu::open(s, tab, (200., 100.));
+        });
+        settle(rt, 2);
+        let lines = {
+            let open = rt.state.editor.parts.menu.open.as_ref().unwrap();
+            shown_in_menu(open.lines())
+        };
+        press_keys(rt, "escape");
+        settle(rt, 2);
+        let is_of_ours = |line: &String| {
+            let own = ["Run “", "Debug “", "Modify Run", "More Run"];
+            own.iter().any(|start| line.starts_with(start))
+        };
+        lines.into_iter().filter(is_of_ours).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        menu_at(&mut rt, "start:dev"),
+        [
+            "Run “start:dev”",
+            "Debug “start:dev”",
+            "Modify Run Configuration…"
+        ]
+    );
+    assert!(menu_at(&mut rt, "scripts").is_empty());
+
+    let row = |path: &str| vec![Argument::new(plugin::ELEMENT, path)];
+    run(&mut rt, plugin::RUN_ROW, row("main.js"));
+    until_over(&mut rt, 1);
+    assert_eq!(names(&rt.state), ["main.js"]);
+    rt.update(move |s, tx| {
+        let args = vec![Argument::new(plugin::ELEMENT, "notes.txt")];
+        let done = editor::run(s, plugin::RUN_ROW, args, tx);
+        assert!(matches!(done, Done::Did(Err(_))));
+    });
+    run(&mut rt, plugin::MODIFY_ROW, row("main.js"));
+    assert!(rt.find(configurations::CARD).is_some());
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt.state), ["main.js"]);
 }
