@@ -26,6 +26,7 @@ pub mod lines;
 mod log;
 pub mod merge;
 mod parts;
+pub mod push;
 mod rows;
 mod shared;
 #[cfg(test)]
@@ -43,6 +44,7 @@ pub use log::{
     file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
 };
 pub use merge::add_merge_with;
+pub use push::{PushWindow, add_push_with};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.
@@ -55,6 +57,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     add_merge_with(views, crate::merge::source(&git));
     add_lines_with(views, crate::lines_history::source(&git));
     add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
+    add_push_with(views, crate::push::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

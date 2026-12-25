@@ -991,7 +991,7 @@
                   ],
                   "description": "⇧⌘K",
                   "key": "tool-window-menu-item-project-tree.project-git.push",
-                  "name": "Push"
+                  "name": "Push…"
                 },
                 {
                   "actions": [
