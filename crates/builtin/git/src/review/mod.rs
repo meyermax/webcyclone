@@ -233,7 +233,7 @@ struct Inner {
     /// The review of the current branch.
     current: current::Current,
     /// The number of the last creation, and the answers that no page took yet.
-    creations: (u64, Vec<(u64, Result<u64, Trouble>)>),
+    creations: (u64, Vec<Created>),
     wakers: Vec<Waker>,
 }
 
@@ -246,6 +246,9 @@ pub struct Offered {
     /// The page of a new one: what is chosen.
     pub new: NewReview,
 }
+
+/// A creation that ended: its number, and the merge request it made.
+type Created = (u64, Result<u64, Trouble>);
 
 /// Two commits that a difference of a review is between.
 type Between = (Revision, Revision);
