@@ -73,7 +73,7 @@ fn u25_a_tool_window_has_a_window_of_its_own() {
     assert!(rt.state.shell.places.has_focus("t.left"));
 
     command(&mut rt, "ui.tool-window-window");
-    assert_eq!(windows(&rt), [own.clone()], "the same window");
+    assert_eq!(windows(&rt), [own.as_str()], "the same window");
     command(&mut rt, "ui.tool-window-dock-pinned");
     assert!(windows(&rt).is_empty());
     assert!(rt.find(&title_key("t.left")).is_some());
