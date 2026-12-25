@@ -75,7 +75,7 @@ impl Start {
 
     /// The message without the hints of the template: the lines that are a comment there. A line of the person that begins
     /// so stays.
-    pub(super) fn without_hints(&self, message: &str) -> String {
+    pub(crate) fn without_hints(&self, message: &str) -> String {
         let is_hint = |line: &str| line.starts_with('#') && self.text.lines().any(|of| of == line);
         if !message.lines().any(is_hint) {
             return message.to_owned();

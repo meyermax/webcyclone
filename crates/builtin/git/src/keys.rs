@@ -18,6 +18,7 @@ use crate::{
     diff::commands as diff,
     files,
     log::commands as log,
+    shelf::commands as shelf,
     stash,
 };
 
@@ -56,7 +57,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 51] = [
+pub const WRITES: [&str; 62] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -114,6 +115,18 @@ pub const WRITES: [&str; 51] = [
     selected::DELETE,
     // What the checks before a commit refused (G40).
     checks::ANYWAY,
+    // The shelf and the options of Stash Changes… (G41).
+    shelf::RESTORE,
+    shelf::WITH_INDEX,
+    shelf::BRANCH,
+    shelf::SAVE,
+    shelf::STASH_UNTRACKED,
+    shelf::STASH_KEEP_INDEX,
+    shelf::STASH_SILENTLY,
+    shelf::RENAME_TO,
+    shelf::BRANCH_TO,
+    shelf::SAVE_AS,
+    shelf::DROP_ALL,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -161,7 +174,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 36] = [
+pub(crate) const KEYS: [Keys; 37] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -338,6 +351,14 @@ pub(crate) const KEYS: [Keys; 36] = [
         "vcs.showDiff",
         &["cmd-d"],
         &["ctrl-d"],
+        Some(IN_THE_SHELF),
+    ),
+    // The reference has F2 on an entry of its shelf (G41, GT-62); in the data it is the next problem of an editor.
+    keys(
+        shelf::RENAME,
+        "Rename… of the shelf",
+        &["f2"],
+        &["f2"],
         Some(IN_THE_SHELF),
     ),
     // The tree of the data takes F4 and Cmd+Down itself for Jump to Source (`src/ui/Tree.tsx`, the handler of the

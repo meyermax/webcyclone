@@ -278,6 +278,8 @@ pub struct State {
     pub put_by_amend: Option<String>,
     /// The last commit of the branch; `None` before the first one.
     pub last_commit: Option<LastCommit>,
+    /// The tab of the shelf shows the entries that were dropped lately too (G41).
+    pub shows_deleted: bool,
     /// Grows when the stash changed: the tab of the shelf reads it again.
     pub shelf_news: u64,
     /// A command asked for the field of the message (G7), and the message git wrote for what waits.

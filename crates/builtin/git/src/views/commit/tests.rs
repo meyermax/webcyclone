@@ -6,6 +6,7 @@ mod checks;
 mod message;
 mod new_files;
 mod rollback;
+mod shelf;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -24,7 +25,7 @@ use crate::{
     },
     failure::{Failure, Reason},
     repository::Operation,
-    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind},
+    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState},
     views::testing::{
         FakeHost, SIZE, Stage, click, double_click, element, focus, found, is_checked, is_off,
         is_selected, label, pictures_in, press, right_click, rows_of, settle, stage_of, wait_until,
@@ -64,6 +65,7 @@ fn shelved(id: &str, message: &str, branch: &str, time: i64) -> ShelvedEntry {
         message: message.into(),
         branch: Some(branch.into()),
         time,
+        state: ShelvedState::Shelved,
     }
 }
 
@@ -457,7 +459,7 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
         let drawn = pictures_in(&window.rt, "shelf-toolbar");
         let names: Vec<&str> = drawn.iter().map(|(name, ..)| name.as_str()).collect();
         assert_eq!(
-            names[1..5],
+            names[2..6],
             ["TakeOut", "TakeOutAndDrop", "Drop", "Compare"]
         );
     }
@@ -563,6 +565,7 @@ fn rs2_ui27_the_menu_of_a_row() {
             "git.ignore-selected",
             "git.exclude-selected",
             "git.delete-selected",
+            "git.save-to-shelf",
         ];
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu
@@ -711,7 +714,14 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
             (DROP_SHELVED.to_owned(), true),
         ]
     };
-    assert_eq!(window.host.take_menu(), menu(false));
+    // What came with G41 has a test of its own.
+    let menu_of_the_row = |window: &Opened| {
+        let mut lines = window.host.take_menu();
+        let known = [UNSHELVE, UNSHELVE_AND_DROP, SHOW_SHELVED_DIFF, DROP_SHELVED];
+        lines.retain(|(command, _)| known.contains(&command.as_str()));
+        lines
+    };
+    assert_eq!(menu_of_the_row(&window), menu(false));
     for command in actions {
         click(&mut window.rt, command);
     }
@@ -722,7 +732,7 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
     window.press(Key::Enter);
     assert_eq!(window.host.take_ran(), [SHOW_SHELVED_DIFF]);
     right_click(&mut window.rt, &shelf_key("aaaa:src/core/a.ts"));
-    assert_eq!(window.host.take_menu(), menu(true));
+    assert_eq!(menu_of_the_row(&window), menu(true));
     // The readers of the screen hear the state of a file.
     let spoken = window.rows(SHELF).swap_remove(1).label;
     assert_eq!(spoken.as_deref(), Some("a.ts, Modified, src/core"));

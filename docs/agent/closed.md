@@ -231,7 +231,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
 | `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
-| `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
+| `git.stash-drop` | asks the person to confirm that a stash is dropped | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-chosen` | rolls back the files a person checked in the window Commit | ask the person to do it in WebCyclone |
@@ -247,8 +247,15 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
 | `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
-| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
+| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
+| `git.save-to-shelf` | copies the files a person checked in the window Commit, or opens a field where a person types the name | git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line |
+| `git.rename-shelved` | opens a field where a person types | git.rename-shelved-to with `text`, the name, and `stash`, its id |
+| `git.branch-from-shelved` | opens a field where a person types | git.branch-from-stash with `text`, the name of the branch, and `stash`, its id |
+| `git.drop-unshelved` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
+| `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |

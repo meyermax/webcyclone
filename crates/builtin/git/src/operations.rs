@@ -117,6 +117,8 @@ pub enum Operation {
     Files(crate::files::Step),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
+    /// The entries of the stash as the tab Shelf has them (G41, docs/decisions/0196).
+    Shelf(crate::shelf::commands::ShelfOperation),
     Conflict(crate::conflicts::Step),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
@@ -166,6 +168,7 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Shelf(what) => what.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
@@ -201,6 +204,7 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Files(step) => step.message(),
             Self::Stash(stash) => stash.message(),
+            Self::Shelf(what) => what.message(),
             Self::Conflict(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
@@ -734,6 +738,7 @@ impl Git {
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
+            Operation::Shelf(what) => self.shelf_operate(operation, what).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
@@ -1331,6 +1336,7 @@ mod tests {
                 message: String::new(),
                 paths: Vec::new(),
                 untracked: false,
+                keep_index: false,
             }),
             Operation::Rollback {
                 paths: vec!["a".into()],

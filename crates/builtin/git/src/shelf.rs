@@ -1,7 +1,7 @@
 //! The tab Shelf of the window Commit (UI-27, decision 56 of docs/plans/stage-6b.md, docs/decisions/0153): the entries
 //! of the stash as the reference shows its shelf — the message, the branch, when — each with its files, and the actions
 //! of an entry: Unshelve (apply), Unshelve and Drop (apply and drop), Drop (after a question), Show Diff of a file
-//! against the commit it was shelved on. No GPUI: the view is `crate::views::shelf`.
+//! against the commit it was shelved on. The others are in [`commands`]. No GPUI: the view is `crate::views::shelf`.
 //!
 //! The entries and the files are read with `gix` on a thread of the plugin (AR-4): the journal of `refs/stash`, and the
 //! stash commit against its first parent — the changes of the tracked files — and its third parent, the untracked files
@@ -13,7 +13,7 @@
 //! branches (docs/decisions/0149). The writes are the ones of Unstash Changes… (`crate::stash`): an entry by the id of
 //! its commit, a conflict of an apply told with its files.
 
-use std::sync::Arc;
+use std::{cmp::Reverse, sync::Arc};
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{BoxFuture, commands::Argument, errors::ApiError, values::Value};
@@ -29,6 +29,23 @@ use crate::{
     worker,
 };
 
+pub mod commands;
+pub(crate) mod kept;
+mod making;
+
+use commands::ShelfOperation;
+
+/// What became of an entry (G41).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShelvedState {
+    #[default]
+    Shelved,
+    /// Its changes came back into the files; the entry is still there.
+    Unshelved,
+    /// It was dropped lately and can be restored.
+    Deleted,
+}
+
 /// An entry of the stash as the tab shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShelvedEntry {
@@ -40,6 +57,7 @@ pub struct ShelvedEntry {
     pub branch: Option<String>,
     /// When: seconds since 1970-01-01 UTC.
     pub time: i64,
+    pub state: ShelvedState,
 }
 
 /// A file of an entry.
@@ -65,7 +83,7 @@ pub enum ShelvedKind {
 
 /// What the tab reads through: the plugin, or a test.
 pub trait ShelfSource: Send + Sync {
-    /// The entries, the newest first; `Ok(None)` without a repository.
+    /// The entries, the newest first, then the ones that were dropped lately; `Ok(None)` without a repository.
     fn entries(&self) -> BoxFuture<'static, Result<Option<Vec<ShelvedEntry>>, String>>;
 
     /// The files of an entry.
@@ -130,9 +148,40 @@ impl ShelfSource for GitShelf {
             let Some((opened, _)) = git.known_repository().await else {
                 return Ok(None);
             };
+            let kept = git.kept();
             let read = git
                 .read
-                .run(move |_| entries(&opened.repository.to_thread_local()))
+                .run(move |_| -> Read<Vec<ShelvedEntry>> {
+                    let repository = opened.repository.to_thread_local();
+                    let mut entries = entries(&repository)?;
+                    for entry in &mut entries {
+                        if kept.unshelved.contains(&entry.id) {
+                            entry.state = ShelvedState::Unshelved;
+                        }
+                    }
+                    // One that came back in a terminal is no deleted one, and git may have thrown another away.
+                    let is_there = |id: &str| {
+                        let id = gix::ObjectId::from_hex(id.as_bytes());
+                        id.is_ok_and(|id| repository.find_commit(id).is_ok())
+                    };
+                    let deleted = kept.deleted.into_iter().map(|deleted| deleted.entry);
+                    let deleted: Vec<ShelvedEntry> = deleted
+                        .filter(|entry| entries.iter().all(|other| other.id != entry.id))
+                        .filter(|entry| is_there(&entry.id))
+                        .map(|entry| {
+                            let (message, branch) = parse_message(&entry.message);
+                            ShelvedEntry {
+                                id: entry.id,
+                                message,
+                                branch,
+                                time: entry.time,
+                                state: ShelvedState::Deleted,
+                            }
+                        })
+                        .collect();
+                    entries.extend(deleted);
+                    Ok(entries)
+                })
                 .await;
             match read {
                 Ok(Ok(entries)) => Ok(Some(entries)),
@@ -210,8 +259,11 @@ pub fn entries(repository: &gix::Repository) -> Read<Vec<ShelvedEntry>> {
             message,
             branch,
             time: line.signature.time.seconds,
+            state: ShelvedState::Shelved,
         });
     }
+    // A renamed entry and a restored one are the last ones in the journal, with the time they had.
+    entries.sort_by_key(|entry| Reverse(entry.time));
     Ok(entries)
 }
 
@@ -296,6 +348,9 @@ impl Git {
         command: &str,
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
+        if let Some(done) = self.more_shelf_command(command, arguments).await {
+            return Some(done);
+        }
         if ![UNSHELVE, UNSHELVE_AND_DROP, DROP_SHELVED, SHOW_SHELVED_DIFF].contains(&command) {
             return None;
         }
@@ -307,6 +362,14 @@ impl Git {
         };
         let (id, path) = split_row(&row);
         let id = id.to_owned();
+        // A row of a file is about that file alone (GT-59).
+        if let (UNSHELVE | UNSHELVE_AND_DROP, Some(path)) = (command, path) {
+            return Some(self.enqueue(Operation::Shelf(ShelfOperation::UnshelveFile {
+                id,
+                path: path.to_owned(),
+                drops: command == UNSHELVE_AND_DROP,
+            })));
+        }
         Some(match command {
             UNSHELVE => self.enqueue(Operation::Stash(StashOperation::Apply { id })),
             UNSHELVE_AND_DROP => self.enqueue(Operation::Stash(StashOperation::Pop { id })),

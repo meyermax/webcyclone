@@ -273,6 +273,7 @@ fn contributions() -> Vec<Contribution> {
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
+    contributions.extend(shelf::commands::contributions());
     contributions.extend(conflicts::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
@@ -1088,8 +1089,9 @@ mod tests {
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
         // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
-        // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40).
-        assert_eq!(bound, 82);
+        // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
+        // Rename of the shelf (G41).
+        assert_eq!(bound, 84);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

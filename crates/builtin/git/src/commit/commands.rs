@@ -474,6 +474,7 @@ impl Git {
                     message,
                     paths,
                     untracked,
+                    keep_index: false,
                 };
                 return Some(self.enqueue(Operation::Stash(push)));
             }
@@ -642,6 +643,7 @@ impl Git {
                 message,
                 paths,
                 untracked,
+                keep_index: false,
             };
             return self.enqueue(Operation::Stash(push));
         }
@@ -814,7 +816,7 @@ impl Git {
     }
 }
 
-pub(super) fn text(arguments: &[Argument], name: &str) -> Option<String> {
+pub(crate) fn text(arguments: &[Argument], name: &str) -> Option<String> {
     let argument = arguments.iter().find(|argument| argument.name == name)?;
     match &argument.value {
         Value::Text(text) => Some(text.clone()),

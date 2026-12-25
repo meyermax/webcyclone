@@ -48,6 +48,7 @@ use crate::{
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
     repository::Operation,
+    shelf::commands::SAVE,
     views::parts::{BOX, Given, SMALL_TEXT, Tool, checkbox, flag, small},
 };
 
@@ -99,6 +100,7 @@ struct Can {
     diff: bool,
     source: bool,
     shelve: bool,
+    has_chosen: bool,
     changes: bool,
     grouped: bool,
     /// The section of the ignored files is wanted (G6).
@@ -150,6 +152,7 @@ impl Can {
                 .filter(has_difference)
                 .is_some_and(|change| change.kind != Kind::Deleted),
             shelve: (has_tracked || has_chosen) && !locked,
+            has_chosen: has_chosen && !locked,
             changes: has_changes,
             grouped: state.grouped,
             ignored: state.show_ignored,
@@ -437,6 +440,7 @@ impl Core {
         lines.extend([
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
             item(SHELVE, "commit.buttons.shelve", can.shelve),
+            item(SAVE, "commit.buttons.save", can.has_chosen),
             item(DELETE, "commit.buttons.delete", can.can_delete),
             MenuLine::Separator,
             MenuLine::Submenu {

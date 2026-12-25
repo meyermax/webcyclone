@@ -894,7 +894,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.stash-drop",
-        "asks the person to confirm that a stash is dropped for good",
+        "asks the person to confirm that a stash is dropped",
         ASK,
     ),
     // The window Commit and its shelf (UI-27, docs/decisions/0153): what rewrites the files or drops an entry is asked;
@@ -964,13 +964,49 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.drop-shelved",
-        "asks the person to confirm that shelved changes are dropped for good",
+        "asks the person to confirm that shelved changes are dropped",
         ASK,
     ),
     asks(
         "git.shelve",
         "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
         "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
+    ),
+    // The shelf and the options of the stash (G41).
+    asks(
+        "git.save-to-shelf",
+        "copies the files a person checked in the window Commit, or opens a field where a person types the name",
+        "git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line",
+    ),
+    asks(
+        "git.rename-shelved",
+        TYPE,
+        "git.rename-shelved-to with `text`, the name, and `stash`, its id",
+    ),
+    asks(
+        "git.branch-from-shelved",
+        TYPE,
+        "git.branch-from-stash with `text`, the name of the branch, and `stash`, its id",
+    ),
+    asks(
+        "git.drop-unshelved",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.clear-stashes",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.stash-with-untracked",
+        TYPE,
+        "git.stash-create with `text`, the message, and `untracked`, true",
+    ),
+    asks(
+        "git.stash-keep-index",
+        TYPE,
+        "git.stash-create with `text`, the message, and `keep-index`, true",
     ),
     asks(
         "git.cancel",
