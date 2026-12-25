@@ -29,14 +29,15 @@ use super::{answer_of, documents, open, primary, typed, window};
 use crate::{
     editor::{
         files::{
-            COPY_FILE, CREATE_DIRECTORY, CREATE_FILE, DELETE_FILE, MOVE_FILE, REVEAL_FILE, TO,
-            question::{DELETE_ID, is_asked},
+            COPY_FILE, CREATE_DIRECTORY, CREATE_FILE, DELETE_FILE, MOVE_FILE, OTHERS, REVEAL_FILE,
+            TO,
+            question::{DELETE_ID, DETAIL_ID, QUESTION_ID, is_asked},
         },
         history,
         plugin::PATH,
         tab::OnDisk,
     },
-    testing::{TestProject, click, headless, settle, wait_until},
+    testing::{TestProject, click, element_text, headless, settle, wait_until},
     window::State,
 };
 
@@ -659,4 +660,53 @@ fn rs13_typing_on_does_not_delete() {
     }
     assert!(trashed.trashed().is_empty());
     assert_eq!(rt.state.editor.front().unwrap().edit.text, "let a;\n");
+}
+
+/// U10: several files and directories are asked about once and go together; what is in a directory that goes is not
+/// counted, and nothing is asked when one of them is not there.
+#[test]
+fn u10_several_files_are_deleted_with_one_question() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let project = project().file("c.ts", "let c;\n").file("d.ts", "let d;\n");
+    let mut rt = window(&project);
+    for path in ["lib/b.ts", "a.ts", "c.ts"] {
+        open(&mut rt, path);
+    }
+    typed(&mut rt, "x");
+    let several = |rt: &mut Runtime<State>, path: &str, others: &[&str]| {
+        let others: Vec<String> = others.iter().map(ToString::to_string).collect();
+        let args = vec![Argument::new(PATH, path), Argument::new(OTHERS, others)];
+        let calls = rt.state.project.as_ref().expect("a project").calls.clone();
+        let call = calls.run_command_by_person(DELETE_FILE, args);
+        answer_of(rt, call.expect("the command")).map_err(|error: ApiError| error.code)
+    };
+    let missing = several(&mut rt, "a.ts", &["none.ts"]);
+    assert_eq!(missing, code("project.not-found"));
+    assert!(!is_asked(&rt.state));
+
+    assert_eq!(
+        several(&mut rt, "lib/b.ts", &["c.ts", "lib", "c.ts"]),
+        Ok(())
+    );
+    settle(&mut rt, 30);
+    let title = element_text(&rt, QUESTION_ID).unwrap_or_default();
+    assert!(title.contains("Delete 2 files and directories?"), "{title}");
+    let detail = element_text(&rt, DETAIL_ID).unwrap_or_default();
+    assert!(detail.contains("c.ts, lib"), "{detail}");
+    assert!(detail.contains("not saved in its open file"), "{detail}");
+    click(&mut rt, DELETE_ID);
+    wait_until(&mut rt, "their tabs are closed", |s| {
+        s.editor.tabs.len() == 1
+    });
+    assert_eq!(rt.state.editor.front().unwrap().name, "a.ts");
+    let root = project.root();
+    assert_eq!(trashed.trashed(), [root.join("c.ts"), root.join("lib")]);
+    assert!(root.join("a.ts").exists() && root.join("d.ts").exists());
+    let cards = cards(&rt);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert!(
+        cards[0].contains("none.ts"),
+        "only of the one that is not there"
+    );
 }

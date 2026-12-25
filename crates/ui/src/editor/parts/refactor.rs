@@ -1,7 +1,7 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
 //! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
 //! Safe Delete (N50), Inline and the conversions of exports, imports and variables (N48), Move of what a file declares
-//! (N19).
+//! (N19), and the exchange of files with other programs (U33, 0189).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -12,11 +12,14 @@ use webcyclone_core::api::{
 use super::Part;
 use crate::{
     editor::{
+        files::outside,
         groups, plugin,
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            conversions, declarations, delete, destructure, exports, extract,
+            conversions, declarations, delete, destructure,
+            dragged::{self, Aim},
+            exports, extract,
             form::Form,
             form_view,
             in_place::{self, Naming},
@@ -36,8 +39,8 @@ use crate::{
 pub struct InWindow {
     /// The dialog that is open.
     pub dialog: Option<Dialog>,
-    /// The directory of the window Project that what is dragged is over (N17).
-    pub drop_target: Option<String>,
+    /// The row of the window Project that what is dragged is over (N17, U11).
+    pub aim: Option<Aim>,
     /// The list at the caret that a refactoring asks with (N18).
     pub choice: Option<Choice>,
     /// The words that the person declared names with, the last one at the end (N18).
@@ -64,7 +67,10 @@ pub(super) const PART: Part = Part {
     name: "refactor",
     strings: include_str!("../../../locales/editor/refactor.en.toml"),
     contributions,
-    run: |s, command, _, _| {
+    run: |s, command, args, tx| {
+        if let Some(done) = outside::run(s, command, args, tx) {
+            return Some(done);
+        }
         if let Some(becomes) = Becomes::by(command) {
             return Some(introduce::introduce(s, becomes));
         }
@@ -82,10 +88,10 @@ pub(super) const PART: Part = Part {
             declarations::MOVE_SYMBOL => return Some(declarations::ask(s)),
             _ => {}
         }
-        // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
+        // Undo in the window Project: what was done with the files goes back, never a text that nobody looks at.
         let is_in_a_tool_window = crate::tool_windows::focused_context_keys(s).is_some();
         (command == plugin::UNDO && is_in_a_tool_window).then(|| {
-            groups::undo_the_move(&mut s.editor);
+            groups::undo_of_the_files(&mut s.editor);
             Ok(())
         })
     },
@@ -94,9 +100,9 @@ pub(super) const PART: Part = Part {
             || in_place::key(&mut s.editor, event)
             || groups::undo_key(&mut s.editor, event)
     },
-    poll: |s, _, _| {
+    poll: |s, now, tx| {
         asked::poll(&mut s.editor);
-        false
+        dragged::poll(s, now, tx)
     },
     closed: |editor, _| choice::close(editor),
     came_to_the_front: |editor, _| choice::close(editor),
@@ -228,5 +234,8 @@ fn contributions() -> Vec<Contribution> {
         };
         [Contribution::from(command), Contribution::from(item)]
     });
-    contributed.chain(conversions).collect()
+    contributed
+        .chain(conversions)
+        .chain(outside::contributions())
+        .collect()
 }

@@ -25,7 +25,7 @@ use super::{
 };
 use crate::{
     editor::{
-        files::{MOVE_FILE, TO},
+        files::{MOVE_FILE, OTHERS, TO},
         language::windows::FIND_WINDOW,
         plugin::PATH,
         tests::{answer_of, open, typed, window},
@@ -434,7 +434,7 @@ fn n17_ui62_the_preview_leaves_out_what_has_no_tick() {
     assert_eq!(cards(&rt), 0);
 
     wait_until(&mut rt, "the tab follows and the undo is kept", |s| {
-        s.editor.named("src/client.ts").is_some() && s.editor.groups.has_a_move()
+        s.editor.named("src/client.ts").is_some() && s.editor.groups.has_files()
     });
     // The tab is in front already: the focus is what has to come out of the window Find.
     rt.update(|s, _| {
@@ -530,4 +530,111 @@ fn n17_a_new_search_puts_the_preview_away() {
     settle(&mut rt, 2);
     assert!(rt.find(&tab_key(tab)).is_some());
     assert!(rt.find(&action_key(FIND_WINDOW, DO_REFACTOR)).is_none());
+}
+
+fn several(paths: &[&str], to: &str) -> Vec<Argument> {
+    let others: Vec<String> = paths[1..].iter().map(ToString::to_string).collect();
+    vec![
+        Argument::new(PATH, paths[0]),
+        Argument::new(OTHERS, others),
+        Argument::new(TO, to),
+    ]
+}
+
+/// `src/user.ts` and `src/main.ts`, which imports it, are in `lib`.
+fn both_are_in_lib(project: &TestProject) {
+    let user = USER.replace("./deep/x", "../src/deep/x");
+    assert_eq!(disk(project, "lib/user.ts"), user);
+    assert_eq!(
+        disk(project, "lib/main.ts"),
+        MAIN,
+        "they are together again"
+    );
+    assert_eq!(
+        disk(project, "lib/other.ts"),
+        OTHER.replace("../src/user.js", "./user.js")
+    );
+    assert_eq!(disk(project, "src/user.ts"), "no src/user.ts");
+    assert_eq!(disk(project, "src/main.ts"), "no src/main.ts");
+}
+
+/// U10: several files go to a directory one after another, and the imports between them and of the others lead there. When
+/// one cannot go, none does.
+#[test]
+fn u10_several_files_move_with_their_imports() {
+    let project = project("always")
+        .file("src/taken.ts", "1\n")
+        .file("lib/taken.ts", "2\n");
+    let mut rt = window(&project);
+    let taken = several(&["src/user.ts", "src/taken.ts"], "lib/user.ts");
+    assert_eq!(ran(&mut rt, MOVE_FILE, taken), Err("editor.exists".into()));
+    assert_eq!(disk(&project, "src/user.ts"), USER);
+    let to_the_root = several(&["src/deep/x.ts", "lib/other.ts"], "x.ts");
+    assert_eq!(ran(&mut rt, MOVE_FILE, to_the_root), Ok(()));
+    assert_eq!(disk(&project, "other.ts"), OTHER.replace("../src", "./src"));
+    assert_eq!(moved(&mut rt, "other.ts", "lib/other.ts"), Ok(()));
+    assert_eq!(moved(&mut rt, "x.ts", "src/deep/x.ts"), Ok(()));
+
+    let both = several(&["src/user.ts", "src/main.ts"], "lib/user.ts");
+    assert_eq!(ran(&mut rt, MOVE_FILE, both), Ok(()));
+    both_are_in_lib(&project);
+}
+
+/// U10: the person is asked about the imports of all of them once.
+#[test]
+fn u10_a_move_of_several_asks_about_the_imports_once() {
+    let project = project("ask");
+    let mut rt = window(&project);
+    let both = || several(&["src/user.ts", "src/main.ts"], "lib/user.ts");
+    assert_eq!(ran(&mut rt, MOVE_FILE, both()), Ok(()));
+    settle(&mut rt, 30);
+    let detail = element_text(&rt, NAMES_DETAIL_ID).unwrap_or_default();
+    let words = "2 files and directories go to lib. Places to change: 4.";
+    assert!(detail.contains(words), "{detail}");
+    assert!(rt.find(PREVIEW_ID).is_none());
+    assert_eq!(disk(&project, "src/user.ts"), USER, "not yet");
+    click(&mut rt, UPDATE_ID);
+    wait_until(&mut rt, "both went", |_| {
+        project.root().join("lib/main.ts").exists() && !project.root().join("src/main.ts").exists()
+    });
+    let file = project.root().join("lib/main.ts");
+    wait_until(&mut rt, "the import is changed", |_| {
+        fs::read_to_string(&file).is_ok_and(|text| text == MAIN)
+    });
+    both_are_in_lib(&project);
+}
+
+/// U10: the dialog Move of several: its words count them, one that cannot go is named, and there is no preview.
+#[test]
+fn u10_the_dialog_moves_several_files() {
+    let project = project("always").file("lib/main.ts", "2\n");
+    let mut rt = window(&project);
+    let mut args = several(&["src/user.ts", "src/main.ts"], "");
+    args.pop();
+    assert_eq!(ran(&mut rt, MOVE, args), Ok(()));
+    settle(&mut rt, 30);
+    let dialog = element_text(&rt, DIALOG).unwrap_or_default();
+    assert!(
+        dialog.contains("Move 2 files and directories to the directory:"),
+        "{dialog}"
+    );
+    assert!(rt.find(PREVIEW_ID).is_none());
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "lib");
+    click(&mut rt, REFACTOR_ID);
+    wait_until(&mut rt, "why they do not go", |s| {
+        let dialog = &s.editor.parts.refactor.dialog;
+        matches!(dialog, Some(asked::Dialog::WhereTo(dialog)) if dialog.error.is_some())
+    });
+    let error = element_text(&rt, ERROR_ID).unwrap_or_default();
+    assert!(error.contains("main.ts: The directory has"), "{error}");
+    assert_eq!(disk(&project, "src/user.ts"), USER);
+
+    fs::remove_file(project.root().join("lib/main.ts")).unwrap();
+    click(&mut rt, REFACTOR_ID);
+    let file = project.root().join("lib/main.ts");
+    wait_until(&mut rt, "both went", |_| {
+        fs::read_to_string(&file).is_ok_and(|text| text == MAIN)
+    });
+    both_are_in_lib(&project);
 }
