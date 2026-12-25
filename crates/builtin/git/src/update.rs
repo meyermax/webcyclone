@@ -75,13 +75,22 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 impl Git {
-    /// Update Project of the current branch, as the setting says, or after the question.
-    pub(crate) fn update_project(&self) -> Result<(), ApiError> {
-        let method = match self.host.settings.get(METHOD.into()) {
+    fn update_method(&self) -> String {
+        match self.host.settings.get(METHOD.into()) {
             Ok(Value::Text(method)) => method,
             _ => CONFIGURED.to_owned(),
-        };
-        match method.as_str() {
+        }
+    }
+
+    /// How a branch is updated where nothing is asked, as after a checkout: as the setting says, else as the
+    /// configuration of the branch does.
+    pub(crate) fn update_way(&self) -> Option<How> {
+        way(&self.update_method())
+    }
+
+    /// Update Project of the current branch, as the setting says, or after the question.
+    pub(crate) fn update_project(&self) -> Result<(), ApiError> {
+        match self.update_method().as_str() {
             "ask" => self
                 .host
                 .pick_lists

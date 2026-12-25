@@ -705,7 +705,8 @@ impl Git {
                     return Some(self.failed(&failure, operation));
                 }
                 let now = self.read_snapshot_now().await;
-                self.pull(operation, now.as_ref()).await
+                let how = self.update_way();
+                self.pull(operation, how, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
             Operation::Rename { branch, name } => {
