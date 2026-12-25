@@ -742,6 +742,7 @@ pub(super) fn menus_title_item(value: &Value<'_>) -> Result<api::menus::TitleIte
     let made = api::menus::TitleItem {
         window: fields.required("window", read::string)?,
         setting: fields.optional("setting", read::string)?,
+        value: fields.optional("value", read::string)?,
     };
     fields.end()?;
     Ok(made)
