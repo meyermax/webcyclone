@@ -12,7 +12,7 @@ use webcyclone_ui::{
 
 use crate::{
     diff::{differences, wait_for_differences},
-    kit::{answer, dialog, document, execute, has, wait_for, window, words},
+    kit::{answer, dialog, document, execute, has, lines, wait_for, window, words},
     support,
 };
 
@@ -257,5 +257,78 @@ fn u19_ui164_two_pasted_texts_are_compared() {
     });
     wait_for(&mut rt, "it is empty", |rt| {
         words(rt, "diff-message").as_deref() == Some(nothing) && differences(rt).is_none()
+    });
+}
+
+/// UI-162, UI-164: three selected files are beside each other in one tab, the middle one the one they are compared with;
+/// the tab follows an open document. Four are too many.
+#[test]
+fn u19_ui162_three_selected_files_are_beside_each_other() {
+    let project = project().file("four.ts", "");
+    let mut rt = window(&project);
+    let select = |rt: &mut Runtime<State>, files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+        let selected = vec![
+            Argument::new("element", files[0].as_str()),
+            Argument::new("elements", files),
+        ];
+        execute(rt, "git.compare-selected", selected);
+    };
+    select(&mut rt, &["one.ts", "two.ts", "three.ts", "four.ts"]);
+    wait_for(&mut rt, "too many", |rt| {
+        is_said(rt, "Choose two or three files to compare.")
+    });
+    assert_eq!(title(&rt), None);
+
+    open_file(&mut rt, "one.ts");
+    select(&mut rt, &["two.ts", "one.ts", "three.ts"]);
+    until_title(&mut rt, "two.ts vs one.ts vs three.ts");
+    let count = |rt: &Runtime<State>| words(rt, "three-differences");
+    wait_for(&mut rt, "both differ", |rt| {
+        count(rt).as_deref() == Some("1 difference")
+    });
+    open_file(&mut rt, "one.ts");
+    type_text(&mut rt, "x");
+    let sides = [
+        ("left", "two.ts"),
+        ("middle", "one.ts"),
+        ("right", "three.ts"),
+    ];
+    let sides = sides.map(|(name, file)| Argument::new(name, file));
+    execute(&mut rt, "git.compare-three", sides.into());
+    wait_for(&mut rt, "the document as it is typed", |rt| {
+        count(rt).as_deref() == Some("1 difference")
+            && lines(rt, "three-code-middle")
+                .iter()
+                .any(|line| line == "xa")
+    });
+    assert_eq!(rt.state.editor.views.len(), 1);
+}
+
+/// UI-164: Three-Side Viewer of a blank difference goes on with the texts there are and waits for the middle one.
+#[test]
+fn u19_ui164_a_blank_difference_goes_on_with_three_sides() {
+    let project = project();
+    let mut rt = window(&project);
+    let clipboard = with_clipboard(&mut rt);
+    execute(&mut rt, "git.open-blank-diff", Vec::new());
+    until_title(&mut rt, "Blank Diff");
+    for (text, header) in [("l\n", "diff-header-new"), ("r\n", "diff-header-old")] {
+        clipboard.set_text(text);
+        press_keys(&mut rt, "cmd-v");
+        wait_for(&mut rt, text, |rt| {
+            words(rt, header).is_some_and(|words| words.contains("goes here"))
+        });
+    }
+    click(&mut rt, "git.diff-three-sides");
+    wait_for(&mut rt, "the middle one is next", |rt| {
+        words(rt, "three-header-middle").is_some_and(|words| words.contains("goes here"))
+    });
+    clipboard.set_text("m\n");
+    press_keys(&mut rt, "cmd-v");
+    let sides = ["left", "middle", "right"].map(|side| format!("three-code-{side}"));
+    wait_for(&mut rt, "the three texts", |rt| {
+        let texts = sides.each_ref().map(|side| lines(rt, side).concat());
+        texts == ["l", "m", "r"]
     });
 }

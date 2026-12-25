@@ -185,7 +185,7 @@ fn u19_ui164_the_commands_go_from_place_to_place() {
     };
     assert!(!sees(&rt, 0, "changed 100"));
     click(&mut rt, NEXT_DIFFERENCE);
-    assert_eq!(*host.ran.borrow(), [NEXT_DIFFERENCE], "by the registry");
+    assert_eq!(host.ran(), [NEXT_DIFFERENCE], "by the registry");
     run(&mut rt, NEXT_DIFFERENCE);
     settle(&mut rt, 3);
     assert!(sees(&rt, 0, "changed 100"));
