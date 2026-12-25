@@ -500,10 +500,10 @@ fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
     open(&mut rt, "a.json");
     put_caret(&mut rt, 1);
     typed(&mut rt, "\nname:1");
-    assert_eq!(front_text(&rt), "{\n  \"name\": 1\n}\n");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1\n}\n");
     typed(&mut rt, "\n");
     typed(&mut rt, "b:");
-    assert_eq!(front_text(&rt), "{\n  \"name\": 1,\n  \"b\": \n}\n");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1,\n    \"b\": \n}\n");
     let paste = |rt: &mut Runtime<State>, content: &'static str| {
         rt.update(move |s, _| {
             let id = s.editor.front.unwrap();
@@ -516,11 +516,11 @@ fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
         settle(rt, 2);
     };
     paste(&mut rt, "2");
-    put_caret(&mut rt, 4);
+    put_caret(&mut rt, 6);
     paste(&mut rt, "\"c\": 3");
     assert_eq!(
         front_text(&rt),
-        "{\n  \"c\": 3,\"name\": 1,\n  \"b\": 2\n}\n"
+        "{\n    \"c\": 3,\"name\": 1,\n    \"b\": 2\n}\n"
     );
 
     open(&mut rt, "a.yaml");

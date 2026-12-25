@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     SettingsLayer, SettingsStore,
-    api::{Host, values::Value},
+    api::{Host, settings::Settings as _, values::Value},
     http::{self, Outgoing},
     write_whole,
 };
