@@ -195,7 +195,7 @@ pub(super) fn open_wanted_menu(s: &mut State, host: &Host, wanted: WantedMenu, t
         let place = tx.active_key_context();
         return super::menu::open_of_view(s, wanted, &place, tx);
     }
-    let focus = view_of(s, &wanted.window, "").and_then(|view| view.focus_key());
+    let focus = view_of(s, &wanted.window, &wanted.key).and_then(|view| view.focus_key());
     tx.focus(focus.unwrap_or_else(|| content_key(&wanted.window)), false);
     host.wait_with_menu(wanted);
 }

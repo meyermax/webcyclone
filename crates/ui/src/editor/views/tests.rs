@@ -1,9 +1,12 @@
 //! The tests of the tabs of the native views (RS-2, docs/decisions/0163): on `rune::Runtime` without a window, with a
 //! plugin of the tests whose view says what it was opened with and what it was told.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
-use rune::{El, Runtime, Tx, TxHandler};
+use rune::{El, Ime, PointerHandler, Runtime, Tx, TxHandler};
 use webcyclone_core::{
     TrustLevel,
     api::{
@@ -12,11 +15,11 @@ use webcyclone_core::{
         manifest::{Manifest, StringResource},
     },
 };
-use webcyclone_view_api::{CodeColors, Look, NativeView, Texts, ViewHost, not_open};
+use webcyclone_view_api::{CodeColors, Look, MenuLine, NativeView, Texts, ViewHost, not_open};
 
 use super::*;
 use crate::testing::{
-    TestProject, click, element, element_text, headless, open_file, settle, wait_until,
+    TestProject, click, element, element_text, headless, open_file, press_keys, settle, wait_until,
 };
 
 /// The view of the tests, and one whose factory panics.
@@ -30,6 +33,7 @@ struct Sheet {
     text: RefCell<String>,
     host: RefCell<Option<Rc<dyn ViewHost>>>,
     settled: RefCell<u32>,
+    asked: Cell<bool>,
 }
 
 impl NativeView for Sheet {
@@ -45,11 +49,24 @@ impl NativeView for Sheet {
             self.told.borrow()
         );
         let host = self.host.borrow().clone().expect("the host comes first");
+        let menu = host.clone();
+        let line = MenuLine::Item {
+            command: crate::plugin::FIND_ACTION.into(),
+            title: "Find".into(),
+            available: true,
+        };
+        let shown = text(shown.clone())
+            .key("sheet-text")
+            .label(shown)
+            .on_secondary_press_local_handler(PointerHandler::any(move |press, _: &mut Tx| {
+                let at = press.window();
+                menu.open_menu((at.x, at.y), vec![line.clone()]);
+            }));
         col()
             .key("sheet")
             .focusable(true)
             .key_context("sheet-open")
-            .child(text(shown.clone()).key("sheet-text").label(shown))
+            .child(shown)
             .child(
                 text("button")
                     .key("sheet-button")
@@ -85,6 +102,17 @@ impl NativeView for Sheet {
 
     fn focus_key(&self) -> Option<String> {
         Some("sheet".into())
+    }
+
+    fn may_close(&self) -> bool {
+        !self.key.starts_with("busy") || self.asked.replace(true)
+    }
+
+    fn ime(&self, ime: &Ime) -> bool {
+        if let Ime::Commit(text) = ime {
+            self.text.borrow_mut().push_str(text);
+        }
+        true
     }
 }
 
@@ -125,6 +153,7 @@ fn views(
             text: RefCell::default(),
             host: RefCell::default(),
             settled: RefCell::default(),
+            asked: Cell::default(),
         }) as Box<dyn NativeView>
     });
     views.add(BROKEN, |_: &str| -> Box<dyn NativeView> {
@@ -446,4 +475,79 @@ fn sa_rel3_ui3_the_document_under_a_view_is_the_current_one_of_the_next_run() {
     let editor = &desk.front().rt.state.editor;
     assert_eq!(editor.front().expect("a document").name, "a.ts");
     assert!(editor.views.is_empty());
+}
+
+/// U28: a view may keep its tab when the person closes it, and then the tab is in front with what the view says; asked
+/// again, it closes. The tabs that close together ask it too.
+#[test]
+fn u28_a_view_may_keep_its_tab() {
+    let project = project();
+    let mut rt = window(&project);
+    show(&mut rt, "busy", true);
+    let id = rt.state.editor.front_view().unwrap().id;
+    open_file(&mut rt, "a.ts");
+    for left in [1, 0] {
+        click(&mut rt, &crate::editor::view::close_key(id));
+        settle(&mut rt, 2);
+        assert_eq!(rt.state.editor.views.len(), left);
+        assert_eq!(rt.state.editor.front == Some(id), left == 1);
+    }
+
+    show(&mut rt, "busy too", true);
+    let id = rt.state.editor.front_view().unwrap().id;
+    open_file(&mut rt, "b.ts");
+    for left in [1, 0] {
+        let close_all = crate::editor::parts::tabs::CLOSE_ALL_TABS;
+        rt.update(|s, tx| {
+            let done = crate::window::run_command(s, close_all, Vec::new(), tx);
+            assert!(done.is_ok(), "{done:?}");
+        });
+        settle(&mut rt, 2);
+        assert_eq!(rt.state.editor.views.len(), left);
+        assert_eq!(rt.state.editor.front, (left == 1).then_some(id));
+    }
+}
+
+/// U28: the view in front of the editors has the menu it opens, as one in a tool window has it, and what the input method
+/// composes while the focus is in it.
+#[test]
+fn u28_a_view_in_the_editors_has_a_menu_and_the_input_method() {
+    let project = project();
+    let mut rt = window(&project);
+    show(&mut rt, "one", true);
+    show(&mut rt, "two", true);
+    let content = content_key(rt.state.editor.front_view().unwrap().id);
+    let has_the_keys = |rt: &Runtime<State>| element(rt, "sheet").focused;
+    let open = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find("sheet-text").expect("the content");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 3);
+        rt.state.tool_windows.menu(&content).expect("the menu");
+        assert!(!has_the_keys(rt), "the menu has the keys");
+    };
+    open(&mut rt);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 3);
+    assert!(rt.state.tool_windows.menu(&content).is_none());
+    assert!(has_the_keys(&rt), "the view has them again");
+
+    rt.update(|s, tx| assert!(tool_windows::ime(s, &Ime::Commit("ä".into()), tx)));
+    settle(&mut rt, 2);
+    let shown = element_text(&rt, "sheet-text").expect("the content");
+    assert!(shown.contains("The sheetä two"), "{shown}");
+    // The focus elsewhere: the view gets nothing.
+    rt.update(|s, tx| {
+        s.shell.places.focus_moved(Focus::Elsewhere);
+        assert!(!tool_windows::ime(s, &Ime::Commit("x".into()), tx));
+    });
+
+    show(&mut rt, "two", true);
+    open(&mut rt);
+    let item = tool_windows::menu_item_key(&content, crate::plugin::FIND_ACTION);
+    click(&mut rt, &item);
+    wait_until(&mut rt, "the command of the item ran", |s| {
+        s.palettes.open.is_some()
+    });
+    assert!(rt.state.tool_windows.menu(&content).is_none());
 }
