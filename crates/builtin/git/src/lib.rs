@@ -179,6 +179,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
+        pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
@@ -263,6 +264,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // Git ▸ of a file (G4, docs/decisions/0196).
@@ -330,6 +332,8 @@ pub struct Git {
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
     texts: diff::texts::Texts,
+    /// The texts that were pasted to be compared, three at a time (U19).
+    pasted: diff::three::Pasted,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
@@ -1093,7 +1097,8 @@ mod tests {
         // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24). Of the log
         // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
         // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15).
-        assert_eq!(bound, 90);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
+        assert_eq!(bound, 94);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

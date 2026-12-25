@@ -19,7 +19,7 @@ use super::{
     history::{self, Field},
     live::place_of,
     replace,
-    within::Context,
+    within::{Context, FileSet},
 };
 use crate::{
     code_preview,
@@ -570,7 +570,9 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
         look,
         super::turn_subdirectories,
     );
-    let set = dialog.file_set.title();
+    let named = dialog.named.clone();
+    let named = named.filter(|_| dialog.file_set == FileSet::Named);
+    let set = named.unwrap_or_else(|| dialog.file_set.title());
     let set = row()
         .key(FILE_SET)
         .role("button")

@@ -61,7 +61,7 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 6] = [
+pub static THEMES: [Theme; 7] = [
     Theme {
         name: "open-in",
         commands: &[
@@ -125,6 +125,14 @@ pub static THEMES: [Theme; 6] = [
         ],
     },
     Theme {
+        name: "local-history",
+        commands: &[
+            crate::local_history::SHOW,
+            crate::local_history::SHOW_SELECTION,
+            crate::local_history::PUT_LABEL,
+        ],
+    },
+    Theme {
         name: git::NAME,
         commands: &git::COMMANDS,
     },
@@ -138,6 +146,7 @@ pub fn title_of(theme: &Theme) -> String {
         "open-in" => return open_in::title(),
         "folding" => t!("editor.menu.themes.folding"),
         "refactor" => t!("editor.menu.themes.refactor"),
+        "local-history" => t!("local_history.title"),
         git::NAME => t!("menus.themes.git"),
         name => name.into(),
     };

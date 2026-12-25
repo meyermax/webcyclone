@@ -118,6 +118,8 @@ pub struct EditorPlugin {
     pub editors: Arc<dyn Editors>,
     /// What the window takes on its main thread.
     pub requests: Requests,
+    /// Asks the window: for the plugins whose files the editors show, too.
+    pub asker: Asker,
     /// The windows Find and Problems: the project gives them its services once it has them.
     pub language: LanguageWindows,
 }
@@ -177,8 +179,9 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
     };
     EditorPlugin {
         plugin,
-        editors: Arc::new(WindowEditors(asker)),
+        editors: Arc::new(WindowEditors(asker.clone())),
         requests,
+        asker,
         language: windows,
     }
 }
