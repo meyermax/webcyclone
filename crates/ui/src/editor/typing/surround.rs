@@ -11,7 +11,7 @@ use super::{
     pieces::{CONTROL, Shifted, levels_of, whole_lines},
 };
 use crate::editor::{
-    data::markup::is_markup,
+    data::markup,
     structure::{Context, Kind, Separated, Structure, TokenKind},
 };
 
@@ -156,7 +156,7 @@ pub fn wraps(text: &str, caret: &Caret, language: &str) -> Vec<Wrap> {
     let is_code = is_script(structure.language_at(start));
     let language = structure.language_at(start);
     let has_elements =
-        is_markup(language) || matches!(language, "typescriptreact" | "javascriptreact");
+        markup::is_markup(language) || matches!(language, "typescriptreact" | "javascriptreact");
     match target {
         _ if is_markup && has_elements => vec![Wrap::Tag],
         Target::Lines(_) if is_code => STATEMENTS.to_vec(),

@@ -41,7 +41,7 @@ const NONE: Known = Known {
     quotes: BOTH_QUOTES,
 };
 
-const KNOWN: [Known; 18] = [
+static KNOWN: [Known; 18] = [
     Known {
         id: "yaml",
         lexer: "yaml",
