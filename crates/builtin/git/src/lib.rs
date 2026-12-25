@@ -51,7 +51,7 @@ use webcyclone_plugin_api::{
     settings_handler::SettingsHandler,
     texts::MessageArgument,
     values::{Value, ValueKind},
-    vcs::{Annotation, DirectoryChange, FileBase, FileStatus, VcsEvent, VcsProvider},
+    vcs::{Annotation, DirectoryChange, FileBase, FileState, FileStatus, VcsEvent, VcsProvider},
     vcs_handler::VcsHandler,
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
@@ -580,12 +580,16 @@ impl Git {
         if !is_there_one && !looks_inside {
             return self.forget_repository(&root);
         }
+        let directories = match looks_inside {
+            true => self.directories_with_git().await,
+            false => Vec::new(),
+        };
         let opening = root.clone();
         let read = self.read.run(move |_| {
             let main = is_there_one.then(|| repository::open(&opening, trusted));
             let opened = main.as_ref().and_then(|main| main.as_ref().ok());
             let inside = match looks_inside {
-                true => roots::inside(&opening, trusted, opened),
+                true => roots::inside(&opening, trusted, opened, &directories),
                 false => Vec::new(),
             };
             (main, inside)
@@ -768,7 +772,18 @@ impl Git {
             }
         };
         let (mut files, mut changes) = (Vec::new(), Vec::new());
+        let inner = statuses
+            .iter()
+            .map(|(opened, _)| opened.location.inside.clone());
+        let inner: Vec<String> = inner.filter(|inside| !inside.is_empty()).collect();
         for (opened, statuses) in statuses {
+            for directory in &statuses.split {
+                let around = self.around(directory, &inner).await.into_iter();
+                files.extend(around.map(|path| FileStatus {
+                    path,
+                    state: FileState::Ignored,
+                }));
+            }
             let statuses = self.names_of_the_disk(statuses).await;
             files.extend(statuses.files);
             if Arc::ptr_eq(&opened, &current) {

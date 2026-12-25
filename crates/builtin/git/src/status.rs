@@ -87,6 +87,9 @@ pub(crate) struct Statuses {
     pub(crate) changes: Vec<Changed>,
     /// How the repository tells names apart: the names of git are put to the ones of the disk with it.
     pub(crate) names: crate::names::Names,
+    /// The ignored directories with a repository of the project inside, by their paths in the project (G51): what is
+    /// around the repository is ignored, and the repository is not.
+    pub(crate) split: Vec<String>,
 }
 
 impl Columns {
@@ -152,23 +155,16 @@ pub(crate) fn statuses(
     let holding: Vec<(String, bool)> = holding
         .map(|(path, columns)| (path.clone(), columns.untracked))
         .collect();
+    let mut split = Vec::new();
     for (path, is_untracked) in holding {
         columns.remove(&path);
         let directory = path.trim_end_matches('/').to_owned();
         if inner.contains(&directory) {
             continue;
         }
-        // The rest of the directory, which has no one status any more.
+        // The directory has no one status any more: git has it as ignored whole, and lists what is untracked in it.
         if !is_untracked {
-            let around = roots::around(&location.workdir, &directory, inner);
-            columns.extend(around.into_iter().map(|(path, directory)| {
-                let ignored = Columns {
-                    ignored: true,
-                    directory,
-                    ..Columns::default()
-                };
-                (path, ignored)
-            }));
+            split.extend(location.in_project(&directory));
             continue;
         }
         let pattern = vec![format!(":(literal){directory}")];
@@ -187,6 +183,7 @@ pub(crate) fn statuses(
         files: in_project(location, columns),
         changes,
         names: crate::names::Names::of(&opened.repository.to_thread_local()),
+        split,
     }))
 }
 
