@@ -15,6 +15,7 @@ use webcyclone_plugin_api::{
     documents::Document,
     errors::ApiError,
     languages::Location,
+    values::Value as SettingValue,
 };
 
 use crate::{Lsp, conversation::range};
@@ -146,10 +147,44 @@ impl Lsp {
         );
     }
 
-    /// What the server said, as the editor hears it.
+    /// What the server said, as the editor hears it: without the suggestions when the person does not want them. What
+    /// nothing uses and what is deprecated is no suggestion.
     pub(crate) fn converted(&self, state: &crate::State, items: &[Value]) -> Vec<Diagnostic> {
         let found = items.iter().filter_map(|item| diagnostic(state, item));
-        found.collect()
+        let is_heard = |found: &Diagnostic| {
+            let is_a_suggestion = found.severity == Severity::Hint && found.tags.is_empty();
+            !(is_a_suggestion && state.without_suggestions)
+        };
+        found.filter(is_heard).collect()
+    }
+
+    /// The person turned the suggestions on or off: the open documents have what the server said of them last, anew.
+    pub(crate) fn follow_suggestions(&self) {
+        if !matches!(self.kind, crate::Kind::TypeScript) {
+            return;
+        }
+        let is_wanted = self.host.settings.get(crate::SUGGESTIONS.into());
+        let without = matches!(is_wanted, Ok(SettingValue::Boolean(false)));
+        let known: Vec<(String, u32, Vec<Diagnostic>)> = {
+            let mut state = self.state();
+            if state.without_suggestions == without {
+                return;
+            }
+            state.without_suggestions = without;
+            let said = state.diagnostics.iter();
+            let said = said.map(|(path, (version, items))| {
+                (path.clone(), *version, self.converted(&state, items))
+            });
+            said.collect()
+        };
+        for (path, version, mut diagnostics) in known {
+            diagnostics.extend(self.own_of(&path, version));
+            let provider = self.ids.provider.clone();
+            let _ = self
+                .host
+                .diagnostics
+                .publish(provider, path, Some(version), diagnostics);
+        }
     }
 
     /// What a server that says them itself says about a document (`textDocument/publishDiagnostics`, a

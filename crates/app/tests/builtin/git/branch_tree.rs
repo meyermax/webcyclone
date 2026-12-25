@@ -339,7 +339,7 @@ fn ui24_rename_asks_a_name_and_refuses_one_that_is_taken() {
     assert_eq!(
         running.host.take_log(),
         [
-            "ask-text git.rename-branch-name \"a b\" error branches.errors.invalid",
+            "ask-text git.rename-branch-name \"a-b\" error branches.errors.cleaned",
             "ask-text git.rename-branch-name \"\" error branches.errors.empty",
             "ask-text git.rename-branch-name \"other\" error branches.errors.taken",
         ]
@@ -379,6 +379,52 @@ fn ui24_rename_asks_a_name_and_refuses_one_that_is_taken() {
         .command(actions::RENAME, element("refs/remotes/origin/main"))
         .unwrap();
     assert!(running.the_told().starts_with("git.not-a-local-branch"));
+}
+
+/// G32, GT-04: a favorite branch has a star and is the first in the list Branches; the log may show the favorite ones only;
+/// a renamed one stays favorite. `main` is one by itself.
+#[test]
+fn g32_gt04_the_favorite_branches() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("favorites");
+    for name in ["alpha", "beta", "zeta"] {
+        fixture.git(&root, &["branch", name]);
+    }
+    let running = start_in(&fixture, &root, Start::default());
+    let favorites = |running: &Running| -> Vec<String> {
+        let favorites = refs(running).favorites.into_iter();
+        let names = favorites.map(|full| full.trim_start_matches("refs/heads/").to_owned());
+        names.collect()
+    };
+    let local = |running: &Running| -> Vec<String> {
+        let picks = running.picks(None).into_iter();
+        let local = picks.filter_map(|pick| Some(pick.strip_prefix("[Local] ")?.to_owned()));
+        local.collect()
+    };
+    assert_eq!(favorites(&running), ["main"]);
+    running
+        .command(actions::FAVORITE, element("refs/heads/zeta"))
+        .unwrap();
+    assert_eq!(favorites(&running), ["main", "zeta"]);
+    assert_eq!(
+        local(&running),
+        ["main (current) — ★", "zeta — ★", "alpha", "beta"]
+    );
+    let items = running.list(log::commands::LOG_BRANCHES, None);
+    let favorite = "Favorites -> git.log-branch".to_owned();
+    assert!(items.contains(&favorite), "{items:?}");
+
+    let args = vec![
+        Argument::new("branch", "zeta"),
+        Argument::new("text", "eta"),
+    ];
+    running.command(actions::RENAME_TO, args).unwrap();
+    running.told();
+    assert_eq!(favorites(&running), ["eta", "main"]);
+    for name in ["refs/heads/eta", "refs/heads/main"] {
+        running.command(actions::FAVORITE, element(name)).unwrap();
+    }
+    assert!(favorites(&running).is_empty());
 }
 
 /// G32, GT-12, GT-13, GT-14: the name of a branch is copied; the branch tracks another one of the remote, or none; after a

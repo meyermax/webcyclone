@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    grey, guides, parts,
+    grey, guides, parts, run_marks,
     splits::view::enter_tab,
     words,
 };
@@ -142,7 +142,10 @@ impl Gutter {
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
             blame: blame::column::width(&tab.parts.blame, style),
-            marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
+            marks: when(
+                tab.parts.code_view.marks.is_on() || run_marks::has_a_lane(tab),
+                marks::LANE,
+            ),
             strip: when(
                 tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
                 changes_view::STRIP + STRIP_GAP,
@@ -282,6 +285,15 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 s.editor.height.points_of(id),
             )
         }))
+        .children(run_marks::view(
+            s,
+            tab,
+            rows,
+            look,
+            gutter.before_the_marks(),
+            line,
+            s.editor.height.points_of(id),
+        ))
         .children(bookmarks::margin::view(
             &debugger::margin::without_breakpoints(&bookmarks, &breakpoints),
             tab,

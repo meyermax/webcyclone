@@ -570,6 +570,7 @@ fn listing() -> Listing {
         remote: vec![remote("fix"), remote("main")],
         remotes: vec!["origin".into()],
         tags: vec!["v1.0".into()],
+        ..Listing::default()
     }
 }
 

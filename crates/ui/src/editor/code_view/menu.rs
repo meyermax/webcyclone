@@ -9,7 +9,7 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 use super::{definition, settings};
 use crate::{
     editor::{
-        blame,
+        blame, docker, http,
         kinds::level::{self, Level},
         language::{documentation, hierarchy},
         problems::inspection,
@@ -45,6 +45,10 @@ pub enum Act {
     Documentation(documentation::Button),
     /// What an item of the window Hierarchy does.
     Hierarchy(hierarchy::Button),
+    /// What a person does with a service of Compose (R30).
+    Docker(docker::Choice),
+    /// An environment of the HTTP client is chosen (R27).
+    Http(http::Choose),
     /// What an item about a breakpoint does (R8).
     Debugger(crate::editor::debugger::Button),
     /// What an item of the column of the authors does (G16).
@@ -193,6 +197,8 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
+        Some(Act::Docker(choice)) => docker::choose(s, choice),
+        Some(Act::Http(choice)) => http::choose(s, choice),
         Some(Act::Debugger(button)) => crate::editor::debugger::press(s, button),
         Some(Act::Blame(button)) => blame::column::press(s, button, tx),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),

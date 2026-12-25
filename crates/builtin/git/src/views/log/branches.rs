@@ -31,6 +31,7 @@ use super::{
 use crate::{
     actions::FETCH,
     branch_actions::{self as actions, COLLAPSE_ALL, COMPARE, DELETE, EXPAND_ALL, NEW, TOGGLE},
+    branch_list::STAR,
     branch_tree::{Group, RefKind, Row, RowKind, shown_name},
 };
 
@@ -365,6 +366,11 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
         _ => None,
     };
     let id = shown.id.clone();
+    let star = refs.tree.refs().favorites.contains(&id).then_some(STAR);
+    let counts = match (star, counts) {
+        (Some(star), Some(counts)) => Some(format!("{star} {counts}")),
+        (star, counts) => counts.or(star.map(str::to_owned)),
+    };
     let arrow = shown.expanded.map(|expanded| {
         let (toggle, id) = (log.clone(), id.clone());
         Arrow {
@@ -376,7 +382,13 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
         }
     });
     let drawn = Drawn {
-        spoken: spoken(given, shown),
+        spoken: match star {
+            Some(_) => {
+                let row = spoken(given, shown);
+                given.message(&Message::new("branches-panel.row-favorite").with("row", row))
+            }
+            None => spoken(given, shown),
+        },
         depth: shown.depth,
         arrow,
         icon,
@@ -432,6 +444,7 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         (None, Some(is_a_remote)) => crate::remotes::menu(is_a_remote),
         (None, None) => return Vec::new(),
     };
+    let is_favorite = refs.is_favorite();
     let lines = lines.into_iter().map(|line| match line {
         actions::Line::Separator => MenuLine::Separator,
         actions::Line::Item {
@@ -439,8 +452,11 @@ fn menu(log: &Log) -> Vec<MenuLine> {
             message,
             available,
         } => MenuLine::Item {
+            title: match command == actions::FAVORITE && is_favorite {
+                true => given.text(actions::NO_FAVORITE_KEY),
+                false => given.message(&message),
+            },
             command: command.to_owned(),
-            title: given.message(&message),
             available,
         },
     });

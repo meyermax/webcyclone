@@ -35,6 +35,7 @@ checking = "Checking the project for errors"
 [notifications]
 missing = "The TypeScript language server is not found. Download TypeScript %{version} from npm for completion, hover and signatures?"
 untrusted = "The project has TypeScript %{version}, but the programs of a project run only when it is trusted. Trust the project, or download TypeScript %{pinned} from npm."
+no-typescript-package = "The folder %{folder} has no TypeScript 7 for this computer: TypeScript %{version} of WebCyclone answers instead"
 crashed = "The TypeScript language server stopped %{count} times and is not started again: %{reason}"
 download-failed = "TypeScript %{version} cannot be downloaded: %{reason}"
 message = "TypeScript: %{message}"
@@ -52,6 +53,10 @@ keyword = "“%{name}” is a reserved word"
 
 [settings]
 server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
+which = "Which TypeScript answers: the one of the package that the file in front is in, or the one of WebCyclone. TypeScript of a version before 7 does not speak as a language server, so the one of WebCyclone answers for it"
+suggestions = "Whether what TypeScript suggests has a weak mark: a function that can be async, an import that can be written otherwise. What nothing uses stays pale, what is deprecated stays struck through"
+memory = "How much memory the language server of TypeScript tries to stay in, in megabytes: it cleans up more often then. 0 means as much as it takes"
+package-folder = "The folder of a package typescript that answers instead, for example node_modules/typescript or an absolute path. Empty means the choice above"
 python = "A python 3 the language server of TypeScript is started under, for example /usr/bin/python3: the server runs as its child. Empty means the server is started directly"
 project-errors = "Whether TypeScript checks the whole project, not only the open files, while the window Problems shows the tab Project Errors"
 forgotten-promises = "Whether a call is marked whose promise nobody waits for. The server is asked for the type of each statement of the file on the screen that is only a call"
@@ -63,6 +68,10 @@ import-not-from = "The modules nothing is imported from by itself, such as “lo
 import-order = "Whether capital letters count when Optimize Imports and Sort Imports put the names in order; automatic follows the order of the file"
 import-type-order = "Where the names with the word type stand among the other names of an import when the imports are sorted"
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
+
+[choices.which]
+project = "Of the project"
+bundled = "Of WebCyclone"
 
 [choices.import-paths]
 shortest = "The shortest"
