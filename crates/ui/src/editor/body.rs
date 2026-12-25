@@ -28,7 +28,7 @@ use super::{
     splits::view::enter_tab,
     test_runs, words,
 };
-use crate::{color_schemes, scroll_bars, window::State};
+use crate::{color_schemes, editor::debugger, scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
@@ -201,6 +201,10 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     // A bookmark stands in the place of the number of its line (N39).
     let bookmarks = bookmarks::margin::of(s, tab);
     let marked = bookmarks.clone();
+    // So does a breakpoint (R8).
+    let breakpoints = debugger::margin::of(s, tab);
+    let stopped_at = breakpoints.by_line.clone();
+    let name = tab.name.clone();
     let (text_color, muted) = (look.text(), color_schemes::line_number(look));
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
     let marks = changes_view::Marks::of(settings);
@@ -220,16 +224,19 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 let (at, part) = shown.line_at(at);
                 // Only the first row of a line that wraps has its number.
                 let number = match part {
-                    0 if !marked.contains_key(&at) => numbered.before(at, caret_line),
+                    0 if !marked.contains_key(&at) && !stopped_at.contains_key(&at) => {
+                        numbered.before(at, caret_line)
+                    }
                     _ => String::new(),
                 };
                 let color = if at == caret_line { text_color } else { muted };
-                row()
+                let number = row()
                     .h(line)
                     .w_full()
                     .justify_end()
                     .pr(GUTTER_RIGHT)
-                    .child(text(number).font(style).color(color))
+                    .child(text(number).font(style).color(color));
+                debugger::margin::pressed(number, id, &name, at)
             },
         )
         // The keys of the rows there were do not change when rows are added: without this Rune compares the key of
@@ -274,7 +281,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .children(blame::column::view(tab, rows, look, style, gutter.lead))
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             enter_tab(&mut s.editor, id);
-            margin::open_menu(s, at);
+            margin::open_menu(s, at, None);
         })
         .children(settings.map_or_else(Vec::new, |settings| {
             marks::view(
@@ -293,11 +300,22 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_tests)
         }))
         .children(bookmarks::margin::view(
-            &bookmarks,
+            &debugger::margin::without_breakpoints(&bookmarks, &breakpoints),
             tab,
             rows,
             look,
             &bookmarks::margin::Numbers {
+                right: gutter_width - GUTTER_RIGHT,
+                line,
+                height: s.editor.height.points_of(id),
+            },
+        ))
+        .children(debugger::margin::view(
+            &breakpoints,
+            tab,
+            rows,
+            look,
+            &debugger::margin::Numbers {
                 right: gutter_width - GUTTER_RIGHT,
                 line,
                 height: s.editor.height.points_of(id),
@@ -446,6 +464,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(debugger::point(s, tab, rows, look, line))
                 .children(beside::view::grounds(tab, rows, look, line))
                 .children(flash)
                 .children(place)

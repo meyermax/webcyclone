@@ -23,7 +23,10 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::runs::Runs;
-use crate::{editor::bookmarks::plugin::PROJECT_WINDOW, key_contexts};
+use crate::{
+    editor::bookmarks::plugin::PROJECT_WINDOW,
+    key_contexts::{self, DEBUGGER},
+};
 
 pub const PLUGIN: &str = "tests";
 /// The tool window: it is there from the first run on.
@@ -344,8 +347,10 @@ fn contributions() -> Vec<Contribution> {
             (others, vec![Platform::Windows, Platform::Linux]),
         ] {
             let context = match condition {
-                Some(IN_WINDOW) => Some(KEYS),
-                other => other,
+                // The keys of Stop are the ones of the debugged program while there is one.
+                Some(IN_WINDOW) if id == STOP => Some(format!("{KEYS} && !{DEBUGGER}")),
+                Some(IN_WINDOW) => Some(KEYS.to_owned()),
+                other => other.map(str::to_owned),
             };
             if !keys.is_empty() {
                 all.push(
@@ -353,7 +358,7 @@ fn contributions() -> Vec<Contribution> {
                         command: id.into(),
                         keys: keys.into(),
                         platforms,
-                        context: context.map(str::to_owned),
+                        context,
                     }
                     .into(),
                 );

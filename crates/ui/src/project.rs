@@ -211,6 +211,8 @@ pub struct Project {
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The runs of the tests: the plugin `tests` and the window share them (R13).
     pub tests: editor::test_runs::plugin::Parts,
+    /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
+    pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
     /// The packages of `package.json` (R26): the window tells them the latest versions.
@@ -534,6 +536,12 @@ pub fn open(
         path_of_the_tests,
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
+        registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::scratches::plugin(crate::scratches::Parts {
         host: registry.host_of(&host, crate::scratches::PLUGIN),
         calls: calls.clone(),
@@ -646,6 +654,7 @@ pub fn open(
         navigation,
         bookmarks,
         tests,
+        debugger,
         todo,
         packages,
         local_history,

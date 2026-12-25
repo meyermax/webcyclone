@@ -13,6 +13,7 @@ pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod debugger;
 pub mod find;
 pub mod grey;
 pub mod kinds;
@@ -145,6 +146,7 @@ pub const PARTS: &[Part] = &[
     source::PART,
     status::PART,
     bookmarks::PART,
+    debugger::PART,
     todo::PART,
     packages::PART,
     spelling::PART,
@@ -165,6 +167,7 @@ pub struct OfWindow {
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
+    pub debugger: debugger::InWindow,
     pub find: find::InWindow,
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
@@ -193,6 +196,7 @@ pub struct OfTab {
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,
+    pub debugger: debugger::InTab,
     pub find: find::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,

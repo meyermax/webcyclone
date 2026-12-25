@@ -120,7 +120,7 @@ pub struct Here {
 
 /// What is asked for, before it is known what it is.
 enum Wanted {
-    Known(Asked),
+    Known(Box<Asked>),
     /// A test of a text.
     InText {
         file: PathBuf,
@@ -241,7 +241,7 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
         Ok(Asked::from(what))
     };
     match wanted {
-        Wanted::Known(asked) => Ok(asked),
+        Wanted::Known(asked) => Ok(*asked),
         Wanted::InText {
             file,
             text,
@@ -427,7 +427,7 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
         }
         plugin::RERUN => {
             drop((list, shown));
-            begin(s, Wanted::Known(what.into()));
+            begin(s, Wanted::Known(Box::new(what.into())));
         }
         plugin::RERUN_FAILED => {
             let chosen = results.chosen(&results.failed(Shows::default()));
@@ -445,7 +445,7 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
             drop((list, shown));
             if let Some(scope) = scope {
                 let now = What::new(what.framework, what.package, scope);
-                begin(s, Wanted::Known(now.into()));
+                begin(s, Wanted::Known(Box::new(now.into())));
             }
         }
         plugin::UPDATE_SNAPSHOTS => {
@@ -505,12 +505,12 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
 
 /// What runs now in the tab of something bigger.
 fn known(what: What, now: What) -> Wanted {
-    Wanted::Known(Asked {
+    Wanted::Known(Box::new(Asked {
         what,
         now: Some(now),
         several: t!("editor.tests.several").into_owned(),
         is_quiet: false,
-    })
+    }))
 }
 
 /// A node of the tree as what a run is asked for.
@@ -705,7 +705,7 @@ fn repeat(s: &mut State, now: f64, tx: &mut Tx) {
             is_quiet: true,
             ..Asked::from(what)
         };
-        run_wanted(s, Wanted::Known(asked));
+        run_wanted(s, Wanted::Known(Box::new(asked)));
     }
 }
 

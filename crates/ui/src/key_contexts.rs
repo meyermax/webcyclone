@@ -67,6 +67,12 @@ impl ProjectElement {
 /// core for its own commands; not one that `keymap.wit` lists for plugins.
 pub const REFACTORING_PREVIEW: &str = "refactoring-preview";
 
+/// A program runs under the debugger (R7, docs/decisions/0203): [`STANDS`] while it stands where the person looks, else
+/// [`RUNS`]. A key of the core for its own commands, wherever the focus is; not one that `keymap.wit` lists for plugins.
+pub const DEBUGGER: &str = "debugger";
+pub const STANDS: &str = "stands";
+pub const RUNS: &str = "runs";
+
 /// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
 /// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in
 /// plugins, whose views alone have such tabs: the commands of the next and the previous tab of a window and the
