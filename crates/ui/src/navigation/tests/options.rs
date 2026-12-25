@@ -3,7 +3,7 @@
 
 use webcyclone_core::api::{
     code_insight::{Member, Visibility},
-    languages::DocumentSymbol,
+    languages::{DocumentSymbol, Location},
     text::Range,
     vcs::FileState,
 };
@@ -372,7 +372,7 @@ fn from_above(language: &SampleLanguage) {
     };
     language.says(|answers| {
         answers.inherited = vec![
-            member("close", "Place", Visibility::Public, 1),
+            member("close", "Place", Visibility::Public, 2),
             member("count", "Base", Visibility::Protected, 0),
         ];
     });
@@ -425,7 +425,7 @@ fn n37_nv84_the_members_from_above_are_in_the_window() {
         s.editor.front().is_some_and(|tab| tab.name == OTHER)
     });
     settle(&mut rt, 2);
-    assert_eq!(caret(&rt), (OTHER.into(), 1, 2));
+    assert_eq!(caret(&rt), (OTHER.into(), 2, 2));
 }
 
 /// NV-83: the keys of File Structure bring the members from above while it is open, and take them away again; the check
