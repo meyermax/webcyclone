@@ -246,7 +246,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
-        bar = bar.children(options(s, panel));
+        bar = bar.child(options(s, panel));
     }
     bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
@@ -353,15 +353,12 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
     Some(bar)
 }
 
-/// The button "⋮": the menu of what is about the window (docs/decisions/0194). Without an item there is no button.
-fn options(s: &State, panel: &Panel) -> Option<El> {
+/// The button "⋮": the menu of what is about the window (docs/decisions/0194), and where it stands (U1).
+fn options(s: &State, panel: &Panel) -> El {
     let look = &s.look;
     let window = panel.id().to_owned();
-    if !super::menu::has_title_menu(s, &window, &super::context_keys(s, &window)) {
-        return None;
-    }
     let label = t!("tool_windows.options").into_owned();
-    let button = row()
+    row()
         .key(options_key(&window))
         .role("button")
         .label(label.clone())
@@ -377,8 +374,7 @@ fn options(s: &State, panel: &Panel) -> Option<El> {
         )
         .on_press(move |s: &mut State, tx: &mut Tx| {
             super::menu::open_of_title(s, &window, tx);
-        });
-    Some(button)
+        })
 }
 
 /// The tooltip of a button of the title: what it does and the keys of its command, as the buttons at the edges have it

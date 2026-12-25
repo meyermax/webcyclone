@@ -252,8 +252,9 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
     );
 }
 
-/// The contract (docs/decisions/0194), UI-11: a window with items for the menu of its title has the button "⋮". The menu
-/// hangs under it, an item of a setting has a mark while the setting is on, and its command turns it.
+/// The contract (docs/decisions/0194), UI-11, U1: the menu of the title has the items of the plugins, then what every
+/// window has. It hangs under its button "⋮", an item of a setting has a mark while the setting is on, and its command
+/// turns it.
 #[test]
 fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     let shown = |rt: &Runtime<State>| -> Vec<String> {
@@ -266,10 +267,6 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
         lines.collect()
     };
     let (_project, mut rt, _log) = open(Size::default());
-    show(&mut rt, TREE);
-    settle(&mut rt, 2);
-    let button = view::options_key(TREE);
-    assert!(rt.find(&button).is_none(), "nothing for its menu");
     show(&mut rt, LIST);
     wait_until(&mut rt, "the list", |s| s.tool_windows.has_content(LIST));
     settle(&mut rt, 2);
@@ -278,7 +275,16 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     settle(&mut rt, 2);
     assert_eq!(
         shown(&rt),
-        ["Refresh None", "—", "Enable Preview Tab Some(false)"]
+        [
+            "Refresh None",
+            "—",
+            "Enable Preview Tab Some(false)",
+            "—",
+            "Move To ▸",
+            "Resize ▸",
+            "—",
+            "Hide None"
+        ]
     );
     let under = crate::testing::rect(&rt, &button);
     let menu = crate::testing::rect(&rt, &menu::menu_key(LIST));

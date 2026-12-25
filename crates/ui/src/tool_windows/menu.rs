@@ -154,11 +154,6 @@ fn of_title(window: &str) -> Menu {
     })
 }
 
-/// Whether the title has the button "⋮": its menu has an item.
-pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> bool {
-    !lines(s, &of_title(window), context).is_empty()
-}
-
 /// The button "⋮" of the title was pressed.
 pub(super) fn open_of_title(s: &mut State, window: &str, tx: &mut Tx) {
     show(s, window, &of_title(window), Spot::UnderTheButton, tx);

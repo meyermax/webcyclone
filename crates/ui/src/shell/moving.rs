@@ -5,7 +5,7 @@
 //! The button and the title of a window are dragged too (UI-23): onto a stripe, between its buttons, or to an edge of the
 //! room between the stripes, where there may be no stripe yet. A line shows the gap between the buttons, a tint the place.
 
-use rune::{DragPayload, El, PayloadHover, PointerEvent, PointerPress, Tx, el};
+use rune::{DragPayload, El, PayloadHover, PointerEvent, PointerPress, Transition, Tx, el};
 use rust_i18n::t;
 use webcyclone_core::api::{commands::Command, manifest::Contribution, tool_windows::Dock};
 
@@ -234,6 +234,9 @@ pub(super) fn over_a_stripe(s: &State, side: Dock, drawn: Drawn, column: El) -> 
             )
             .size(look::STRIPE_BUTTON, GAP_HEIGHT)
             .fill(s.look.accent())
+            // It is where the pointer is, without a spring.
+            .transition(Transition::none())
+            .instant_changes()
             .a11y_hidden(),
     )
 }
@@ -286,6 +289,8 @@ pub(super) fn over_the_room(s: &State, room: Room, cards: El) -> El {
             .size(width * room.width, height * room.height)
             .radius(look::ISLAND_RADIUS)
             .fill(s.look.accent().alpha(TINT))
+            .transition(Transition::none())
+            .instant_changes()
             .paint_order(2)
             .a11y_hidden(),
     )
