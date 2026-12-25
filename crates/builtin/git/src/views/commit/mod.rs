@@ -307,7 +307,11 @@ impl NativeView for CommitWindow {
             (state.message_version, state.message.clone(), caret)
         };
         if self.message_version.replace(version) != version {
-            *self.message.borrow_mut() = field_of(text, caret);
+            let mut message = self.message.borrow_mut();
+            // The text of a field knows whether the field has the focus: another text has to know it too.
+            let is_focused = message.focused;
+            *message = field_of(text, caret);
+            message.focused = is_focused;
         }
         true
     }

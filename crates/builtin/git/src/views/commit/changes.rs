@@ -701,7 +701,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
     whole
         .child(
             // What comes and goes around the message has a key each: an element without one is known by its place among the
-            // others, and the message would lose its focus with its place.
+            // others.
             row()
                 .key("commit-count-line")
                 .w_full()
