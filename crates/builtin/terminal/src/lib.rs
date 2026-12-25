@@ -31,8 +31,11 @@ mod signal;
 pub mod views;
 
 use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    collections::{BTreeMap, VecDeque},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use webcyclone_plugin_api::{
@@ -44,11 +47,13 @@ use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
+    native_views::EditorView,
     processes::{Process, ProcessCommand},
     settings_handler::SettingsHandler,
     storage::Store,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
+    texts::Message,
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
@@ -94,6 +99,11 @@ pub const RENAME_TAB_TO: &str = "terminal.rename-tab-to";
 pub const NAME_PROMPT: &str = "terminal.rename-tab-name";
 pub const NAME: &str = "text";
 pub const TAB: &str = "tab";
+/// The tab in front as a tab of the editors, and back into the window, with what runs in it (U28, UI-148).
+pub const OPEN_AS_EDITOR_TAB: &str = "terminal.open-as-editor-tab";
+pub const RETURN_TO_WINDOW: &str = "terminal.return-to-tool-window";
+/// The `editor-view` of such a tab; it is opened with the number of the tab.
+pub const EDITOR_TAB: &str = "terminal.editor";
 /// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
 /// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
 /// is not in Find Action; the window Project runs it with the directory of its row.
@@ -112,9 +122,12 @@ pub const PROVIDER: &str = "terminal.provider";
 /// except the ones with Cmd and the ones of the bindings whose condition names this key.
 pub const KEYS: &str = "terminal";
 
-/// The condition of the bindings of the commands of the view: the terminal, which is never an editor or a
+/// The condition of the bindings of the commands of the window: the terminal, which is never an editor or a
 /// tab of a view.
 const VIEW_CONTEXT: &str = "terminal && !editor && !view";
+/// Of the ones that work in a tab of the editors too, and in such a tab alone.
+const EVERY_CONTEXT: &str = "terminal && !editor && (!view || view == terminal.editor)";
+const EDITOR_TAB_CONTEXT: &str = "terminal && view == terminal.editor";
 
 /// What the IDE keeps over the terminal: the bindings of these commands in the context of the terminal, on
 /// every platform. Everything else without Cmd goes to the shell — Escape, Ctrl+M, the arrows, F1 and F12
@@ -167,6 +180,13 @@ pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
 pub const SPLIT_KEYS: [(&str, &str); 2] =
     [(NEXT_PANE, "alt-tab"), (PREVIOUS_PANE, "alt-shift-tab")];
 
+/// The commands of [`VIEW_KEYS`] that a tab of the editors has too: the others are about the tabs of the window, and the
+/// editors have the same keys for theirs.
+const OF_A_TERMINAL: [&str; 6] = [COPY, PASTE, CLEAR, FIND, FIND_NEXT, FIND_PREVIOUS];
+
+/// The key that takes a tab into the editors and back, on every platform.
+pub const EDITOR_TAB_KEYS: &str = "alt-shift-enter";
+
 /// The key context of the bar of the search, and the keys that work while the focus is in it: the command, the keys and
 /// whether macOS has them too. They are the ones of the search in a file.
 pub const FIND_CONTEXT: &str = "terminal-find";
@@ -182,8 +202,11 @@ pub struct Shared {
     requests: Mutex<VecDeque<Request>>,
     /// Wakes the view: there are requests.
     pub signal: Signal,
-    /// What the settings say, as the plugin read them last.
+    /// What the settings say, as the plugin read them last, and how many times they were another ones.
     settings: Mutex<settings::Settings>,
+    changes_of_the_settings: AtomicUsize,
+    /// The programs that run in the terminals of each view, for the question before the project closes.
+    running: Mutex<BTreeMap<usize, Vec<String>>>,
 }
 
 /// What the provider of the terminal is asked (`terminal-handler`).
@@ -199,8 +222,6 @@ pub enum Request {
     Stop(u32),
     /// The window is shown: a window without tabs opens a shell.
     Shown,
-    /// A setting changed: the view draws again with it.
-    Settings,
     /// A new tab with the shell in a directory of the project (`terminal.new-tab-in-directory`).
     ShellIn(String),
 }
@@ -228,15 +249,34 @@ impl Shared {
             .clone()
     }
 
-    /// Reads the settings again; the view hears of it when they changed.
+    /// Reads the settings again; the views hear of it when they changed ([`Self::changes_of_the_settings`]).
     pub fn read_settings(&self, host: &Host) {
         let now = settings::Settings::read(host.settings.as_ref());
         let mut settings = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         if *settings != now {
             *settings = now;
             drop(settings);
-            self.ask(Request::Settings);
+            self.changes_of_the_settings.fetch_add(1, Ordering::Release);
+            self.signal.notify();
         }
+    }
+
+    /// Another number than the last time: a setting changed, and a view draws again with it.
+    pub fn changes_of_the_settings(&self) -> usize {
+        self.changes_of_the_settings.load(Ordering::Acquire)
+    }
+
+    /// The programs that run in the terminals of the view `view` now. Marks what closing the project would end in any of
+    /// the views (`leaving`); whether the core took the mark.
+    pub fn runs(&self, host: &Host, view: usize, programs: Vec<String>) -> bool {
+        // Held until the core has the mark: another view would put an older one over it.
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.insert(view, programs);
+        running.retain(|_, programs| !programs.is_empty());
+        let programs: Vec<&str> = running.values().flatten().map(String::as_str).collect();
+        let doing = (!programs.is_empty())
+            .then(|| Message::new("leaving.running").with("programs", programs.join(", ")));
+        host.leaving.mark(doing).is_ok()
     }
 }
 
@@ -290,7 +330,9 @@ impl CommandHandler for Handler {
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
                 | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
-                | RENAME_TAB_TO => self.main_thread.run(command, args).await,
+                | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW => {
+                    self.main_thread.run(command, args).await
+                }
                 _ => Err(unexpected(&command)),
             }
         })
@@ -404,6 +446,10 @@ fn contributions() -> Vec<Contribution> {
             actions: Vec::new(),
         }
         .into(),
+        EditorView {
+            id: EDITOR_TAB.into(),
+        }
+        .into(),
         Process { id: SHELL.into() }.into(),
         TerminalProvider {
             id: PROVIDER.into(),
@@ -480,11 +526,33 @@ fn contributions() -> Vec<Contribution> {
     ] {
         contributions.push(command(id, title, condition));
     }
+    // The keys of the reference for the first one (UI-148); the same keys take the tab back.
+    for (id, title, context) in [
+        (
+            OPEN_AS_EDITOR_TAB,
+            "commands.open_as_editor_tab",
+            VIEW_CONTEXT,
+        ),
+        (
+            RETURN_TO_WINDOW,
+            "commands.return_to_window",
+            EDITOR_TAB_CONTEXT,
+        ),
+    ] {
+        contributions.push(command(id, title, Some(context)));
+        // Find in Files has these keys too, and its card may be over the terminal.
+        let context = format!("{context} && !find-in-files");
+        contributions.push(keys(id, EDITOR_TAB_KEYS, Vec::new(), &context));
+    }
     for (id, macos, others) in VIEW_KEYS {
-        contributions.push(keys(id, macos, vec![Platform::Macos], VIEW_CONTEXT));
+        let context = match OF_A_TERMINAL.contains(&id) {
+            true => EVERY_CONTEXT,
+            false => VIEW_CONTEXT,
+        };
+        contributions.push(keys(id, macos, vec![Platform::Macos], context));
         if !others.is_empty() {
             let others_platforms = vec![Platform::Windows, Platform::Linux];
-            contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
+            contributions.push(keys(id, others, others_platforms, context));
         }
     }
     for (id, over_the_split) in SPLIT_KEYS {
@@ -492,7 +560,7 @@ fn contributions() -> Vec<Contribution> {
             id,
             over_the_split,
             vec![Platform::Macos],
-            VIEW_CONTEXT,
+            EVERY_CONTEXT,
         ));
     }
     for (id, of_the_field, is_everywhere) in FIND_KEYS {
@@ -541,7 +609,9 @@ mod tests {
             if let Contribution::Command(command) = contribution
                 && !from_outside.contains(&command.id.as_str())
             {
-                assert_eq!(command.condition.as_deref(), Some(KEYS), "{}", command.id);
+                let condition = command.condition.as_deref().unwrap_or_default();
+                let of_the_terminal = condition.split(" && ").next();
+                assert_eq!(of_the_terminal, Some(KEYS), "{}", command.id);
             }
         }
     }

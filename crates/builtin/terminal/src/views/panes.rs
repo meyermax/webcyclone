@@ -19,8 +19,8 @@ use super::{
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, PASTE, RENAME_TAB, SPLIT_DOWN,
-    SPLIT_RIGHT, UNSPLIT, WINDOW, kept, shell,
+    CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE,
+    RENAME_TAB, RETURN_TO_WINDOW, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept, shell,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -270,7 +270,7 @@ impl Terminal {
     }
 
     /// The terminals of the tab in front show what they have now, in the places they have now.
-    fn draw_the_shown_again(&mut self) {
+    pub(super) fn draw_the_shown_again(&mut self) {
         self.asks_focus |= self.focused;
         let shown = self.shown();
         for tab in &mut self.tabs {
@@ -361,7 +361,26 @@ impl Terminal {
     /// next show opens a shell (`Request::Shown`). A terminal where a program runs (not the shell waiting for a command)
     /// asks first; the same command again, Enter or the button Close answers yes (finding 13 of the review B).
     pub(super) fn close_panes(&mut self, ids: Vec<usize>) {
-        let asked = self.confirming.as_ref() == Some(&ids);
+        if self.asks_first(&ids) {
+            return;
+        }
+        self.confirming = None;
+        self.notice = None;
+        for id in ids {
+            self.close_pane(id);
+        }
+        self.look_again();
+        if self.tabs.is_empty() && !self.is_in_the_editors() {
+            let _ = self.host.tool_windows.toggle(WINDOW.into());
+        }
+        self.changed = true;
+        self.unkept();
+    }
+
+    /// Whether the close of terminals waits for the answer of the person; `false`: nothing runs in them, or the person
+    /// asked for the same again.
+    pub(super) fn asks_first(&mut self, ids: &[usize]) -> bool {
+        let asked = self.confirming.as_deref() == Some(ids);
         let of_them = self.tabs.iter().filter(|tab| ids.contains(&tab.id));
         let running = of_them.filter_map(|tab| Some((tab.id, self.running_program(tab)?)));
         let (busy, programs): (Vec<usize>, Vec<String>) = running.unzip();
@@ -371,24 +390,14 @@ impl Terminal {
         let of_the_question = of_the_question.or(busy.first()).copied();
         if let Some(busy) = of_the_question.filter(|_| !asked) {
             self.bring(busy);
-            self.confirming = Some(ids);
+            self.confirming = Some(ids.to_vec());
             self.notice = Some(texts::message(
                 &Message::new("window.close_running").with("program", programs.join(", ")),
             ));
             self.changed = true;
-            return;
+            return true;
         }
-        self.confirming = None;
-        self.notice = None;
-        for id in ids {
-            self.close_pane(id);
-        }
-        self.look_again();
-        if self.tabs.is_empty() {
-            let _ = self.host.tool_windows.toggle(WINDOW.into());
-        }
-        self.changed = true;
-        self.unkept();
+        false
     }
 
     /// The keys of the one that is closed go to the terminal after it in its tab, else to the one before it; without
@@ -451,15 +460,28 @@ impl Terminal {
         let of_the_split = [
             Some((SPLIT_RIGHT, "commands.split_right", true)),
             Some((SPLIT_DOWN, "commands.split_down", true)),
+        ];
+        let of_the_window = [
             Some((MOVE_RIGHT, "commands.move_right", has_others)),
             Some((MOVE_DOWN, "commands.move_down", has_others)),
             Some((UNSPLIT, "commands.unsplit", is_split)),
+            None,
+            Some((OPEN_AS_EDITOR_TAB, "commands.open_as_editor_tab", true)),
+        ];
+        let of_the_editors = [
+            None,
+            Some((RETURN_TO_WINDOW, "commands.return_to_window", true)),
         ];
         let first = match is_of_a_tab {
             true => &of_the_tab[..],
             false => &of_the_text[..],
         };
-        let lines = first.iter().chain(&of_the_split).map(|line| match line {
+        let last = match self.is_in_the_editors() {
+            true => &of_the_editors[..],
+            false => &of_the_window[..],
+        };
+        let lines = first.iter().chain(&of_the_split).chain(last);
+        let lines = lines.map(|line| match line {
             None => MenuLine::Separator,
             Some((command, title, available)) => MenuLine::Item {
                 command: (*command).to_owned(),
@@ -538,7 +560,7 @@ impl Terminal {
         let layout_state = state.clone();
         let whole = if is_row { row() } else { col() };
         whole
-            .key(format!("terminal-split-{number}"))
+            .key(self.key_of(&format!("terminal-split-{number}")))
             .w_full()
             .grow(1.)
             .min_w(0.)
@@ -555,8 +577,44 @@ impl Terminal {
                 });
             })
             .child(half(split.share, first))
-            .child(divider(number, is_row, look, palette, state))
+            .child(self.divider(number, is_row, look, palette, state))
             .child(half(1. - split.share, second))
+    }
+
+    fn divider(
+        &self,
+        number: usize,
+        is_row: bool,
+        look: &Look,
+        palette: &Palette,
+        state: &Rc<RefCell<Terminal>>,
+    ) -> El {
+        let state = state.clone();
+        let line = el().fill(look.border());
+        let divider = row()
+            .key(self.key_of(&divider_key(number)))
+            .role("separator")
+            .label(texts::text("window.divider"))
+            .shrink_by(0.)
+            .center()
+            .fill(color(palette.background))
+            .hover_fill(look.hover())
+            .preserve_focus_on_press(true)
+            .on_drag_any(move |drag: &mut Drag, _tx: &mut Tx| {
+                guarded(&state, (), |terminal| terminal.divider_moved(number, drag));
+            });
+        match is_row {
+            true => divider
+                .w(DIVIDER)
+                .h_full()
+                .cursor(Cursor::ResizeColumn)
+                .child(line.w(1.).h_full()),
+            false => divider
+                .h(DIVIDER)
+                .w_full()
+                .cursor(Cursor::ResizeRow)
+                .child(line.h(1.).w_full()),
+        }
     }
 
     /// The divider goes with the pointer.
@@ -594,41 +652,6 @@ fn round(at: usize, by: isize, count: usize) -> usize {
     match count {
         0 => 0,
         count => (at as isize + by).rem_euclid(count as isize) as usize,
-    }
-}
-
-fn divider(
-    number: usize,
-    is_row: bool,
-    look: &Look,
-    palette: &Palette,
-    state: &Rc<RefCell<Terminal>>,
-) -> El {
-    let state = state.clone();
-    let line = el().fill(look.border());
-    let divider = row()
-        .key(divider_key(number))
-        .role("separator")
-        .label(texts::text("window.divider"))
-        .shrink_by(0.)
-        .center()
-        .fill(color(palette.background))
-        .hover_fill(look.hover())
-        .preserve_focus_on_press(true)
-        .on_drag_any(move |drag: &mut Drag, _tx: &mut Tx| {
-            guarded(&state, (), |terminal| terminal.divider_moved(number, drag));
-        });
-    match is_row {
-        true => divider
-            .w(DIVIDER)
-            .h_full()
-            .cursor(Cursor::ResizeColumn)
-            .child(line.w(1.).h_full()),
-        false => divider
-            .h(DIVIDER)
-            .w_full()
-            .cursor(Cursor::ResizeRow)
-            .child(line.h(1.).w_full()),
     }
 }
 

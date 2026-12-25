@@ -6,6 +6,7 @@
 //! bytes the shell got.
 
 mod behavior;
+mod editor_tab;
 mod find;
 mod host;
 mod keeping;
@@ -69,7 +70,7 @@ fn open_with(project: &TestProject, trusted: bool, dark: bool) -> Runtime<Host> 
 }
 
 /// What the accessibility tree says of the element with the key: its name, its value, its children.
-fn element(rt: &Runtime<Host>, key: &str) -> Option<Value> {
+fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<Value> {
     fn find(value: &Value, key: &str) -> Option<Value> {
         if value.get("key").and_then(Value::as_str) == Some(key) {
             return Some(value.clone());
@@ -90,7 +91,7 @@ fn screen(rt: &Runtime<Host>) -> String {
 }
 
 /// The same of a screen by its key: a tab may have more than one (U5).
-fn screen_of(rt: &Runtime<Host>, key: &str) -> String {
+fn screen_of<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
     use rune::rune_a11y::{Node, NodeId, Role};
     let tree = rt.accessibility_tree();
     let find = |id: NodeId| {
@@ -125,7 +126,7 @@ fn screen_of(rt: &Runtime<Host>, key: &str) -> String {
 }
 
 /// The titles of the tabs, `*` after the one in front.
-fn tabs(rt: &Runtime<Host>) -> Vec<String> {
+fn tabs<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
     let list = element(rt, "terminal-tabs").expect("the tabs");
     let children: Vec<Value> = list
         .get("children")

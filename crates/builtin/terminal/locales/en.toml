@@ -27,6 +27,8 @@ next_split = "Next Terminal of the Tab"
 previous_split = "Previous Terminal of the Tab"
 rename_tab = "Rename Terminal Tab…"
 rename_tab_to = "Rename Terminal Tab"
+open_as_editor_tab = "Open as Editor Tab"
+return_to_window = "Return to Tool Window"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -49,6 +51,7 @@ close_running = "%{program} is running in this tab. Press Enter or Close Termina
 paste_refused = "The paste of %{size} was not sent: %{reason}."
 link = "Opens %{target}"
 failed = "The terminal failed, and its programs were ended. Hide the window and show it again for a new shell."
+failed_in_the_editors = "The terminal failed, and its programs were ended. Close this tab and open a new terminal."
 
 [tab]
 local = "Local"

@@ -9,6 +9,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError, storage::Store, values::Value};
+use webcyclone_view_api::not_open;
 
 use super::{
     Background, Event, Tab, Terminal,
@@ -16,7 +17,7 @@ use super::{
     tasks::{Passed, block_on, spawn},
 };
 use crate::{
-    NAME, NAME_PROMPT, TAB,
+    NAME, NAME_PROMPT, RENAME_TAB_TO, TAB,
     kept::{self, Kept, KeptTab, KeptTerminal},
     session::Session,
     settings::Restore,
@@ -44,7 +45,7 @@ pub(super) fn keep_later(background: &Arc<Background>, interval: Duration) {
 impl Terminal {
     /// Something that comes back is another one now.
     pub(super) fn unkept(&self) {
-        self.background.unkept.open();
+        self.common.unkept();
     }
 
     /// The first tabs: the ones that were kept. The store of the plugin is read by then as a rule; else they come with
@@ -118,8 +119,9 @@ impl Terminal {
         }
         let ids = self.tabs.iter().map(|tab| tab.id);
         let last = ids.chain(self.groups.iter().map(|group| group.id)).max();
-        self.next_id = last.map_or(0, |last| last.saturating_add(1));
-        self.shells = kept.shells;
+        let next = last.map_or(0, |last| last.saturating_add(1));
+        self.common.ids_from(next);
+        self.common.shells.set(kept.shells);
         let front = self.groups.first().map(|group| group.last);
         let active = self.index_of(kept.active);
         let active = active.or_else(|| self.index_of(front?));
@@ -136,7 +138,8 @@ impl Terminal {
         if let Some(output) = output {
             session.feed(output.as_bytes());
         }
-        let mut tab = Tab::new(kept.id, session.into(), kept.name.clone(), self.size);
+        let (session, name) = (session.into(), kept.name.clone());
+        let mut tab = Tab::new(kept.id, session, name, self.size, &self.background);
         tab.waiting = true;
         tab.came_back = true;
         tab.directory = kept.directory.clone();
@@ -181,10 +184,11 @@ impl Terminal {
         true
     }
 
-    /// Puts what comes back into the store of the plugin. `is_last`: the project closes, and the output is taken now
-    /// from every model that is free; else the threads of the terminals give it ([`crate::session::Told::Output`]).
+    /// Puts what comes back into the store of the plugin: the window does it for the tabs of the editors too, which come
+    /// back as tabs of the window (U28). `is_last`: the project closes, and the output is taken now from every model that
+    /// is free; else the threads of the terminals give it ([`crate::session::Told::Output`]).
     pub(super) fn keep(&mut self, is_last: bool) {
-        if self.reading {
+        if self.reading || self.is_in_the_editors() {
             return;
         }
         let restore = self.shared.settings().restore;
@@ -192,8 +196,13 @@ impl Terminal {
         if restore == Restore::Nothing {
             return kept::forget(&*storage, restore);
         }
+        let editors = self.common.editor_tabs();
+        let editors = editors.iter().filter_map(|view| view.try_borrow_mut().ok());
+        let mut editors: Vec<_> = editors.collect();
         // The programs of other plugins do not come back.
-        let shells = self.tabs.iter().filter(|tab| tab.run.is_none());
+        let of_the_editors = editors.iter().flat_map(|view| &view.tabs);
+        let shells = self.tabs.iter().chain(of_the_editors);
+        let shells = shells.filter(|tab| tab.run.is_none());
         let terminals = shells.map(|tab| KeptTerminal {
             id: tab.id,
             name: tab.name.clone(),
@@ -201,7 +210,9 @@ impl Terminal {
         });
         let terminals: Vec<_> = terminals.collect();
         let is_kept = |id: &usize| terminals.iter().any(|terminal| terminal.id == *id);
-        let tabs = self.groups.iter().filter_map(|group| {
+        let of_the_editors = editors.iter().flat_map(|view| &view.groups);
+        let groups = self.groups.iter().chain(of_the_editors);
+        let tabs = groups.filter_map(|group| {
             let mut others = group.place.panes().into_iter().filter(|id| !is_kept(id));
             let place = others.try_fold(group.place.clone(), |place, id| place.without(id))?;
             let panes = place.panes();
@@ -217,7 +228,7 @@ impl Terminal {
         });
         let kept = Kept {
             active: self.active_tab().map_or(0, |tab| tab.id),
-            shells: self.shells,
+            shells: self.common.shells.get(),
             tabs: tabs.collect(),
             terminals,
         };
@@ -226,7 +237,9 @@ impl Terminal {
         if restore != Restore::TabsAndOutput {
             return;
         }
-        for tab in self.tabs.iter_mut().filter(|tab| tab.run.is_none()) {
+        let of_the_editors = editors.iter_mut().flat_map(|view| &mut view.tabs);
+        let tabs = self.tabs.iter_mut().chain(of_the_editors);
+        for tab in tabs.filter(|tab| tab.run.is_none()) {
             // Nobody typed in it since it came back: the output is the same, and one more prompt.
             let is_the_same = tab.came_back && !tab.session.is_used();
             let has_new = std::mem::take(&mut tab.unkept);
@@ -262,8 +275,9 @@ impl Terminal {
         dialogs.ask_text(NAME_PROMPT.into(), self.title_of(group), None, arguments)
     }
 
-    /// A person gave a tab its name, the one in front when `args` do not say which; an empty one takes it back.
-    pub(super) fn rename(&mut self, args: &[Argument]) {
+    /// A person gave a tab its name, the one in front when `args` do not say which; an empty one takes it back. A tab that
+    /// is not in this view may be in another one.
+    pub(super) fn rename(&mut self, args: &[Argument]) -> Result<(), ApiError> {
         let mut name = "";
         let mut id = self.front().map(|front| self.groups[front].id);
         for argument in args {
@@ -276,11 +290,12 @@ impl Terminal {
         let name: String = name.chars().filter(|c| !c.is_control()).collect();
         let name: String = name.trim().chars().take(NAME_LIMIT).collect();
         let mut groups = self.groups.iter_mut();
-        if let Some(group) = groups.find(|group| Some(group.id) == id) {
-            group.name = (!name.is_empty()).then_some(name);
-            self.changed = true;
-            self.unkept();
-        }
+        let group = groups.find(|group| Some(group.id) == id);
+        let group = group.ok_or_else(|| not_open(RENAME_TAB_TO))?;
+        group.name = (!name.is_empty()).then_some(name);
+        self.changed = true;
+        self.unkept();
+        Ok(())
     }
 
     /// The title of a tab: its name, else the one of the terminal that has the keys in it.

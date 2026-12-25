@@ -14,6 +14,7 @@
 //! happened and wake the window with the waker the window gave the view (`NativeView::connect`); the window asks the
 //! view whether it changed when it polls.
 
+mod editor_tab;
 mod find;
 mod grid;
 mod history;
@@ -52,6 +53,8 @@ use webcyclone_view_api::{
     Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
+pub use editor_tab::in_editor_tab;
+use editor_tab::{Common, Hearer};
 use find::Find;
 pub use find::{FIND_BAR, FIND_CLOSE, FIND_COUNT, FIND_FIELD, find_button_key};
 pub use grid::{Font, Metrics};
@@ -62,9 +65,10 @@ pub use panes::{divider_key, in_slot};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, NEXT_PANE, NEXT_TAB, PASTE, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB,
-    RENAME_TAB_TO, Request, SHELL, SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    CLEAR, CLOSE_TAB, COPY, EDITOR_TAB, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, KEYS,
+    MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_PANE,
+    PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request, SHELL,
+    SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
     kept::{self, Kept},
     links::{self, Target},
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
@@ -127,12 +131,18 @@ const TAB_BAR: f32 = 26.;
 /// The room at the left of the text of the screen, as much as the title of the first tab has.
 const LEFT: f32 = 10.;
 
-/// The factory of the window.
+/// The factories of the window and of a tab of the editors.
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
     let mut views = NativeViews::new();
-    NativeViews::add(&mut views, WINDOW, move |_key: &str| {
-        Box::new(TerminalView::new(shared.clone(), host.clone())) as Box<dyn NativeView>
-    });
+    let common = Rc::new(Common::default());
+    let make = move |tab: Option<&str>| {
+        let (shared, host, common) = (shared.clone(), host.clone(), common.clone());
+        let view = TerminalView::new(shared, host, common, tab.map(str::to_owned));
+        Box::new(view) as Box<dyn NativeView>
+    };
+    let make_the_window = make.clone();
+    views.add(WINDOW, move |_key: &str| make_the_window(None));
+    views.add(EDITOR_TAB, move |key: &str| make(Some(key)));
     views
 }
 
@@ -151,6 +161,7 @@ pub enum Ended {
 struct Tab {
     id: usize,
     session: Arc<Session>,
+    hearer: Hearer,
     /// "Local", "Local (2)", or the title another plugin gave its run.
     name: String,
     /// The title the program set (OSC 0/2).
@@ -187,10 +198,17 @@ struct Tab {
 
 impl Tab {
     /// A terminal of the shell, before its program is started.
-    fn new(id: usize, session: Arc<Session>, name: String, size: GridSize) -> Self {
+    fn new(
+        id: usize,
+        session: Arc<Session>,
+        name: String,
+        size: GridSize,
+        view: &Arc<Background>,
+    ) -> Self {
         Self {
             id,
             session,
+            hearer: Hearer::new(view),
             name,
             title: None,
             run: None,
@@ -308,16 +326,16 @@ struct Terminal {
     /// The window of the project, once it gave itself to the view: the bar of the scrollback is its.
     window: Option<Rc<dyn ViewHost>>,
     shared: Arc<Shared>,
+    common: Rc<Common>,
     background: Arc<Background>,
+    /// What the tab of the editors was opened with; `None`: the view is the window Terminal.
+    editor_tab: Option<String>,
     /// The terminals of the window.
     tabs: Vec<Tab>,
     /// The one that has the keys, among them.
     active: usize,
     /// The tabs, with where the terminals of each are.
     groups: Vec<Group>,
-    next_id: usize,
-    /// How many shells were opened: "Local (n)".
-    shells: usize,
     /// The grid of a tab with one terminal: a new one starts with it.
     size: GridSize,
     font: Font,
@@ -353,6 +371,15 @@ struct Terminal {
     notice: Option<String>,
     /// The store of the plugin is not read yet: the first tabs come with [`Event::Kept`].
     reading: bool,
+    /// The view was in the last frame.
+    is_shown: bool,
+    /// The tab of the editors that opens once the window has hidden, and how many frames it waits.
+    opens: Option<(String, u32)>,
+    /// The tab of the editors asked to be closed; its terminals went back into the window, which is shown then.
+    closes: bool,
+    returns: bool,
+    /// [`Shared::changes_of_the_settings`] as the view saw it last.
+    settings_seen: usize,
     /// The code of the view panicked: its programs were ended and it shows why (REL-1).
     failed: bool,
     /// The view has to be built again: the window hears it when it polls.
@@ -362,15 +389,24 @@ struct Terminal {
 }
 
 impl TerminalView {
-    fn new(shared: Arc<Shared>, host: Host) -> Self {
+    fn new(
+        shared: Arc<Shared>,
+        host: Host,
+        common: Rc<Common>,
+        editor_tab: Option<String>,
+    ) -> Self {
         // The settings as they are now, before the first tab.
         shared.read_settings(&host);
         let background = Arc::new(Background::new());
-        listen_to_requests(&shared, &background);
         find_the_root(&host, &background);
         blink(&background);
-        follow_what_runs(&host, &background);
-        keeping::keep_later(&background, keeping::KEEP_INTERVAL);
+        follow_what_runs(&host, &shared, common.view(), &background);
+        let is_the_window = editor_tab.is_none();
+        if is_the_window {
+            listen_to_requests(&shared, &background);
+            keeping::keep_later(&background, keeping::KEEP_INTERVAL);
+            common.has_window(&background);
+        }
         // The first view says which font the window has.
         let font = font_of(&shared.settings(), &Look::default());
         let mut terminal = Terminal {
@@ -378,13 +414,14 @@ impl TerminalView {
             font,
             host,
             window: None,
+            settings_seen: shared.changes_of_the_settings(),
             shared,
+            common: common.clone(),
             background,
+            editor_tab,
             tabs: Vec::new(),
             active: 0,
             groups: Vec::new(),
-            next_id: 0,
-            shells: 0,
             size: FIRST_SIZE,
             palette: None,
             slots: Vec::new(),
@@ -403,15 +440,53 @@ impl TerminalView {
             confirming: None,
             notice: None,
             reading: false,
+            is_shown: false,
+            opens: None,
+            closes: false,
+            returns: false,
             failed: false,
             changed: true,
             builds: Vec::new(),
         };
-        terminal.begin();
+        match is_the_window {
+            true => terminal.begin(),
+            false => terminal.take_in(),
+        }
+        let state = Rc::new(RefCell::new(terminal));
+        if !is_the_window {
+            common.has_editor_tab(&state);
+        }
         Self {
-            state: Rc::new(RefCell::new(terminal)),
+            state,
             query: RefCell::default(),
         }
+    }
+
+    /// What the view shows when its code failed (REL-1).
+    fn failed_view(&self, look: &Look) -> El {
+        let state = self.state.try_borrow().ok();
+        let key = |key: &str| match &state {
+            Some(terminal) => terminal.key_of(key),
+            None => key.to_owned(),
+        };
+        let failed = match &state {
+            Some(terminal) => terminal.failed_text(),
+            None => texts::text("window.failed"),
+        };
+        let says = text(failed.clone())
+            .key(key(STATUS_ID))
+            .role("status")
+            .label(failed)
+            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+            .color(look.muted())
+            .wrap();
+        col()
+            .key(key(VIEW_KEY))
+            .w_full()
+            .h_full()
+            .px(12.)
+            .py(12.)
+            .child(says)
     }
 
     /// Code of the view that Rune or the window runs: a panic in it ends the programs of the window and shows why,
@@ -442,8 +517,21 @@ fn guarded<R>(
 }
 
 impl NativeView for TerminalView {
+    /// Of a tab of the editors the title of the terminal, with a dot while nobody has looked since its program rang the
+    /// bell.
     fn title(&self) -> String {
-        texts::text("tool_windows.terminal")
+        let of_the_tab = self.state.try_borrow().ok().and_then(|terminal| {
+            let group = terminal.groups.first()?;
+            let shows_it = terminal.is_in_the_editors() && !terminal.failed;
+            shows_it.then(|| {
+                let title = terminal.title_of(group);
+                match terminal.tabs.iter().any(|tab| tab.rang) {
+                    true => format!("• {title}"),
+                    false => title,
+                }
+            })
+        });
+        of_the_tab.unwrap_or_else(|| texts::text("tool_windows.terminal"))
     }
 
     fn view(&self, look: &Look) -> El {
@@ -452,7 +540,7 @@ impl NativeView for TerminalView {
         let built = self.guarded(None, |terminal| {
             Some(terminal.view(look, &query, &self.state))
         });
-        let view = built.unwrap_or_else(|| failed_view(look));
+        let view = built.unwrap_or_else(|| self.failed_view(look));
         if let Ok(mut terminal) = self.state.try_borrow_mut() {
             if terminal.builds.len() >= 1000 {
                 terminal.builds.remove(0);
@@ -475,15 +563,18 @@ impl NativeView for TerminalView {
     /// The bars of the scrollback go where the screens went by the keys, the wheel, the output or another tab, and the
     /// focus to the terminal that has the keys now.
     fn settle(&self, tx: &mut Tx) {
-        for (slot, offset) in self.guarded(Vec::new(), Terminal::bars_behind) {
-            tx.scroll_to_instant(in_slot(HISTORY, slot), 0., offset);
-        }
-        if let Some(slot) = self.guarded(None, Terminal::focus_behind) {
-            tx.focus_when_shown(in_slot(SCREEN, slot), false);
-        }
-        if self.guarded(false, Terminal::field_takes_focus) {
-            tx.focus_when_shown(FIND_FIELD, false);
-        }
+        self.guarded((), |terminal| {
+            terminal.is_shown = true;
+            for (slot, offset) in terminal.bars_behind() {
+                tx.scroll_to_instant(terminal.key_in(HISTORY, slot), 0., offset);
+            }
+            if let Some(slot) = terminal.focus_behind() {
+                tx.focus_when_shown(terminal.key_in(SCREEN, slot), false);
+            }
+            if terminal.field_takes_focus() {
+                tx.focus_when_shown(terminal.key_of(FIND_FIELD), false);
+            }
+        });
     }
 
     fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
@@ -503,6 +594,14 @@ impl NativeView for TerminalView {
 
     fn closes(&self) {
         self.guarded((), |terminal| terminal.keep(true));
+    }
+
+    /// A program that runs asks first, as at the button of a tab of the window.
+    fn may_close(&self) -> bool {
+        self.guarded(true, |terminal| {
+            let ids: Vec<usize> = terminal.tabs.iter().map(|tab| tab.id).collect();
+            !terminal.asks_first(&ids)
+        })
     }
 
     fn run(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
@@ -527,8 +626,25 @@ impl NativeView for TerminalView {
             PREVIOUS_PANE,
             RENAME_TAB,
             RENAME_TAB_TO,
+            OPEN_AS_EDITOR_TAB,
+            RETURN_TO_WINDOW,
         ];
-        if !known.contains(&command) {
+        // A tab of the editors has no tabs of its own: the window does what is about them.
+        let of_the_window = [
+            NEW_TAB,
+            NEXT_TAB,
+            PREVIOUS_TAB,
+            MOVE_RIGHT,
+            MOVE_DOWN,
+            UNSPLIT,
+            OPEN_AS_EDITOR_TAB,
+        ];
+        let is_in_the_editors = self.guarded(false, |terminal| terminal.is_in_the_editors());
+        let is_of_another = match is_in_the_editors {
+            true => of_the_window.contains(&command),
+            false => command == RETURN_TO_WINDOW,
+        };
+        if !known.contains(&command) || is_of_another {
             return Err(not_open(command));
         }
         let mut query = self.query.borrow_mut();
@@ -555,7 +671,9 @@ impl NativeView for TerminalView {
                 FIND_PREVIOUS => terminal.find_next(false, &mut query),
                 FIND_MATCH_CASE => terminal.toggle_match_case(),
                 RENAME_TAB => return terminal.ask_name(),
-                RENAME_TAB_TO => terminal.rename(&args),
+                RENAME_TAB_TO => return terminal.rename(&args),
+                OPEN_AS_EDITOR_TAB => return terminal.open_in_the_editors(),
+                RETURN_TO_WINDOW => terminal.return_to_the_window(),
                 _ => terminal.clear(),
             }
             terminal.changed = true;
@@ -577,9 +695,8 @@ impl NativeView for TerminalView {
 
     /// The screen takes the focus when the window gets it: the keys and the input method are its.
     fn focus_key(&self) -> Option<String> {
-        let state = self.state.try_borrow().ok();
-        let slot = state.map_or(0, |terminal| terminal.active_slot());
-        Some(in_slot(SCREEN, slot))
+        let terminal = self.state.try_borrow().ok()?;
+        Some(terminal.key_in(SCREEN, terminal.active_slot()))
     }
 
     /// The input method composes at the cursor (docs/decisions/0055): what it composes is shown underlined in place of
@@ -598,8 +715,17 @@ impl Drop for TerminalView {
         terminal.background.close();
         // The thread that listens to the plugin waits for its signal: it wakes and sees the view is gone.
         terminal.shared.signal.notify();
-        for tab in std::mem::take(&mut terminal.tabs) {
+        let mut tabs = std::mem::take(&mut terminal.tabs);
+        if !terminal.is_in_the_editors() {
+            tabs.extend(terminal.common.left_on_the_way());
+        }
+        for tab in tabs {
             close(&terminal.host, tab);
+        }
+        // The window keeps what is left.
+        terminal.unkept();
+        if terminal.returns {
+            let _ = terminal.host.tool_windows.show(WINDOW.into(), true);
         }
     }
 }
@@ -651,9 +777,8 @@ fn blink(background: &Arc<Background>) {
 /// reason — a key, an output, a tab or a run that came or went ([`Terminal::look_again`]) — now and once more
 /// [`LEAVING_INTERVAL`] later, since a program the shell starts comes a moment after its key; and every interval while
 /// a program other than the shell runs, to see it end (review B, finding 5).
-fn follow_what_runs(host: &Host, background: &Arc<Background>) {
-    let (processes, leaving) = (host.processes.clone(), host.leaving.clone());
-    let background = background.clone();
+fn follow_what_runs(host: &Host, shared: &Arc<Shared>, view: usize, background: &Arc<Background>) {
+    let (host, shared, background) = (host.clone(), shared.clone(), background.clone());
     spawn("leaving", move || {
         let mut marked: Vec<String> = Vec::new();
         let mut again = false;
@@ -670,6 +795,7 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
                 (false, _) => background.quiet.wait(Some(LEAVING_INTERVAL)),
             };
             if passed == Passed::Closed {
+                shared.runs(&host, view, Vec::new());
                 return;
             }
             let watched = background
@@ -680,7 +806,7 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
             let running = watched.into_iter().map(|(run, process)| match run {
                 Some(name) => Some(name),
                 None => {
-                    let foreground = processes.foreground(process?).ok()??;
+                    let foreground = host.processes.foreground(process?).ok()??;
                     (!foreground.leader).then_some(foreground.program)
                 }
             });
@@ -688,10 +814,8 @@ fn follow_what_runs(host: &Host, background: &Arc<Background>) {
             if running == marked {
                 continue;
             }
-            let doing = (!running.is_empty())
-                .then(|| Message::new("leaving.running").with("programs", running.join(", ")));
             // A mark that is refused leaves the last one; the next look tries again.
-            if leaving.mark(doing).is_ok() {
+            if shared.runs(&host, view, running.clone()) {
                 marked = running;
             }
         }
@@ -724,10 +848,11 @@ impl Terminal {
 
     /// The name of the next shell: "Local", "Local (2)"…
     fn shell_name(&mut self) -> String {
-        self.shells += 1;
+        let shells = self.common.shells.get() + 1;
+        self.common.shells.set(shells);
         let name = self.shared.settings().tab_name;
         let name = name.unwrap_or_else(|| texts::text("tab.local"));
-        match self.shells {
+        match shells {
             1 => name,
             number => texts::message(
                 &Message::new("tab.local_numbered")
@@ -741,9 +866,8 @@ impl Terminal {
     fn waiting_tab(&mut self) {
         let name = self.shell_name();
         let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
-        let id = self.next_id;
-        self.next_id += 1;
-        let mut tab = Tab::new(id, session, name, self.size);
+        let id = self.common.id();
+        let mut tab = Tab::new(id, session, name, self.size, &self.background);
         tab.waiting = true;
         self.tabs.push(tab);
         self.groups.push(Group::new(id));
@@ -759,7 +883,7 @@ impl Terminal {
         };
         let mut command = shell::command(&self.shared.settings(), tab.size.terminal());
         command.directory = tab.directory.clone().or(command.directory);
-        self.start_session(tab.id, &tab.session, command, None);
+        self.start_session(tab, command, None);
         self.tabs[index].waiting = false;
         self.find_again();
         self.look_again();
@@ -776,12 +900,11 @@ impl Terminal {
 
     /// Starts a program in a terminal that is in no tab yet: its id.
     fn start(&mut self, name: String, command: ProcessCommand, run: Option<u32>) -> usize {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.common.id();
         let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
-        self.start_session(id, &session, command, run);
-        let mut tab = Tab::new(id, session, name, self.size);
+        let mut tab = Tab::new(id, session, name, self.size, &self.background);
         tab.run = run;
+        self.start_session(&tab, command, run);
         self.tabs.push(tab);
         self.cursor_on = true;
         self.changed = true;
@@ -791,13 +914,8 @@ impl Terminal {
     /// Starts the session of a tab with its two threads: the program and its parsing, and the one that wakes the view when
     /// the session has something. Closing the tab lets the first one read the end of the program, so that the core
     /// forgets it (finding 4 of the review B); the second one ends with the tab.
-    fn start_session(
-        &self,
-        id: usize,
-        session: &Arc<Session>,
-        command: ProcessCommand,
-        run: Option<u32>,
-    ) {
+    fn start_session(&self, tab: &Tab, command: ProcessCommand, run: Option<u32>) {
+        let (id, session) = (tab.id, &tab.session);
         if let Some(palette) = &self.palette {
             session.set_palette(palette.table());
         }
@@ -813,10 +931,10 @@ impl Terminal {
                 Session::run(shared, model, started, terminals).await;
             });
         });
-        let (signal, background) = (session.shared().clone(), self.background.clone());
+        let (signal, hearer) = (session.shared().clone(), tab.hearer.clone());
         spawn("hearing", move || {
             while block_on(signal.signal.wait()) {
-                background.inbox.tell(Event::Heard(id));
+                hearer.tell(Event::Heard(id));
             }
         });
     }
@@ -968,19 +1086,12 @@ impl Terminal {
                     }
                 }
                 Request::Stop(run) => {
-                    if let Some(tab) = self.tabs.iter().find(|tab| tab.run == Some(run)) {
-                        tab.session.stop();
+                    self.stop_the_run(run);
+                    for editor in self.common.editor_tabs() {
+                        if let Ok(editor) = editor.try_borrow() {
+                            editor.stop_the_run(run);
+                        }
                     }
-                }
-                // The view reads the font and the contrast again, the models their scrollback and cursor; the rest is
-                // read when it is needed.
-                Request::Settings => {
-                    let behavior = Behavior::from(&self.shared.settings());
-                    for tab in &self.tabs {
-                        tab.session.behave(behavior);
-                    }
-                    self.changed = true;
-                    self.unkept();
                 }
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
@@ -995,9 +1106,32 @@ impl Terminal {
         asked
     }
 
+    fn stop_the_run(&self, run: u32) {
+        if let Some(tab) = self.tabs.iter().find(|tab| tab.run == Some(run)) {
+            tab.session.stop();
+        }
+    }
+
+    /// The view reads the font and the contrast again, the models their scrollback and cursor; the rest is read when it
+    /// is needed.
+    fn follow_the_settings(&mut self) {
+        let changes = self.shared.changes_of_the_settings();
+        if std::mem::replace(&mut self.settings_seen, changes) == changes {
+            return;
+        }
+        let behavior = Behavior::from(&self.shared.settings());
+        for tab in &self.tabs {
+            tab.session.behave(behavior);
+        }
+        self.changed = true;
+        self.unkept();
+    }
+
     /// The start of a frame: what the threads told the view, and the new copy of the screen of the active tab — never
     /// waiting for the model. Returns whether the view has to be built again.
     fn poll(&mut self) -> bool {
+        self.follow_the_settings();
+        self.go_on_with_the_move();
         for event in self.background.inbox.take() {
             match event {
                 Event::Requests => {
@@ -1052,6 +1186,7 @@ impl Terminal {
                 None => {}
             }
         }
+        self.close_the_empty_tab();
         std::mem::take(&mut self.changed)
     }
 
@@ -1069,7 +1204,8 @@ impl Terminal {
     /// The shell of a tab ended by itself and the settings have its tab closed. The last tab hides the window as when a
     /// person closes it, which only the window with the focus can do: another one keeps the tab.
     fn close_the_ended(&mut self, index: usize) {
-        if self.tabs[index].run.is_none() && (self.tabs.len() > 1 || self.focused) {
+        let may_go = self.tabs.len() > 1 || self.focused || self.is_in_the_editors();
+        if self.tabs[index].run.is_none() && may_go {
             self.close_panes(vec![self.tabs[index].id]);
         }
     }
@@ -1349,7 +1485,7 @@ impl Terminal {
             Phase::Down => {
                 if !primary {
                     // Rune gives the focus with the primary button only.
-                    tx.focus(in_slot(SCREEN, self.active_slot()), false);
+                    tx.focus(self.key_in(SCREEN, self.active_slot()), false);
                 }
                 if primary && self.active_tab().is_some_and(|tab| tab.waiting) {
                     self.start_waiting(self.active);
@@ -1770,7 +1906,7 @@ impl Terminal {
     /// pointer, a tab that waits for the user, the end of the program.
     fn status_line(&self) -> Option<String> {
         if self.failed {
-            return Some(texts::text("window.failed"));
+            return Some(self.failed_text());
         }
         if let Some(notice) = &self.notice {
             return Some(notice.clone());
@@ -1809,19 +1945,24 @@ impl Terminal {
         let bar = self.find_bar(query, look, state);
         let front = self.tab_in_front(look, &palette, bar, state);
         let mut window = col()
-            .key(VIEW_KEY)
+            .key(self.key_of(VIEW_KEY))
             .test_id(webcyclone_view_api::PRIVATE)
             .w_full()
             .h_full()
             .min_h(0.)
-            .fill(background)
-            .child(self.tab_strip(look, state))
-            .child(el().h(1.).w_full().fill(look.border()))
-            .child(front);
+            .fill(background);
+        window = match self.is_in_the_editors() {
+            // The window of the project says it of the tool window; the editors have the tab in their own bar.
+            true => window.key_context(KEYS),
+            false => window
+                .child(self.tab_strip(look, state))
+                .child(el().h(1.).w_full().fill(look.border())),
+        };
+        window = window.child(front);
         if let Some(status) = self.status_line() {
             window = window.child(
                 text(status.clone())
-                    .key(STATUS_ID)
+                    .key(self.key_of(STATUS_ID))
                     .role("status")
                     .label(status)
                     .font(TextStyle::new(UI_TEXT_SIZE, 400.))
@@ -1961,13 +2102,13 @@ impl Terminal {
         let screen = self.screen(index, slot, palette, state);
         let screen = screen.h(height).sticky_top(0.);
         let lines = col()
-            .key(in_slot("terminal-lines", slot))
+            .key(self.key_in("terminal-lines", slot))
             .w_full()
             .h(above + height)
             .child(screen);
         let bar_state = state.clone();
         let viewport = col()
-            .key(in_slot(HISTORY, slot))
+            .key(self.key_in(HISTORY, slot))
             .w_full()
             .h_full()
             .min_h(0.)
@@ -1996,7 +2137,7 @@ impl Terminal {
                 })
         });
         col()
-            .key(in_slot("terminal-place", slot))
+            .key(self.key_in("terminal-place", slot))
             .grow(1.)
             .min_h(0.)
             .w_full()
@@ -2040,11 +2181,12 @@ impl Terminal {
             (true, CursorShape::Block) => cursor_line.map(|line| (line, cursor_column)),
             _ => None,
         };
+        let grid_key = self.key_in(GRID, slot);
         let rows = &mut self.slots[slot].rows;
         let rows = rows.of(&snapshot, palette, style, block);
         let columns = u16::try_from(size.columns).unwrap_or(u16::MAX);
         let mut screen_grid = rune::grid(columns, cell_width, cell_height, rows)
-            .key(in_slot(GRID, slot))
+            .key(grid_key)
             .ml(LEFT);
         if let Some(line) = cursor_line
             && snapshot.cursor_shape != CursorShape::Hidden
@@ -2057,7 +2199,7 @@ impl Terminal {
         let label = tab
             .map(|tab| texts::message(&Message::new("window.screen").with("title", tab.title())));
         let mut screen = el()
-            .key(in_slot(SCREEN, slot))
+            .key(self.key_in(SCREEN, slot))
             .w_full()
             .focusable(true)
             .no_focus_ring()
@@ -2069,7 +2211,7 @@ impl Terminal {
         let measure_state = state.clone();
         let measured = (slot == 0).then(|| {
             text(MEASURE_TEXT)
-                .key(MEASURE)
+                .key(self.key_of(MEASURE))
                 .font(self.font.measuring())
                 .absolute(0., 0.)
                 .opacity(0.)
@@ -2102,7 +2244,7 @@ impl Terminal {
                 _ => None,
             };
             if let Some(overlay) = overlay {
-                let key = in_slot("terminal-cursor", slot);
+                let key = self.key_in("terminal-cursor", slot);
                 screen = screen.child(overlay.key(key).a11y_hidden());
             }
         }
@@ -2111,7 +2253,7 @@ impl Terminal {
             for (n, &(line, start, end)) in cells.iter().enumerate() {
                 let (x, y) = cell_rect(line, start);
                 screen = screen.child(
-                    el().key(in_slot(&link_key(n), slot))
+                    el().key(self.key_in(&link_key(n), slot))
                         .absolute(x, y + cell_height - 2.)
                         .size(cell_width * (end - start) as f32, 1.)
                         .fill(link_color)
@@ -2128,7 +2270,7 @@ impl Terminal {
         {
             let (x, y) = cell_rect(line, cursor_column);
             screen = screen.child(
-                el().key(IME_CARET)
+                el().key(self.key_of(IME_CARET))
                     .absolute(x, y)
                     .size(cell_width, cell_height)
                     .ime_cursor()
@@ -2185,20 +2327,6 @@ impl Terminal {
                 });
             })
     }
-}
-
-/// What the window shows when the code of the view failed (REL-1).
-fn failed_view(look: &Look) -> El {
-    let failed = texts::text("window.failed");
-    col().key(VIEW_KEY).w_full().h_full().px(12.).py(12.).child(
-        text(failed.clone())
-            .key(STATUS_ID)
-            .role("status")
-            .label(failed)
-            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
-            .color(look.muted())
-            .wrap(),
-    )
 }
 
 /// The end of a tab: its program is hung up by the core, also one that is still starting; a run of another plugin is

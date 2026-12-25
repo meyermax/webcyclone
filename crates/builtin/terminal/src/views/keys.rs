@@ -5,7 +5,7 @@
 use alacritty_terminal::term::TermMode;
 use rune::{Key, KeyEvent, Mods};
 
-use crate::{KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
+use crate::{EDITOR_TAB_KEYS, KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
 
 /// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -139,7 +139,7 @@ fn control_byte(c: char) -> Option<u8> {
 }
 
 /// Whether the IDE keeps the key over the terminal: the bindings of [`KEPT_BY_THE_IDE`] in the context of the
-/// terminal, and off macOS the keys of the commands of the view ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd
+/// terminal, the one that takes a tab into the editors and back, and off macOS the keys of the commands of the view ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd
 /// and never reach the shell. The terminal leaves them to the keymap of the window.
 pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
     let kept = KEPT_BY_THE_IDE.iter().map(|(_, keys)| *keys);
@@ -147,7 +147,8 @@ pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
         .iter()
         .filter(|_| !MACOS)
         .map(|(_, _, others)| *others);
-    kept.chain(of_the_view)
+    kept.chain([EDITOR_TAB_KEYS])
+        .chain(of_the_view)
         .filter(|keys| !keys.is_empty())
         .any(|keys| matches(keys, event))
 }
@@ -194,6 +195,7 @@ fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     let name = match &event.key {
         Key::Function(number) => format!("f{number}"),
         Key::Escape => "escape".into(),
+        Key::Enter => "enter".into(),
         Key::Tab => "tab".into(),
         Key::Right => "right".into(),
         Key::Left => "left".into(),

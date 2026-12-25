@@ -14,7 +14,7 @@ use webcyclone_plugin_api::{
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE, controls::RADIUS};
 
-use super::{SCREEN, Terminal, guarded, in_slot, keys, texts};
+use super::{SCREEN, Terminal, guarded, keys, texts};
 use crate::{
     FIND_CONTEXT, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS,
     search::{Count, Query},
@@ -107,7 +107,7 @@ impl Terminal {
         self.find.is_open = false;
         self.find.takes_focus = false;
         self.changed = true;
-        tx.focus(in_slot(SCREEN, self.active_slot()), false);
+        tx.focus(self.key_in(SCREEN, self.active_slot()), false);
     }
 
     /// The tab in front is looked through while the bar is open, the others are not. A tab that only came to the front
@@ -169,7 +169,7 @@ impl Terminal {
         let says = count.map(said).unwrap_or_default();
         let is_missing = count.is_some_and(|count| count.matches == 0);
         let count = text(says.clone())
-            .key(FIND_COUNT)
+            .key(self.key_of(FIND_COUNT))
             .role("status")
             .label(says)
             .font(TEXT)
@@ -187,7 +187,7 @@ impl Terminal {
             self.find_button(command, texts::text(title), picture, look, state, press)
         };
         let close_state = state.clone();
-        let close = shape(FIND_CLOSE, texts::text("find.close"), look)
+        let close = shape(self.key_of(FIND_CLOSE), texts::text("find.close"), look)
             .on_press(TxHandler::any(move |tx: &mut Tx| {
                 guarded(&close_state, (), |terminal| terminal.close_find(tx));
             }))
@@ -205,7 +205,7 @@ impl Terminal {
             false => match_case,
         };
         let bar = row()
-            .key(FIND_BAR)
+            .key(self.key_of(FIND_BAR))
             .role("group")
             .label(texts::text("find.bar"))
             .key_context(FIND_CONTEXT)
@@ -244,7 +244,7 @@ impl Terminal {
         is_missing: bool,
     ) -> El {
         let input = text_input(field, TEXT)
-            .key(FIND_FIELD)
+            .key(self.key_of(FIND_FIELD))
             .label(texts::text("find.query"))
             .placeholder(texts::text("find.placeholder"), look.muted())
             .single_line()
@@ -289,7 +289,7 @@ impl Terminal {
             None => title.clone(),
         };
         let state = state.clone();
-        shape(&find_button_key(command), title, look)
+        shape(self.key_of(&find_button_key(command)), title, look)
             .help(help)
             .on_press(TxHandler::any(move |_tx: &mut Tx| {
                 guarded(&state, (), press);
@@ -301,9 +301,9 @@ impl Terminal {
 /// What a button of the bar does.
 type Press = fn(&mut Terminal);
 
-fn shape(key: &str, label: String, look: &Look) -> El {
+fn shape(key: String, label: String, look: &Look) -> El {
     row()
-        .key(key.to_owned())
+        .key(key)
         .role("button")
         .label(label)
         .h(HEIGHT)
