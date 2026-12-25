@@ -39,7 +39,8 @@ use crate::{
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
         commands::CHANGES_KEY,
         form::{REFORMAT, Remark, remarks},
-        message::{HISTORY, TOGGLE_HOOKS},
+        message::{EDIT_LAST, HISTORY, TOGGLE_HOOKS},
+        selected::{COPY_PATH, COPY_RELATIVE_PATH, DELETE, FOLLOW, PREVIEW},
     },
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
@@ -94,6 +95,10 @@ struct Can {
     grouped: bool,
     /// The section of the ignored files is wanted (G6).
     ignored: bool,
+    /// The difference follows the selection, and the row is about files (G38).
+    previews: bool,
+    has_paths: bool,
+    can_delete: bool,
     /// The row has files to add to git, and ones to ignore.
     add: bool,
     ignore: bool,
@@ -119,6 +124,10 @@ impl Can {
             .is_some_and(|tree| tree.changes().iter().any(is_tracked));
         let has_chosen = !state.chosen_changes().is_empty();
         let is_ignored = |cursor: &str| cursor.starts_with("ignored:");
+        let is_a_row_of_files = state
+            .cursor
+            .as_deref()
+            .is_some_and(|cursor| !cursor.starts_with("section:"));
         let has_new = at_cursor.iter().any(|change| !is_tracked(change));
         let has_difference = |change: &&Change| !change.in_project.ends_with('/');
         Self {
@@ -132,6 +141,10 @@ impl Can {
             changes: has_changes,
             grouped: state.grouped,
             ignored: state.show_ignored,
+            previews: state.previews,
+            has_paths: !state.paths_at_cursor().is_empty(),
+            can_delete: state.cursor.as_deref().is_some_and(is_ignored)
+                || is_a_row_of_files && at_cursor.iter().any(|it| it.kind != Kind::Deleted),
             add: has_new || state.cursor.as_deref().is_some_and(is_ignored),
             ignore: has_new,
             no_amend: state.no_amend(),
@@ -156,7 +169,7 @@ pub(super) fn name_and_directory(path: &str) -> (String, &str) {
     (name, directory)
 }
 
-fn kind_color(kind: &Kind, look: &Look) -> Color {
+pub(super) fn kind_color(kind: &Kind, look: &Look) -> Color {
     look.color(match kind {
         Kind::Added => ColorRole::VcsAdded,
         Kind::Modified => ColorRole::VcsModified,
@@ -168,7 +181,7 @@ fn kind_color(kind: &Kind, look: &Look) -> Color {
 }
 
 /// What the color of a file says, in words, for whoever does not see it.
-fn kind_key(kind: &Kind) -> &'static str {
+pub(super) fn kind_key(kind: &Kind) -> &'static str {
     match kind {
         Kind::Added => "commit.kinds.added",
         Kind::Modified => "commit.kinds.modified",
@@ -260,6 +273,14 @@ impl Core {
         if let Some(row) = rows.rows.get(index) {
             self.commit.set_cursor(Some(row.id.clone()));
             self.changes.show(index);
+            self.follow_the_cursor();
+        }
+    }
+
+    /// The preview shows the file the person went to.
+    fn follow_the_cursor(&self) {
+        if self.commit.lock().previews {
+            self.given.borrow().run(FOLLOW);
         }
     }
 
@@ -321,7 +342,10 @@ impl Core {
             return;
         };
         match row.what {
-            RowKind::File { .. } => self.run(SHOW_COMMIT_DIFF, tx),
+            RowKind::File { .. } => match self.source.opens_the_source() {
+                true => self.run(JUMP_TO_SOURCE, tx),
+                false => self.run(SHOW_COMMIT_DIFF, tx),
+            },
             RowKind::Ignored { .. } => {}
             _ => self.commit.set_expanded(&row.id, !row.expanded),
         }
@@ -384,6 +408,20 @@ impl Core {
         lines.extend([
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
             item(SHELVE, "commit.buttons.shelve", can.shelve),
+            item(DELETE, "commit.buttons.delete", can.can_delete),
+            MenuLine::Separator,
+            MenuLine::Submenu {
+                name: "copy-path".into(),
+                title: self.text("commit.buttons.copy-path"),
+                lines: vec![
+                    item(COPY_PATH, "commit.buttons.absolute-path", can.has_paths),
+                    item(
+                        COPY_RELATIVE_PATH,
+                        "commit.buttons.path-from-root",
+                        can.has_paths,
+                    ),
+                ],
+            },
             MenuLine::Separator,
             item(SHOW_IGNORED, ignored, true),
             item(REFRESH, "commit.buttons.refresh", can.refresh),
@@ -478,6 +516,7 @@ impl Drawing {
             .on_press(TxHandler::any(move |tx: &mut Tx| {
                 tx.focus(CHANGES, false);
                 core.commit.set_cursor(Some(id.clone()));
+                core.follow_the_cursor();
                 if tx.press_clicks() == 2 {
                     core.confirm(tx);
                 }
@@ -528,7 +567,9 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
         )
     };
     let given = core.given.borrow().clone();
+    let only_message = core.commit.lock().only_message;
     let count = match (busy, can.amend) {
+        (false, true) if only_message => given.text("commit.only-message"),
         (true, true) => given.text("commit.amending"),
         (true, false) => given.text("commit.committing"),
         _ => given.message(
@@ -576,7 +617,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
 }
 
 /// The strip of buttons under the title (UI-27, as on the picture of the owner): Refresh, Rollback, Show Diff, Shelve;
-/// Group by Directory, Show Ignored Files, Select Opened File; Expand All, Collapse All.
+/// Group by Directory, Show Ignored Files, Preview Diff, Select Opened File; Expand All, Collapse All.
 fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
     let action = |command, key: &str, picture, enabled| Action {
         command,
@@ -600,6 +641,13 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         can.refresh,
     );
     ignored.on = Some(can.ignored);
+    let mut preview = action(
+        PREVIEW,
+        "commit.buttons.preview",
+        Picture::Glyph(Glyph::ShowPanel),
+        can.changes,
+    );
+    preview.on = Some(can.previews);
     let groups = vec![
         vec![
             action(
@@ -630,6 +678,7 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         vec![
             grouping,
             ignored,
+            preview,
             action(
                 SELECT_OPENED_FILE,
                 "commit.buttons.select-opened-file",
@@ -965,10 +1014,15 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
                 .with("commit", commit)
                 .with("subject", subject);
             let words = given.message(&words);
+            // A word that is wrong is seen right after the commit (GT-57). A notification with a button would stay.
+            let label = given.text("commit.edit-message");
+            let edit = core.command(EDIT_LAST);
+            let edit = controls::button(EDIT_LAST, label, Face::Plain, look, edit);
             block
                 .role("status")
                 .label(words.clone())
                 .child(small(words, look.muted()).wrap())
+                .child(controls::small(edit).self_start())
         }
         Said::Refused(failure) => {
             let reason = given.message(&failure.message());

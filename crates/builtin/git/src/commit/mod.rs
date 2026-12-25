@@ -25,6 +25,7 @@ use std::{
 };
 
 pub mod choice;
+pub mod choosing;
 pub(crate) mod commands;
 pub mod form;
 pub(crate) mod ignored;
@@ -32,6 +33,7 @@ pub(crate) mod message;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
+pub(crate) mod selected;
 pub mod start;
 pub mod tree;
 pub(crate) mod write;
@@ -272,6 +274,12 @@ pub struct State {
     /// A command asked for the field of the message (G7), and the message git wrote for what waits.
     message_request: bool,
     of_git: Option<message::OfGit>,
+    /// The files of a rollback, while the person chooses them (G38).
+    pub rollback: Option<choosing::Choosing>,
+    /// The difference of the selected file is shown as the person goes through them (GT-36).
+    pub previews: bool,
+    /// The amend is about the message alone, whatever is chosen (GT-57).
+    pub only_message: bool,
     /// The next commits run no hook that could refuse them (GT-50).
     pub without_hooks: bool,
     /// What a command asked the tab of the shelf to do.
@@ -515,8 +523,33 @@ impl Commit {
         true
     }
 
+    /// Edit Commit Message (GT-57): an amend of the message of the last commit alone. What was typed comes back when it is
+    /// turned off. `false` when there is no commit to amend now.
+    pub fn edit_the_last_message(&self) -> bool {
+        let mut state = self.lock();
+        let Some(last) = state
+            .last_commit
+            .clone()
+            .filter(|_| state.no_amend().is_none())
+        else {
+            return false;
+        };
+        if !state.amend {
+            state.before_amend = Some(state.message.clone());
+        }
+        state.amend = true;
+        state.only_message = true;
+        state.put_by_amend = Some(last.message.clone());
+        state.message = last.message;
+        state.message_caret = None;
+        state.message_version += 1;
+        self.changed(state);
+        true
+    }
+
     fn amend_off(state: &mut State) {
         state.amend = false;
+        state.only_message = false;
         let put = state.put_by_amend.take();
         let before = state.before_amend.take();
         if let (Some(put), Some(before)) = (put, before)
@@ -533,6 +566,7 @@ impl Commit {
         let mut state = self.lock();
         state.tree = Some(tree);
         state.repository = Some(true);
+        state.follow_the_rollback();
         self.changed(state);
     }
 
@@ -696,6 +730,7 @@ impl Commit {
         let files: Vec<Planned> = tree
             .changes()
             .iter()
+            .filter(|_| !state.only_message)
             .filter(|change| state.choice.check(change, locked) != Check::Unchecked)
             .map(|change| Planned {
                 change: change.clone(),
@@ -774,6 +809,7 @@ impl Commit {
         // The reference turns Amend off after the commit: the next one is a new commit again.
         if plan.amend.is_some() {
             state.amend = false;
+            state.only_message = false;
             state.before_amend = None;
             state.put_by_amend = None;
         }

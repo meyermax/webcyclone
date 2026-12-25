@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree,
-    commit::{commands as commit, form, message},
+    commit::{choosing, commands as commit, form, message, selected},
     confirm, conflicts,
     diff::commands as diff,
     files,
@@ -56,7 +56,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 48] = [
+pub const WRITES: [&str; 50] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -109,6 +109,9 @@ pub const WRITES: [&str; 48] = [
     files::IGNORE_SELECTED,
     files::EXCLUDE,
     files::EXCLUDE_SELECTED,
+    // The files of the window Commit (G38).
+    choosing::ROLL_BACK_CHOSEN,
+    selected::DELETE,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -156,7 +159,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 34] = [
+pub(crate) const KEYS: [Keys; 35] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -289,6 +292,13 @@ pub(crate) const KEYS: [Keys; 34] = [
         &["alt-cmd-a"],
         &["ctrl-alt-a"],
         Some(IN_THE_CHANGES),
+    ),
+    keys(
+        commit::REFRESH,
+        "vcs.refreshStatuses",
+        &["cmd-r"],
+        &["ctrl-r"],
+        Some(IN_THE_COMMIT_TAB),
     ),
     // `vcs.shelveSilently`: in the window Commit, not in its shelf.
     keys(

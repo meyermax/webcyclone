@@ -36,6 +36,7 @@ use crate::{
 };
 
 mod changes;
+mod rollback;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,7 @@ mod tests;
 pub use changes::{
     AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, HOOKS, MESSAGE, REMARKS, SAID, change_key, check_key,
 };
+pub use rollback::{ALL, DELETES, ROLLBACK_LIST, rollback_check_key, rollback_key};
 pub use shelf::{SHELF, shelf_key};
 
 /// The factory of the window with the tabs Commit and Shelf (UI-27): for the plugin and for the tests, which give a shelf
@@ -72,8 +74,11 @@ struct Core {
     message_focused: Cell<bool>,
     /// Where the focus was in the tab Commit last, in the message and not in the list: it comes back there.
     in_the_message: Cell<bool>,
-    /// A command asked for the message: it takes the focus in the next frame (G7).
-    wants_the_message: Cell<bool>,
+    /// What takes the focus in the next frame: the message a command asked for (G7), or the list that comes in the place
+    /// of the one that had it.
+    wants_focus: Cell<Option<&'static str>>,
+    /// The files of a rollback are chosen, as the window drew it last (G38).
+    chooses: Cell<bool>,
     /// Grows with what the person does to the rows of the shelf: they are built again.
     version: Cell<u64>,
 }
@@ -118,7 +123,8 @@ impl CommitWindow {
             revealed: Cell::new(revealed),
             message_focused: Cell::default(),
             in_the_message: Cell::default(),
-            wants_the_message: Cell::default(),
+            wants_focus: Cell::default(),
+            chooses: Cell::default(),
             version: Cell::new(0),
             commit,
             source,
@@ -150,6 +156,7 @@ impl Core {
     /// The key of the element of the tab in front that has its focus.
     fn focus_key(&self) -> &'static str {
         match self.shown.get() {
+            WindowTab::Commit if self.commit.lock().rollback.is_some() => ROLLBACK_LIST,
             WindowTab::Commit if self.in_the_message.get() => MESSAGE,
             WindowTab::Commit => CHANGES,
             WindowTab::Shelf => SHELF,
@@ -237,7 +244,13 @@ impl NativeView for CommitWindow {
             .font(TextStyle::new(UI_TEXT_SIZE, 400.))
             .color(look.panel_text());
         match self.core.shown.get() {
-            WindowTab::Commit => changes::view(&self.core, &self.message.borrow(), whole, look),
+            WindowTab::Commit => {
+                let choosing = self.core.commit.lock().rollback.clone();
+                match choosing {
+                    Some(choosing) => rollback::view(&self.core, choosing, whole, look),
+                    None => changes::view(&self.core, &self.message.borrow(), whole, look),
+                }
+            }
             WindowTab::Shelf => shelf::view(&self.core, whole, look),
         }
     }
@@ -256,7 +269,15 @@ impl NativeView for CommitWindow {
         }
         if core.commit.take_message_request() {
             core.in_the_message.set(true);
-            core.wants_the_message.set(true);
+            core.wants_focus.set(Some(MESSAGE));
+        }
+        let chooses = core.commit.lock().rollback.is_some();
+        if core.chooses.replace(chooses) != chooses {
+            let list = if chooses { ROLLBACK_LIST } else { CHANGES };
+            if core.changes.is_focused() || core.message_focused.get() {
+                core.wants_focus.set(Some(list));
+            }
+            core.in_the_message.set(false);
         }
         core.follow_the_changes();
         core.follow_the_shelf();
@@ -274,10 +295,13 @@ impl NativeView for CommitWindow {
 
     fn settle(&self, tx: &mut Tx) {
         let core = &self.core;
-        if core.wants_the_message.take() {
-            tx.focus(MESSAGE, false);
+        if let Some(key) = core.wants_focus.take() {
+            tx.focus(key, false);
         }
         match core.shown.get() {
+            WindowTab::Commit if core.commit.lock().rollback.is_some() => {
+                core.changes.settle(ROLLBACK_LIST, tx);
+            }
             WindowTab::Commit => core.changes.settle(CHANGES, tx),
             WindowTab::Shelf => core.entries.settle(SHELF, tx),
         }

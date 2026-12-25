@@ -189,7 +189,7 @@ fn git2_exactly_the_chosen_group_is_committed_and_the_index_of_the_user_stays() 
     assert_eq!(
         running.told(),
         [format!(
-            "git.committed: Committed {}: The middle only",
+            "git.committed: Committed {}, files: 1. The middle only",
             fixture.git(&root, &["rev-parse", "--short", "HEAD"])
         )]
     );
@@ -1053,18 +1053,14 @@ fn ui27_rollback_takes_the_changes_back_and_deletes_no_file() {
         .commit()
         .set_cursor(Some("section:changes".into()));
     running.command("git.rollback", Vec::new()).unwrap();
-    let log = running.host.take_log();
+    // Several files, two of which git leaves on the disk: the person chooses them in the window (G38).
     assert_eq!(
-        log,
-        [
-            "confirm git.confirm-rollback count=3 files=added.txt, d.txt, new.txt -> git.rollback-confirmed \
-          paths=added.txt\nd.txt\nnew.txt"
-        ]
+        running.host.take_log(),
+        ["show git.commit-window with focus"]
     );
-    let paths = webcyclone_core::api::commands::Argument::new("paths", "added.txt\nd.txt\nnew.txt");
-    running
-        .confirmed("git.confirm-rollback", vec![paths])
-        .unwrap();
+    let choosing = running.git.commit().lock().rollback.clone().unwrap();
+    assert_eq!(choosing.changes().len(), 3);
+    running.command("git.rollback-chosen", Vec::new()).unwrap();
     assert!(
         running
             .the_told()

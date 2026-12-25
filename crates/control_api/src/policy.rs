@@ -443,6 +443,8 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    clipboard("git.copy-selected-path"),
+    clipboard("git.copy-selected-relative-path"),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -905,6 +907,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "git.rollback-file",
         "asks the person to confirm that the changes of files go back to the last commit",
+        ASK,
+    ),
+    asks(
+        "git.rollback-chosen",
+        "rolls back the files a person checked in the window Commit",
+        ASK,
+    ),
+    asks(
+        "git.delete-selected",
+        "asks the person to confirm that files go to the Trash",
         ASK,
     ),
     // Add of what the repository ignores is a question (G6).

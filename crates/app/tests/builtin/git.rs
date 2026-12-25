@@ -20,6 +20,7 @@ mod partly;
 mod repository;
 mod review;
 mod review_c;
+mod rollback;
 mod run;
 mod scale;
 mod shelve;

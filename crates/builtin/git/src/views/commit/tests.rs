@@ -4,6 +4,7 @@
 
 mod message;
 mod new_files;
+mod rollback;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -344,6 +345,7 @@ fn rs2_ui27_ui4_the_strip_runs_its_commands_and_grays_what_cannot_be_done() {
         SHELVE,
         GROUP_BY_DIRECTORY,
         SHOW_IGNORED,
+        "git.preview-diff",
         SELECT_OPENED_FILE,
         EXPAND_ALL,
         COLLAPSE_ALL,
@@ -438,6 +440,7 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
                 icon("Stash"),
                 glyph("Directories", text),
                 icon("Disabled"),
+                glyph("ShowPanel", text),
                 icon("Locate"),
                 icon("ExpandAll"),
                 icon("CollapseAll"),
@@ -558,6 +561,7 @@ fn rs2_ui27_the_menu_of_a_row() {
             "git.add-selected",
             "git.ignore-selected",
             "git.exclude-selected",
+            "git.delete-selected",
         ];
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu

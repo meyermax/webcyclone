@@ -42,7 +42,10 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Change, Kind, NoAmend, Plan, SHOW_IGNORED, ShelfRequest, WindowTab};
+use super::{
+    Change, Kind, NoAmend, Plan, SHOW_IGNORED, ShelfRequest, WindowTab,
+    choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
+};
 use crate::{
     Git,
     diff::DiffKey,
@@ -104,7 +107,12 @@ const PATHS: &str = "paths";
 const UNTRACKED: &str = "untracked";
 
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 24] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 25] = [
+    (
+        "git.added-not-deleted",
+        "commit.outcomes.added-not-deleted",
+        Severity::Error,
+    ),
     (
         "git.committed",
         "commit.outcomes.committed",
@@ -347,6 +355,18 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             IN_THE_SHELF_TAB,
             vec![text("element", false)],
         ),
+        of_the_window(
+            ROLL_BACK_CHOSEN,
+            "commands.rollback-chosen",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            CANCEL_ROLLBACK,
+            "commands.cancel-rollback",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
         // The answers of the question and of the field: with what they were asked about.
         Command {
             id: ROLLBACK_CONFIRMED.into(),
@@ -394,6 +414,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         );
     }
     contributions.extend(super::message::contributions());
+    contributions.extend(super::selected::contributions());
     contributions.extend(super::start::settings());
     contributions.extend(super::form::settings());
     contributions
@@ -410,6 +431,12 @@ impl Git {
         if let Some(done) = self.message_command(command, &_args) {
             return Some(done);
         }
+        if let Some(done) = self.choosing_command(command) {
+            return Some(done);
+        }
+        if let Some(done) = self.selected_command(command).await {
+            return Some(done);
+        }
         let without = match command {
             TOGGLE_WINDOW => return Some(self.host.tool_windows.toggle(WINDOW.into())),
             SHOW_SHELF => {
@@ -419,7 +446,10 @@ impl Git {
             }
             ROLLBACK_CONFIRMED => {
                 let paths = lines(&_args, PATHS);
-                return Some(self.enqueue(Operation::Rollback { paths }));
+                return Some(self.enqueue(Operation::Rollback {
+                    paths,
+                    deletes_added: false,
+                }));
             }
             SHELVE_WITH_MESSAGE => {
                 let message = text(&_args, "text").unwrap_or_default().trim().to_owned();
@@ -536,6 +566,9 @@ impl Git {
         if changes.is_empty() {
             return self.say("git.nothing-to-roll-back");
         }
+        if !Choosing::is_simple(&changes) {
+            return self.choose_what_to_roll_back(changes);
+        }
         let paths: Vec<String> = changes
             .iter()
             .map(|change| change.in_project.clone())
@@ -619,8 +652,12 @@ impl Git {
 
     /// Checks what can be checked at once and puts the commit into the queue of the operations.
     fn ask_to_commit(&self, push: bool) -> Result<(), ApiError> {
-        if self.commit.lock().busy {
-            return Ok(()); // the one that runs says how it went
+        {
+            let state = self.commit.lock();
+            // The one that runs says how it went; the person who chooses what to roll back does not mean a commit.
+            if state.busy || state.rollback.is_some() {
+                return Ok(());
+            }
         }
         // SEC-2: the hooks are programs of the repository.
         let planned = match self.host.project.is_trusted() {
@@ -725,6 +762,7 @@ impl Git {
         Some(
             Told::new(notification)
                 .with("commit", committed.commit)
+                .with("count", plan.files.len().to_string())
                 .with("subject", committed.subject),
         )
     }

@@ -76,6 +76,14 @@ pub trait ShelfSource: Send + Sync {
         Some(path.to_owned())
     }
 
+    /// Opens the difference of a file with the focus (G38).
+    fn show_difference(&self, _key: &DiffKey) {}
+
+    /// Whether Enter and a double click on a change open its file and not its difference (G38).
+    fn opens_the_source(&self) -> bool {
+        false
+    }
+
     /// How long the lines of a message may be, for the tab Commit beside this one (G39).
     fn limits(&self) -> Limits {
         Limits::default()
@@ -104,6 +112,14 @@ pub fn source(git: &Arc<Git>) -> Arc<dyn ShelfSource> {
 }
 
 impl ShelfSource for GitShelf {
+    fn show_difference(&self, key: &DiffKey) {
+        let _ = self.0.open_diff(key, true);
+    }
+
+    fn opens_the_source(&self) -> bool {
+        self.0.changes_open_the_source()
+    }
+
     fn limits(&self) -> Limits {
         self.0.limits()
     }

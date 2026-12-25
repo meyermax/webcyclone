@@ -108,6 +108,8 @@ pub enum Operation {
     /// `crate::commit::rollback`).
     Rollback {
         paths: Vec<String>,
+        /// The files that git leaves on the disk go to the Trash (G38).
+        deletes_added: bool,
     },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
@@ -725,7 +727,10 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
-            Operation::Rollback { paths } => self.roll_back(operation, paths).await,
+            Operation::Rollback {
+                paths,
+                deletes_added,
+            } => self.roll_back(operation, paths, *deletes_added).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,

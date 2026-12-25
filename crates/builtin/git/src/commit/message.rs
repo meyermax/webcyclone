@@ -30,6 +30,8 @@ pub const SHOW: &str = "git.show-commit";
 pub const HISTORY: &str = "git.message-history";
 pub const USE: &str = "git.use-message";
 pub const TOGGLE_HOOKS: &str = "git.toggle-hooks";
+/// Edit Commit Message: of the last commit, and nothing else of it (G38, GT-57).
+pub const EDIT_LAST: &str = "git.edit-last-message";
 const LIST: &str = "git.messages";
 const TEXT: &str = "text";
 
@@ -60,6 +62,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     };
     vec![
         command(SHOW, "commands.show-commit", None).into(),
+        command(EDIT_LAST, "commands.edit-last-message", None).into(),
         command(HISTORY, "commands.message-history", Some(IN_THE_COMMIT_TAB)).into(),
         command(
             TOGGLE_HOOKS,
@@ -197,6 +200,13 @@ impl Git {
                 self.commit.ask_for_the_message();
                 self.host.tool_windows.show(WINDOW.into(), true)
             }
+            EDIT_LAST => match self.commit.edit_the_last_message() {
+                true => {
+                    self.commit.ask_for_the_message();
+                    self.host.tool_windows.show(WINDOW.into(), true)
+                }
+                false => self.say("git.amend-no-commit"),
+            },
             HISTORY => self
                 .host
                 .pick_lists

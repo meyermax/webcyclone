@@ -102,6 +102,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-relative-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -232,6 +234,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
+| `git.rollback-chosen` | rolls back the files a person checked in the window Commit | ask the person to do it in WebCyclone |
+| `git.delete-selected` | asks the person to confirm that files go to the Trash | ask the person to do it in WebCyclone |
 | `git.add-file` | adds new files to git, and asks the person about the ones the repository ignores | run git add in a terminal |
 | `git.add-selected` | adds the files a person selected in the window Commit, and asks about the ones the repository ignores | run git add in a terminal |
 | `git.message-history` | opens a list where a person chooses | git.use-message with `text`, the message |

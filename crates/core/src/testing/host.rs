@@ -219,15 +219,25 @@ impl TestHost {
                 integer("end-character"),
             ],
         );
+        let delete_file = command(
+            "editor.delete-file",
+            vec![
+                parameter("path", ValueKind::Text, true),
+                parameter("others", ValueKind::Texts, false),
+            ],
+        );
         let trust_project = command("app.trust-project", Vec::new());
-        for (id, contribution) in [("editor", open_file), ("app", trust_project)] {
+        for (id, contributions) in [
+            ("editor", vec![open_file, delete_file]),
+            ("app", vec![trust_project]),
+        ] {
             let plugin = Plugin {
                 manifest: Manifest {
                     id: id.into(),
                     name_key: "title".into(),
                     version: "0.1.0".into(),
                     api_version: crate::api::VERSION.into(),
-                    contributions: vec![contribution],
+                    contributions,
                     strings: vec![StringResource {
                         locale: "en".into(),
                         toml: "title = \"Title\"".into(),
@@ -299,6 +309,17 @@ impl CommandHandler for CoreCommands {
         Box::pin(async move {
             match command.as_str() {
                 "editor.open-file" => self.open_file(args),
+                // The question of the core: the test sees what it is about.
+                "editor.delete-file" => {
+                    let named = args.iter().map(|argument| match &argument.value {
+                        Value::Texts(others) => others.join(" "),
+                        Value::Text(path) => path.clone(),
+                        other => panic!("the core checked the arguments: {other:?}"),
+                    });
+                    let line = format!("delete {}", named.collect::<Vec<_>>().join(" "));
+                    self.log.lock().unwrap().push(line);
+                    Ok(())
+                }
                 _ => {
                     self.trust.set(true);
                     Ok(())
