@@ -12,13 +12,12 @@ use rune::{El, Key, KeyEvent, PointerHandler, ScrollSpec, Tx, TxHandler, col, ro
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     texts::Message,
-    themes::ColorRole,
 };
 use webcyclone_view_api::{Glyph, Look, MenuLine};
 
 use super::{
     super::{
-        parts::{Given, SMALL_TEXT, small},
+        parts::{Given, SMALL_TEXT, of_change, small},
         rows::{Arrow, Form, List, Row},
     },
     BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon,
@@ -238,13 +237,7 @@ fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) 
         });
     }
     if let Some(changed) = line.file.and_then(|file| shown.details.files.get(file)) {
-        let (role, spoken) = match changed.kind {
-            ChangeKind::Added => (ColorRole::VcsAdded, "log.change.added"),
-            ChangeKind::Modified => (ColorRole::VcsModified, "log.change.modified"),
-            ChangeKind::Deleted => (ColorRole::VcsDeleted, "log.change.deleted"),
-            ChangeKind::Renamed => (ColorRole::VcsRenamed, "log.change.renamed"),
-            ChangeKind::Copied => (ColorRole::VcsAdded, "log.change.copied"),
-        };
+        let (role, spoken) = of_change(changed.kind);
         drawn.color = look.color(role);
         drawn.spoken = given.message(&Message::new(spoken).with("name", line.name.as_str()));
         drawn.icon = Some(Icon::File(changed.path.clone()));

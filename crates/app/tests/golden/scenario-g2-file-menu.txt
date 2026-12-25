@@ -177,6 +177,18 @@
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-bottom"
@@ -856,6 +868,50 @@
                 {
                   "actions": [
                     "click",
+                    "expand"
+                  ],
+                  "states": [
+                    "collapsed"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-project-tree.project-local-history",
+                  "name": "Local History",
+                  "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘D"
+                    }
+                  ],
+                  "description": "⌘D",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-selected",
+                  "name": "Compare Files"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-editor",
+                  "name": "Compare File with Editor"
+                },
+                {
+                  "actions": [
+                    "click",
                     "collapse"
                   ],
                   "states": [
@@ -953,7 +1009,7 @@
                   ],
                   "description": "⇧⌘K",
                   "key": "tool-window-menu-item-project-tree.project-git.push",
-                  "name": "Push"
+                  "name": "Push…"
                 },
                 {
                   "actions": [

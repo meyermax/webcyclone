@@ -101,7 +101,7 @@ const PATHS: &str = "paths";
 const UNTRACKED: &str = "untracked";
 
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 24] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 23] = [
     (
         "git.committed",
         "commit.outcomes.committed",
@@ -217,11 +217,6 @@ const NOTIFICATIONS: [(&str, &str, Severity); 24] = [
         "git.amended-pushing",
         "commit.outcomes.amended-pushing",
         Severity::Information,
-    ),
-    (
-        "git.failed.amended-push-rejected",
-        "commit.outcomes.amended-push-rejected",
-        Severity::Error,
     ),
 ];
 
@@ -468,6 +463,18 @@ impl Git {
                     let state = self.commit.lock();
                     (state.amend, state.no_amend())
                 };
+                let last = self
+                    .snapshot()
+                    .and_then(|now| Some(now.head.commit()?.to_owned()));
+                // What a protected branch of a server has is not changed (GT-166, docs/decisions/0199).
+                let protected = match last {
+                    Some(last) if !on && why.is_none() => self.protected_with(&last).await,
+                    _ => None,
+                };
+                if let Some(target) = protected {
+                    self.tell(Told::new("git.amend-protected").with("target", target));
+                    return Some(Ok(()));
+                }
                 match (on, why) {
                     (false, Some(NoAmend::NoCommit)) => self.say("git.amend-no-commit"),
                     (false, Some(NoAmend::Operation)) => self.say("git.amend-during-operation"),
@@ -690,7 +697,16 @@ impl Git {
         }
         let notification = match (plan.push, plan.amend.is_some()) {
             // A push that fails does not take the commit back: its own notification says why. After an amend the
-            // remote that has the commit before it refuses, said in its own words: nothing is forced (decision 59).
+            // remote that has the commit before it refuses, said in its own words with Force Push beside them (G25).
+            // First the window Push Commits, as the settings say (GT-168, docs/decisions/0199).
+            // A build without views has none.
+            (true, amended) if self.main_thread.is_some() && self.asks_before_push().await => {
+                let _ = self.show_push(None);
+                match amended {
+                    true => "git.amended",
+                    false => "git.committed",
+                }
+            }
             (true, false) => {
                 let _ = self.enqueue(Operation::Push);
                 "git.committed-pushing"
