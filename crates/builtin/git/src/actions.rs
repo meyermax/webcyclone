@@ -158,6 +158,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 title_key: "notifications.trust".into(),
                 command: "app.trust-project".into(),
             }],
+            crate::delete::DELETED => crate::delete::of_a_local(),
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
             "git.failed.conflict-merge"
             | "git.failed.conflict-rebase"
@@ -689,6 +690,8 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
     }
     if is_local {
         items.push(item(plain("branches.delete"), DELETE_BRANCH));
+    } else if branch.starts_with(REMOTE) {
+        items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
     }
     items
 }
@@ -722,6 +725,14 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // What a branch tracks (G32, docs/decisions/0195).
+                    if let Some(done) = self.options_command(&command, &args) {
+                        return done;
+                    }
+                    // What a deletion of a branch leads to (G3, docs/decisions/0195).
+                    if let Some(done) = self.delete_command(&command, &args) {
                         return done;
                     }
                     // The tree of the branches (UI-24, step 6b, docs/decisions/0149).
@@ -883,6 +894,9 @@ impl PickListHandler for Git {
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);
                     }
+                    if let Some(items) = self.options_items(&list, context.as_deref()).await {
+                        return items;
+                    }
                     if let Some(items) = self.smart_items(&list, context.as_deref()) {
                         return Ok(items);
                     }
@@ -934,8 +948,8 @@ mod tests {
             .collect()
     }
 
-    /// GIT-4: the actions of a branch: the current one has only a new branch from it; a remote one is not
-    /// deleted from here.
+    /// GIT-4, G3: the actions of a branch: the current one has only a new branch from it; one of a remote is deleted on
+    /// the server.
     #[test]
     fn git4_the_actions_of_a_branch_are_what_can_be_done_with_it() {
         assert_eq!(
@@ -953,8 +967,11 @@ mod tests {
             ["branches.new-from(branch=main,current=main) -> git.new-branch"]
         );
         let remote = labels(&branch_actions("refs/remotes/origin/b", Some("main")));
-        assert_eq!(remote.len(), 4, "{remote:?}");
-        assert!(!remote.iter().any(|label| label.contains("delete")));
+        assert_eq!(remote.len(), 5, "{remote:?}");
+        assert_eq!(
+            remote[4],
+            "branches.delete-on-server() -> git.delete-branch"
+        );
         // Not on a branch: nothing to merge into.
         let detached = labels(&branch_actions("refs/heads/a", None));
         assert_eq!(detached.len(), 3, "{detached:?}");

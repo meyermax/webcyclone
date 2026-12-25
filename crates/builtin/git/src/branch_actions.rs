@@ -46,6 +46,8 @@ pub const UPDATE: &str = "git.branch-update";
 pub const PUSH: &str = "git.branch-push";
 pub const RENAME: &str = "git.branch-rename";
 pub const DELETE: &str = "git.branch-delete";
+pub const COPY_NAME: &str = "git.branch-copy-name";
+pub const TRACKED: &str = "git.branch-tracked";
 
 /// The actions of the tree itself.
 pub const EXPAND_ALL: &str = "git.branches-expand-all";
@@ -60,7 +62,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 12] = [
+pub const BRANCH_ACTIONS: [&str; 14] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -71,8 +73,10 @@ pub const BRANCH_ACTIONS: [&str; 12] = [
     MERGE,
     UPDATE,
     PUSH,
+    TRACKED,
     RENAME,
     DELETE,
+    COPY_NAME,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -81,6 +85,9 @@ pub const IN_THE_TREE: &str = "tool-window == git.log && git-branches";
 /// The keys of the actions of a branch: in the tree, and not in an editor or a tab of a view, which no tree is in, so that
 /// the check of the keymap sees no dispute with the keys of the editor (docs/decisions/0140, 0147).
 pub const KEYS_IN_THE_TREE: &str = "tool-window == git.log && git-branches && !editor && !view";
+/// The same for the keys that the console of the window has too: only its tab of the log has the tree.
+pub const KEYS_IN_THE_LOG: &str =
+    "tool-window == git.log && tool-window-tab == log && git-branches && !editor && !view";
 /// Where the actions of the tree work: anywhere in the window Git.
 pub const IN_THE_WINDOW: &str = "tool-window == git.log";
 
@@ -115,8 +122,8 @@ pub enum Line {
 /// The menu of a row, in the order and the groups of the reference (decision 44 of docs/plans/stage-6b.md): the
 /// checkouts, the comparisons, rebase and merge, update and push, rename and delete. A local branch that is not the
 /// current one has all; the current one none that is about itself — no Checkout, no Compare, no Rebase or Merge with
-/// itself — and Delete gray; a branch of a remote checks out a local branch, has no Update, Push, Rename, Delete (its
-/// deletion on the server is not done: decision 45); a tag the same without Checkout; HEAD on a commit a new branch
+/// itself — and Delete gray; a branch of a remote checks out a local branch, has no Update, Push, Rename, and its Delete
+/// is of the server (G3); a tag the same without Checkout and Delete; HEAD on a commit a new branch
 /// and the difference with the working tree. Without a current branch nothing is merged into it.
 pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
     let item = |command: &'static str, key: &str| Line::Item {
@@ -154,6 +161,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
+                item(TRACKED, "branches-panel.menu.tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -166,6 +174,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
+                item(TRACKED, "branches-panel.menu.tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -199,14 +208,20 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 ],
                 false => Vec::new(),
             },
+            (of == MenuOf::Remote)
+                .then(|| item(DELETE, "branches-panel.menu.delete-on-server"))
+                .into_iter()
+                .collect(),
         ],
         MenuOf::Detached => vec![
             vec![item(NEW, "branches-panel.menu.new-from")],
             vec![item(DIFF, "branches-panel.menu.diff")],
         ],
     };
+    let copy = (of != MenuOf::Detached).then(|| item(COPY_NAME, "branches-panel.menu.copy-name"));
+    let groups = groups.into_iter().chain([copy.into_iter().collect()]);
     let mut lines = Vec::new();
-    for group in groups.into_iter().filter(|group| !group.is_empty()) {
+    for group in groups.filter(|group| !group.is_empty()) {
         if !lines.is_empty() {
             lines.push(Line::Separator);
         }
@@ -243,6 +258,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PUSH, "commands.branch-push"),
         (RENAME, "commands.branch-rename"),
         (DELETE, "commands.branch-delete"),
+        (COPY_NAME, "commands.branch-copy-name"),
+        (TRACKED, "commands.branch-tracked"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -539,9 +556,16 @@ impl Git {
                 None => self.say("git.not-a-local-branch"),
                 Some((name, _)) => self.ask_new_name(name, name.to_owned(), None),
             },
-            DELETE => match chosen.local() {
+            COPY_NAME => self.copy_the_name(&full).await,
+            TRACKED => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
-                Some(_) => self.enqueue(Operation::Delete { branch: full }),
+                Some((name, _)) => self.ask_what_to_track(name),
+            },
+            DELETE => match &chosen {
+                Chosen::Local { .. } | Chosen::Remote(_) => {
+                    self.enqueue(Operation::Delete { branch: full })
+                }
+                Chosen::Tag(_) | Chosen::Detached => self.say("git.not-a-local-branch"),
             },
             _ => Ok(()),
         }
@@ -812,9 +836,12 @@ mod tests {
                 "—",
                 "update git.branch-update",
                 "push git.branch-push",
+                "tracked git.branch-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         assert_eq!(
@@ -826,9 +853,12 @@ mod tests {
                 "—",
                 "update git.branch-update",
                 "push git.branch-push",
+                "tracked git.branch-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete (gray)",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[8] else {
@@ -857,11 +887,15 @@ mod tests {
                 "—",
                 "rebase git.branch-rebase",
                 "merge git.branch-merge",
+                "—",
+                "delete-on-server git.branch-delete",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));
         assert_eq!(tag[0], "new-from git.branch-new");
-        assert_eq!(tag.len(), 7, "{tag:?}");
+        assert_eq!(tag.len(), 9, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]

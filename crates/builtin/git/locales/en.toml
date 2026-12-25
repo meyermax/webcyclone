@@ -465,6 +465,18 @@ force-checkout = "Force Checkout…"
 force-checkout-confirmed = "Force Checkout"
 show-files-in-the-way = "Show Files in the Way of the Checkout or Merge"
 keep-thrown-away = "Stash the Changes That Force Checkout Threw Away"
+# The name of a branch and what it tracks (G32, docs/decisions/0195).
+branch-copy-name = "Copy Branch Name"
+branch-tracked = "Tracked Branch…"
+set-tracked-branch = "Set the Tracked Branch"
+untrack-renamed-branch = "Stop Tracking the Old Name of the Renamed Branch"
+# Deleting a branch and the way back (G3, docs/decisions/0195).
+restore-branch = "Restore the Deleted Branch"
+restore-branch-on-server = "Restore the Branch Deleted on the Server"
+show-deleted-commits = "View Commits of the Deleted Branch"
+delete-tracked-branch = "Delete the Tracked Branch of the Deleted One…"
+delete-following-branches = "Delete the Local Branches of the One Deleted on the Server"
+delete-branch-confirmed = "Delete the Branch"
 
 [branches]
 title = "Git Branches"
@@ -489,6 +501,7 @@ new-from = "New Branch from %{branch}…"
 merge = "Merge %{branch} into %{current}"
 rebase = "Rebase %{current} onto %{branch}"
 delete = "Delete"
+delete-on-server = "Delete on the Server…"
 # While an operation waits after a conflict (step 8).
 resolve = "Resolve the conflicts…"
 continue = "Continue: the conflicts are resolved"
@@ -587,6 +600,8 @@ merge = "Merges the commits of the server and pushes again"
 create = "Creating %{branch}…"
 checkout = "Checking out %{branch}…"
 delete = "Deleting %{branch}…"
+restore-branch = "Restoring %{branch}…"
+track = "Setting what %{branch} tracks…"
 merge = "Merging %{branch}…"
 rebase = "Rebasing onto %{branch}…"
 fetch = "Fetching…"
@@ -1214,6 +1229,34 @@ changes-wait = "Your changes that are not committed are put away. Git brings the
 nothing-refused = "There is no checkout or merge that your changes kept from happening"
 nothing-thrown-away = "There are no changes that Force Checkout threw away"
 
+# What a branch tracks (G32, docs/decisions/0195).
+[tracked]
+title = "Tracked Branch"
+filter = "Filter the branches of the remotes"
+nothing = "Do Not Track %{upstream}"
+tracks = "%{branch} tracks %{upstream} now"
+tracks-nothing = "%{branch} tracks no branch now"
+renamed = "Renamed the branch %{branch} to %{name}. It still tracks %{upstream}"
+untrack = "Stop Tracking"
+
+# Deleting a branch and the way back (G3, docs/decisions/0195).
+[delete]
+title = "Delete the branch?"
+question = "%{branch} has commits that no other branch and no tag here has. Restore brings it back until the project closes. Commits: %{count}\n%{commits}"
+server-title = "Delete the branch on the server?"
+server-question = "%{branch} goes for everybody who works with it. Other branches here have all of its commits."
+server-question-with-commits = "%{branch} goes for everybody who works with it. Commits that no other branch and no tag here has: %{count}\n%{commits}"
+button = "Delete"
+restore = "Restore"
+view-commits = "View Commits"
+tracked = "Delete Tracked Branch…"
+local = "Delete Local Branch"
+deleted-on-server = "Deleted the branch %{branch} on the server"
+restored = "Restored the branch %{branch}"
+protected = "%{branch} is protected, so it is not deleted on the server. The setting git.protected-branches says which branches are"
+stale = "%{branch} is not deleted: it is not on the server as you saw it. Fetch, look at its new commits, then delete it again"
+nothing = "There is no deleted branch to bring back"
+
 # The questions before what cannot be taken back (review A, docs/decisions/0062).
 [confirm]
 stop-title = "Stop the Git operation?"
@@ -1273,8 +1316,11 @@ rebase = "Rebase '%{current}' onto '%{branch}'"
 merge = "Merge '%{branch}' into '%{current}'"
 update = "Update"
 push = "Push…"
+tracked = "Tracked Branch…"
+copy-name = "Copy Name"
 rename = "Rename…"
 delete = "Delete"
+delete-on-server = "Delete on the Server…"
 
 # The tab Log of the window Git (GIT-6): the list of the commits, its bar and the panel of the selected commit.
 # What becomes of new and deleted files (G56, GT-204).

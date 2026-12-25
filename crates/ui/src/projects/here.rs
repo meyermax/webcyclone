@@ -359,16 +359,24 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(project) = &s.project
     {
         for outside in std::mem::take(&mut s.projects.files) {
-            if outside.against.is_none() {
+            if outside.against.is_none() && !outside.is_in_conflict {
                 single::stands_alone(&mut s.editor, project, &outside.path);
             }
-            let against = outside.against.as_ref().map(|old| old.to_string_lossy());
+            let text = |path: &Option<std::path::PathBuf>| {
+                path.as_ref()
+                    .map(|path| path.to_string_lossy().into_owned())
+            };
+            let how = match (text(&outside.against), text(&outside.middle)) {
+                (Some(left), Some(middle)) => visits::How::BesideTwo { left, middle },
+                (Some(old), None) => visits::How::Against(old),
+                (None, _) if outside.is_in_conflict => visits::How::InConflict,
+                (None, _) => visits::How::Alone(outside.place),
+            };
             let opened = visits::open(
                 &s.editor,
                 &project.runner,
                 &outside.path.to_string_lossy(),
-                outside.place,
-                against.as_deref(),
+                how,
                 outside.visit,
             );
             if let Err(error) = opened {

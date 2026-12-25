@@ -342,7 +342,8 @@ impl BranchState {
         Can {
             repository,
             update: is_local,
-            delete: is_local && !is_current,
+            // Of a remote: on the server (G3).
+            delete: is_local && !is_current || matches!(row.kind, RowKind::Ref(RefKind::Remote)),
             compare: row.is_ref() && !is_current && current.is_some(),
         }
     }
