@@ -1,11 +1,14 @@
 //! Which strings of a text are written in another language (L45, LG-085, LG-087): a comment before the string says it, or a
 //! rule of the person by what stands around it — the tag of a template, the function that gets the string, the name
-//! that gets its value.
+//! that gets its value — or by the string itself, when it is a query (L28).
 
 use std::ops::Range;
 
-use super::languages::Embedded;
-use crate::editor::structure::{Kind, Structure};
+use super::{languages::Embedded, queries::is_query};
+use crate::editor::{
+    structure::{Kind, Structure},
+    styles::sheet,
+};
 
 /// Why a string has a language.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,15 +36,17 @@ pub struct Injection {
 /// What a rule looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Around {
-    /// The tag of a template: ``sql`…` ``.
+    /// The tag of a template: ``sql`…` ``, ``styled()`…` `` for `styled(Button)`.
     Tag,
     /// The function whose argument the string is, with the number of the argument from 1; 0: any.
     Call(usize),
     /// The variable, the property or the parameter that gets the string.
     Name,
+    /// Nothing: the string reads as a query of the language.
+    Text,
 }
 
-/// A rule of the person: `tag sql: SQL`, `call db.query 1: SQL`, `name *Html: HTML`.
+/// A rule of the person: `tag sql: SQL`, `call db.query 1: SQL`, `name *Html: HTML`, `text query: SQL`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     around: Around,
@@ -61,6 +66,7 @@ impl Rule {
         let around = match (kind, number) {
             ("tag", None) => Around::Tag,
             ("name", None) => Around::Name,
+            ("text", None) if name == "query" => Around::Text,
             ("call", None) => Around::Call(0),
             ("call", Some(Ok(number @ 1..))) => Around::Call(number),
             _ => return None,
@@ -72,9 +78,10 @@ impl Rule {
         })
     }
 
-    /// Whether the name in the code is the one of the rule: all of `db.query`, or its last word when the rule has one.
+    /// Whether the name in the code is the one of the rule: all of `db.query` and of `styled()`, or its last word when the
+    /// rule has one.
     fn fits(&self, path: &str) -> bool {
-        let name = match self.name.contains('.') {
+        let name = match self.name.contains(['.', '(']) {
             true => path,
             false => path.rsplit('.').next().unwrap_or(path),
         };
@@ -175,22 +182,93 @@ fn is_of_a_path(letter: char) -> bool {
     letter.is_alphanumeric() || matches!(letter, '_' | '$' | '.')
 }
 
+/// The text without the types it ends with: `sql` of `sql<User>`.
+fn without_types(text: &str) -> &str {
+    let text = text.trim_end();
+    if !text.ends_with('>') || text.ends_with("=>") {
+        return text;
+    }
+    let mut depth = 0_i32;
+    let open = text.char_indices().rev().find(|(_, letter)| {
+        depth += i32::from(*letter == '>') - i32::from(*letter == '<');
+        depth == 0
+    });
+    open.map_or("", |(open, _)| &text[..open])
+}
+
 /// The name with dots that a text ends with; types between it and the end are left out: `sql<User>`.
 fn path_before(text: &str) -> &str {
-    let mut text = text.trim_end();
-    if text.ends_with('>') && !text.ends_with("=>") {
-        let mut depth = 0_i32;
-        let open = text.char_indices().rev().find(|(_, letter)| {
-            depth += i32::from(*letter == '>') - i32::from(*letter == '<');
-            depth == 0
-        });
-        match open {
-            Some((open, _)) => text = &text[..open],
-            None => return "",
-        }
-    }
+    let text = without_types(text);
     let start = text.trim_end_matches(is_of_a_path).len();
     &text[start..]
+}
+
+/// The tag of the template at a node: its name with dots, and `()` for each call in it, whatever its arguments are:
+/// `styled().attrs()` for `styled(Button).attrs({ … })`. Empty: it has none.
+fn tag_before(structure: &Structure, text: &str, node: usize) -> String {
+    let nodes = structure.nodes();
+    let mut before = &text[..nodes[node].range().start];
+    let mut tag = String::new();
+    if before.ends_with(char::is_whitespace) {
+        return tag;
+    }
+    loop {
+        before = without_types(before);
+        if before.ends_with(')') {
+            let is_it = |range: Range<usize>| range.end == before.len();
+            let mut calls = nodes[..node].iter().rev();
+            let call = calls.find(|it| it.kind == Kind::Parentheses && is_it(it.range()));
+            let Some(call) = call else {
+                return String::new();
+            };
+            tag.insert_str(0, "()");
+            before = &text[..call.range().start];
+            continue;
+        }
+        let path = path_before(before);
+        if path.is_empty() {
+            // The brackets of `(a)` are no call.
+            return String::new();
+        }
+        tag.insert_str(0, path);
+        before = &before[..before.len() - path.len()];
+        // `.attrs` of `styled(Button).attrs`, on the next line maybe.
+        if !path.starts_with('.') {
+            return tag;
+        }
+        before = before.trim_end();
+        if !before.ends_with([')', '>']) {
+            return tag;
+        }
+    }
+}
+
+/// What a string in the language of a rule is read between. The style of an element is declarations without the braces that
+/// go around them in a sheet: without them their names would be read as selectors.
+fn frame(
+    language: &Embedded,
+    text: &str,
+    inside: &Range<usize>,
+    holes: &[Range<usize>],
+) -> [&'static str; 2] {
+    if !matches!(language.name, "CSS" | "SCSS") {
+        return [""; 2];
+    }
+    let mut read = String::with_capacity(inside.len());
+    let mut at = inside.start;
+    for hole in holes {
+        read.push_str(&text[at..hole.start]);
+        read.push('x');
+        at = hole.end;
+    }
+    read.push_str(&text[at..inside.end]);
+    let sheet = sheet::read(&read, true);
+    // A variable stands outside of the braces in a sheet too.
+    let is_bare = sheet.declarations.iter().any(|it| {
+        let name = &read[it.name.clone()];
+        it.block.is_none() && !name.starts_with(['$', '-'])
+    });
+    if is_bare { ["a {", "}"] } else { [""; 2] }
 }
 
 /// The function and the number of its argument that a string is.
@@ -259,15 +337,22 @@ pub fn injections(
             return None;
         }
         let before = &text[..node.range().start];
+        let holes = nodes.iter().enumerate().skip(at + 1);
+        let holes = holes.take_while(|(_, hole)| hole.range().start < node.range().end);
+        let holes = holes.filter(|(hole, _)| structure.parent(*hole) == Some(at));
+        let holes: Vec<Range<usize>> = holes.map(|(_, hole)| hole.range()).collect();
         let by_a_comment = comment_before(structure, text, at);
         let (by, said) = match by_a_comment {
             Some((comment, said)) => (By::Comment(comment), said),
             None => {
+                let mut tag = None;
                 let rule = rules.iter().find(|rule| match rule.around {
                     Around::Tag => {
-                        node.kind == Kind::Template
-                            && !before.ends_with(char::is_whitespace)
-                            && rule.fits(path_before(before))
+                        let tag = tag.get_or_insert_with(|| match node.kind {
+                            Kind::Template => tag_before(structure, text, at),
+                            _ => String::new(),
+                        });
+                        !tag.is_empty() && rule.fits(tag)
                     }
                     Around::Call(number) => {
                         call_around(structure, text, at).is_some_and(|(path, own)| {
@@ -275,22 +360,21 @@ pub fn injections(
                         })
                     }
                     Around::Name => name_before(before).is_some_and(|name| rule.fits(name)),
+                    Around::Text => is_query(rule.language, &text[node.inside()]),
                 })?;
+                let [prefix, suffix] = frame(rule.language, text, &node.inside(), &holes);
                 let said = Said {
                     language: rule.language,
-                    prefix: String::new(),
-                    suffix: String::new(),
+                    prefix: prefix.to_owned(),
+                    suffix: suffix.to_owned(),
                 };
                 (By::Rule, said)
             }
         };
-        let holes = nodes.iter().enumerate().skip(at + 1);
-        let holes = holes.take_while(|(_, hole)| hole.range().start < node.range().end);
-        let holes = holes.filter(|(hole, _)| structure.parent(*hole) == Some(at));
         Some(Injection {
             range: node.range(),
             inside: node.inside(),
-            holes: holes.map(|(_, hole)| hole.range()).collect(),
+            holes,
             language: said.language,
             prefix: said.prefix,
             suffix: said.suffix,

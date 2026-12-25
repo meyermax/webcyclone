@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     SettingsLayer, SettingsStore,
-    api::{Host, settings::Settings as _, values::Value},
+    api::{Host, values::Value},
     http::{self, Outgoing},
     write_whole,
 };
@@ -161,9 +161,8 @@ impl Schemas {
 
     /// A project that says it in its own settings is not heard: only the person lets the network be asked.
     fn network(&self) -> String {
-        let is_the_persons = self.0.settings.origin(NETWORK) == Ok(Some(SettingsLayer::User));
-        match self.0.settings.get(NETWORK.into()) {
-            Ok(Value::Text(how)) if is_the_persons => how,
+        match self.0.settings.value_in(SettingsLayer::User, NETWORK) {
+            Some(Value::Text(how)) => how,
             _ => ASK.to_owned(),
         }
     }

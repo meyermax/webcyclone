@@ -93,17 +93,20 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into()
         })
         .collect();
-    contributions.push(
-        Setting {
-            key: REOPEN_PROJECTS.into(),
+    let switches = [
+        (REOPEN_PROJECTS, "settings.reopen_projects"),
+        (super::branch_tabs::SETTING, "settings.tabs_of_branches"),
+    ];
+    contributions.extend(switches.map(|(key, description)| {
+        Contribution::from(Setting {
+            key: key.into(),
             kind: ValueKind::Boolean,
             default: Value::Boolean(true),
-            description_key: "settings.reopen_projects".into(),
+            description_key: description.into(),
             choices: Vec::new(),
             program: false,
-        }
-        .into(),
-    );
+        })
+    }));
     let manifest = Manifest {
         id: "app".into(),
         name_key: "plugin.application".into(),
