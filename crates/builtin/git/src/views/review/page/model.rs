@@ -630,7 +630,11 @@ impl Model {
         let selected = self.selected_path();
         let files = self.all_files().iter();
         let changed: Vec<ChangedFile> = files.map(|file| file.changed.clone()).collect();
-        self.tree = tree_of(&changed);
+        // The page says how many files there are above them: the row of the root would say it again.
+        self.tree = tree_of(&changed).into_iter().skip(1).collect();
+        for row in &mut self.tree {
+            row.depth -= 1;
+        }
         self.read_the_marks(source);
         self.show_the_rows();
         // The same file stays selected; else the first file is.
