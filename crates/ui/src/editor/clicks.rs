@@ -16,7 +16,8 @@ use crate::{
 /// The command of a click in the text of the tab in front, whatever has the focus.
 fn command(s: &State, clicks: u32, mods: Mods) -> Option<(String, ContextKeys)> {
     let did = keys::click(clicks, mods)?;
-    let context = menu::view::context(s.editor.front()?);
+    let mut context = menu::view::context(s.editor.front()?);
+    crate::shell::add_the_debugger(s, &mut context);
     let command = palettes::of_the_mouse(s, &did, &context)?;
     Some((command, context))
 }

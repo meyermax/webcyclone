@@ -106,7 +106,8 @@ fn r7_a_session_with_a_process() {
     inspector.event("Runtime.consoleAPICalled", json!({"type": "log"}));
     let said = block_on(heard.recv()).unwrap();
     assert_eq!(said.thread, thread.key);
-    assert_eq!(said.what, SaidWhat::Console(json!({"type": "log"})));
+    let nothing = console::What::Says(console::Level::Log, Vec::new());
+    assert_eq!((said.message.what, said.message.place), (nothing, None));
 
     let unanswered = session.ask(&thread.key, "Runtime.evaluate", json!({}));
     inspector.event("NodeRuntime.waitingForDisconnect", json!({}));

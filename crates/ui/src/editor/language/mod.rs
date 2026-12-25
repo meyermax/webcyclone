@@ -229,6 +229,8 @@ pub struct Hover {
     pub markdown: String,
     /// The person asked for it with the keys: it stays while the pointer goes elsewhere (N29).
     pub is_asked: bool,
+    /// The popup is the value that the program which is debugged has there (`debugger::quick`), not a documentation.
+    pub is_a_value: bool,
 }
 
 /// What is shown at the caret of the document in front, and the questions on their way.
@@ -295,7 +297,24 @@ impl Language {
             problems,
             markdown: String::new(),
             is_asked: false,
+            is_a_value: false,
         });
+    }
+
+    /// The value of a name of the program that is debugged has the place of its documentation (R10, R11).
+    pub(in crate::editor) fn show_a_value(&mut self, range: Offsets<usize>, is_asked: bool) {
+        self.close_hover();
+        self.hover = Some(Hover {
+            range,
+            problems: Vec::new(),
+            markdown: String::new(),
+            is_asked,
+            is_a_value: true,
+        });
+    }
+
+    pub(in crate::editor) fn has_a_value(&self) -> bool {
+        self.hover.as_ref().is_some_and(|hover| hover.is_a_value)
     }
 
     pub fn hover(&self) -> Option<&Hover> {
@@ -909,7 +928,7 @@ pub(super) fn ask_signature(editor: &mut Editor, reason: SignatureReason) {
 }
 
 /// What the provider says about the name at `at`: at the caret from the keyboard, under the pointer after it rested.
-pub(super) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
+pub(in crate::editor) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
     let Some(here) = here(editor) else {
         return;
     };
@@ -981,7 +1000,7 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
 }
 
 /// The pointer came to the popup of the hover, or left it.
-pub(super) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
+pub(in crate::editor) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
     let has_a_menu = editor.parts.code_view.menu.is_some();
     let language = &mut editor.language;
     language.on_the_hover = over;
@@ -1007,7 +1026,9 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         if editor.language.link.is_held() {
             return false;
         }
-        if is_on(editor, documentation::ON_MOUSE_MOVE) {
+        // A program that stands says what the name is now, and asks for the documentation when it does not know.
+        let has_a_value = editor.parts.debugger.points_at(at);
+        if !has_a_value && is_on(editor, documentation::ON_MOUSE_MOVE) {
             ask_hover(editor, Some(at));
         }
         // What is wrong there is known already: it does not wait for the provider.
@@ -1018,6 +1039,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
                 problems,
                 markdown: String::new(),
                 is_asked: false,
+                is_a_value: false,
             });
             return true;
         }
@@ -1208,6 +1230,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 problems: language.problems.at(at),
                 markdown: answer.contents,
                 is_asked,
+                is_a_value: false,
             });
             true
         }

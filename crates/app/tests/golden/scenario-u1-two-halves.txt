@@ -221,6 +221,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-debugger.window",
+                      "name": "Debug",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-local-history.window",
                       "name": "Local History",
                       "role": "button"

@@ -1961,7 +1961,11 @@ impl Terminal {
                 cells,
                 target: Target::Url(url),
                 ..
-            }) => links::is_opened_by_the_system(&url).then_some((cells, url)),
+            }) => {
+                let is_opened =
+                    links::is_opened_by_the_system(&url) || links::is_an_inspector(&url);
+                is_opened.then_some((cells, url))
+            }
             Some(Link {
                 cells,
                 target,
@@ -2088,6 +2092,12 @@ impl Terminal {
 
     fn open_link(&mut self, link: Link) {
         match link.target {
+            Target::Url(url) if links::is_an_inspector(&url) => {
+                // The debugger of the core: what keeps it from the program it says itself.
+                let arguments = vec![Argument::new("text", url)];
+                let commands = &self.host.commands;
+                let _ = commands.execute("debugger.attach-to".into(), arguments);
+            }
             Target::Url(url) => {
                 if !links::is_opened_by_the_system(&url) {
                     return;
