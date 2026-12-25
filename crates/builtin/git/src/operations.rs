@@ -1336,7 +1336,10 @@ impl Git {
                 target.shown = format!("{}/{short}", target.remote);
             }
         }
-        self.push_the_tags_too(operation, &branch, &target).await;
+        if let Some(here) = self.target() {
+            self.push_the_tags_too(operation, &here, &branch, &target)
+                .await;
+        }
         let pushed = pushed
             .into_iter()
             .find(|(reference, _)| *reference == target.branch);

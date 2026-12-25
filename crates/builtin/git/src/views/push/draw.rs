@@ -291,6 +291,7 @@ fn repositories(core: &Rc<Core>, given: &Given, look: &Look) -> Option<El> {
         label: given.text("repositories.to-push"),
         contexts: Vec::new(),
         place: &core.repositories,
+        look,
     };
     let (rows, row_given, row_look) = (core.clone(), given.clone(), look.clone());
     let keys = core.clone();
