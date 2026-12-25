@@ -1,8 +1,9 @@
 //! The settings window (UI-6, RS-3, docs/decisions/0164) with the keymap in it (UI-1), as in `main`
 //! (docs/decisions/0026).
 //!
-//! The settings come from the registry: a page per plugin that has settings, named by its `name-key`, a field per setting
-//! by its kind and choices; the family of the font of the code is a list ([`crate::fonts::code_families`]). A change is
+//! The settings come from the registry; the pages are a tree, as in the reference (U45, docs/decisions/0192): the
+//! settings of the program have their places in it ([`pages`]), the ones of any other plugin are on its own page, named by
+//! its `name-key`. A field per setting by its kind and choices; the family of the font of the code is a list ([`crate::fonts::code_families`]). A change is
 //! written into the settings file as text, with its comments and order (`SettingsStore::set` and `reset`), after the same
 //! checks as a value of the file. The page of the keymap lists the bindings in force with their conflicts and clashes;
 //! the keymap is edited as a text file, the window opens it.
@@ -13,40 +14,43 @@
 //! every frame.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use async_channel::{Receiver, Sender};
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Cx, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::SelectState;
 use rust_i18n::t;
 use webcyclone_core::{
-    Call, ErrorCode,
+    Call, ErrorCode, SettingsLayer,
     api::{commands::Argument, errors::ApiError, values::Value},
 };
 
+pub(crate) mod exchange;
 mod fields;
 mod files;
 mod keymap_page;
 mod model;
+mod names;
+pub mod pages;
 #[cfg(test)]
 mod tests;
 mod view;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    fonts,
+    color_schemes, fonts,
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
     project::Project,
-    projects,
+    projects::{self, trust},
     window::{Done, Scene, State},
 };
 use fields::{text_of, value_of};
 pub use files::UserFile;
-pub use model::Page;
-use model::{Model, SettingRow, concerns_window};
+use model::{Model, PageRow, SettingRow, concerns_window};
+pub use pages::Page;
 
 /// The settings window, its fields of search, the list of its pages, the part with the page.
 pub const SETTINGS_WINDOW_ID: &str = "settings-window";
@@ -55,9 +59,26 @@ pub const SETTINGS_CLOSE_ID: &str = "settings-close";
 pub const SETTINGS_SEARCH_ID: &str = "settings-search";
 pub const KEYMAP_SEARCH_ID: &str = "keymap-search";
 pub const SETTINGS_PAGES_ID: &str = "settings-pages";
-/// The entry of the list of pages with this number, from 0.
-pub fn page_key(index: usize) -> String {
-    format!("settings-page-{index}")
+/// The buttons that go through the pages that were shown.
+pub const SETTINGS_BACK_ID: &str = "settings-back";
+pub const SETTINGS_FORWARD_ID: &str = "settings-forward";
+/// The list that says whose settings the window changes: the ones of the person, or of the project (UI-125).
+pub const SETTINGS_SCOPE_ID: &str = "settings-scope";
+/// The entry of a page in the tree, by [`Page::id`].
+pub fn page_key(id: &str) -> String {
+    format!("settings-page-{id}")
+}
+/// The part with the page, which scrolls.
+pub fn content_key(id: &str) -> String {
+    format!("settings-content-{id}")
+}
+/// The mark that shows and hides the pages inside of a page.
+pub fn chevron_key(id: &str) -> String {
+    format!("settings-chevron-{id}")
+}
+/// A link of a page to a page inside of it, or in the path over the page to one around it.
+pub fn link_key(id: &str) -> String {
+    format!("settings-link-{id}")
 }
 /// What the entry of the keymap says is wrong with it.
 pub const KEYMAP_CONFLICTS_ID: &str = "keymap-conflicts";
@@ -76,6 +97,10 @@ pub fn field_key(key: &str) -> String {
 pub fn reset_key(key: &str) -> String {
     format!("setting-reset-{key}")
 }
+/// The button that finds the program of a setting in a dialog of the system.
+pub fn browse_key(key: &str) -> String {
+    format!("setting-browse-{key}")
+}
 pub fn error_key(key: &str) -> String {
     format!("setting-error-{key}")
 }
@@ -91,6 +116,8 @@ pub type OpenFile = Arc<dyn Fn(&Path, Option<&Path>) + Send + Sync>;
 /// The settings window of the window of a project, open or not.
 pub struct SettingsWindow {
     open: Option<Open>,
+    /// The page and the tree as they were when the window closed: it opens so again (UI-121).
+    kept: Option<Pages>,
     /// The lists that choose a value, by the key of the setting: Rune reaches the state of a list also when the window has
     /// just been closed.
     pickers: HashMap<String, SelectState>,
@@ -98,6 +125,8 @@ pub struct SettingsWindow {
     news: (Sender<News>, Receiver<News>),
     /// The families the font of the code is chosen from, once the system named them.
     families: Vec<String>,
+    /// The page Backup (U59).
+    exchange: exchange::Exchange,
     /// The one of the project ([`crate::project::Startup::open_file`]): without a project there is no file to open.
     pub open_file: OpenFile,
 }
@@ -106,10 +135,12 @@ impl Default for SettingsWindow {
     fn default() -> Self {
         Self {
             open: None,
+            kept: None,
             pickers: HashMap::new(),
             changes: None,
             news: async_channel::unbounded(),
             families: fonts::CARRIED.map(str::to_owned).to_vec(),
+            exchange: exchange::Exchange::default(),
             open_file: Arc::new(|_, _| {}),
         }
     }
@@ -132,10 +163,88 @@ enum News {
     Families(Vec<String>),
 }
 
+/// The page that is shown and the way to it.
+#[derive(Clone)]
+struct Pages {
+    page: Page,
+    /// The pages whose inner ones are shown.
+    expanded: HashSet<Page>,
+    /// The pages shown before, the last one at the end, and the ones a person went back from.
+    past: Vec<Page>,
+    next: Vec<Page>,
+    /// How far each page was scrolled, and whether the one that is shown has yet to come back to its place.
+    scrolled: HashMap<Page, f32>,
+    comes_back: bool,
+}
+
+impl Pages {
+    fn at(page: Page) -> Self {
+        let expanded = page.parents().into_iter().collect();
+        Self {
+            page,
+            expanded,
+            past: Vec::new(),
+            next: Vec::new(),
+            scrolled: HashMap::new(),
+            comes_back: false,
+        }
+    }
+
+    /// The page says how far it is scrolled: where it was before (UI-121), if it is another place, for a page that has just
+    /// come.
+    fn scrolled_to(&mut self, page: &Page, y: f32) -> Option<f32> {
+        if *page != self.page {
+            return None;
+        }
+        if std::mem::take(&mut self.comes_back) {
+            let before = self.scrolled.get(page).copied();
+            return before.filter(|before| *before != y);
+        }
+        self.scrolled.insert(page.clone(), y);
+        None
+    }
+
+    /// Goes to a page; the one that was shown stays behind it.
+    fn show(&mut self, page: Page) {
+        if page == self.page {
+            return;
+        }
+        self.past.push(self.page.clone());
+        self.next.clear();
+        self.turn_to(page);
+    }
+
+    fn turn_to(&mut self, page: Page) {
+        self.expanded.extend(page.parents());
+        self.page = page;
+        self.comes_back = true;
+    }
+
+    /// Back or forward through the pages that were shown and are still there. Whether there was one.
+    fn go(&mut self, forward: bool, is_there: impl Fn(&Page) -> bool) -> bool {
+        let (from, to) = match forward {
+            false => (&mut self.past, &mut self.next),
+            true => (&mut self.next, &mut self.past),
+        };
+        while let Some(page) = from.pop() {
+            if is_there(&page) && page != self.page {
+                to.push(self.page.clone());
+                self.turn_to(page);
+                return true;
+            }
+        }
+        false
+    }
+}
+
 struct Open {
     model: Model,
-    page: Page,
+    pages: Pages,
     search: TextEdit,
+    /// The query the page was last chosen for.
+    looked_for: String,
+    /// Whose settings the person changes. The window opens with their own.
+    scope: SettingsLayer,
     keymap_search: TextEdit,
     /// The keymap page shows only the bindings with something wrong.
     problems_only: bool,
@@ -179,20 +288,34 @@ impl SettingsWindow {
         self.open.is_some()
     }
 
-    /// The names of the pages, in order: for the tests.
-    pub fn pages(&self) -> Vec<String> {
+    /// All the pages with their names, in the order of the tree, shown in it or not: for the tests.
+    pub fn pages(&self) -> Vec<(Page, String)> {
         let pages = self.open.iter().flat_map(|open| &open.model.pages);
-        pages.map(|(_, name)| name.clone()).collect()
+        pages
+            .map(|row| (row.page.clone(), row.name.clone()))
+            .collect()
+    }
+
+    /// The names of the pages the tree shows now, with their depths.
+    pub fn tree(&self) -> Vec<(usize, String)> {
+        let pages = self.open.iter().flat_map(Open::tree);
+        pages.map(|row| (row.depth, row.name.clone())).collect()
     }
 
     /// The page that is shown.
     pub fn page(&self) -> Option<&Page> {
-        self.open.as_ref().map(|open| &open.page)
+        self.open.as_ref().map(|open| &open.pages.page)
     }
 
-    /// The keys of the settings the page or the search shows, in order.
+    /// The keys of the settings of the page, in order.
     pub fn shown(&self) -> Vec<String> {
         let rows = self.open.iter().flat_map(Open::settings);
+        rows.map(|row| row.key.clone()).collect()
+    }
+
+    /// The keys of the settings the search found on all the pages.
+    pub fn found(&self) -> Vec<String> {
+        let rows = self.open.iter().flat_map(Open::found);
         rows.map(|row| row.key.clone()).collect()
     }
 
@@ -235,35 +358,110 @@ impl Open {
         self.search.text.trim()
     }
 
-    /// The page of the keymap, not what a search found.
     fn shows_keymap(&self) -> bool {
-        self.page == Page::Keymap && self.query().is_empty()
+        self.pages.page == Page::KEYMAP
     }
 
-    /// The settings that are shown: the ones a search found, else the ones of the page.
+    /// The settings of the page.
     fn settings(&self) -> Vec<&SettingRow> {
+        let rows = self.model.rows.iter();
+        rows.filter(|row| row.page == self.pages.page).collect()
+    }
+
+    /// The settings the search found, on all the pages; without a query none.
+    fn found(&self) -> Vec<&SettingRow> {
         let query = self.query();
         let rows = self.model.rows.iter();
-        rows.filter(|row| match (&self.page, query.is_empty()) {
-            (_, false) => row.matches(query),
-            (Page::Plugin(plugin), true) => row.plugin == *plugin,
-            (Page::Keymap, true) => false,
-        })
-        .collect()
+        rows.filter(|row| !query.is_empty() && row.matches(query))
+            .collect()
     }
 
-    /// The numbers of the bindings that are shown: UI-1, UI-6: a search of the window finds the keys too.
+    /// How many the search found on a page itself. UI-1, UI-6: it finds the keys too.
+    fn count(&self, page: &Page) -> usize {
+        let query = self.query();
+        if *page == Page::KEYMAP {
+            let rows = self.model.keymap.iter();
+            let found = rows.filter(|row| row.keys.is_some() && row.matches(query));
+            return found.count();
+        }
+        if *page == Page::TRUSTED {
+            return usize::from(trust::page::matches(query));
+        }
+        if *page == Page::BACKUP {
+            return usize::from(exchange::matches(query));
+        }
+        let found = self.found().into_iter();
+        found.filter(|row| row.page == *page).count()
+    }
+
+    /// The pages of the tree: the ones whose outer pages are expanded; while a search has a query, the ones it found
+    /// something on, with the pages they are inside of (UI-118).
+    fn tree(&self) -> Vec<&PageRow> {
+        let pages = self.model.pages.iter();
+        if !self.query().is_empty() {
+            let mut found: HashSet<Page> = HashSet::new();
+            for row in &self.model.pages {
+                if self.count(&row.page) > 0 {
+                    found.extend(row.page.parents());
+                    found.insert(row.page.clone());
+                }
+            }
+            return pages.filter(|row| found.contains(&row.page)).collect();
+        }
+        let is_shown = |page: &Page| {
+            let parents = page.parents();
+            parents
+                .iter()
+                .all(|parent| self.pages.expanded.contains(parent))
+        };
+        pages.filter(|row| is_shown(&row.page)).collect()
+    }
+
+    /// The pages inside of a page, without the ones inside of them.
+    fn inside<'a>(&'a self, page: &'a Page) -> impl Iterator<Item = &'a PageRow> {
+        let pages = self.model.pages.iter();
+        pages.filter(move |row| row.page.parent().as_ref() == Some(page))
+    }
+
+    /// The numbers of the bindings that are shown: by the search of the window and by the one of the page.
     fn bindings(&self) -> Vec<usize> {
+        if !self.shows_keymap() {
+            return Vec::new();
+        }
         let rows = self.model.keymap.iter().enumerate();
         let query = self.query();
-        let shown = rows.filter(|(_, row)| match (&self.page, query.is_empty()) {
-            (_, false) => row.keys.is_some() && row.matches(query),
-            (Page::Keymap, true) => {
-                row.matches(&self.keymap_search.text) && (!self.problems_only || row.has_issues())
-            }
-            (Page::Plugin(_), true) => false,
+        let shown = rows.filter(|(_, row)| {
+            (query.is_empty() || row.keys.is_some() && row.matches(query))
+                && row.matches(&self.keymap_search.text)
+                && (!self.problems_only || row.has_issues())
         });
         shown.map(|(at, _)| at).collect()
+    }
+
+    /// The query is another one: the page stays when something is found on it, else the first page with something is
+    /// shown. The first setting of the page that is found, to scroll to.
+    fn follow_the_search(&mut self) -> Option<String> {
+        if self.looked_for == self.query() {
+            return None;
+        }
+        self.looked_for = self.query().to_owned();
+        if self.looked_for.is_empty() {
+            return None;
+        }
+        if self.count(&self.pages.page) == 0 {
+            let mut pages = self.model.pages.iter().map(|row| &row.page);
+            let page = pages.find(|page| self.count(page) > 0)?.clone();
+            self.pages.turn_to(page);
+            // What was found is what the page is scrolled to.
+            self.pages.comes_back = false;
+        }
+        let mut rows = self.settings().into_iter();
+        let found = rows.find(|row| row.matches(&self.looked_for))?;
+        Some(setting_key(&found.key))
+    }
+
+    fn is_there(&self, page: &Page) -> bool {
+        self.model.pages.iter().any(|row| row.page == *page)
     }
 
     /// The stores changed: the fields nobody edits show the values again.
@@ -286,9 +484,8 @@ impl Open {
         let rows = &self.model.rows;
         self.fields
             .retain(|key, _| rows.iter().any(|row| row.key == *key && row.has_text()));
-        let pages = &self.model.pages;
-        if !pages.iter().any(|(page, _)| *page == self.page) {
-            self.page = Page::Keymap;
+        if !self.is_there(&self.pages.page) {
+            self.pages.turn_to(Page::KEYMAP);
         }
     }
 }
@@ -318,16 +515,21 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     tx.animated();
 }
 
-/// Puts the window together from the stores, with the page of the first plugin, else the keymap.
+/// Puts the window together from the stores, with the page it had when it closed.
 fn show(s: &mut State) {
     let Some(project) = &s.project else { return };
-    let model = Model::read(project, &s.settings_window.families);
-    let mut pages = model.pages.iter().map(|(page, _)| page);
-    let page = pages.find(|page| **page != Page::Keymap).cloned();
+    let schemes = s.color_schemes.names();
+    let model = Model::read(project, &s.settings_window.families, &schemes);
+    let kept = s.settings_window.kept.take().map(|kept| Pages {
+        comes_back: true,
+        ..kept
+    });
     let mut open = Open {
         model: Model::default(),
-        page: Page::Keymap,
+        pages: kept.unwrap_or_else(|| Pages::at(Page::FIRST)),
         search: TextEdit::new(""),
+        looked_for: String::new(),
+        scope: SettingsLayer::User,
         keymap_search: TextEdit::new(""),
         problems_only: false,
         fields: HashMap::new(),
@@ -335,12 +537,22 @@ fn show(s: &mut State) {
         errors: HashMap::new(),
     };
     open.follow(model);
-    open.page = page.unwrap_or(Page::Keymap);
     s.settings_window.open = Some(open);
 }
 
-/// Opens the window with what `query` finds: a menu of another place leads to its settings.
-pub fn open_at(s: &mut State, query: &str, tx: &mut Tx) {
+/// Opens the window at a page: a menu of another place leads to its settings.
+pub fn open_at(s: &mut State, page: Page, tx: &mut Tx) {
+    open(s, tx);
+    if let Some(open) = &mut s.settings_window.open {
+        open.search = TextEdit::new("");
+        if open.is_there(&page) {
+            open.pages.show(page);
+        }
+    }
+}
+
+/// Opens the window with what `query` finds, on the page of the first of it.
+pub fn open_with(s: &mut State, query: &str, tx: &mut Tx) {
     open(s, tx);
     if let Some(open) = &mut s.settings_window.open {
         open.search = TextEdit::new(query);
@@ -350,16 +562,18 @@ pub fn open_at(s: &mut State, query: &str, tx: &mut Tx) {
 /// Closes the window; Rune gives the focus back to what had it before (`El::modal`). The text of a field that was not
 /// committed is left.
 pub fn close(s: &mut State, tx: &mut Tx) {
-    if s.settings_window.open.take().is_none() {
+    let Some(open) = s.settings_window.open.take() else {
         return;
-    }
+    };
+    s.settings_window.kept = Some(open.pages);
     s.settings_window.pickers.clear();
+    color_schemes::page::closed(s);
     tx.animated();
 }
 
 /// What the stores, the tasks and the threads of the window said since the last frame.
-pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
-    let mut heard = false;
+pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    let mut heard = s.color_schemes.take_news();
     if let Some(changes) = &s.settings_window.changes {
         // A plugin comes with many contributions: all of them are one look at the stores.
         heard |= changes.registry.drain().contains(&true);
@@ -367,7 +581,7 @@ pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
         heard |= !changes.files.drain().is_empty();
         heard |= !changes.keymap.drain().is_empty();
     }
-    let mut changed = false;
+    let mut changed = exchange::poll(s);
     while let Ok(news) = s.settings_window.news.1.try_recv() {
         match news {
             News::Families(families) => {
@@ -393,14 +607,30 @@ pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
         }
     }
     if heard && let (Some(project), Some(open)) = (&s.project, &mut s.settings_window.open) {
-        open.follow(Model::read(project, &s.settings_window.families));
+        let schemes = s.color_schemes.names();
+        let families = &s.settings_window.families;
+        open.follow(Model::read(project, families, &schemes));
         changed = true;
+    }
+    if s.settings_window.page() == Some(&Page::COLOR_SCHEME) {
+        color_schemes::page::follow(s);
+    }
+    if let Some(open) = &mut s.settings_window.open {
+        let page = open.pages.page.clone();
+        if let Some(found) = open.follow_the_search() {
+            tx.scroll_into_view(found);
+        }
+        changed |= page != open.pages.page;
     }
     changed
 }
 
 /// The commands of the settings window (UI-6, UI-1).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
+    let args = match exchange::run(s, command, args, tx) {
+        Done::NotMine(args) => args,
+        done => return done,
+    };
     let file = match command {
         OPEN_SETTINGS => {
             open(s, tx);
@@ -428,24 +658,72 @@ fn open_file(s: &State, file: UserFile) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Shows a page.
-fn show_page(s: &mut State, page: Page) {
+/// Shows a page of the open window.
+pub fn show_page(s: &mut State, page: Page) {
     if let Some(open) = &mut s.settings_window.open {
-        open.page = page;
+        open.pages.show(page);
     }
+}
+
+/// Shows the pages inside of a page, or hides them.
+fn toggle(open: &mut Open, page: &Page) {
+    if open.inside(page).next().is_none() {
+        return;
+    }
+    let expanded = &mut open.pages.expanded;
+    if !expanded.remove(page) {
+        expanded.insert(page.clone());
+    } else if open.pages.page.parents().contains(page) {
+        // The page that is shown would be hidden.
+        open.pages.show(page.clone());
+    }
+}
+
+/// Goes back or forward through the pages that were shown (UI-121).
+fn go(s: &mut State, forward: bool) {
+    let Some(open) = &mut s.settings_window.open else {
+        return;
+    };
+    let pages = &open.model.pages;
+    let is_there = |page: &Page| pages.iter().any(|row| row.page == *page);
+    open.pages.go(forward, is_there);
 }
 
 /// The page before or after the one that is shown (`step` -1 or 1), at the ends the same one.
 fn show_beside(open: &mut Open, step: isize) {
-    let pages = &open.model.pages;
-    let at = pages.iter().position(|(page, _)| *page == open.page);
+    let pages = open.tree();
+    let at = pages.iter().position(|row| row.page == open.pages.page);
     let at = at.unwrap_or(0).saturating_add_signed(step);
-    if let Some((page, _)) = pages.get(at) {
-        open.page = page.clone();
+    if let Some(page) = pages.get(at).map(|row| row.page.clone()) {
+        open.pages.show(page);
     }
 }
 
-/// The keys of the list of pages (UI-6): the arrows go through it, Enter goes into the page.
+/// Left hides the pages inside of the page, or goes to the one around it.
+fn go_out(open: &mut Open) {
+    let page = open.pages.page.clone();
+    let has_inside = open.inside(&page).next().is_some();
+    if has_inside && open.pages.expanded.remove(&page) {
+        return;
+    }
+    if let Some(parent) = page.parent() {
+        open.pages.show(parent);
+    }
+}
+
+/// Right shows the pages inside of the page, or goes to the first of them.
+fn go_in(open: &mut Open) {
+    let page = open.pages.page.clone();
+    let Some(first) = open.inside(&page).next().map(|row| row.page.clone()) else {
+        return;
+    };
+    if !open.pages.expanded.insert(page) {
+        open.pages.show(first);
+    }
+}
+
+/// The keys of the tree of pages (UI-6, U45): the arrows go through it, Left and Right hide and show the inner pages,
+/// Enter goes into the page.
 fn pages_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(open) = &mut s.settings_window.open else {
         return false;
@@ -453,6 +731,8 @@ fn pages_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         Key::Up => show_beside(open, -1),
         Key::Down => show_beside(open, 1),
+        Key::Left => go_out(open),
+        Key::Right => go_in(open),
         Key::Enter => {
             let first = open.settings().first().map(|row| view::control_key(row));
             let into = match open.shows_keymap() {
@@ -462,9 +742,11 @@ fn pages_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             if let Some(key) = into {
                 tx.focus(key, true);
             }
+            return true;
         }
         _ => return false,
     }
+    tx.scroll_into_view(page_key(&open.pages.page.id()));
     true
 }
 
@@ -473,10 +755,61 @@ fn row_of<'a>(s: &'a State, key: &str) -> Option<&'a SettingRow> {
     open.model.rows.iter().find(|row| row.key == key)
 }
 
+/// Whose settings the person changes.
+fn scope(s: &State) -> SettingsLayer {
+    let open = s.settings_window.open.as_ref();
+    open.map_or(SettingsLayer::User, |open| open.scope)
+}
+
+/// The scopes in the order of their list.
+const SCOPES: [SettingsLayer; 2] = [SettingsLayer::User, SettingsLayer::Project];
+
+fn choose_scope(s: &mut State, choice: &str) {
+    let scope = choice.parse::<usize>().ok().and_then(|at| SCOPES.get(at));
+    if let (Some(open), Some(scope)) = (&mut s.settings_window.open, scope) {
+        open.scope = *scope;
+    }
+}
+
+/// Asks the system for the program of a setting (UI-117); it begins where the program is that the setting has.
+fn browse(s: &mut State, key: &str, tx: &mut Tx) {
+    let Some(row) = row_of(s, key) else { return };
+    let now = PathBuf::from(text_of(&row.value));
+    let options = FileDialogOptions {
+        title: row.name.clone(),
+        directory: now
+            .parent()
+            .filter(|directory| directory.is_absolute())
+            .map(Path::to_owned),
+        ..FileDialogOptions::default()
+    };
+    let key = key.to_owned();
+    tx.open_file(options, move |s: &mut State, chosen, _tx| {
+        browsed(s, &key, chosen);
+    });
+}
+
+fn browsed(s: &mut State, key: &str, chosen: FileDialogResult) {
+    let error = match chosen {
+        Ok(None) => return,
+        Ok(Some(path)) => match path.into_os_string().into_string() {
+            Ok(path) => return change(s, key, Value::Text(path)),
+            Err(path) => {
+                t!("settings_window.not_a_text", path = path.to_string_lossy()).into_owned()
+            }
+        },
+        Err(error) => error.to_string(),
+    };
+    if let Some(open) = &mut s.settings_window.open {
+        open.errors.insert(key.to_owned(), error);
+    }
+}
+
 /// Writes a value the person gave, into the layer that gives the value now, so that the change is seen. The value has an
 /// effect at once; one that does not fit or is not written is named in the row.
-fn change(s: &mut State, key: &str, value: Value) {
-    let Some(layer) = row_of(s, key).map(SettingRow::layer) else {
+pub(crate) fn change(s: &mut State, key: &str, value: Value) {
+    let scope = scope(s);
+    let Some(layer) = row_of(s, key).map(|row| row.layer(scope)) else {
         return;
     };
     let call = |project: &Project| project.settings.set(layer, key, value);
@@ -484,8 +817,9 @@ fn change(s: &mut State, key: &str, value: Value) {
     finish(s, key, call);
 }
 
-fn reset(s: &mut State, key: &str) {
-    let Some(layer) = row_of(s, key).and_then(|row| row.origin) else {
+pub(crate) fn reset(s: &mut State, key: &str) {
+    let scope = scope(s);
+    let Some(layer) = row_of(s, key).and_then(|row| row.reset_from(scope)) else {
         return;
     };
     let call = |project: &Project| project.settings.reset(layer, key);
@@ -584,7 +918,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     Some(view::layer(s, open))
 }
 
-/// The scenes: the page of the first plugin, the keymap, a search, in both themes.
+/// The scenes: the first page, the keymap, a page with groups, a page of pages, a search, in both themes.
 pub const SCENES: &[Scene] = &[
     ("s3-settings", |s| show(s)),
     ("s3-settings-dark", |s| {
@@ -593,7 +927,29 @@ pub const SCENES: &[Scene] = &[
     }),
     ("s3-settings-keymap", |s| {
         show(s);
-        show_page(s, Page::Keymap);
+        show_page(s, Page::KEYMAP);
+    }),
+    ("u5-settings-groups", |s| {
+        show(s);
+        show_page(s, Page::Own("editor-tabs"));
+    }),
+    ("u5-settings-pages", |s| {
+        show(s);
+        show_page(s, Page::Own("editor"));
+    }),
+    ("u5-settings-backup", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+    }),
+    ("u5-settings-import", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+        exchange::scene(s);
+    }),
+    ("u5-settings-vscode", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+        exchange::scene_vscode(s);
     }),
     ("s3-settings-found", |s| {
         show(s);

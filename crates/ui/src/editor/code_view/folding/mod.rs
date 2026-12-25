@@ -123,6 +123,16 @@ pub struct Document<'a> {
     pub lines: usize,
 }
 
+/// The rooms that the field keeps before letters for what is drawn there and is no part of the text ([`hints`](super::hints)):
+/// the byte of each letter and how many cells there are, in the order of the text.
+pub type Rooms = Vec<(usize, usize)>;
+
+/// Whether what the field shows in place of a part of the text is a room with its letter: no placeholder begins with a
+/// blank.
+fn is_a_room(shown: &str) -> bool {
+    shown.starts_with(' ')
+}
+
 /// The folding of a tab, whose field of Rune shows it: the two are changed together.
 #[derive(Default)]
 pub struct Folding {
@@ -133,6 +143,8 @@ pub struct Folding {
     /// The version a thread reads now.
     asked: Option<u32>,
     folds: Folds,
+    /// The field has one list for the placeholders and the rooms.
+    rooms: Rooms,
 }
 
 /// A command of the folding.
@@ -170,6 +182,60 @@ impl Folding {
 
     pub fn folds(&self) -> &Folds {
         &self.folds
+    }
+
+    /// The rooms the field is to keep; [`show_in_the_field`] does it.
+    pub fn keep_rooms(&mut self, rooms: Rooms) {
+        self.rooms = rooms;
+    }
+
+    pub fn rooms(&self) -> &[(usize, usize)] {
+        &self.rooms
+    }
+
+    /// What the field shows in place of parts of a text: the placeholders of the folds, and the letters with a room before
+    /// them, but the ones that a fold hides and the ends of the lines.
+    fn shown(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        let mut shown = self.folds.placeholders();
+        let rooms = self.rooms.iter().filter(|(at, _)| !self.folds.hides(*at));
+        let rooms = rooms.filter_map(|(at, cells)| {
+            let letter = text.get(*at..)?.chars().next()?;
+            let has_a_room = !matches!(letter, '\n' | '\r');
+            let room = format!("{}{letter}", " ".repeat(*cells));
+            has_a_room.then(|| (*at..*at + letter.len_utf8(), room))
+        });
+        let folded = shown.len();
+        shown.extend(rooms);
+        if folded > 0 {
+            shown.sort_by_key(|(hidden, _)| hidden.start);
+        }
+        shown
+    }
+
+    /// The field shows the folds and the rooms, and a caret behind a placeholder goes to the start of it.
+    fn show(&self, field: &mut TextEdit) {
+        let placeholders = self.shown(&field.text);
+        let out = |at: usize| {
+            let after = placeholders.partition_point(|(hidden, _)| hidden.start < at);
+            match placeholders[..after].last() {
+                Some((hidden, _)) if at < hidden.end => hidden.start,
+                _ => at,
+            }
+        };
+        let before = field.carets();
+        let carets: Vec<Caret> = before
+            .iter()
+            .map(|caret| Caret::selection(out(caret.anchor), out(caret.focus)))
+            .collect();
+        field.set_replacements(placeholders.iter().cloned());
+        if carets == before {
+            return;
+        }
+        match carets.as_slice() {
+            [caret] => field.set_selection(caret.anchor, caret.focus),
+            [caret, others @ ..] => field.set_carets(*caret, others.iter().copied()),
+            [] => {}
+        }
     }
 
     /// The regions of the text, in the order of their starts.
@@ -295,7 +361,7 @@ impl Folding {
                 self.folds.reveal(field.anchor);
                 self.folds.reveal(field.focus);
             }
-            show(&self.folds, field);
+            self.show(field);
         }
         true
     }
@@ -311,7 +377,9 @@ impl Folding {
         let change = Change::from(change);
         folds::move_regions(&mut self.regions, &change);
         if !self.folds.is_empty() {
-            self.folds.follow(field.replacements(), &change, text);
+            let shown = field.replacements().iter();
+            let shown = shown.filter(|(_, shown)| !is_a_room(shown)).cloned();
+            self.folds.follow(&shown.collect::<Vec<_>>(), &change, text);
         }
     }
 
@@ -329,7 +397,7 @@ impl Folding {
         }
         let differs = self.choose(command, line, now.text);
         if differs {
-            show(&self.folds, field);
+            self.show(field);
         }
         differs
     }
@@ -337,7 +405,7 @@ impl Folding {
     /// Unfolds a region: its placeholder was pressed.
     pub fn unfold(&mut self, hidden: &Range<usize>, field: &mut TextEdit) {
         if self.folds.unfold(hidden) {
-            show(&self.folds, field);
+            self.show(field);
         }
     }
 
@@ -353,7 +421,7 @@ impl Folding {
             revealed |= folds.unfold(&(anchor.min(focus)..anchor.max(focus)));
         }
         if revealed {
-            show(folds, field);
+            self.show(field);
         }
     }
 
@@ -377,7 +445,7 @@ impl Folding {
             self.folds.unfold(hidden);
         }
         if !beside.is_empty() {
-            show(&self.folds, field);
+            self.show(field);
         }
         !beside.is_empty()
     }
@@ -420,21 +488,29 @@ fn press_an_arrow(editor: &mut Editor, id: u64, line: usize, command: Command) {
     run(editor, id, command, line);
 }
 
-/// The field of the tab shows the folds of the tab. When the person goes over to another split of the document, the field goes
+/// The field of the tab shows the folds and the rooms of the tab. When the person goes over to another split of the document, the field goes
 /// there with the text, and the folds stay with the split. Whether it showed others.
 pub fn show_in_the_field(tab: &mut Tab) -> bool {
     let (folding, field, _) = of(tab);
     let folds = folding.folds.seen();
     let shown = field.replacements();
-    let is_shown = shown.len() == folds.len()
-        && shown
-            .iter()
-            .zip(folds)
-            .all(|((hidden, placeholder), fold)| {
-                *hidden == fold.region.hidden && *placeholder == fold.placeholder
-            });
+    // Without a room there is nothing to put together, and a text may have thousands of folds.
+    let is_shown = match folding.rooms.is_empty() {
+        true => {
+            shown.len() == folds.len()
+                && shown
+                    .iter()
+                    .zip(folds)
+                    .all(|((hidden, placeholder), fold)| {
+                        *hidden == fold.region.hidden && *placeholder == fold.placeholder
+                    })
+        }
+        false => *shown == *folding.shown(&field.text),
+    };
     if !is_shown {
-        show(&folding.folds, field);
+        folding.show(field);
+        // The lines were measured with what the field showed before.
+        tab.parts.code_view.wraps.measure_again();
     }
     !is_shown
 }
@@ -462,47 +538,20 @@ pub fn change_places(field: &mut TextEdit, other: &mut TextEdit) {
     }
 }
 
-/// The field shows the folds, and a caret behind a placeholder goes to the start of it.
-fn show(folds: &Folds, field: &mut TextEdit) {
-    let placeholders = folds.placeholders();
-    let out = |at: usize| {
-        let after = placeholders.partition_point(|(hidden, _)| hidden.start < at);
-        match placeholders[..after].last() {
-            Some((hidden, _)) if at < hidden.end => hidden.start,
-            _ => at,
-        }
-    };
-    let before = field.carets();
-    let carets: Vec<Caret> = before
-        .iter()
-        .map(|caret| Caret::selection(out(caret.anchor), out(caret.focus)))
-        .collect();
-    field.set_replacements(placeholders.iter().cloned());
-    if carets == before {
-        return;
-    }
-    match carets.as_slice() {
-        [caret] => field.set_selection(caret.anchor, caret.focus),
-        [caret, others @ ..] => field.set_carets(*caret, others.iter().copied()),
-        [] => {}
-    }
-}
-
 /// Unfolds in the field what edits go into, before they are made: Rune selects the range of an edit, and a selection
 /// behind a placeholder grows to the whole of it — the edit would replace all of the hidden text. The folds of the tab
-/// follow the field with the next version of the text ([`Folding::edited`]).
+/// follow the field with the next version of the text ([`Folding::edited`]). A room has one letter, and there is no place
+/// inside of it.
 pub fn reveal_edits(field: &mut TextEdit, edits: &[(Range<usize>, String)]) {
-    let is_edited = |hidden: &Range<usize>| {
+    let is_edited = |(hidden, shown): &(Range<usize>, String)| {
         let mut edits = edits.iter();
-        edits.any(|(range, _)| range.start < hidden.end && hidden.start < range.end)
+        !is_a_room(shown)
+            && edits.any(|(range, _)| range.start < hidden.end && hidden.start < range.end)
     };
     let shown = field.replacements();
-    if shown.iter().any(|(hidden, _)| is_edited(hidden)) {
-        let left: Vec<_> = shown
-            .iter()
-            .filter(|(hidden, _)| !is_edited(hidden))
-            .cloned()
-            .collect();
+    if shown.iter().any(is_edited) {
+        let left = shown.iter().filter(|shown| !is_edited(shown));
+        let left: Vec<_> = left.cloned().collect();
         field.set_replacements(left);
     }
 }

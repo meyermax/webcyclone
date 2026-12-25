@@ -30,16 +30,17 @@ use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    code_preview, editor, find_in_files, find_window, fonts,
+    code_preview, color_schemes, editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
     navigation, palettes,
     program::Program,
     project::{Project, Requests, Startup},
-    projects, settings_window, shell, switcher, terminal,
+    projects, schemes, settings_window, shell, switcher, terminal,
     theme::{self, Look, ThemeChanges},
     tool_windows::{self, Pending},
+    view_modes,
 };
 
 /// How a project opens in a window of the program ([`projects::Setup`]): the program gives [`Startup`] with its built-in
@@ -94,6 +95,12 @@ pub struct State {
     pub terminal: terminal::Terminal,
     /// The list of projects (UI-9).
     pub switcher: switcher::Switcher,
+    /// Quick Switch Scheme and the zoom of the window (U43).
+    pub schemes: schemes::Schemes,
+    /// Distraction-Free, Zen and Presentation Mode (U58).
+    pub view_modes: view_modes::ViewModes,
+    /// The color schemes of the code (U44).
+    pub color_schemes: color_schemes::ColorSchemes,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
     /// Find in Files (N9), and what the tool window Find needs of the window (N6).
@@ -173,6 +180,9 @@ impl Default for State {
             palettes: palettes::Palettes::default(),
             terminal: terminal::Terminal::default(),
             switcher: switcher::Switcher::default(),
+            schemes: schemes::Schemes::default(),
+            view_modes: view_modes::ViewModes::default(),
+            color_schemes: color_schemes::ColorSchemes::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
             beside: code_preview::beside::Beside::default(),
@@ -297,6 +307,9 @@ impl State {
 
 /// The view of the window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // The size of the whole window (U43).
+    schemes::put_zoom(s, cx);
+    s.view_modes.look(cx);
     let dark = cx.system_dark();
     let seen = s.system_dark.replace(Some(dark));
     if seen != Some(dark) {
@@ -345,16 +358,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(find_in_files::overlay(s, cx))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
+        .children(settings_window::exchange::overlay(s))
         .children(palettes::overlay(s, cx))
+        .children(schemes::overlay(s, cx))
         .children(projects::overlay(s, cx))
         .children(editor::files::question::overlay(s))
         .children(leaving::questions::overlay(s))
+        .children(view_modes::assistant::overlay(s))
 }
 
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = follow_theme(s, tx);
     changed |= follow_font(s, tx);
+    changed |= view_modes::poll(s, now, tx);
+    changed |= schemes::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();
@@ -439,15 +457,12 @@ fn follow_first_frame(s: &mut State, tx: &mut Tx) {
 /// follows it: the system draws the controls of the window, its tabs and its dialogs by the appearance, not by the theme.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    let mut heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    heard |= color_schemes::poll(s);
     let system_dark = s.system_dark.get().unwrap_or_default();
     if (heard || system_dark != s.themed_for) && !s.scene_look {
         s.themed_for = system_dark;
-        let look = match (&s.project, s.projects.of_the_person()) {
-            (Some(project), _) => theme::current(&project.registry, &project.settings, system_dark),
-            (None, Some((registry, settings))) => theme::current(registry, settings, system_dark),
-            (None, None) => Look::standard(system_dark),
-        };
+        let look = theme::of_window(s);
         if look != s.look {
             s.look = look;
             changed = true;
@@ -512,6 +527,14 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match settings_window::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match schemes::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match view_modes::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
@@ -615,6 +638,7 @@ pub fn scenes() -> &'static [Scene] {
             switcher::SCENES,
             projects::SCENES,
             settings_window::SCENES,
+            schemes::SCENES,
         ]
         .concat();
         Box::leak(all.into_boxed_slice())

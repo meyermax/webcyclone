@@ -11,6 +11,7 @@ use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{AtFirst, Command};
 use crate::{
+    color_schemes,
     editor::{
         Tab,
         code_view::{
@@ -94,6 +95,7 @@ pub(in crate::editor) fn arrows(
         return Vec::new();
     };
     let always = choice(&link.settings, ARROWS) == ALWAYS;
+    let is_dark = color_schemes::on_code(&s.look).dark;
     let id = tab.id;
     let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points_of(tab.id));
     let arrow = |key: String, row: usize, of: usize, folded: bool, at_the_end: bool| {
@@ -101,7 +103,7 @@ pub(in crate::editor) fn arrows(
             true => t!("editor.code_view.unfold_line", line = of + 1),
             false => t!("editor.code_view.fold_line", line = of + 1),
         };
-        let picture = icons::chevron(!folded).element(s.look.dark, ARROW, None);
+        let picture = icons::chevron(!folded).element(is_dark, ARROW, None);
         let picture = match at_the_end {
             true => picture.rotate(PI),
             false => picture,
@@ -178,6 +180,7 @@ pub(in crate::editor) fn placeholders(
         .iter()
         .map(|fold| (rows.of(fold.region.first), fold));
     let id = tab.id;
+    let ground = color_schemes::on_code(&s.look).text().alpha(GROUND);
     seen.take_while(|(row, _)| *row < in_sight.end)
         .map(|(row, fold)| {
             let hidden = fold.region.hidden.clone();
@@ -196,7 +199,7 @@ pub(in crate::editor) fn placeholders(
                 .w(width)
                 .h(line - 2.)
                 .radius(4.)
-                .fill(s.look.text().alpha(GROUND))
+                .fill(ground)
                 .role("button")
                 .label(
                     t!("editor.code_view.unfold_line", line = fold.region.first + 1).into_owned(),
