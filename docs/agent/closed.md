@@ -230,6 +230,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-value` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `debugger.set-value-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.evaluate-expression` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.quick-evaluate` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |

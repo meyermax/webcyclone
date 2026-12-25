@@ -684,6 +684,8 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.set-expression", BREAKPOINTS, ASK),
     asks("debugger.set-value", TYPE, ASK),
     asks("debugger.set-value-to", DEBUGS, ASK),
+    asks("debugger.evaluate-expression", TYPE, ASK),
+    asks("debugger.quick-evaluate", DEBUGS, ASK),
     clipboard("debugger.copy-value"),
     clipboard("debugger.copy-name"),
     asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),

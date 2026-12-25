@@ -10,12 +10,12 @@ use std::{
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
-        BoxFuture, errors::ApiError, icons::Icon, languages::SymbolKind, texts::Label,
-        tool_windows::TreeNode,
+        BoxFuture, diagnostics::Severity, errors::ApiError, icons::Icon, languages::SymbolKind,
+        texts::Label, tool_windows::TreeNode,
     },
     debugger::{
         Property, Remote, Session, Stop, ThreadKey,
-        inspect::{Place, path_to},
+        inspect::{Manner, Place, path_to},
         values::Of,
     },
 };
@@ -24,6 +24,12 @@ use webcyclone_core::{
 const TOGETHER: usize = 100;
 /// So many signs of a value are shown.
 const SHOWN: usize = 300;
+
+/// The node of what the person asked for in the field over the tree (R10), and the one of the popup in the text.
+pub const RESULT: &str = "e";
+pub const QUICK: &str = "q";
+/// The kind of a value that is the error of its expression: no kind of the language.
+const FAILED: &str = "failed";
 
 /// Where the person looks, as the tree reads it: the window sets it, the handler of the tree reads it on the threads of
 /// the core.
@@ -35,6 +41,8 @@ struct Inside {
     at: Option<At>,
     /// What the nodes are, as far as they were read at this stop.
     known: HashMap<String, Value>,
+    /// The values of expressions, by their nodes: they are not read again, an expression may do something each time.
+    worked_out: HashMap<String, Value>,
     /// Something in the program was changed since it stopped.
     is_changed: bool,
 }
@@ -89,6 +97,7 @@ impl Looking {
             *inside = Inside {
                 at,
                 known: HashMap::new(),
+                worked_out: HashMap::new(),
                 is_changed: inside.is_changed && is_of_the_stop,
             };
         }
@@ -101,7 +110,20 @@ impl Looking {
 
     /// What stands at a node that was read.
     pub fn known(&self, node: &str) -> Option<Value> {
-        self.lock().known.get(node).cloned()
+        let inside = self.lock();
+        let known = inside.known.get(node);
+        known.or_else(|| inside.worked_out.get(node)).cloned()
+    }
+
+    /// The value of an expression has the node from now on, unless the program has gone on since.
+    fn put(&self, at: &At, node: &str, value: Value) {
+        let mut inside = self.lock();
+        if inside.at.as_ref().is_some_and(|now| now.is(at)) {
+            // What was in the value before is of the one before.
+            let of_it = format!("{node}/");
+            inside.known.retain(|id, _| !id.starts_with(&of_it));
+            inside.worked_out.insert(node.to_owned(), value);
+        }
     }
 
     /// A value of the program was changed: the nodes are read again.
@@ -137,7 +159,11 @@ pub async fn nodes(looking: &Looking, parent: Option<&str>) -> Result<Vec<TreeNo
         return Ok(Vec::new());
     };
     let read = match parent {
-        None => Ok(scopes(looking, &at)),
+        None => {
+            let result = looking.known(RESULT);
+            let result = result.map(|result| root(RESULT, &result));
+            Ok(result.into_iter().chain(scopes(looking, &at)).collect())
+        }
         Some(parent) => inside(looking, &at, parent).await,
     };
     match read {
@@ -153,6 +179,58 @@ pub async fn nodes(looking: &Looking, parent: Option<&str>) -> Result<Vec<TreeNo
             source: None,
         }),
     }
+}
+
+/// The node of the value of an expression: what is in it is there at once.
+pub fn root(id: &str, value: &Value) -> TreeNode {
+    TreeNode {
+        expanded: value.value.has_more(),
+        ..node(id.to_owned(), value)
+    }
+}
+
+/// Works an expression out in the call that the person looks at: the value, or why there is none, has the node from then
+/// on. `None`: nothing stands.
+pub async fn evaluate(
+    looking: &Looking,
+    id: &str,
+    expression: &str,
+    manner: Manner,
+) -> Option<Result<Value, String>> {
+    let at = looking.at()?;
+    let frame = at.stop.frames.get(at.frame);
+    let evaluated = at
+        .session
+        .evaluate(&at.thread, frame, expression, manner)
+        .await;
+    let is_a_way = expression
+        .chars()
+        .all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '$' | '.'));
+    let value = |value: Remote| Value {
+        name: expression.split_whitespace().collect::<Vec<_>>().join(" "),
+        value,
+        path: match is_a_way {
+            true => expression.to_owned(),
+            false => format!("({expression})"),
+        },
+        place: None,
+    };
+    let (there, answer) = match evaluated {
+        Ok(remote) => {
+            let value = value(remote);
+            (value.clone(), Ok(value))
+        }
+        Err(error) => {
+            let failed = Remote {
+                kind: FAILED.into(),
+                text: error.clone(),
+                ..Remote::default()
+            };
+            (value(failed), Err(error))
+        }
+    };
+    looking.put(&at, id, there);
+    Some(answer)
 }
 
 /// The scopes of the frame, the value it gives back and `this`.
@@ -494,17 +572,18 @@ pub fn shown(value: &Remote) -> String {
 }
 
 fn node(id: String, value: &Value) -> TreeNode {
-    let kind = match value.value.kind.as_str() {
-        "function" => SymbolKind::Function,
-        "object" if value.value.has_more() => SymbolKind::Class,
-        _ => SymbolKind::Variable,
+    let icon = match value.value.kind.as_str() {
+        "function" => Icon::Symbol(SymbolKind::Function),
+        "object" if value.value.has_more() => Icon::Symbol(SymbolKind::Class),
+        FAILED => Icon::Severity(Severity::Error),
+        _ => Icon::Symbol(SymbolKind::Variable),
     };
     TreeNode {
         id,
         label: Label::Data(value.name.clone()),
         matches: Vec::new(),
         detail: Some(shown(&value.value)),
-        icon: Some(Icon::Symbol(kind)),
+        icon: Some(icon),
         expandable: value.value.has_more(),
         expanded: false,
         busy: false,

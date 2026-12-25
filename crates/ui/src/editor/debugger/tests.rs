@@ -13,17 +13,25 @@ use webcyclone_core::{
 };
 
 use super::{
+    evaluate::FIELD,
     frames::{NOTHING, button_key, frame_key},
     margin::mark_key,
     model::{Breakpoint, Turned},
     plugin::{self, ERRORS, WINDOW},
     point_key,
+    quick::row_key as value_key,
+    variables::RESULT,
 };
 use crate::{
-    editor::{self, code_view::menu},
+    editor::{
+        self,
+        code_view::menu,
+        language::view::HOVER,
+        view::{PAD_X, PAD_Y, text_key},
+    },
     key_contexts::{DEBUGGER, STANDS},
     palettes::Kind,
-    shell::context_keys,
+    shell::{context_keys, places::Focus},
     testing::{
         TestProject, click, element, headless, open_file, press_keys, rect, settle, type_text,
         wait_until,
@@ -507,6 +515,12 @@ fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
                 r#"{"result": {"type": "object", "description": "ReferenceError: nope is not defined\n    at eval"},
                     "exceptionDetails": {}}"#
             }
+            "Debugger.evaluateOnCallFrame" if has(r#""expression":"two""#) => {
+                r#"{"result": {"type": "object", "className": "Order", "description": "Order", "objectId": "the order"}}"#
+            }
+            "Debugger.evaluateOnCallFrame" if has(r#""expression":"one""#) => {
+                r#"{"result": {"type": "function", "description": "function one() {}", "objectId": "one"}}"#
+            }
             "Debugger.evaluateOnCallFrame" if has("Object.create(null)") => {
                 r#"{"result": {"type": "object", "description": "Object", "objectId": "the variables now"}}"#
             }
@@ -746,4 +760,170 @@ fn r9_a_step_keeps_the_open_nodes() {
         (inspector.asked("Runtime.getProperties").len() >= before + 2).then_some(())
     });
     until_row(&mut rt, "s0/order/id");
+}
+
+/// The value of a node that was read, as a person reads it.
+fn known(s: &State, node: &str) -> Option<String> {
+    let project = s.project.as_ref()?;
+    let value = project.debugger.looking.known(node)?;
+    Some(super::variables::shown(&value.value))
+}
+
+/// R10, RN-57: Option+F8 takes the name at the caret into the field over the variables; Enter has the program work out what
+/// is there, and the value is the first row of the tree, open; an expression that fails says why. The arrows bring back
+/// what was typed before, Escape goes to the code.
+#[test]
+fn r10_rn57_an_expression_is_worked_out() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "alt-f8");
+    let field = |s: &State| s.editor.parts.debugger.evaluating.field.clone();
+    wait_until(&mut rt, "the focus is in the field", |s| field(s).focused);
+    assert_eq!(field(&rt.state).text, "three", "the name at the caret");
+    type_text(&mut rt, "two");
+    press_keys(&mut rt, "enter");
+    until_row(&mut rt, &format!("{RESULT}/id"));
+    assert_eq!(known(&rt.state, RESULT).as_deref(), Some("Order"));
+    let last = inspector
+        .asked("Debugger.evaluateOnCallFrame")
+        .pop()
+        .unwrap();
+    assert!(last.contains(r#""callFrameId":"inner""#), "{last}");
+    assert!(last.contains(r#""throwOnSideEffect":false"#), "{last}");
+    let top = |rt: &Runtime<State>, node: &str| rect(rt, &row_key(WINDOW, node))[1];
+    assert!(top(&rt, RESULT) < top(&rt, "s0"));
+
+    type_text(&mut rt, "nope as any");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "why it failed", |s| {
+        known(s, RESULT).is_some_and(|said| said == "ReferenceError: nope is not defined")
+    });
+    let asked = inspector.asked("Debugger.evaluateOnCallFrame");
+    assert!(
+        asked.iter().any(|it| it.contains(r#""expression":"nope""#)),
+        "{asked:?}"
+    );
+
+    press_keys(&mut rt, "up");
+    assert_eq!(field(&rt.state).text, "nope as any");
+    press_keys(&mut rt, "up");
+    assert_eq!(field(&rt.state).text, "two");
+    press_keys(&mut rt, "shift-enter");
+    assert_eq!(field(&rt.state).text, "two\n");
+    assert!(rect(&rt, FIELD)[3] > 0.);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
+    assert!(!field(&rt.state).focused);
+}
+
+/// The point of a letter of the text in front: the line from one and the column from zero.
+fn letter(rt: &Runtime<State>, line: usize, column: usize) -> (f32, f32) {
+    let [x, y, ..] = rect(rt, &text_key(rt.state.editor.front.unwrap()));
+    let style = rt.state.code_font.style();
+    let digit = rune::text::advance("0", style);
+    let x = x + PAD_X + (column as f32 + 0.5) * digit;
+    (x, y + PAD_Y + (line as f32 - 0.5) * style.line_px())
+}
+
+fn shows_a_value(s: &State) -> bool {
+    s.editor.language.has_a_value()
+}
+
+/// R10, RN-57: Quick Evaluate shows the value of the name at the caret over the code, with the keys and with a click with
+/// Option; an object is open, and the arrows go through it. Escape closes it, and so does the program that goes on.
+#[test]
+fn r10_rn57_a_value_over_the_code() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    caret(&mut rt, 2);
+    press_keys(&mut rt, "alt-cmd-f8");
+    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    let id = value_key("q/id");
+    let there = |rt: &mut Runtime<State>, is_there: bool| {
+        for _ in 0..2_000 {
+            settle(rt, 1);
+            if rt.find(&id).is_some() == is_there {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{id}: {is_there}");
+    };
+    there(&mut rt, true);
+    assert_eq!(words(&rt, &value_key("q")), "two = Order");
+    assert_eq!(words(&rt, &id), "id = 5");
+    press_keys(&mut rt, "left");
+    there(&mut rt, false);
+    press_keys(&mut rt, "right");
+    there(&mut rt, true);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert!(!shows_a_value(&rt.state) && rt.find(HOVER).is_none());
+
+    let (x, y) = letter(&rt, 3, 1);
+    rt.pointer_move(x, y);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    wait_until(&mut rt, "the value of the click", |s| shows_a_value(s));
+    settle(&mut rt, 2);
+    assert_eq!(words(&rt, &value_key("q")), "three = 7");
+    assert!(!rt.state.editor.front().unwrap().edit.has_extra_carets());
+
+    run(&mut rt, plugin::RESUME, &[]);
+    inspector.event_of("Debugger.resumed", "{}");
+    wait_until(&mut rt, "the program runs", |s| !shows_a_value(s));
+}
+
+/// R11, RN-58: while a program stands the pointer that rests on a name shows its value, and the program is asked so that
+/// nothing changes in it; for a function there is none.
+#[test]
+fn r11_rn58_the_value_under_the_pointer() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    let rests = |rt: &mut Runtime<State>, line: usize| {
+        let (x, y) = letter(rt, line, 1);
+        rt.pointer_move(x, y);
+        settle(rt, 40);
+    };
+    rests(&mut rt, 2);
+    assert!(inspector.asked("Debugger.evaluateOnCallFrame").is_empty());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    settle(&mut rt, 2);
+    rests(&mut rt, 4);
+    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    let asked = inspector
+        .asked("Debugger.evaluateOnCallFrame")
+        .pop()
+        .unwrap();
+    assert!(asked.contains(r#""expression":"four""#), "{asked}");
+    assert!(asked.contains(r#""throwOnSideEffect":true"#), "{asked}");
+    // Away from the name and from the popup.
+    let (x, y) = letter(&rt, 1, 40);
+    rt.pointer_move(x, y);
+    settle(&mut rt, 30);
+    assert!(!shows_a_value(&rt.state));
+
+    rests(&mut rt, 1);
+    wait_for("the question", || {
+        settle(&mut rt, 1);
+        let asked = inspector.asked("Debugger.evaluateOnCallFrame");
+        asked
+            .last()?
+            .contains(r#""expression":"one""#)
+            .then_some(())
+    });
+    settle(&mut rt, 4);
+    assert!(!shows_a_value(&rt.state));
 }

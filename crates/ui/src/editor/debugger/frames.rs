@@ -13,7 +13,10 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::plugin::{self, WINDOW};
+use super::{
+    evaluate,
+    plugin::{self, WINDOW},
+};
 use crate::{
     editor::find::view::{keys_of, picture_button},
     icons::{self, Picture},
@@ -59,12 +62,18 @@ pub(crate) fn beside(s: &State, window: &str, variables: El) -> El {
         .child(buttons(s))
         .children(threads(s))
         .child(calls(s));
+    let variables = col()
+        .grow(1.)
+        .min_w(0.)
+        .h_full()
+        .children(evaluate::field(s))
+        .child(variables.w_full().min_h(0.));
     row()
         .w_full()
         .items_stretch()
         .child(calls)
         .child(edge)
-        .child(variables.min_w(0.))
+        .child(variables)
 }
 
 /// The buttons: the ones that do not fit the state of the program are weaker and do nothing.

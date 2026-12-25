@@ -33,6 +33,8 @@ hidden_calls = "Library frames: %{count}"
 returned = "Return value"
 works_out = "(…) press Enter to evaluate"
 no_value = "no value yet"
+evaluate = "Expression to Evaluate"
+evaluate_hint = "Evaluate an expression: Enter runs it, Shift+Enter adds a line"
 
 [editor.debugger.scopes]
 local = "Local"
@@ -46,6 +48,8 @@ global = "Global"
 [editor.debugger.commands]
 toggle_window = "Debug"
 libraries = "Show Library Frames"
+evaluate = "Evaluate Expression…"
+quick_evaluate = "Quick Evaluate Expression"
 set_value = "Set Value…"
 copy_value = "Copy Value"
 copy_name = "Copy Name"

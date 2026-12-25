@@ -69,6 +69,9 @@ pub const SET_VALUE: &str = "debugger.set-value";
 pub const COPY_VALUE: &str = "debugger.copy-value";
 pub const COPY_NAME: &str = "debugger.copy-name";
 pub const LIBRARIES: &str = "debugger.toggle-library-frames";
+/// Works out an expression that the person types, and the one at the caret (R10).
+pub const EVALUATE: &str = "debugger.evaluate-expression";
+pub const QUICK_EVALUATE: &str = "debugger.quick-evaluate";
 /// What the field for a new value runs, and the field.
 pub const SET_VALUE_TO: &str = "debugger.set-value-to";
 pub const NEW_VALUE: &str = "debugger.new-value";
@@ -385,6 +388,21 @@ fn commands() -> Vec<(
             ["alt-f10", "alt-f10"],
         ),
         (
+            EVALUATE,
+            "editor.debugger.commands.evaluate",
+            stands(),
+            ["alt-f8", "alt-f8"],
+        ),
+        (
+            QUICK_EVALUATE,
+            "editor.debugger.commands.quick_evaluate",
+            Some(format!(
+                "{DEBUGGER} == {STANDS} && {}",
+                key_contexts::EDITOR
+            )),
+            ["alt-cmd-f8", "ctrl-alt-f8"],
+        ),
+        (
             TOGGLE_WINDOW,
             "editor.debugger.commands.toggle_window",
             None,
@@ -455,6 +473,16 @@ fn contributions() -> Vec<Contribution> {
             .into(),
         );
     }
+    // A click with Alt is another caret only while no program stands.
+    all.push(Contribution::from(KeyBinding {
+        command: QUICK_EVALUATE.into(),
+        keys: "alt-click".into(),
+        platforms: Vec::new(),
+        context: Some(format!(
+            "{DEBUGGER} == {STANDS} && {}",
+            key_contexts::EDITOR
+        )),
+    }));
     for (order, (id, title, group, [macos, others])) in (0..).zip(OF_A_ROW) {
         for (keys, platforms) in [
             (macos, vec![Platform::Macos]),

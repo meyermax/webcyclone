@@ -7,15 +7,20 @@
 //! - [`runs`]: a program in a tab of the terminal with its session of the debugger.
 //! - [`variables`], [`frames`]: the window Debug (R9): the tree of the values of a call, and beside it the calls, the
 //!   threads and the buttons.
+//! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
+//!   expression out, and the popup with a value over the code (R10, R11).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod evaluate;
+pub mod expression;
 pub mod frames;
 pub mod kept;
 pub mod margin;
 pub mod model;
 pub mod plugin;
+pub mod quick;
 pub mod runs;
 pub mod variables;
 
@@ -89,6 +94,9 @@ pub struct InWindow {
     /// Where the running programs have the breakpoints.
     pub(crate) set: Rc<BTreeMap<u64, Set>>,
     pub(crate) is_debugged: bool,
+    /// The field over the variables, and the popup with a value over the code.
+    pub evaluating: evaluate::Evaluating,
+    pub quick: quick::Quick,
 }
 
 /// How far the window is with the breakpoints of the last run.
@@ -126,6 +134,15 @@ impl InWindow {
     pub fn stands(&self) -> bool {
         let standing = self.standing.as_ref();
         standing.is_some_and(|standing| standing.gone.is_none())
+    }
+
+    /// The pointer rests at a place of the text in front. Whether a program stands that may say what is there.
+    pub(in crate::editor) fn points_at(&mut self, at: usize) -> bool {
+        let stands = self.stands();
+        if stands {
+            self.quick.pointed = Some(at);
+        }
+        stands
     }
 }
 
@@ -328,6 +345,14 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             own.shows_libraries = !own.shows_libraries;
             None
         }
+        plugin::EVALUATE => {
+            evaluate::open(s);
+            None
+        }
+        plugin::QUICK_EVALUATE => {
+            quick::ask(s);
+            None
+        }
         plugin::SET_VALUE => return Some(ask_for_a_value(s, args, None)),
         plugin::SET_VALUE_TO => {
             set_a_value(s, args);
@@ -427,8 +452,8 @@ fn first_own(project: &Project, stop: &Stop) -> usize {
 
 /// The tree of the window Debug has the variables of the call that the person looks at. While a program goes from one stop
 /// to the next one it keeps the ones it had, so what is open in it stays open.
-fn show_the_variables(s: &State) {
-    let Some(project) = &s.project else {
+fn show_the_variables(s: &mut State) {
+    let Some(project) = s.project.clone() else {
         return;
     };
     let parts = &project.debugger;
@@ -443,6 +468,7 @@ fn show_the_variables(s: &State) {
         None => None,
     };
     if parts.looking.look(at) {
+        quick::close(s);
         // A window that was never shown has nothing to read again.
         let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
     }
@@ -695,7 +721,8 @@ fn newer() -> ApiError {
 /// program that stopped has the person at its line. Whether the window has to be built again.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
-    let changed = follow(s, tx);
+    let changed = follow(s, tx) | quick::poll(s);
+    evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;
     };
