@@ -134,6 +134,14 @@ pub mod meaning;
 
 pub mod spelling;
 
+// --- The part `regexp`.
+
+pub mod regexp;
+
+// --- The part `injected`.
+
+pub mod injected;
+
 // --- The part `tabs`.
 
 // --- The part `source`.

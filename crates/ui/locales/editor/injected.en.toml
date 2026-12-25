@@ -1,0 +1,19 @@
+# The texts of the part `injected` of the editors (docs/decisions/0175, 0210): only the table below and the ones in it.
+[editor.injected]
+inject = "Inject Language or Reference…"
+take_away = "Uninject %{language}"
+edit = "Edit %{language} Fragment"
+title = "Edit String"
+title_of = "Edit %{language} Fragment"
+save = "Save to the Code"
+cancel = "Cancel"
+raw = "The string has escapes that could not be written back as they are: it is shown as it stands in the code"
+none_here = "There is no string at the caret that may have a language"
+
+[editor.injected.commands]
+inject = "Inject Language or Reference"
+take_away = "Uninject Language or Reference"
+edit = "Edit Fragment"
+
+[editor.injected.settings]
+rules = "Languages of strings, a rule in a line: tag sql: SQL, call db.query 1: SQL, name *Html: HTML. A comment language=SQL before a string comes first"
