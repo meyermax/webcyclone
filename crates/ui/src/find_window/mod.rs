@@ -394,6 +394,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if let (Some(shared), Some(project)) = (service(s), &s.project) {
         shared.find.show_so(Shows::read(&project.settings));
+        shared.find.tests_are(s.tool_windows.marks().tests());
         let came = shared.find.take_what_came();
         if !came.is_empty() {
             let options = Options::read(&project.settings);

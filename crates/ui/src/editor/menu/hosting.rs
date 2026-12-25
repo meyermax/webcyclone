@@ -67,20 +67,21 @@ impl Hosting {
         })
     }
 
-    /// The page of the lines from `first` to `last`, from one, of the file `path` in the commit `revision`. `path` is from
-    /// the root of the repository.
-    pub fn link(&self, revision: &str, path: &str, first: usize, last: usize) -> String {
+    /// The page of the lines from the first to the last, from one, of the file `path` in the commit `revision`; of the whole
+    /// file without them. `path` is from the root of the repository.
+    pub fn link(&self, revision: &str, path: &str, lines: Option<(usize, usize)>) -> String {
         let page = &self.page;
         let path = escaped(path);
         let (blob, to) = match self.kind {
             Kind::GitHub => ("blob", "L"),
             Kind::GitLab => ("-/blob", ""),
         };
-        let lines = match first == last {
-            true => format!("L{first}"),
-            false => format!("L{first}-{to}{last}"),
+        let lines = match lines {
+            None => String::new(),
+            Some((first, last)) if first == last => format!("#L{first}"),
+            Some((first, last)) => format!("#L{first}-{to}{last}"),
         };
-        format!("{page}/{blob}/{revision}/{path}#{lines}")
+        format!("{page}/{blob}/{revision}/{path}{lines}")
     }
 }
 
@@ -146,16 +147,21 @@ mod tests {
     fn e9_the_link_is_to_the_lines_of_a_commit() {
         let github = Hosting::of("git@github.com:owner/project.git").unwrap();
         assert_eq!(
-            github.link("abc123", "src/main.ts", 7, 7),
+            github.link("abc123", "src/main.ts", Some((7, 7))),
             "https://github.com/owner/project/blob/abc123/src/main.ts#L7"
         );
         assert_eq!(
-            github.link("abc123", "src/main.ts", 7, 9),
+            github.link("abc123", "src/main.ts", Some((7, 9))),
             "https://github.com/owner/project/blob/abc123/src/main.ts#L7-L9"
+        );
+        assert_eq!(
+            github.link("abc123", "src/main.ts", None),
+            "https://github.com/owner/project/blob/abc123/src/main.ts",
+            "U35: the whole file"
         );
         let gitlab = Hosting::of("git@gitlab.com:owner/project.git").unwrap();
         assert_eq!(
-            gitlab.link("abc123", "src/[id] page/я#.ts", 7, 9),
+            gitlab.link("abc123", "src/[id] page/я#.ts", Some((7, 9))),
             "https://gitlab.com/owner/project/-/blob/abc123/src/%5Bid%5D%20page/%D1%8F%23.ts#L7-9"
         );
     }

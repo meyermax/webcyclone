@@ -69,12 +69,18 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
 | `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
+| `editor.paste-files` | copies the files that the person has on the clipboard into the project, from any place of the disk | editor.copy-file copies a file of the project to a new path |
+| `editor.paste-file-as` | is the answer of the field of a name of Paste, for a file of any place of the disk | editor.copy-file copies a file of the project to a new path |
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
@@ -90,10 +96,13 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path-from-content-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -113,6 +122,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.rename-tab` | opens a field where a person types | terminal.rename-tab-to with `text`, the name |
+| `terminal.complete` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-predefined-session` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.start-ssh-session` | opens a field where a person types | run the program yourself, or ask the person for what needs a terminal |
 | `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
@@ -175,6 +185,18 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
+| `editor.open-file-path` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.new-in-project` | opens a list where a person chooses | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-directory` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-typescript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-tsx` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-javascript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-html` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-stylesheet` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-json` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `editor.file-nesting` | opens the window Settings for a person | settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules` |
+| `editor.speed-search` | opens a field where a person types | tool-windows.content reads the rows of a tool window |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
 | `editor.refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
 | `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |

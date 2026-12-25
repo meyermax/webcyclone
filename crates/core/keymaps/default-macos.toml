@@ -1259,3 +1259,23 @@ keys = "cmd-shift-'"
 [[bindings]]
 command = "ui.restore-layout"
 keys = "shift-f12"
+
+# --- The trees and the lists of the tool windows (docs/decisions/0189).
+
+# The key of the reference (U35): the directories above a file.
+[[bindings]]
+command = "editor.open-file-path"
+keys = "alt-cmd-f12"
+context = "editor || tool-window == project-tree.project"
+
+# OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140).
+[[bindings]]
+command = "editor.new-in-project"
+keys = "cmd-n"
+context = "tool-window == project-tree.project"
+
+# The key of the reference (U6): where the rows are, it finds a row, not a text of the editor.
+[[bindings]]
+command = "editor.speed-search"
+keys = "cmd-f"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"

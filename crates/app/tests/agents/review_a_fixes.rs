@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 18] = [
+const NOT_PROGRAMS: [(&str, &str); 22] = [
     (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
@@ -869,8 +869,24 @@ const NOT_PROGRAMS: [(&str, &str); 18] = [
         "the masks of the files a save formats (N22)",
     ),
     (
+        "editor.resource-directories",
+        "the directories that the tree marks as resources (U36)",
+    ),
+    (
+        "editor.test-directories",
+        "the directories whose files are tests (U36)",
+    ),
+    (
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
+    ),
+    (
+        "project-tree.nesting-rules",
+        "the ends of the names of the files that stand under another one (U31)",
+    ),
+    (
+        "search.excluded",
+        "the masks of what the search leaves out (U36)",
     ),
     ("terminal.font-family", "the font of the terminal"),
     (
