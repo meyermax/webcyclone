@@ -63,7 +63,7 @@ impl Difference {
         let mut text = Vec::with_capacity(self.new.text().len());
         let mut at = 0;
         let nothing = Takes::Nothing;
-        for (index, group) in self.groups.iter().enumerate() {
+        for (index, group) in self.exact.iter().enumerate() {
             text.extend_from_slice(self.bytes_of(true, at..group.old.start));
             match takes.get(index).unwrap_or(&nothing) {
                 Takes::All => text.extend_from_slice(self.bytes_of(false, group.new.clone())),

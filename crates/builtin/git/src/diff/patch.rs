@@ -40,7 +40,7 @@ pub(super) fn write(difference: &Difference) -> String {
         let _ = writeln!(patch, "Binary files {old_name} and {new_name} differ");
         return patch;
     }
-    if difference.groups().is_empty() {
+    if difference.exact().is_empty() {
         return patch;
     }
     let _ = writeln!(patch, "--- {old_name}");
@@ -49,7 +49,7 @@ pub(super) fn write(difference: &Difference) -> String {
         true => usize::MAX / 4,
         false => CONTEXT_LINES,
     };
-    let groups = difference.groups();
+    let groups = difference.exact();
     let old_count = difference.line_count(true);
     for piece in pieces(groups, context) {
         let (first, last) = (&groups[piece.start], &groups[piece.end - 1]);

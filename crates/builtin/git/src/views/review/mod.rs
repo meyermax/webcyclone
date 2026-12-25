@@ -39,6 +39,7 @@ mod tests;
 pub use draw::{
     ACCOUNT, CLEAR_FILTERS, LIST, SEARCH, STATUS, filter_key, mine_key, reset_key, review_key,
 };
+pub(super) use draw::{plate, pressed};
 pub use login::{BACK, LOG_IN, MAKE_A_TOKEN, REFUSAL, SERVER, TOKEN};
 use model::{Model, Screen};
 pub use new::{NewReviewPage, add_new_review_with};

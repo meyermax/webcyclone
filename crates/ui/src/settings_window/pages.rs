@@ -556,6 +556,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.code-vision",
                     "editor.code-vision-usages",
                     "editor.code-vision-implementations",
+                    "editor.code-vision-author",
                 ],
             ),
         ],
@@ -570,16 +571,54 @@ const PLACES: &[(&str, &[Group])] = &[
     ("plugins", &[("", &["plugins.port-threshold"])]),
     (
         "git",
-        &[(
-            "",
-            &[
-                "git.path",
-                "git.cherry-pick-suffix",
-                "git.cherry-pick-empty",
-                "git.issue-links",
-                "git.log-branch-click",
-            ],
-        )],
+        &[
+            (
+                "",
+                &[
+                    "git.path",
+                    "git.cherry-pick-suffix",
+                    "git.cherry-pick-empty",
+                    "git.issue-links",
+                    "git.log-branch-click",
+                ],
+            ),
+            (
+                "changed-lines",
+                &[
+                    "editor.highlight-changes",
+                    "editor.highlight-whitespace-changes",
+                ],
+            ),
+            (
+                "inline-blame",
+                &[
+                    "editor.inline-blame",
+                    "editor.blame-revision",
+                    "editor.blame-date",
+                    "editor.blame-author",
+                    "editor.blame-colors",
+                    "git.blame-ignore-whitespace",
+                    "git.blame-movements",
+                    "git.blame-commit-date",
+                ],
+            ),
+            (
+                "differences",
+                &[
+                    "git.diff-ignore",
+                    "git.diff-highlighting",
+                    "git.diff-context-lines",
+                    "git.diff-soft-wraps",
+                    "git.diff-whitespace",
+                    "git.diff-line-numbers",
+                    "git.diff-next-file-after-last",
+                ],
+            ),
+            (
+                "merges",
+                &["git.merge-takes-changes", "git.merge-resolves-imports"],
+            ),
+        ],
     ),
     (
         "directories",
@@ -711,6 +750,10 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "imports" => t!("settings_groups.imports"),
         "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
+        "inline-blame" => t!("settings_groups.inline_blame"),
+        "changed-lines" => t!("settings_groups.changed_lines"),
+        "differences" => t!("settings_groups.differences"),
+        "merges" => t!("settings_groups.merges"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),

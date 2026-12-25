@@ -3,6 +3,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::Arc,
     thread,
@@ -15,7 +16,7 @@ use rune::{
 };
 use webcyclone_plugin_api::icons::Icon;
 use webcyclone_view_api::{
-    CodeColors, CodeKinds, Glyph, Look, MenuLine, NativeView, Texts, ViewHost,
+    CodeColors, CodeKinds, FileRead, Glyph, Look, MenuLine, NativeView, Texts, ViewHost,
 };
 
 /// The size of the stage, and the height of a line of the code on it.
@@ -27,6 +28,8 @@ pub(crate) const LINE: f32 = 20.;
 pub(crate) struct FakeHost {
     ran: RefCell<Vec<String>>,
     menu: RefCell<Vec<MenuLine>>,
+    /// The files of the disk that the view may read.
+    pub(crate) files: RefCell<HashMap<String, Vec<u8>>>,
 }
 
 impl FakeHost {
@@ -47,9 +50,14 @@ impl FakeHost {
             MenuLine::Item {
                 command, available, ..
             } => Some((command, available)),
-            MenuLine::Separator | MenuLine::ItemOf { .. } | MenuLine::Submenu { .. } => None,
+            _ => None,
         });
         items.collect()
+    }
+
+    /// The same menu as it was given.
+    pub(crate) fn take_menu_lines(&self) -> Vec<MenuLine> {
+        self.menu.take()
     }
 }
 
@@ -104,6 +112,11 @@ impl ViewHost for FakeHost {
 
     fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
         *self.menu.borrow_mut() = lines;
+    }
+
+    fn read_file(&self, path: &str, done: FileRead) {
+        let read = self.files.borrow().get(path).cloned();
+        thread::spawn(move || done(read.ok_or_else(|| "gone".into())));
     }
 
     fn code_colors(&self) -> CodeColors {

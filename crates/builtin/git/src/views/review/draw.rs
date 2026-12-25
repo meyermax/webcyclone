@@ -214,7 +214,7 @@ fn field(core: &Rc<Core>, given: &Given, search: &TextEdit, look: &Look) -> El {
     place
 }
 
-pub(super) fn pressed(key: String, look: &Look) -> El {
+pub(in crate::views) fn pressed(key: String, look: &Look) -> El {
     row()
         .key(key)
         .role("button")
@@ -540,7 +540,7 @@ fn of_label(label: &Label, look: &Look) -> Color {
 }
 
 /// A word on a faint ground of its color.
-pub(super) fn plate(words: String, color: Color) -> El {
+pub(in crate::views) fn plate(words: String, color: Color) -> El {
     row()
         .px(4.)
         .radius(4.)

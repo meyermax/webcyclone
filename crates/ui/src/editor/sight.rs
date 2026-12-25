@@ -190,9 +190,13 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
     let held = tab.parts.code_view.sticky.held.clone();
+    let beside = tab.parts.beside.heard();
     height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
+        if before[1] != at.offset[1] {
+            beside.moved(&height.bell);
+        }
         if held.differs(before[1], at.offset[1]) {
             height.bell.ring();
         }

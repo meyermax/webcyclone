@@ -50,6 +50,7 @@ pub use several::Combined;
 use crate::{
     diff::{DiffKey, DiffSource},
     history::rewrite::Rewrite,
+    jira::Card,
 };
 
 /// The log as the plugin reads it, for the window and the tests.
@@ -332,6 +333,11 @@ pub trait LogSource: Send + Sync {
 
     /// What the signature of a commit that has one is worth (G13); `None` when nobody can say.
     fn signature(&self, _commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
+        Box::pin(async { None })
+    }
+
+    /// The issues of Jira that a message names (G55); `None` when nobody can say.
+    fn cards(&self, _message: &str) -> BoxFuture<'static, Option<Vec<Card>>> {
         Box::pin(async { None })
     }
 
