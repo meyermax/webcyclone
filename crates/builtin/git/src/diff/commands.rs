@@ -5,6 +5,7 @@
 //! - `git.show-diff`: the tab of the working file against HEAD, of the file `path` or else of the one in the
 //!   active editor; with `line`, at the group there. It is the `diff-command` of the provider too: "Show
 //!   Diff" of the panel of a change on the margin.
+//! - `git.compare-files`: the tab of two files, `old` and `new`; no repository is needed.
 //! - `git.next-difference`, `git.previous-difference`, `git.toggle-diff-layout`, `git.revert-difference`:
 //!   where the focus is in a tab of a difference (`view == git.diff`);
 //! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
@@ -50,6 +51,11 @@ pub const SHOW_FILE_DIFF: &str = "git.show-file-diff";
 /// The window Project, and its key of the core for what its selected row is (docs/decisions/0147).
 const ON_A_FILE_OF_THE_PROJECT: &str =
     "tool-window == project-tree.project && project-element == file";
+/// How two files of the disk differ, in a repository or not (U49, docs/decisions/0190): what `webcyclone diff` of a
+/// terminal opens.
+pub const COMPARE_FILES: &str = "git.compare-files";
+const OLD: &str = "old";
+const NEW: &str = "new";
 pub const NEXT_DIFFERENCE: &str = "git.next-difference";
 pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
 pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
@@ -109,6 +115,16 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 "commands.show-file-diff",
                 Some(ON_A_FILE_OF_THE_PROJECT),
             )
+        }
+        .into(),
+        Command {
+            parameters: [OLD, NEW]
+                .map(|name| Parameter {
+                    required: true,
+                    ..optional(name, ValueKind::Text)
+                })
+                .into(),
+            ..command(COMPARE_FILES, "commands.compare-files", None)
         }
         .into(),
         // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
@@ -275,6 +291,17 @@ impl Git {
         self.open_diff(&key, true)
     }
 
+    async fn compare_files(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let file = |name| match argument(&args, name) {
+            Some(Value::Text(path)) => path.as_str(),
+            // The core checks the arguments of a command.
+            _ => "",
+        };
+        let old = self.in_project(file(OLD)).await;
+        let new = self.in_project(file(NEW)).await;
+        self.open_diff(&DiffKey::files(old, new), true)
+    }
+
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
     async fn in_project(&self, path: &str) -> String {
@@ -305,6 +332,7 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         Some(match command {
             SHOW_DIFF => self.show_diff(args).await,
+            COMPARE_FILES => self.compare_files(args).await,
             SHOW_FILE_DIFF => {
                 // Without a row there is no file of the tree.
                 let Some(Value::Text(path)) = argument(&args, "element").cloned() else {

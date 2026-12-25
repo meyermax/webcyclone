@@ -27,6 +27,9 @@ use crate::{
     worker,
 };
 
+/// The path of a file that is not there, as git gives it to the programs that compare.
+const NOTHING: &str = "/dev/null";
+
 /// What the plugin reads the differences through: its repository and the documents of the core.
 pub(crate) struct GitSource(pub(crate) Arc<Git>);
 
@@ -153,6 +156,9 @@ impl Git {
     /// The two sides of `key` as they are now (GIT-3). Waits for the first look for the repository, so that
     /// a difference opened right at the start does not say that there is none.
     pub(crate) async fn sides(&self, key: &DiffKey) -> Result<Sides, Problem> {
+        if key.old == Revision::File {
+            return self.two_files(key).await;
+        }
         let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
             true => opened.location.in_repository(&key.path, &root),
@@ -212,6 +218,19 @@ impl Git {
         })
     }
 
+    /// Two files of the disk or of the editor: no repository is asked (U49).
+    async fn two_files(&self, key: &DiffKey) -> Result<Sides, Problem> {
+        let (old, ..) = self.working_side(key.old_path()).await?;
+        let (new, version, language) = self.working_side(&key.path).await?;
+        Ok(Sides {
+            old: Side::new(key.old_path(), name_of(key.old_path()), old),
+            new: Side::new(key.path.clone(), name_of(&key.path), new),
+            version,
+            language,
+            untracked: false,
+        })
+    }
+
     /// The repository of the project and its root, once the plugin has looked for it.
     pub(crate) async fn known_repository(&self) -> Option<(Arc<Opened>, PathBuf)> {
         let watch = self.changes.watch(Vec::new());
@@ -231,6 +250,9 @@ impl Git {
     /// The working file: the text of its open document, else the one on the disk.
     async fn working_side(&self, path: &str) -> Result<(Content, Option<u32>, String), Problem> {
         let documents = &self.host.documents;
+        if path == NOTHING {
+            return Ok((Content::Absent, None, documents.language_of(path.into())));
+        }
         if let Some(text) = documents.text(path.into()) {
             let open = documents.open_documents().into_iter();
             let mut language = open
@@ -254,6 +276,15 @@ impl Git {
             }
             Err(error) => Err(Problem::Unreadable(error.message)),
         }
+    }
+}
+
+/// What a side of two files is called: the name of the file.
+pub(crate) fn name_of(path: &str) -> Message {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match path {
+        NOTHING => Message::new("diff.side.no-file"),
+        _ => Message::new("diff.side.file").with("name", name),
     }
 }
 
@@ -346,7 +377,7 @@ fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Rea
                 None => None,
             }
         }
-        Revision::WorkingTree => {
+        Revision::WorkingTree | Revision::File => {
             return Err(ReadError(
                 "the working tree is not in the repository".into(),
             ));
@@ -424,7 +455,7 @@ fn label(repository: &gix::Repository, revision: &Revision) -> Message {
             Err(_) => Message::new("diff.side.unborn"),
         },
         Revision::Index => Message::new("diff.side.index"),
-        Revision::WorkingTree => Message::new("diff.side.working"),
+        Revision::WorkingTree | Revision::File => Message::new("diff.side.working"),
         Revision::Commit(id) => Message::new("diff.side.commit").with("revision", short(id)),
         Revision::ParentOf(id) => Message::new("diff.side.parent").with("revision", short(id)),
     }

@@ -34,6 +34,7 @@ use crate::{
             COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
             PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
+        sides::name_of,
     },
 };
 
@@ -330,6 +331,13 @@ impl Inner {
 
     /// The title of the tab: the name of the file and what is compared with what (`diff.title`).
     fn title(&self) -> String {
+        if self.key.old == Revision::File {
+            let name = |path: &str| self.given.message(&name_of(path));
+            let message = Message::new("diff.title-of-files")
+                .with("old", name(self.key.old_path()))
+                .with("new", name(&self.key.path));
+            return self.given.message(&message);
+        }
         let name = self.key.path.rsplit('/').next().unwrap_or(&self.key.path);
         let message = Message::new("diff.title")
             .with("name", name)
@@ -343,7 +351,7 @@ impl Inner {
         match revision {
             Revision::Head => "HEAD".into(),
             Revision::Index => self.given.text("diff.short.index"),
-            Revision::WorkingTree => self.given.text("diff.short.working"),
+            Revision::WorkingTree | Revision::File => self.given.text("diff.short.working"),
             Revision::Commit(id) => short(id),
             Revision::ParentOf(id) => format!("{}^", short(id)),
         }
