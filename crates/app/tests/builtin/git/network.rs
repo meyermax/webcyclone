@@ -209,7 +209,7 @@ fn git5_update_project_with_branches_that_diverged() {
     running.command("git.pull", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
-        "git.pulled: The project is updated from origin/main"
+        "git.pulled: The project is updated from origin/main. Commits: 1, files: 1"
     );
     assert_eq!(
         std::fs::read_to_string(work.join("a.txt")).unwrap(),

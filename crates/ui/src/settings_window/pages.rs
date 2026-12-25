@@ -642,6 +642,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.cherry-pick-empty",
                     "git.issue-links",
                     "git.log-branch-click",
+                    "app.tabs-of-branches",
                 ],
             ),
             (
@@ -651,9 +652,13 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.push-window-only-for-protected",
                     "git.protected-branches",
                     "git.push-rejected-update",
+                    "git.push-tags",
                 ],
             ),
-            ("git-update", &["git.update-method"]),
+            (
+                "git-update",
+                &["git.update-method", "git.fetch-every", "git.fetch-tags"],
+            ),
             (
                 "changed-lines",
                 &[

@@ -35,6 +35,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git, branch_list,
     branch_options::TOGGLE_FAVORITE,
+    branch_tree::TAG,
     branches::{self, LOCAL, NameProblem, REMOTE},
     history::Rewritten,
     operations::{self, Cancelled, Operation, short},
@@ -169,6 +170,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 command: "app.trust-project".into(),
             }],
             crate::delete::DELETED => crate::delete::of_a_local(),
+            "git.pulled" => crate::incoming::of_an_update(),
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
             "git.failed.conflict-merge"
             | "git.failed.conflict-rebase"
@@ -487,7 +489,12 @@ impl Git {
                         let text = message(key)
                             .with("ahead", ahead.to_string())
                             .with("behind", behind.to_string());
-                        let tooltip = message("status.tooltip-upstream")
+                        // As old as the last Fetch is what the arrows say (G36).
+                        let tooltip = match self.last_answer() {
+                            Some(time) => message("status.tooltip-fetched").with("time", time),
+                            None => message("status.tooltip-upstream"),
+                        };
+                        let tooltip = tooltip
                             .with("upstream", upstream.name.clone())
                             .with("ahead", ahead.to_string())
                             .with("behind", behind.to_string());
@@ -730,6 +737,14 @@ fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec
         items.push(item(plain("branches.delete"), DELETE_BRANCH));
     } else if branch.starts_with(REMOTE) {
         items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
+    } else if branch.starts_with(TAG) {
+        let of_the_tag = |key: &str, command: &str| PickItem {
+            command: target(command, vec![Argument::new("tag", branch)]),
+            ..item(plain(key), command)
+        };
+        items.push(of_the_tag("tags.push", crate::tags::PUSH));
+        items.push(item(plain("branches.delete"), DELETE_BRANCH));
+        items.push(of_the_tag("tags.delete-there", crate::tags::DELETE_THERE));
     }
     items.push(favorite);
     items
@@ -764,6 +779,14 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // Tags (G46, docs/decisions/0195).
+                    if let Some(done) = self.tags_command(&command, &args).await {
+                        return done;
+                    }
+                    // What an update brought in (G22, docs/decisions/0195).
+                    if let Some(done) = self.incoming_command(&command) {
                         return done;
                     }
                     // A file against a branch or an earlier version (G34, docs/decisions/0195).
@@ -902,6 +925,7 @@ impl CommandHandler for Git {
                 PUSH => self.show_push(None),
                 PUSH_NOW => self.enqueue(Operation::Push),
                 CHECKOUT => self.checkout_or_ask(branch).await,
+                DELETE_BRANCH if branch.starts_with(TAG) => self.delete_tag(&branch),
                 DELETE_BRANCH => self.enqueue(Operation::Delete { branch }),
                 MERGE => self.enqueue(Operation::Merge { branch }),
                 REBASE => self.enqueue(Operation::Rebase { branch }),
@@ -930,6 +954,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.remotes_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.tag_items(&list, context.as_deref()).await {
+                        return Ok(items);
                     }
                     if let Some(items) = self.update_items(&list) {
                         return Ok(items);
