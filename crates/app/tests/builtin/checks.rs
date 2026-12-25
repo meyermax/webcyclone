@@ -154,8 +154,9 @@ fn checks(question: &Value) -> Value {
                 "fix": {"range": [start, start + 3], "text": "let"}}),
             );
         }
-        if let Some(at) = line.find("==") {
-            let range = [start + at, start + at + 2];
+        // `===` is what it wants.
+        if let Some(at) = line.find(" == ") {
+            let range = [start + at + 1, start + at + 3];
             messages.push(
                 json!({"ruleId": "eqeqeq", "severity": 1, "message": "Expected '==='.",
                 "line": number + 1, "column": 1,
@@ -251,8 +252,8 @@ fn l6_lg091_the_problems_are_corrected() {
     assert_eq!(text, "var a = 1;\nvar b = a === 1;\n");
     eventually(|| played.problems(A).len() == 2);
     let document = played.document();
-    let actions = played.actions(&document, 0).into_iter();
-    let action = actions.filter(|(title, _)| title == of_the_file).last();
+    let mut actions = played.actions(&document, 0).into_iter();
+    let action = actions.find(|(title, _)| title == of_the_file);
     let text = played.choose(&document, &action.unwrap().1);
     assert_eq!(text, "let a = 1;\nlet b = a === 1;\n");
     eventually(|| played.problems(A).is_empty());
