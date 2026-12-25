@@ -212,6 +212,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-soft-wrap` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
