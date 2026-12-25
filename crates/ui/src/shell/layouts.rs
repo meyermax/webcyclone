@@ -367,7 +367,7 @@ fn put(s: &mut State, layout: &Layout, tx: &mut Tx) {
     let _ = places.restore(&layout.places, &[]);
     let is_lost = match places.focus() {
         Focus::ToolWindow(id) => !places.is_shown(id),
-        Focus::Editors => false,
+        Focus::Editors | Focus::Elsewhere => false,
     };
     s.shell.sync_shown();
     super::move_focus(s, is_lost.then_some(MoveFocus::Editors), tx);
