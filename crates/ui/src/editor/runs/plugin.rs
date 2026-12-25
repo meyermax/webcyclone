@@ -42,6 +42,10 @@ pub const START: &str = "runs.start";
 pub const RUN_HERE: &str = "runs.run-at-caret";
 pub const DEBUG_HERE: &str = "runs.debug-at-caret";
 
+/// Starts again what a tab of the window Run has: [`TERMINAL`], the number of its run in the terminal (RN-29); without it the
+/// last start.
+pub const RERUN: &str = "runs.rerun";
+pub const TERMINAL: &str = "terminal";
 /// Run/Debug Configurations (R3).
 pub const EDIT: &str = "runs.edit-configurations";
 /// The lists of the runs, to start one of them, and of what goes on, to end one of it (RN-03, RN-06).
@@ -262,7 +266,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 10] = [
+const COMMANDS: [Described; 11] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -283,6 +287,7 @@ const COMMANDS: [Described; 10] = [
     ),
     (START, "editor.runs.commands.start", None, ["", ""]),
     (EDIT, "editor.runs.commands.edit", None, ["", ""]),
+    (RERUN, "editor.runs.commands.rerun", None, ["", ""]),
     (
         CHOOSE_AND_RUN,
         "editor.runs.commands.choose_and_run",
@@ -347,6 +352,7 @@ fn contributions() -> Vec<Contribution> {
                 parameters: match id {
                     START => vec![parameter(NAME, true), parameter(HOW, false)],
                     STOP => vec![parameter(LAUNCH, false)],
+                    RERUN => vec![parameter(TERMINAL, false)],
                     _ => Vec::new(),
                 },
             }

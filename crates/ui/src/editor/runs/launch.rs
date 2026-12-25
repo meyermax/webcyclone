@@ -11,9 +11,15 @@ use std::{
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Runtime,
-    api::{BoxFuture, errors::ApiError, processes::ProcessCommand},
+    api::{
+        BoxFuture,
+        errors::ApiError,
+        processes::{EnvironmentVariable, ProcessCommand},
+    },
     run_configurations::{Around, Configuration, Kind, List, Step, Wrong, program_of},
 };
+
+use webcyclone_view_api::OF_A_RUN;
 
 use super::plugin::{MANAGER, NODE, Parts};
 use crate::{
@@ -61,6 +67,8 @@ pub struct Launch {
     pub id: u64,
     /// The name of the run.
     pub name: String,
+    /// The run as it was then: the file in front is in no list.
+    pub run: Arc<Configuration>,
     pub how: How,
     pub phase: Phase,
     pub program: Option<Program>,
@@ -97,6 +105,17 @@ impl Started {
         self.all.iter().rev().filter(|launch| !launch.is_over())
     }
 
+    /// The start whose program has this number in the terminal; `None`: the last one of all.
+    pub fn in_the_terminal(&self, number: Option<u32>) -> Option<&Launch> {
+        let Some(number) = number else {
+            return self.all.last();
+        };
+        self.all.iter().rev().find(|launch| {
+            let own = [Program::Terminal(number), Program::Debugged(number)];
+            launch.program.is_some_and(|program| own.contains(&program))
+        })
+    }
+
     /// The last start of a run.
     pub fn of(&self, name: &str) -> Option<&Launch> {
         self.all.iter().rev().find(|launch| launch.name == name)
@@ -109,12 +128,13 @@ impl Started {
         }
     }
 
-    fn begin(&mut self, name: &str, how: How) -> u64 {
+    fn begin(&mut self, run: &Configuration, how: How) -> u64 {
         self.last += 1;
         self.version += 1;
         self.all.push(Launch {
             id: self.last,
-            name: name.to_owned(),
+            name: run.name.clone(),
+            run: Arc::new(run.clone()),
             how,
             phase: Phase::Starting,
             program: None,
@@ -220,7 +240,7 @@ impl Desk {
         if !run.may_repeat {
             self.end_the_one_before(&run.name).await;
         }
-        let id = self.parts.launches.lock().begin(&run.name, how);
+        let id = self.parts.launches.lock().begin(run, how);
         self.bell.ring();
         let started = match self.steps(list, run, depth).await {
             Ok(()) => self.program(run, how).await,
@@ -324,7 +344,12 @@ impl Desk {
             node: &node,
             manager: &manager_of,
         };
-        program_of(run, &around).map_err(|wrong| told(&run.name, &wrong))
+        let mut command = program_of(run, &around).map_err(|wrong| told(&run.name, &wrong))?;
+        // It has a tab in the window Run (R5).
+        command
+            .environment
+            .push(EnvironmentVariable::set(OF_A_RUN, "1"));
+        Ok(command)
     }
 
     fn debugging(&self) -> Debugging {

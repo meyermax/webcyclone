@@ -63,7 +63,7 @@ use webcyclone_plugin_api::{
     notifications::Notification,
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
-    processes::{Process, ProcessCommand},
+    processes::{EnvironmentVariable, Process, ProcessCommand},
     settings_handler::SettingsHandler,
     storage::Store,
     terminal_handler::TerminalHandler,
@@ -72,7 +72,7 @@ use webcyclone_plugin_api::{
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
-use webcyclone_view_api::{MainThreadCommands, NativeViews};
+use webcyclone_view_api::{MainThreadCommands, NativeViews, OF_A_RUN};
 
 use sessions::Runs;
 pub use signal::Signal;
@@ -81,6 +81,19 @@ pub use signal::Signal;
 pub const WINDOW: &str = "terminal.window";
 /// Shows and hides the window.
 pub const TOGGLE: &str = "terminal.toggle";
+/// The window Run (R5, docs/decisions/0201): the terminals of what a person runs, a tab for each. The core contributes it with
+/// the first run.
+pub const RUN_WINDOW: &str = "terminal.run";
+pub const TOGGLE_RUN: &str = "terminal.toggle-run";
+/// The program of the tab in front is started again, by the runs of the core, and is ended: gently the first time.
+pub const RERUN: &str = "terminal.rerun";
+pub const STOP_PROGRAM: &str = "terminal.stop-program";
+/// The tab in front keeps its place: another run does not take it, and Close Other Tabs leaves it.
+pub const PIN: &str = "terminal.pin-tab";
+pub const CLOSE_OTHERS: &str = "terminal.close-other-tabs";
+/// What the core starts a run again with: the number of the run in the terminal.
+const RERUN_OF_THE_CORE: &str = "runs.rerun";
+const OF_THE_TERMINAL: &str = "terminal";
 /// The commands of the view: they work where the focus is in the terminal.
 pub const NEW_TAB: &str = "terminal.new-tab";
 pub const CLOSE_TAB: &str = "terminal.close-tab";
@@ -177,6 +190,7 @@ const VIEW_CONTEXT: &str = "terminal && !editor && !view";
 /// Of the ones that work in a tab of the editors too, and in such a tab alone.
 const EVERY_CONTEXT: &str = "terminal && !editor && (!view || view == terminal.editor)";
 const EDITOR_TAB_CONTEXT: &str = "terminal && view == terminal.editor";
+const IN_THE_RUNS: &str = "terminal && !editor && !view && tool-window == terminal.run";
 
 /// What the IDE keeps over the terminal: the bindings of these commands in the context of the terminal, on
 /// every platform. Everything else without Cmd goes to the shell — Escape, Ctrl+M, the arrows, F1 and F12
@@ -268,6 +282,9 @@ pub struct Shared {
     requests: Mutex<VecDeque<Request>>,
     /// Wakes the view: there are requests.
     pub signal: Signal,
+    /// The same for the window Run.
+    of_the_runs: Mutex<VecDeque<Request>>,
+    pub signal_of_the_runs: Signal,
     /// What the settings say, as the plugin read them last, and how many times they were another ones.
     settings: Mutex<settings::Settings>,
     changes_of_the_settings: AtomicUsize,
@@ -304,6 +321,23 @@ impl Shared {
     fn ask(&self, request: Request) {
         self.requests().push_back(request);
         self.signal.notify();
+    }
+
+    fn ask_the_runs(&self, request: Request) {
+        let mut requests = self
+            .of_the_runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        requests.push_back(request);
+        drop(requests);
+        self.signal_of_the_runs.notify();
+    }
+
+    /// For the window Run: what was asked since the last time.
+    pub fn take_requests_of_the_runs(&self) -> Vec<Request> {
+        let requests = self.of_the_runs.lock();
+        let mut requests = requests.unwrap_or_else(PoisonError::into_inner);
+        requests.drain(..).collect()
     }
 
     /// For the view: what was asked since the last time.
@@ -385,6 +419,7 @@ impl CommandHandler for Handler {
                     self.shared.ask(Request::Shown);
                     self.host.tool_windows.toggle(WINDOW.into())
                 }
+                TOGGLE_RUN => self.host.tool_windows.toggle(RUN_WINDOW.into()),
                 // Taken by the view when it is there, made at the first show (`Request`), then the window in front.
                 NEW_TAB_IN_DIRECTORY => {
                     let directory = text_of(&args, DIRECTORY);
@@ -423,9 +458,8 @@ impl CommandHandler for Handler {
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
                 | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
-                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END => {
-                    self.main_thread.run(command, args).await
-                }
+                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END | RERUN
+                | STOP_PROGRAM | PIN | CLOSE_OTHERS => self.main_thread.run(command, args).await,
                 ANALYZE => {
                     let text = self.host.clipboard.read_text().await?.unwrap_or_default();
                     if text.trim().is_empty() {
@@ -488,9 +522,22 @@ impl TerminalHandler for Handler {
         _provider: String,
         run: u32,
         title: String,
-        command: ProcessCommand,
+        mut command: ProcessCommand,
     ) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            // What a person runs has a window of its own (R5). The mark is for the terminal, not for the program.
+            let is_a_run = |variable: &EnvironmentVariable| variable.name == OF_A_RUN;
+            let is_marked = command.environment.iter().any(is_a_run);
+            command.environment.retain(|variable| !is_a_run(variable));
+            let windows = &self.host.tool_windows;
+            if is_marked && windows.show(RUN_WINDOW.into(), false).is_ok() {
+                self.shared.ask_the_runs(Request::Run {
+                    run,
+                    title,
+                    command,
+                });
+                return Ok(());
+            }
             self.shared.ask(Request::Run {
                 run,
                 title,
@@ -503,7 +550,9 @@ impl TerminalHandler for Handler {
 
     fn stop(&self, _provider: String, run: u32) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            // Whichever window has it.
             self.shared.ask(Request::Stop(run));
+            self.shared.ask_the_runs(Request::Stop(run));
             Ok(())
         })
     }
@@ -584,6 +633,7 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(TOGGLE, "commands.toggle", None),
+        command(TOGGLE_RUN, "tool_windows.run", None),
         Command {
             id: NEW_TAB_IN_DIRECTORY.into(),
             title_key: "commands.new_tab_in_directory".into(),
@@ -708,8 +758,36 @@ fn contributions() -> Vec<Contribution> {
         (NEXT_FRAME, "commands.next_frame"),
         (PAUSE, "commands.pause"),
         (SCROLL_TO_END, "commands.scroll_to_end"),
+        (PIN, "commands.pin"),
+        (CLOSE_OTHERS, "commands.close_others"),
     ] {
         contributions.push(command(id, title, condition));
+    }
+    for (id, title, macos, others) in [
+        (RERUN, "commands.rerun", "cmd-r", "ctrl-f5"),
+        (STOP_PROGRAM, "commands.stop_program", "", ""),
+    ] {
+        contributions.push(command(id, title, Some(IN_THE_RUNS)));
+        for (own, platforms) in [
+            (macos, vec![Platform::Macos]),
+            (others, vec![Platform::Windows, Platform::Linux]),
+        ] {
+            if !own.is_empty() {
+                contributions.push(keys(id, own, platforms, IN_THE_RUNS));
+            }
+        }
+    }
+    for (own, platforms) in [
+        ("cmd-4", vec![Platform::Macos]),
+        ("alt-4", vec![Platform::Windows, Platform::Linux]),
+    ] {
+        let binding = KeyBinding {
+            command: TOGGLE_RUN.into(),
+            keys: own.into(),
+            platforms,
+            context: None,
+        };
+        contributions.push(binding.into());
     }
     // The keys of the reference for the first one (UI-148); the same keys take the tab back.
     for (id, title, context) in [

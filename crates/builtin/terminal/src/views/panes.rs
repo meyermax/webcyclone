@@ -12,16 +12,16 @@ use webcyclone_plugin_api::texts::Message;
 use webcyclone_view_api::{Look, MenuLine};
 
 use super::{
-    Rows, Terminal, guarded,
+    Home, Rows, Terminal, guarded,
     history::History,
     keys,
     palette::{Palette, color},
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, RENAME_TAB, RETURN_TO_WINDOW, SCROLL_TO_END,
-    SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
+    CLEAR, CLOSE_OTHERS, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN,
+    MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, RENAME_TAB, RETURN_TO_WINDOW,
+    SCROLL_TO_END, SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, kept,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -194,6 +194,8 @@ pub(super) struct Group {
     pub(super) place: Place,
     /// The terminal that has the keys while the tab is in front.
     pub(super) last: usize,
+    /// It stays when the others are closed, and no other run takes it (RN-28).
+    pub(super) is_pinned: bool,
 }
 
 impl Group {
@@ -203,6 +205,7 @@ impl Group {
             name: None,
             place: Place::Pane(pane),
             last: pane,
+            is_pinned: false,
         }
     }
 }
@@ -371,7 +374,7 @@ impl Terminal {
         }
         self.look_again();
         if self.tabs.is_empty() && !self.is_in_the_editors() {
-            let _ = self.host.tool_windows.toggle(WINDOW.into());
+            let _ = self.host.tool_windows.toggle(self.window_id().into());
         }
         self.changed = true;
         self.unkept();
@@ -473,10 +476,18 @@ impl Terminal {
             Some(_) => &of_the_command[..],
             None => &[],
         };
+        let front = self.front().and_then(|front| self.groups.get(front));
+        let pin = match front.is_some_and(|group| group.is_pinned) {
+            true => "window.unpin",
+            false => "commands.pin",
+        };
+        let has_shells = self.home == Home::Window;
         let of_the_tab = [
-            Some((NEW_TAB, "commands.new_tab", true)),
+            Some((NEW_TAB, "commands.new_tab", has_shells)),
             Some((RENAME_TAB, "commands.rename_tab", true)),
+            Some((PIN, pin, true)),
             Some((CLOSE_TAB, "commands.close_tab", true)),
+            Some((CLOSE_OTHERS, "commands.close_others", has_others)),
             None,
         ];
         let of_the_split = [

@@ -23,7 +23,13 @@ use rune::Tx;
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, ProjectChanges,
-    api::{commands::Argument, errors::ApiError, storage::Store},
+    api::{
+        commands::Argument,
+        errors::ApiError,
+        icons::{ActionIcon, Icon},
+        storage::Store,
+        tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+    },
     run_configurations::{Configuration, Kind, List, Step},
 };
 
@@ -47,6 +53,10 @@ use crate::{
 #[cfg(all(test, unix))]
 mod tests;
 
+/// The window Run, which the plugin `terminal` draws, and its command.
+pub const WINDOW: &str = "terminal.run";
+const TOGGLE_WINDOW: &str = "terminal.toggle-run";
+
 /// What the window keeps for the runs of its project.
 #[derive(Default)]
 pub struct InWindow {
@@ -60,6 +70,8 @@ pub struct InWindow {
     changes: Option<Inbox<Arc<ProjectChanges>>>,
     /// The version of the starts that the window shows.
     seen: u64,
+    /// The window Run is there.
+    has_its_window: bool,
     /// Run/Debug Configurations, while it is open.
     pub window: Option<Box<window::Window>>,
 }
@@ -128,6 +140,31 @@ fn has_tests(list: &List, name: &str) -> bool {
     false
 }
 
+/// The window Run is one of the windows of the project from the first run on. Its view is the terminal's
+/// (`webcyclone_builtin_terminal`): a build without it has neither.
+fn has_the_window(s: &mut State) {
+    const PLUGIN: &str = "terminal";
+    let own = &mut s.editor.parts.runs;
+    let Some(project) = s.project.as_ref().filter(|_| !own.has_its_window) else {
+        return;
+    };
+    own.has_its_window = true;
+    let window = ToolWindow {
+        id: WINDOW.into(),
+        title_key: "tool_windows.run".into(),
+        location: Dock::Bottom,
+        icon: Some(Icon::Action(ActionIcon::Run)),
+        toggle_command: TOGGLE_WINDOW.into(),
+        content: ContentKind::Native(NativeContent {
+            key_context: Some(PLUGIN.into()),
+        }),
+        open_at_start: false,
+        actions: Vec::new(),
+    };
+    // Without the plugin the runs have no terminal either, and they say so.
+    let _ = project.registry.contribute(PLUGIN, window);
+}
+
 /// What a person starts.
 enum Wanted {
     /// A run of the list.
@@ -153,6 +190,7 @@ fn begin(s: &mut State, wanted: Wanted, how: How) {
     if has_tests {
         test_runs::show_the_window(s);
     }
+    has_the_window(s);
     let Some(project) = &s.project else {
         return;
     };
@@ -220,6 +258,19 @@ pub fn run(
             }
         }
         plugin::EDIT => window::open(s, None),
+        plugin::RERUN => {
+            let number = text_of(args, plugin::TERMINAL).and_then(|number| number.parse().ok());
+            let before = parts.launches.lock().in_the_terminal(number).cloned();
+            if let Some(before) = before {
+                // As it is in the list now, else as it was.
+                let is_there = parts.runs.lock().list.get(&before.name).is_some();
+                let wanted = match is_there {
+                    true => Wanted::Named(before.name.clone()),
+                    false => Wanted::Own(Box::new((*before.run).clone())),
+                };
+                begin(s, wanted, before.how);
+            }
+        }
         plugin::RUN_HERE => return Some(run_the_front(s, How::Run, false)),
         plugin::DEBUG_HERE => return Some(run_the_front(s, How::Debug, false)),
         plugin::START => {

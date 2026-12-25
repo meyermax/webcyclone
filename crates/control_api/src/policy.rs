@@ -549,6 +549,7 @@ pub const CLOSED: &[Closed] = &[
     asks("runs.run", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.rerun", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.run-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.debug-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.stop", "ends a program that the person runs", ASK),

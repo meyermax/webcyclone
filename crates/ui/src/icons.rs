@@ -72,6 +72,7 @@ const OWN: &[(&str, &str)] = &[
     ),
     (DEBUG, include_str!("../assets/icons/debug.svg")),
     (MORE, include_str!("../assets/icons/more.svg")),
+    (RERUN, include_str!("../assets/icons/rerun.svg")),
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
@@ -103,6 +104,7 @@ const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
 // Debug beside Run, and what else can be done with a run (docs/decisions/0201).
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
+const RERUN: &str = "webcyclone/icons/rerun.svg";
 // A tab that is pinned (docs/decisions/0176).
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
@@ -688,6 +690,9 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::Remove => Picture::mask(REMOVE, Tone::Plain),
         Glyph::SoftWrap => Picture::mask(SOFT_WRAP, Tone::Plain),
         Glyph::ScrollToEnd => Picture::mask(SCROLL_TO_END, Tone::Plain),
+        Glyph::Rerun => Picture::mask(RERUN, Tone::Green),
+        Glyph::Stop => picture(&Icon::Action(ActionIcon::Stop)),
+        Glyph::Pin => pin(),
         Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),
     }
 }
