@@ -2,6 +2,10 @@
 //! (`crate::testing`) and the plugins of `plugin`. The names keep the requirement of `main` the test carries over
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
+mod compact;
+mod history;
+mod layouts;
+mod moving;
 mod plugin;
 mod widgets;
 
@@ -19,6 +23,8 @@ use webcyclone_core::{
         tool_windows::Dock,
     },
 };
+
+use webcyclone_view_api::Measures;
 
 use super::{
     Focus, cards,
@@ -294,7 +300,10 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
         ],
         "the ones of the plugin `editor` come first"
     );
-    assert_eq!(stripes::order(s, Dock::Right), ["t.right"]);
+    assert_eq!(
+        stripes::order(s, Dock::Right),
+        [super::history::WINDOW, "t.right"]
+    );
     let y = |key: &str| rect(&rt, key)[1];
     let more = y(stripes::MORE_KEY);
     let line = y(&stripes::separator_key("stripe-top"));
@@ -318,11 +327,21 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     let right = rect(&rt, &stripes::button_key("t.right"));
     assert!(right[0] > window::SIZE.0 - look::STRIPE_WIDTH);
-    // Without a window at the right there is no right stripe.
+    // Without a window at the right there is no right stripe: the one of the core moves away (U1).
     let bare = TestProject::new().with_plugins(crate::testing::register_sample, |_, _| {
         (Vec::new(), Vec::new())
     });
-    let rt = opened(&bare);
+    let mut rt = opened(&bare);
+    assert_eq!(
+        stripes::order(&rt.state, Dock::Right),
+        [super::history::WINDOW]
+    );
+    assert!(rt.find(stripes::RIGHT_KEY).is_some());
+    rt.update(|s, _| {
+        let left = places::Slot::first(Dock::Left);
+        s.shell.places.move_to(super::history::WINDOW, left, None);
+    });
+    settle(&mut rt, 2);
     assert!(rt.find(stripes::RIGHT_KEY).is_none());
 }
 
@@ -361,14 +380,21 @@ fn ru3_ui14_the_stripes_have_square_buttons_with_big_icons_apart() {
 /// top group, "…" stays; the line costs its height and a gap.
 #[test]
 fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
-    assert_eq!(stripes::fitting(None, (3, 3), (2, 2), true), (3, 2));
+    let (alike, one) = ([0; 3], [0; 1]);
+    let fitting = |height, top: &[u8], bottom: &[u8]| {
+        stripes::fitting(&Measures::REGULAR, height, top, bottom, true)
+    };
+    assert_eq!(fitting(None, &alike, &[0, 0]), (3, 2));
     // 3 gaps, 4 squares (3 and "…") with 3 gaps, 1 with none: 12 + 128 + 12 + 32.
-    assert_eq!(stripes::fitting(Some(184.), (3, 3), (1, 1), true), (3, 1));
-    assert_eq!(stripes::fitting(Some(183.), (3, 3), (1, 1), true), (3, 0));
-    assert_eq!(stripes::fitting(Some(189.), (3, 2), (1, 1), true), (3, 1));
-    assert_eq!(stripes::fitting(Some(188.), (3, 2), (1, 1), true), (3, 0));
-    assert_eq!(stripes::fitting(Some(48.), (1, 1), (0, 0), true), (0, 0));
-    assert_eq!(stripes::fitting(Some(84.), (1, 1), (0, 0), true), (1, 0));
+    assert_eq!(fitting(Some(184.), &alike, &one), (3, 1));
+    assert_eq!(fitting(Some(183.), &alike, &one), (3, 0));
+    assert_eq!(fitting(Some(189.), &[0, 0, 1], &one), (3, 1));
+    assert_eq!(fitting(Some(188.), &[0, 0, 1], &one), (3, 0));
+    // U2: a line more, between the halves of the side.
+    assert_eq!(fitting(Some(194.), &[0, 1, 2], &one), (3, 1));
+    assert_eq!(fitting(Some(193.), &[0, 1, 2], &one), (3, 0));
+    assert_eq!(fitting(Some(48.), &one, &[]), (0, 0));
+    assert_eq!(fitting(Some(84.), &one, &[]), (1, 0));
     let project = with_t();
     let rt = opened(&project);
     assert_eq!(stripes::hidden(&rt.state, 1000.), Vec::<String>::new());
@@ -428,7 +454,13 @@ fn ru3_ui11_the_button_of_a_window_has_three_looks() {
     );
     let focused: Vec<_> = super::places::SIDES
         .iter()
-        .flat_map(|dock| rt.state.shell.places.windows(*dock).to_vec())
+        .flat_map(|dock| {
+            rt.state
+                .shell
+                .places
+                .windows(places::Slot::first(*dock))
+                .to_vec()
+        })
         .filter(|window| stripes::look_of(&rt.state, &window.id) == stripes::Look::Focused)
         .collect();
     assert_eq!(focused.len(), 1, "one button has the accent");
@@ -494,7 +526,7 @@ fn ru3_ui2_the_commands_of_the_places_hide_show_and_bring_back() {
     let mut rt = opened(&project);
     click(&mut rt, place_key(Dock::Left));
     command(&mut rt, ui::HIDE_ACTIVE_TOOL_WINDOW);
-    assert!(!rt.state.shell.places.is_open(Dock::Left));
+    assert!(!rt.state.shell.places.is_side_open(Dock::Left));
     assert!(element(&rt, EDITORS_KEY).focused);
     command(&mut rt, ui::JUMP_TO_LAST_TOOL_WINDOW);
     assert!(rt.state.shell.places.has_focus("t.left"));
@@ -582,7 +614,7 @@ fn ru3_ui2_the_edge_of_a_place_is_dragged_to_resize_it() {
     rt.pointer_up(x, y + 200.);
     settle(&mut rt, 30);
     assert!(
-        !rt.state.shell.places.is_open(Dock::Bottom),
+        !rt.state.shell.places.is_side_open(Dock::Bottom),
         "let go near the stripe"
     );
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
@@ -1248,9 +1280,19 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
         let _ = registry.unregister("bookmarks");
         let _ = registry.unregister("t");
     });
-    wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());
-    settle(&mut rt, 60);
+    // The next window of the place takes it: the one of the core (U12). Without it nothing is shown at the right.
+    wait_until(&mut rt, "the places follow", |s| {
+        s.shell.shown == [super::history::WINDOW]
+    });
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
+    rt.update(|s, _| {
+        let left = places::Slot::first(Dock::Left);
+        s.shell.places.move_to(super::history::WINDOW, left, None);
+        s.shell.places.hide(super::history::WINDOW);
+        s.shell.sync_shown();
+    });
+    settle(&mut rt, 60);
+    assert!(rt.state.shell.shown.is_empty());
     assert!(rt.find(place_key(Dock::Right)).is_none());
     assert!(rt.find(stripes::RIGHT_KEY).is_none());
     let editors = rect(&rt, EDITORS_KEY);

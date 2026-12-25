@@ -12,16 +12,24 @@
 //! - [`frame`]: the view of the window around the editors — underlay, title bar, stripes, islands, the edges that
 //!   resize the places;
 //! - [`stripes`]: the buttons of the tool windows at the edges;
+//! - [`moving`]: Move To, the place of a tool window that the person chooses (U1);
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
-//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1).
+//! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
+//! - [`compact`]: Compact Mode (U14);
+//! - [`layouts`]: the layouts of the tool windows (U26);
+//! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
 pub mod cards;
+pub mod compact;
 pub mod frame;
+pub mod history;
+pub mod layouts;
+pub mod moving;
 pub mod places;
 pub mod recent;
 pub mod status_bar;
@@ -29,7 +37,10 @@ pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
 
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use rune::{Cx, El, Key, KeyEvent, Tx};
 use webcyclone_core::{
@@ -48,7 +59,7 @@ use crate::{
     window::{Done, Scene, State},
 };
 
-pub use places::{Focus, MoveFocus, Places, Room};
+pub use places::{Focus, MoveFocus, Places, Room, Slot};
 
 #[cfg(test)]
 mod tests;
@@ -65,6 +76,10 @@ pub struct Shell {
     pub room: Cell<Room>,
     /// The edge of a place a person drags now.
     pub dragging: Option<webcyclone_core::api::tool_windows::Dock>,
+    /// The side whose line between the halves a person drags now.
+    pub dragging_line: Option<webcyclone_core::api::tool_windows::Dock>,
+    /// Where the tool window a person drags goes when the button is let go.
+    pub target: Option<moving::Target>,
     /// The messages of the core the window got, the newest last, at most [`MESSAGES_KEPT`]: the seam R0 gave (its
     /// tests read it); the cards show them.
     pub messages: Vec<Message>,
@@ -72,6 +87,10 @@ pub struct Shell {
     pub status: status_bar::StatusBar,
     /// The cards over the corner of the window.
     pub cards: cards::Cards,
+    /// What the window Notifications shows; its view has the same.
+    pub history: Rc<RefCell<history::History>>,
+    /// What the commands of the layouts wait for.
+    layouts: layouts::Waiting,
     inboxes: Option<Inboxes>,
 }
 
@@ -131,17 +150,16 @@ impl Shell {
         shell.sync_shown();
         shell.status.read_items(project);
         shell.status.read_operations(project);
+        shell.history.borrow_mut().read_the_choices(project);
         shell.cards.read_notifications(project);
+        shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
         shell
     }
 
     /// Keeps [`Shell::shown`] in step with the places.
     pub(crate) fn sync_shown(&mut self) {
-        let shown = places::SIDES
-            .iter()
-            .filter_map(|dock| self.places.shown(*dock).map(str::to_owned));
-        self.shown = shown.collect();
+        self.shown = self.places.seen();
     }
 }
 
@@ -217,6 +235,7 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
     let now = tx.clock();
     for message in messages {
         s.shell.messages.push(message.clone());
+        s.shell.history.borrow_mut().hear(&message);
         s.shell.cards.message(message, now);
     }
     let over = s.shell.messages.len().saturating_sub(MESSAGES_KEPT);
@@ -225,6 +244,7 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
         project
             .messages
             .set_on_screen(s.shell.cards.not_used_errors());
+        s.shell.history.borrow_mut().refresh(project);
     }
     s.shell.cards.wake(now, tx);
     tx.animated();
@@ -267,11 +287,11 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
     match moved {
         None => {}
         Some(MoveFocus::ToolWindow(id)) => {
-            if let Some(dock) = s.shell.places.window(&id).map(|window| window.dock) {
+            if let Some(slot) = s.shell.places.slot_of(&id) {
                 // The content hears the keys of its rows; a native view takes the focus in its place itself (R5).
                 let key = match tool_windows::hears_keys(s, &id) {
                     true => tool_windows::content_key(&id),
-                    false => frame::place_key(dock).to_owned(),
+                    false => frame::slot_key(slot).to_owned(),
                 };
                 s.shell.places.focus_moved(Focus::ToolWindow(id));
                 tx.focus(key, false);
@@ -285,6 +305,7 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
 /// the central island without one.
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
+    s.shell.sync_shown();
     if !crate::editor::take_focus(&mut s.editor) && !crate::editor::views::focus(s, tx) {
         tx.focus(frame::EDITORS_KEY, false);
     }
@@ -330,7 +351,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let status =
         !inboxes.status.drain().is_empty() || points.contains(&ExtensionPoint::StatusItems);
     let notifications = !inboxes.notifications.drain().is_empty()
-        || points.contains(&ExtensionPoint::Notifications);
+        | points.contains(&ExtensionPoint::Notifications)
+        | s.shell.history.borrow_mut().read_the_choices(project);
     let operations = !inboxes.operations.drain().is_empty();
     let writes = !inboxes.writes.drain().is_empty();
     let windows = points.contains(&ExtensionPoint::ToolWindows);
@@ -372,6 +394,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         // A change that is not of the input of a person: the cards and the places move with their springs.
         tx.animated();
     }
+    changed |= history::poll(s, notifications, tx);
+    changed |= layouts::poll(s, tx);
     changed || moved
 }
 
@@ -412,7 +436,18 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             status_bar::toggle_list(s);
             None
         }
+        compact::TOGGLE => {
+            compact::toggle(s);
+            None
+        }
+        history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
+        cards::CLOSE_FIRST | cards::CLOSE_ALL => {
+            cards::close(s, command == cards::CLOSE_ALL);
+            None
+        }
+        _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if status_widgets::run(s, command, tx) => None,
+        _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
         _ => return Done::NotMine(args),
     };
     move_focus(s, moved, tx);

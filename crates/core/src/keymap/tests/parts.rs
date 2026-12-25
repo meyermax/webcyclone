@@ -13,9 +13,23 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 15] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES, ROWS,
+pub(super) const PARTS: [Part; 16] = [
+    COMPLETION,
+    FIND,
+    CARETS,
+    TYPING,
+    CODE_VIEW,
+    KINDS,
+    MENU,
+    REFACTOR,
+    SPLITS,
+    TABS,
+    PROBLEMS,
+    SOURCE,
+    RECENT,
+    SCHEMES,
+    TOOL_WINDOWS,
+    ROWS,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -77,6 +91,19 @@ const SCHEMES: Part = Part {
         "alt-shift-= ui.zoom-in",
         "alt-shift-- ui.zoom-out",
         "alt-shift-0 ui.zoom-reset",
+    ],
+};
+
+/// The tool windows (U3, docs/decisions/0188).
+const TOOL_WINDOWS: Part = Part {
+    commands: &["ui.maximize-tool-window", "ui.restore-layout"],
+    macos: &[
+        "cmd-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+    windows_linux: &[
+        "ctrl-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
     ],
 };
 

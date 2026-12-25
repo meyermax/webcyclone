@@ -131,9 +131,9 @@ fn placed(id: u64, tab: El) -> El {
 }
 
 /// Tabs in as many rows as they need, each as high as the bar with one of them.
-pub fn rows(tabs: Vec<(u64, El)>, inset: f32) -> El {
+pub fn rows(tabs: Vec<(u64, El)>, inset: f32, height: f32) -> El {
     let tabs = tabs.into_iter();
-    let tabs = tabs.map(|(id, tab)| placed(id, tab.h(look::TAB_BAR_HEIGHT)));
+    let tabs = tabs.map(|(id, tab)| placed(id, tab.h(height)));
     row().w_full().pl(inset).flex_wrap().children(tabs)
 }
 
@@ -141,7 +141,7 @@ pub fn rows(tabs: Vec<(u64, El)>, inset: f32) -> El {
 pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
     let layout = layout(&s.editor);
     if layout == Layout::Rows {
-        return vec![rows(tabs, inset)];
+        return vec![rows(tabs, inset, s.look.measures().title)];
     }
     let count = tabs.len();
     let tabs = tabs.into_iter().map(|(id, tab)| {

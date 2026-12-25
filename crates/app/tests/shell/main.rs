@@ -14,7 +14,10 @@ use webcyclone_core::api::{
 };
 use webcyclone_ui::{
     State,
-    shell::{places::SIDES, stripes},
+    shell::{
+        places::{SIDES, Slot},
+        stripes,
+    },
     testing::{headless, settle, wait_until},
     theme::Look,
 };
@@ -107,7 +110,12 @@ fn ru3_ui2_ui18_every_built_in_window_has_its_button_with_its_icon() {
             .map(|entry| entry.value.id.clone())
     };
     for dock in SIDES {
-        let shown = rt.state.shell.places.shown(dock).map(str::to_owned);
+        let shown = rt
+            .state
+            .shell
+            .places
+            .shown(Slot::first(dock))
+            .map(str::to_owned);
         assert_eq!(shown, first_open(dock), "{dock:?}");
     }
 }

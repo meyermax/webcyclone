@@ -12,6 +12,7 @@ use webcyclone_core::api::{
     tool_windows::TreeNode,
     values::{Value, ValueKind},
 };
+use webcyclone_view_api::Measures;
 
 use super::elements::is_directory;
 use crate::{
@@ -197,6 +198,14 @@ impl Levels {
                 true => COMPACT_INDENT,
                 false => INDENT,
             },
+        }
+    }
+
+    /// The nearer of what the settings of the trees and Compact Mode (U14) ask for.
+    pub(super) fn within(self, measures: &Measures) -> Self {
+        Self {
+            indent: self.indent.min(measures.indent),
+            ..self
         }
     }
 }

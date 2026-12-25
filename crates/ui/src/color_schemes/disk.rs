@@ -21,6 +21,7 @@ use webcyclone_core::{
 use super::{
     Scheme,
     file::{self, is_a_name},
+    place_of,
 };
 use crate::{
     bell::{Bell, Inbox, forward},
@@ -225,7 +226,11 @@ fn files(directory: &Path) -> Files {
         is_a_scheme.then(|| (path, metadata.len(), metadata.modified().ok()))
     });
     let mut files: Files = files.collect();
-    files.sort_by_cached_key(|(path, ..)| path.as_os_str().to_ascii_lowercase());
+    // By the name without `.toml`: a space is before a dot, so "Mono 2.toml" would come before "Mono.toml".
+    files.sort_by_cached_key(|(path, ..)| {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        (place_of(&name), path.clone())
+    });
     files
 }
 
