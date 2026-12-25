@@ -243,8 +243,14 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
         Menu::ToolWindowTitle(TitleItem {
             window: window.into(),
             setting: setting.map(str::to_owned),
+            value: None,
         })
     };
+    let one_of_several = Menu::ToolWindowTitle(TitleItem {
+        window: "b.window".into(),
+        setting: Some("b.order".into()),
+        value: Some("time".into()),
+    });
     let item = |command: &str, menu, group, order| -> Contribution {
         MenuItem {
             command: command.into(),
@@ -269,6 +275,7 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
         item("a.copy", Menu::ToolWindow("b.other".into()), 1, 1),
         item("a.element", title("b.window", None), 2, 1),
         item("a.copy", title("b.window", Some("b.mark")), 1, 1),
+        item("a.find", one_of_several, 3, 1),
         item("a.open", title("b.window", None), 1, 1),
         item("a.find", title("b.other", None), 1, 1),
     ];
@@ -286,7 +293,7 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
                 group,
                 is_available,
                 takes_element,
-                setting,
+                mark,
             } = entry;
             assert_eq!(
                 title,
@@ -298,7 +305,10 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
             );
             let inactive = if is_available { "" } else { " inactive" };
             let element = if takes_element { " element" } else { "" };
-            let mark = setting.map_or_else(String::new, |setting| format!(" [{setting}]"));
+            let mark = mark.map_or_else(String::new, |mark| match mark.value {
+                Some(value) => format!(" [{} = {value}]", mark.setting),
+                None => format!(" [{}]", mark.setting),
+            });
             format!("{group} {command}{inactive}{element}{mark}")
         });
         entries.collect::<Vec<_>>()
@@ -323,8 +333,45 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
     // The menu in the title of the window, whatever marks its items have.
     assert_eq!(
         menu(title("b.window", None), &[], "en"),
-        ["1 a.copy [b.mark]", "2 a.element element"]
+        [
+            "1 a.copy [b.mark]",
+            "2 a.element element",
+            "3 a.find inactive [b.order = time]"
+        ]
     );
+}
+
+/// U7: the mark of an item is a setting that is yes, or the one of several values that the setting has.
+#[test]
+fn u7_the_mark_of_an_item_is_the_value_of_its_setting() {
+    struct Known;
+    impl Settings for Known {
+        fn get(&self, key: String) -> Result<Value, ApiError> {
+            match key.as_str() {
+                "b.shown" => Ok(Value::Boolean(true)),
+                "b.hidden" => Ok(Value::Boolean(false)),
+                "b.order" => Ok(Value::Text("time".into())),
+                _ => {
+                    Err(ErrorCode::SettingsUnknown.error("test", "no such setting", "one", "none"))
+                }
+            }
+        }
+    }
+    let is_on = |setting: &str, value: Option<&str>| {
+        let mark = Mark {
+            setting: setting.into(),
+            value: value.map(str::to_owned),
+        };
+        mark.is_on(&Known)
+    };
+    assert_eq!(is_on("b.shown", None), Some(true));
+    assert_eq!(is_on("b.hidden", None), Some(false));
+    assert_eq!(is_on("b.order", Some("time")), Some(true));
+    assert_eq!(is_on("b.order", Some("name")), Some(false));
+    // The setting is of another kind, or is not there: no mark at all.
+    assert_eq!(is_on("b.order", None), None);
+    assert_eq!(is_on("b.shown", Some("true")), None);
+    assert_eq!(is_on("b.absent", None), None);
 }
 
 /// A command that the core does itself is checked and counted like any other.
