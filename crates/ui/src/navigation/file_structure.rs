@@ -7,6 +7,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     api::{languages::Location, search::SearchTarget, text::Range},
     fuzzy_score,
+    line_changes::Group,
 };
 
 use webcyclone_view_api::{Says as _, UI_TEXT_SIZE};
@@ -14,6 +15,7 @@ use webcyclone_view_api::{Says as _, UI_TEXT_SIZE};
 use super::{
     UserPlace, icon_of,
     options::{LIST_BY_NAME, ListOptions, NARROW},
+    signs::{self, Signs},
     structure::Symbols,
     symbols::SymbolTree,
 };
@@ -30,6 +32,8 @@ pub struct FileStructure {
     place: Option<UserPlace>,
     pub symbols: Symbols,
     pub options: ListOptions,
+    /// The lines of the document that changed, as they were when the palette opened: nobody types into it since.
+    changed: Vec<Group>,
     /// The question on its way; it is cancelled when the palette closes.
     asking: Option<Question>,
 }
@@ -41,6 +45,10 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     }
     let place = super::user_place(s);
     let options = ListOptions::read(s);
+    let changed = place
+        .as_ref()
+        .map(|place| signs::groups_of(s, &place.document.path));
+    let changed = changed.unwrap_or_default().to_vec();
     let Some(structure) = &mut s.navigation.structure else {
         return;
     };
@@ -63,6 +71,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
             place,
             symbols,
             options,
+            changed,
             asking,
         },
         tx,
@@ -105,7 +114,7 @@ pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<
     let order = options.order().of_all(tree);
     if query.is_empty() {
         let rows = order.iter();
-        let rows = rows.map(|&index| row(tree, index, place, query, false));
+        let rows = rows.map(|&index| row(structure, tree, index, place, query, false));
         let rows: Vec<Row> = rows.collect();
         let with_caret = tree.innermost(place.caret);
         let highlighted = with_caret.and_then(|at| order.iter().position(|&index| index == at));
@@ -130,14 +139,28 @@ pub(crate) fn rows(structure: &FileStructure, query: &str) -> (Vec<Row>, Option<
         .filter_map(|(row, &index)| Some((scores[index]?, row)))
         .min_by_key(|(score, row)| (std::cmp::Reverse(*score), *row));
     let highlighted = best.map(|(_, row)| row);
-    let rows = shown
-        .into_iter()
-        .map(|index| row(tree, index, place, query, scores[index].is_none()));
+    let rows = shown.into_iter().map(|index| {
+        row(
+            structure,
+            tree,
+            index,
+            place,
+            query,
+            scores[index].is_none(),
+        )
+    });
     (rows.collect(), highlighted)
 }
 
 /// The row of a symbol: `is_around` a match, it is shown for where the match is.
-fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_around: bool) -> Row {
+fn row(
+    structure: &FileStructure,
+    tree: &SymbolTree,
+    index: usize,
+    place: &UserPlace,
+    query: &str,
+    is_around: bool,
+) -> Row {
     let symbol = tree.symbol(index);
     Row {
         label: symbol.name.clone(),
@@ -158,6 +181,7 @@ fn row(tree: &SymbolTree, index: usize, place: &UserPlace, query: &str, is_aroun
             depth: tree.depth(index),
             icon: Some(icon_of(symbol.kind)),
             faint: is_around,
+            signs: Some(Signs::of(tree, index, &structure.changed)),
             ..Decor::default()
         },
     }

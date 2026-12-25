@@ -58,6 +58,8 @@ pub struct SymbolTree {
     by_id: HashMap<String, usize>,
     /// Empty when the text is not known: all are public then.
     visibility: Vec<Visibility>,
+    /// What each one says before its body (NV-86); empty when the text is not known.
+    declarations: Vec<String>,
 }
 
 impl SymbolTree {
@@ -73,6 +75,7 @@ impl SymbolTree {
             ids: Vec::with_capacity(count),
             by_id: HashMap::with_capacity(count),
             visibility: Vec::new(),
+            declarations: Vec::new(),
             symbols,
         };
         // The symbols that the next one may be inside of, the deepest last.
@@ -104,11 +107,16 @@ impl SymbolTree {
         tree.visibility = symbols
             .map(|symbol| Visibility::of(symbol, &lines))
             .collect();
+        tree.declarations = super::signs::declarations(&tree.symbols, text);
         tree
     }
 
     pub fn visibility(&self, index: usize) -> Visibility {
         self.visibility.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn declaration(&self, index: usize) -> &str {
+        self.declarations.get(index).map_or("", String::as_str)
     }
 
     /// The kind and the name, after the id of the parent; the same ones once more get a number. Ids stay
