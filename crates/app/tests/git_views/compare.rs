@@ -95,6 +95,8 @@ fn u19_ui72_a_file_of_the_tree_is_compared_with_another_one() {
     wait_for_differences(&mut rt, 1);
 
     let other = |rt: &mut Runtime<State>| {
+        // A second press on the same row soon after the first one would open the file.
+        select_in_the_tree(rt, "one.ts");
         select_in_the_tree(rt, "three.ts");
         press_keys(rt, "cmd-d");
         dialog(rt, Kind::PickList, "Compare With");

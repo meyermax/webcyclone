@@ -687,10 +687,7 @@ impl Drawing {
             let muted = self.look.color(ColorRole::MutedBackground);
             return Some(muted.alpha(NOTHING_SHARE));
         }
-        let differs = match (side, who) {
-            (0, Who::Right) | (2, Who::Left) => false,
-            _ => true,
-        };
+        let differs = !matches!((side, who), (0, Who::Right) | (2, Who::Left));
         let role = match who {
             Who::Each => ColorRole::Error,
             Who::Left | Who::Right | Who::Same => ColorRole::Info,
