@@ -24,7 +24,7 @@ use crate::{
     failure::{Failure, Reason},
     operations::{Operation, RebaseMode, Told, short},
     repository::{Head, Snapshot},
-    run::Access,
+    run::{Access, GitRun},
 };
 
 pub const REBASE: &str = "git.push-rejected-rebase";
@@ -274,7 +274,9 @@ impl Git {
                 (arguments, Operation::Merge { branch: shown })
             }
         };
-        let ran = self.run_git(operation, Access::Write, arguments).await;
+        // Changes that are not committed do not keep it from the update (G2).
+        let run = GitRun::new(Access::Write, arguments);
+        let ran = self.run_with_changes(operation, run).await;
         if let Err(failure) = ran {
             return Some(self.failed(&failure, &as_what));
         }

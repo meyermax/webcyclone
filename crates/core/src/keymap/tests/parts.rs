@@ -13,7 +13,7 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 20] = [
+pub(super) const PARTS: &[Part] = &[
     COMPLETION,
     FIND,
     CARETS,
@@ -41,7 +41,7 @@ pub(super) const PARTS: [Part; 20] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 14] = [
+pub(super) const CLASHES: &[Clashes] = &[
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,

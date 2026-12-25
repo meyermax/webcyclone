@@ -49,6 +49,8 @@ pub const EDIT: &str = "git.merge-edit";
 pub const UNDO: &str = "git.merge-undo";
 pub const REDO: &str = "git.merge-redo";
 pub const COMPARE: &str = "git.merge-compare";
+/// The commits of both sides that changed the file (GT-153).
+pub const SHOW_DETAILS: &str = "git.merge-show-details";
 pub const APPLY: &str = "git.merge-apply";
 pub const CANCEL: &str = "git.merge-cancel";
 pub const WHOLE_YOURS: &str = "git.merge-accept-yours";
@@ -91,7 +93,7 @@ const OF_THE_WINDOW: [(&str, &str); 4] = [
     (GROUP, "commands.conflicts-group"),
 ];
 
-const OF_A_MERGE: [(&str, &str); 16] = [
+const OF_A_MERGE: [(&str, &str); 17] = [
     (NEXT, "commands.merge-next"),
     (PREVIOUS, "commands.merge-previous"),
     (TAKE_CHANGES, "commands.merge-take-changes"),
@@ -104,6 +106,7 @@ const OF_A_MERGE: [(&str, &str); 16] = [
     (UNDO, "commands.merge-undo"),
     (REDO, "commands.merge-redo"),
     (COMPARE, "commands.merge-compare"),
+    (SHOW_DETAILS, "commands.merge-show-details"),
     (APPLY, "commands.merge-apply"),
     (CANCEL, "commands.merge-cancel"),
     (WHOLE_YOURS, "commands.merge-accept-yours"),
@@ -235,13 +238,14 @@ impl Git {
 
     /// An operation is over: the window with the conflicts opens by itself when it left some.
     pub(crate) fn after_an_operation(&self, told: &Told) {
-        const WITH_CONFLICTS: [&str; 6] = [
+        const WITH_CONFLICTS: [&str; 7] = [
             "git.failed.conflict-merge",
             "git.failed.conflict-rebase",
             "git.failed.conflict-cherry-pick",
             "git.failed.conflict-revert",
             "git.stash-conflict",
             "git.stash-conflict-kept",
+            crate::smart::CAME_BACK,
         ];
         if WITH_CONFLICTS.contains(&told.notification) && self.main_thread.is_some() {
             // A build without its views has no window to open.

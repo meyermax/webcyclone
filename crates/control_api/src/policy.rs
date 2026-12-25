@@ -21,7 +21,7 @@
 //!    name or any property of the answer of a method that reads, speaks of those things.
 
 use serde_json::Value;
-use webcyclone_core::{ErrorCode, api::errors::ApiError};
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, api::errors::ApiError};
 
 use crate::{
     handler::Input,
@@ -513,6 +513,8 @@ pub const CLOSED: &[Closed] = &[
     clipboard("git.copy-hosting-link"),
     clipboard("git.log-copy-link"),
     asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.open-issue-of-revision", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
@@ -806,6 +808,11 @@ pub const CLOSED: &[Closed] = &[
         "opens a page in the browser of the person",
         ASK,
     ),
+    person(
+        "packages.install",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
     asks("editor.open-file-path", CHOOSE, ASK),
     asks(
         "editor.new-in-project",
@@ -967,6 +974,16 @@ pub const CLOSED: &[Closed] = &[
         "git.checkout-revision",
         TYPE,
         "git.checkout-revision-named with `text`: a tag, a branch or a hash",
+    ),
+    asks(
+        "git.force-checkout",
+        "asks the person to confirm that the changes of files are thrown away",
+        "git.smart-checkout, which keeps the changes",
+    ),
+    asks(
+        "git.show-files-in-the-way",
+        CHOOSE,
+        "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
@@ -1322,6 +1339,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    asks(
+        "editor.edit-external-tools",
+        "opens the file of the external tools of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
     // --- The part `scopes`.
     asks(
         "editor.edit-scopes",
@@ -1532,10 +1554,20 @@ pub struct Facts {
     pub unsaved: bool,
 }
 
+/// What a command of External Tools does (R32, docs/decisions/0202): they have no rows, a person names them.
+const TOOL: &str = "starts a program that the person wrote into the file of their external tools";
+
 /// The code `commands.execute` refuses `command` with, and why; `None`: an agent may run it.
 pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &'static str)> {
     if let Some(row) = CLOSED.iter().find(|row| row.command == command) {
         return Some((row.code, row.why, row.instead));
+    }
+    if command.starts_with(EXTERNAL_TOOL) {
+        return Some((
+            ErrorCode::ControlPersonOnly,
+            TOOL,
+            "run the program yourself",
+        ));
     }
     if facts.confirmation_answer {
         return Some((

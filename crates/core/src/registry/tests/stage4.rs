@@ -94,7 +94,14 @@ fn pl2_the_reserved_names_are_the_ones_of_the_product() {
     for name in &built_in {
         assert!(RESERVED.contains(&name.as_str()), "{name} is not reserved");
     }
-    for core in ["ui", "navigation", "editor", "app"] {
+    for core in [
+        "ui",
+        "navigation",
+        "editor",
+        "app",
+        "external-tools",
+        "packages",
+    ] {
         assert!(RESERVED.contains(&core), "{core}");
     }
     for name in RESERVED {
