@@ -318,6 +318,7 @@ impl<'a> Described<'a> {
     }
 
     fn is_known(&self, id: Id) -> bool {
-        !matches!(self.tree.nodes[id].value, super::Value::Nothing)
+        let is_there = !matches!(self.tree.nodes[id].value, super::Value::Nothing);
+        is_there && !self.tree.loose.contains(&id)
     }
 }
