@@ -1,7 +1,7 @@
 //! How the preview of a Markdown text is drawn: the text, the edge that is dragged, the preview, and the three buttons in
 //! the corner (docs/decisions/0208).
 
-use rune::{Cursor, Cx, Drag, El, Phase, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Markdown, MarkdownStyle};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
@@ -237,7 +237,7 @@ fn preview(s: &State, cx: &Cx<State>, tab: &Tab) -> El {
         .key(scroll_key(id))
         .w_full()
         .h_full()
-        .scroll_y()
+        .scroll(ScrollSpec::default())
         .focusable(true)
         .no_focus_ring()
         .on_scroll_offset(heard(tab, &s.bell))
