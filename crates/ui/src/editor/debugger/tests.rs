@@ -1124,6 +1124,15 @@ fn r21_rn50_the_console() {
     settle(&mut rt, 2);
     click(&mut rt, tab_key(true));
     settle(&mut rt, 2);
+    // The line of the message leads to the code.
+    let place = format!("{}-place", super::console::line_key(1));
+    assert_eq!(words(&rt, &place), "b.js:4");
+    click(&mut rt, &place);
+    wait_until(&mut rt, "the line", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.name == "b.js" && tab.caret_line == 3)
+    });
     let object = value_key("c1-1");
     until_there(&mut rt, &object);
     click(&mut rt, &object);
@@ -1151,15 +1160,6 @@ fn r21_rn50_the_console() {
     let asked = inspector.asked("Runtime.evaluate").pop().unwrap();
     assert!(asked.contains(r#""awaitPromise":true"#), "{asked}");
 
-    // The line of the message leads to the code.
-    let place = format!("{}-place", super::console::line_key(1));
-    assert_eq!(words(&rt, &place), "b.js:4");
-    click(&mut rt, &place);
-    wait_until(&mut rt, "the line", |s| {
-        s.editor
-            .front()
-            .is_some_and(|tab| tab.name == "b.js" && tab.caret_line == 3)
-    });
     click(&mut rt, super::console::CLEAR);
     settle(&mut rt, 2);
     assert_eq!(lines(&rt.state), [""; 0]);
@@ -1372,9 +1372,23 @@ fn r12_rn61_the_debugger_waits_for_a_program() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
-    press_keys(&mut rt, "cmd-a");
-    type_text(&mut rt, &port.to_string());
-    press_keys(&mut rt, "enter");
+    let to_the_port = |rt: &mut Runtime<State>| {
+        press_keys(rt, "cmd-a");
+        type_text(rt, &port.to_string());
+        press_keys(rt, "enter");
+    };
+    to_the_port(&mut rt);
+    wait_until(&mut rt, "the refusal", |s| {
+        !s.shell.cards.commands.is_empty()
+    });
+    assert!(
+        !rt.state.editor.parts.debugger.is_debugged,
+        "the project is not trusted"
+    );
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    run(&mut rt, plugin::ANOTHER_PORT, &[]);
+    wait_until(&mut rt, "the field", |s| shown(s) == Some(Kind::Prompt));
+    to_the_port(&mut rt);
     wait_until(&mut rt, "the debugger waits", |s| {
         s.editor.parts.debugger.is_debugged
     });

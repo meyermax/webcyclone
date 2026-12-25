@@ -90,19 +90,17 @@ pub(super) fn short(text: &str) -> String {
     text.trim().chars().take(LENGTH).collect()
 }
 
-/// Where a place of a line is after an edit that ends before it in the line.
-fn moved_in_its_line(line: u32, column: u32, edit: &TextEdit) -> u32 {
+/// Where a breakpoint inside of a line is after an edit that ends before it in the line: an Enter there takes it to the next
+/// one. `None`: the edit is elsewhere, or the breakpoint is of the whole line.
+fn moved_in_its_line((line, column): (u32, Option<u32>), edit: &TextEdit) -> Option<(u32, u32)> {
     let (start, end) = (edit.range.start, edit.range.end);
-    if end.line != line || end.character > column {
-        return column;
-    }
+    let column = column.filter(|column| end.line == line && end.character <= *column)?;
     let last = edit.new_text.rsplit('\n').next().unwrap_or_default();
-    let before = match edit.new_text.contains('\n') {
-        true => 0,
-        false => start.character,
-    };
-    let typed = u32::try_from(last.encode_utf16().count()).unwrap_or_default();
-    before + typed + (column - end.character)
+    let added = u32::try_from(edit.new_text.matches('\n').count()).ok()?;
+    let before = if added > 0 { 0 } else { start.character };
+    let typed = u32::try_from(last.encode_utf16().count()).ok()?;
+    let to = before + typed + (column - end.character);
+    Some((start.line + added, to))
 }
 
 /// What a person changes of a breakpoint by itself.
@@ -311,9 +309,10 @@ impl Breakpoints {
                 return true;
             }
             for edit in edits {
-                let column = breakpoint.column.as_mut();
-                if let Some(column) = column {
-                    *column = moved_in_its_line(breakpoint.line, *column, edit);
+                let place = (breakpoint.line, breakpoint.column);
+                if let Some((line, column)) = moved_in_its_line(place, edit) {
+                    (breakpoint.line, breakpoint.column) = (line, Some(column));
+                    continue;
                 }
                 match moved(breakpoint.line, edit) {
                     Some(line) => breakpoint.line = line,
