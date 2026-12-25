@@ -1,6 +1,9 @@
 [plugin]
 name = "Search"
 
+[settings]
+excluded = "Files and folders that the search and the lists of files leave out, a line for each, written as in .gitignore: “/dist/” is a folder of the project, “*.min.js” a name anywhere"
+
 # What the indicator of operations shows while the task of the plugin works (UI-10).
 [progress]
 listing = "Listing the files of the project"

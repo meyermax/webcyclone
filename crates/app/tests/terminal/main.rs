@@ -6,6 +6,7 @@
 //! bytes the shell got.
 
 mod behavior;
+mod commands;
 mod editor_tab;
 mod find;
 mod host;

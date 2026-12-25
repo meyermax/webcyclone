@@ -803,9 +803,7 @@
                                             "context-menu",
                                             "scroll-into-view"
                                           ],
-                                          "states": [
-                                            "selected"
-                                          ],
+                                          "value": "has errors",
                                           "children": [
                                             {
                                               "actions": [
@@ -821,7 +819,10 @@
                                           "description": "~/sample/src/shapes.ts",
                                           "key": "tab-1",
                                           "name": "src/shapes.ts",
-                                          "role": "tab"
+                                          "role": "tab",
+                                          "states": [
+                                            "selected"
+                                          ]
                                         }
                                       ],
                                       "key": "editor-tabs-row-0",

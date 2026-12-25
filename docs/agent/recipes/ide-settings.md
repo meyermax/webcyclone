@@ -39,6 +39,16 @@ webcyclone ctl settings.list --json '{"prefix": "terminal.s"}'
     },
     {
       "choices": [],
+      "default": true,
+      "description": "Terminal: a line between the commands, whose output can be selected, copied and folded, and the list of completions. zsh and bash of a new tab get a script of the application for it, your own files stay as they are; other shells may mark their commands themselves",
+      "key": "terminal.shell-integration",
+      "kind": "boolean",
+      "origin": "default",
+      "plugin": "terminal",
+      "value": true
+    },
+    {
+      "choices": [],
       "closed": "control.person-only",
       "default": "",
       "description": "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)",

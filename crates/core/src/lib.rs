@@ -86,7 +86,10 @@ pub use clipboard::{
     ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
     clipboard,
 };
-pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, takes_element};
+pub use commands::{
+    CommandCatalog, CommandInfo, ELEMENT, ELEMENTS, MenuEntry, is_action, takes_element,
+    takes_elements,
+};
 pub use condition::{Condition, ContextKeys};
 pub use decorations::{
     DecorationsStore, MAX_FILES_OF_A_SOURCE, MAX_OF_A_SOURCE, SourceDecorations,

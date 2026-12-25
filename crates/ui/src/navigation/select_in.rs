@@ -13,7 +13,7 @@ use webcyclone_core::{
 
 use super::STRUCTURE;
 use crate::{
-    editor::{bookmarks::plugin as bookmarks, plugin::PATH},
+    editor::{bookmarks::plugin as bookmarks, menu::open_in, plugin::PATH},
     palettes::{Decor, Row, Target, matched},
     project::Project,
 };
@@ -24,9 +24,6 @@ const SELECT_IN_PROJECT: &str = "project-tree.select-path";
 const COMMIT: &str = "git.commit-window";
 const SELECT_IN_COMMIT: &str = "git.select-opened-file-in-changes";
 const REVEAL_FILE: &str = crate::editor::files::REVEAL_FILE;
-
-/// The files a browser shows as a page.
-const PAGES: [&str; 4] = ["html", "htm", "xhtml", "svg"];
 
 /// Where a file is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,8 +50,7 @@ pub(crate) fn rows(path: Option<&str>, query: &str, project: &Project) -> Vec<Ro
         let title = project.registry.text(entry.plugin.as_str(), title, "en");
         Some((place, title, entry.value.icon.clone(), available))
     };
-    let extension = Path::new(path).extension().and_then(|it| it.to_str());
-    let is_a_page = extension.is_some_and(|it| PAGES.contains(&it.to_ascii_lowercase().as_str()));
+    let is_a_page = open_in::is_a_page(path);
     let file_manager = t!("select_in.file_manager").into_owned();
     let browser = t!("select_in.browser").into_owned();
     let marked = bookmark_in(path, project);

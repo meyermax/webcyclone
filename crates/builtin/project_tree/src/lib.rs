@@ -9,6 +9,9 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod menu;
+mod nesting;
+mod new;
+mod order;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,17 +23,19 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
-    dialogs::TextPrompt,
+    document_handler::DocumentHandler,
+    documents::DocumentEvent,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
-    listeners::ProjectListener,
+    listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem, TitleItem},
     notifications::Notification,
     project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
     project_handler::ProjectHandler,
-    texts::Message,
+    settings::Setting,
+    settings_handler::SettingsHandler,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{
         ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode, WindowAction,
@@ -38,14 +43,15 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+use nesting::{DEFAULT_RULES, NESTING, Nested, RULES, Rules};
+
 const TOGGLE: &str = "project-tree.toggle";
 const WINDOW: &str = "project-tree.project";
-/// New File or Directory… (UI-13): asks for the name in the field [`NAME`], in the selected directory or the one of the
-/// selected file, else in the root.
+/// New File or Directory… (UI-13): asks for the name, in the selected directory or the one of the selected file, else in
+/// the root.
 const NEW: &str = "project-tree.new";
-/// What the field of the name runs with what the person typed.
-const CREATE: &str = "project-tree.create";
-const NAME: &str = "project-tree.name";
+/// The list of the kinds of files over the selected row: a command of the core (U9, docs/decisions/0189).
+const NEW_IN_PROJECT: &str = "editor.new-in-project";
 /// Select Opened File (UI-13): the file of the editor that has the focus, or had it last, selected in the tree with
 /// the directories above it expanded.
 const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
@@ -53,8 +59,6 @@ const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
 /// Everywhere found does (NV-63, N34).
 const SELECT_PATH: &str = "project-tree.select-path";
 const PATH: &str = "path";
-/// Where the focus is in the window Project: its keys.
-const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NO_OPENED_FILE: &str = "project-tree.no-opened-file";
 const OUTSIDE: &str = "project-tree.outside";
 
@@ -64,8 +68,46 @@ const OPEN_FILE: &str = "editor.open-file";
 const PREVIEW_FILE: &str = "editor.preview-file";
 const PREVIEW: &str = "editor.tabs-preview";
 const TOGGLE_PREVIEW: &str = "editor.toggle-tabs-preview";
-const CREATE_FILE: &str = "editor.create-file";
-const CREATE_DIRECTORY: &str = "editor.create-directory";
+/// What a person chooses in the menu "⋮" (U7, docs/decisions/0189): the commands of the core that turn the settings, the
+/// settings, and the texts of the ones that are of this plugin. The core looks at the ones of a press on a row.
+const FOLDERS_FIRST: &str = "project-tree.folders-first";
+const SORT_BY_TYPE: &str = "project-tree.sort-by-type";
+const FOLLOW_EDITOR: &str = "project-tree.follow-editor";
+/// Opens the settings at the rules of [`nesting`]: a command of the core.
+const FILE_NESTING: &str = "editor.file-nesting";
+const OPTIONS: [(i32, &str, &str); 7] = [
+    (10, "editor.toggle-tree-folders-first", FOLDERS_FIRST),
+    (10, "editor.toggle-tree-sort-by-type", SORT_BY_TYPE),
+    (20, "editor.toggle-tree-guides", "editor.tree-guides"),
+    (20, "editor.toggle-tree-compact", "editor.tree-compact"),
+    (
+        30,
+        "editor.toggle-tree-files-on-click",
+        "project-tree.open-files-on-click",
+    ),
+    (
+        30,
+        "editor.toggle-tree-directories-on-click",
+        "project-tree.open-directories-on-click",
+    ),
+    (40, "editor.toggle-tree-follows-editor", FOLLOW_EDITOR),
+];
+const SETTINGS: [(&str, bool, &str); 6] = [
+    (FOLDERS_FIRST, true, "settings.folders-first"),
+    (SORT_BY_TYPE, false, "settings.sort-by-type"),
+    (
+        "project-tree.open-files-on-click",
+        false,
+        "settings.open-files-on-click",
+    ),
+    (
+        "project-tree.open-directories-on-click",
+        false,
+        "settings.open-directories-on-click",
+    ),
+    (FOLLOW_EDITOR, false, "settings.follow-editor"),
+    (NESTING, true, "settings.file-nesting"),
+];
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
 const EXPAND_SELECTED: &str = "ui.expand-selected";
 const COLLAPSE_ALL: &str = "ui.collapse-all";
@@ -85,6 +127,8 @@ fn is_hidden(path: &str) -> bool {
 
 /// Arguments: the selected node of the context, what the person typed, the directory to make it in.
 const ELEMENT: &str = "element";
+/// The parameter that gets all the selected rows when there are several (U10, docs/decisions/0189).
+const ELEMENTS: &str = "elements";
 const TEXT: &str = "text";
 const DIRECTORY: &str = "directory";
 
@@ -92,14 +136,19 @@ pub fn plugin(host: Host) -> Plugin {
     let tree = Arc::new(ProjectTree {
         host,
         not_files: Mutex::default(),
+        nested: Mutex::default(),
         revealing: Mutex::default(),
         copied: Mutex::default(),
         renaming: Mutex::default(),
+        unnamed: Mutex::default(),
+        editor: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(tree.clone()),
+            document_handler: Some(tree.clone()),
+            settings_handler: Some(tree.clone()),
             tool_window_handler: Some(tree.clone()),
             project_handler: Some(tree),
             ..Handlers::default()
@@ -138,7 +187,7 @@ fn contributions() -> Vec<Contribution> {
             // UI-13; the plus and the target of the reference (UI-18, contract 0.4.2).
             actions: vec![
                 WindowAction {
-                    command: NEW.into(),
+                    command: NEW_IN_PROJECT.into(),
                     icon: Icon::Action(ActionIcon::Add),
                 },
                 WindowAction {
@@ -163,8 +212,8 @@ fn contributions() -> Vec<Contribution> {
                 window: WINDOW.into(),
                 setting: Some(PREVIEW.into()),
             }),
-            group: 10,
-            order: 1,
+            group: 30,
+            order: 0,
         }
         .into(),
         Command {
@@ -172,21 +221,6 @@ fn contributions() -> Vec<Contribution> {
             title_key: "commands.toggle".into(),
             condition: None,
             parameters: Vec::new(),
-        }
-        .into(),
-        Command {
-            id: NEW.into(),
-            title_key: "commands.new".into(),
-            condition: None,
-            parameters: vec![parameter(ELEMENT, false)],
-        }
-        .into(),
-        // Only the field runs it: a required parameter keeps it out of Find Action.
-        Command {
-            id: CREATE.into(),
-            title_key: "commands.create".into(),
-            condition: None,
-            parameters: vec![parameter(TEXT, true), parameter(DIRECTORY, false)],
         }
         .into(),
         Command {
@@ -218,13 +252,6 @@ fn contributions() -> Vec<Contribution> {
             actions: Vec::new(),
         }
         .into(),
-        TextPrompt {
-            id: NAME.into(),
-            title_key: "new.title".into(),
-            placeholder_key: Some("new.placeholder".into()),
-            command: CREATE.into(),
-        }
-        .into(),
         KeyBinding {
             command: TOGGLE.into(),
             keys: "cmd-1".into(),
@@ -239,28 +266,68 @@ fn contributions() -> Vec<Contribution> {
             context: None,
         }
         .into(),
-        // OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140). Select Opened
-        // File has no keys there.
-        KeyBinding {
-            command: NEW.into(),
-            keys: "cmd-n".into(),
-            platforms: vec![Platform::Macos],
-            context: Some(IN_WINDOW.into()),
-        }
-        .into(),
-        KeyBinding {
-            command: NEW.into(),
-            keys: "alt-insert".into(),
-            platforms: vec![Platform::Windows, Platform::Linux],
-            context: Some(IN_WINDOW.into()),
-        }
-        .into(),
         ProjectListener { file_changes: true }.into(),
+        // Which file is in front (U7).
+        DocumentListener {
+            languages: Vec::new(),
+            selections: true,
+        }
+        .into(),
     ]
     .into_iter()
+    .chain(options())
+    // New ▸ and what it asks (U9).
+    .chain(new::contributions())
     // The menu of the right button and the keys of its items (UI-23).
     .chain(menu::contributions())
     .collect()
+}
+
+/// The items of the menu "⋮" and their settings (U7).
+fn options() -> impl Iterator<Item = Contribution> {
+    let items = (1..)
+        .zip(OPTIONS)
+        .map(|(order, (group, command, setting))| {
+            MenuItem {
+                command: command.into(),
+                menu: Menu::ToolWindowTitle(TitleItem {
+                    window: WINDOW.into(),
+                    setting: Some(setting.into()),
+                }),
+                group,
+                order,
+            }
+            .into()
+        });
+    let settings = SETTINGS.map(|(key, is_on, description_key)| {
+        Setting {
+            key: key.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(is_on),
+            description_key: description_key.into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into()
+    });
+    let rules = Setting {
+        key: RULES.into(),
+        kind: ValueKind::Texts,
+        default: Value::Texts(DEFAULT_RULES.map(str::to_owned).to_vec()),
+        description_key: "settings.nesting-rules".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let nesting = MenuItem {
+        command: FILE_NESTING.into(),
+        menu: Menu::ToolWindowTitle(TitleItem {
+            window: WINDOW.into(),
+            setting: None,
+        }),
+        group: 50,
+        order: 1,
+    };
+    items.chain(settings).chain([rules.into(), nesting.into()])
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
@@ -276,6 +343,8 @@ struct ProjectTree {
     /// What cannot be opened in an editor, by the directory it is in: an event names only the node.
     /// Directories are fewer than files, so this is the shorter of the two lists.
     not_files: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// The files that stand under others, by the directory they are in (U31).
+    nested: Mutex<BTreeMap<String, Nested>>,
     /// The node that Select Opened File or a new file selects, and the directories above it: shown expanded as they
     /// come, until the core asks for the directory of the node.
     revealing: Mutex<Option<Revealing>>,
@@ -283,11 +352,50 @@ struct ProjectTree {
     copied: Mutex<Option<menu::Copied>>,
     /// The row that Rename… or Move… was asked about last: it is selected under its new path.
     renaming: Mutex<Option<String>>,
+    /// What Paste of several could not put under its own name yet: the person is asked about one after another (U10).
+    unnamed: Mutex<Vec<String>>,
+    /// The file of the editor in front, for the tree that follows it (U7).
+    editor: Mutex<Followed>,
+}
+
+/// Which file is in front of the editors, and which ones the person opened from the tree.
+#[derive(Default)]
+struct Followed {
+    /// A path of the project or an absolute one.
+    front: Option<String>,
+    /// The files the tree opens or shows now, in their order: when they come to the front, the person may be at another row
+    /// already, and the tree does not take them back.
+    opened_here: Vec<String>,
+}
+
+impl Followed {
+    /// The person chose a file in the tree.
+    fn opens(&mut self, path: &str) {
+        if self.front.as_deref() != Some(path) {
+            self.opened_here.push(path.to_owned());
+        }
+    }
+
+    /// Another file is in front: whether the tree has to go to it.
+    fn came(&mut self, path: &str) -> bool {
+        if self.front.as_deref() == Some(path) {
+            return false;
+        }
+        self.front = Some(path.to_owned());
+        let here = self.opened_here.iter().position(|opened| opened == path);
+        if let Some(at) = here {
+            // The ones before it were passed by.
+            self.opened_here.drain(..=at);
+        }
+        here.is_none()
+    }
 }
 
 struct Revealing {
     node: String,
     above: BTreeSet<String>,
+    /// The file that the node stands under, once its directory is read (U31).
+    holder: Option<String>,
 }
 
 impl ProjectTree {
@@ -310,51 +418,133 @@ impl ProjectTree {
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
         entries.retain(|entry| !HIDDEN.contains(&entry.name.as_str()));
-        entries.sort_by_cached_key(|entry| {
-            let is_directory = entry.kind == EntryKind::Directory;
-            // The exact name orders names that differ only in case.
-            (!is_directory, entry.name.to_lowercase(), entry.name.clone())
-        });
+        let mut nested = match self.is_on(NESTING) {
+            true => self.rules().nest(&mut entries),
+            false => Nested::new(),
+        };
+        let order = self.order();
+        order.sort(&mut entries);
+        nested.values_mut().for_each(|files| order.sort(files));
 
         let not_files = entries.iter().filter(|entry| entry.kind != EntryKind::File);
         let not_files = not_files.map(|entry| entry.name.clone()).collect();
-        // The directories on the way to a node to select are expanded. Each level on the way selects the node again:
-        // the core expands what it knows above it, also what the person collapsed. In the directory of the node it is
-        // the last time.
-        let mut revealing = self.revealing();
-        let above = revealing.as_ref().map(|revealing| revealing.above.clone());
-        let again = revealing
-            .as_ref()
-            .filter(|revealing| directory == ROOT || revealing.above.contains(&directory));
-        let again = again.map(|revealing| revealing.node.clone());
-        if revealing
-            .as_ref()
-            .is_some_and(|revealing| parent(&revealing.node) == directory)
-        {
-            *revealing = None;
-        }
-        drop(revealing);
-        if let Some(node) = again {
-            self.host.tool_windows.select(WINDOW.into(), node)?;
-        }
-        let above = above.unwrap_or_default();
+        let above = self.on_the_way(&directory, |node| {
+            let mut files = nested.iter();
+            let holder = files.find(|(_, files)| files.iter().any(|file| file.name == node));
+            holder.map(|(name, _)| join(&directory, name))
+        })?;
         let nodes = entries
             .into_iter()
-            .map(|entry| node(&directory, entry))
-            .map(|node| TreeNode {
+            .map(|entry| {
+                let has_files = nested.contains_key(&entry.name);
+                (has_files, node(&directory, entry))
+            })
+            .map(|(has_files, node)| TreeNode {
+                expandable: node.expandable || has_files,
                 expanded: above.contains(&node.id),
                 ..node
             })
             .collect();
-        let previous = self.not_files().insert(directory, not_files);
+        let previous = self.not_files().insert(directory.clone(), not_files);
         drop(previous); // may be big: not under the lock
+        let previous = self.nested().insert(directory.clone(), nested.clone());
+        // The core asks by itself for the files under a file only when it did not have them.
+        let changed = nested.iter().filter(|(name, files)| {
+            let is_changed = |before: &Nested| before.get(*name) != Some(*files);
+            above.contains(&join(&directory, name)) || previous.as_ref().is_some_and(is_changed)
+        });
+        for (name, _) in changed {
+            let file = Some(join(&directory, name));
+            self.host.tool_windows.refresh(WINDOW.into(), file)?;
+        }
         Ok(nodes)
+    }
+
+    /// The files under a file (U31); `None`: the node is no file.
+    fn files_under(&self, file: &str) -> Result<Option<Vec<TreeNode>>, ApiError> {
+        let (directory, name) = file.rsplit_once('/').unwrap_or((ROOT, file));
+        let nested = self.nested();
+        let files = nested.get(directory).and_then(|files| files.get(name));
+        let files = files.cloned();
+        drop(nested);
+        let Some(files) = files else {
+            // Nothing is under it any more, and the core has not heard of it yet.
+            let not_files = self.not_files();
+            let siblings = not_files.get(directory);
+            let is_file = siblings.is_some_and(|siblings| !siblings.contains(name));
+            return Ok((file != ROOT && is_file).then(Vec::new));
+        };
+        self.on_the_way(file, |_| None)?;
+        let nodes = files.into_iter().map(|entry| node(directory, entry));
+        Ok(Some(nodes.collect()))
+    }
+
+    /// The nodes above the one to select, when one is: they are expanded. `level` is the node whose children the core asks
+    /// for; `holder` says which of them a file of it stands under. Each level on the way selects the node again: the core
+    /// expands what it knows above it, also what the person collapsed. In the level of the node it is the last time.
+    fn on_the_way(
+        &self,
+        level: &str,
+        holder: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<BTreeSet<String>, ApiError> {
+        let mut revealing = self.revealing();
+        let Some(way) = revealing.as_mut() else {
+            return Ok(BTreeSet::new());
+        };
+        let is_on_it = level == ROOT || way.above.contains(level);
+        if parent(&way.node) == level {
+            let name = way.node.rsplit('/').next().unwrap_or_default();
+            way.holder = holder(name);
+            way.above.extend(way.holder.clone());
+        }
+        let (node, above) = (way.node.clone(), way.above.clone());
+        let is_last = match &way.holder {
+            Some(holder) => holder == level,
+            None => parent(&way.node) == level,
+        };
+        if is_last {
+            *revealing = None;
+        }
+        drop(revealing);
+        if is_on_it {
+            self.host.tool_windows.select(WINDOW.into(), node)?;
+        }
+        Ok(above)
+    }
+
+    fn order(&self) -> order::Order {
+        order::Order {
+            folders_first: self.is_on(FOLDERS_FIRST),
+            by_type: self.is_on(SORT_BY_TYPE),
+        }
+    }
+
+    fn rules(&self) -> Rules {
+        match self.host.settings.get(RULES.into()) {
+            Ok(Value::Texts(lines)) => Rules::read(&lines),
+            _ => Rules::default(),
+        }
+    }
+
+    /// Whether a setting that is on or off is on.
+    fn is_on(&self, setting: &str) -> bool {
+        let value = self.host.settings.get(setting.into());
+        matches!(value, Ok(Value::Boolean(true)))
     }
 
     /// Whether the person wants to see the file they choose at once, in the tab of the preview.
     fn shows_previews(&self) -> bool {
-        let shows = self.host.settings.get(PREVIEW.into());
-        matches!(shows, Ok(Value::Boolean(true)))
+        self.is_on(PREVIEW)
+    }
+
+    /// Always Select Opened File (U7): the tree goes to the file that came to the front, whether it is shown or not. A file
+    /// outside of the project is not in the tree.
+    fn follow(&self, path: &str) -> Result<(), ApiError> {
+        let is_new = self.editor().came(path);
+        match is_new && self.is_on(FOLLOW_EDITOR) && !path.starts_with('/') {
+            true => self.reveal(path),
+            false => Ok(()),
+        }
     }
 
     /// Whether the node may be opened. A node that is gone since it was shown may: the editor says
@@ -375,6 +565,10 @@ impl ProjectTree {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn nested(&self) -> MutexGuard<'_, BTreeMap<String, Nested>> {
+        self.nested.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn copied(&self) -> MutexGuard<'_, Option<menu::Copied>> {
         self.copied.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -383,83 +577,18 @@ impl ProjectTree {
         self.renaming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn unnamed(&self) -> MutexGuard<'_, Vec<String>> {
+        self.unnamed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn editor(&self) -> MutexGuard<'_, Followed> {
+        self.editor.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
         self.revealing
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// New File or Directory…: the field for the name, for the directory of the selected node.
-    fn ask_name(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let element = text(&args, ELEMENT);
-        let directory = match element {
-            None => ROOT.to_owned(),
-            Some(id) if self.is_file(&id) => parent(&id),
-            Some(id) => id,
-        };
-        let args = vec![Argument::new(DIRECTORY, directory)];
-        self.host
-            .dialogs
-            .ask_text(NAME.into(), String::new(), None, args)
-    }
-
-    /// What the field gave: a file, or a directory with `/` at the end; `/` between names makes the directories above
-    /// it. A name that is not one, or one the project has, asks again with why under the field.
-    async fn create(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let typed = text(&args, TEXT).unwrap_or_default();
-        let directory = text(&args, DIRECTORY).unwrap_or_default();
-        let again = |key: &str| {
-            let error = Message {
-                key: key.into(),
-                arguments: Vec::new(),
-            };
-            let args = vec![Argument::new(DIRECTORY, directory.clone())];
-            self.host
-                .dialogs
-                .ask_text(NAME.into(), typed.clone(), Some(error), args)
-        };
-        let name = typed.trim();
-        let is_directory = name.ends_with('/');
-        let name = name.strip_suffix('/').unwrap_or(name);
-        if name.is_empty() {
-            return again("new.empty");
-        }
-        let names: Vec<&str> = name.split('/').collect();
-        let is_name =
-            |name: &&str| !name.is_empty() && *name != "." && *name != ".." && !name.contains('\\');
-        if !names.iter().all(is_name) {
-            return again("new.not-a-name");
-        }
-        // What the project has on the way: a file where a directory has to be, or the name itself.
-        let mut at = directory.clone();
-        for (index, name) in names.iter().enumerate() {
-            let entries = match self.host.project.read_directory(at.clone()).await {
-                Ok(entries) => entries,
-                // Not there: neither is what is below it.
-                Err(_) => break,
-            };
-            let Some(found) = entries.iter().find(|entry| entry.name == *name) else {
-                break;
-            };
-            let last = index + 1 == names.len();
-            if last {
-                return again("new.taken");
-            }
-            if found.kind != EntryKind::Directory {
-                return again("new.under-a-file");
-            }
-            at = join(&at, name);
-        }
-        let path = join(&directory, name);
-        let command = match is_directory {
-            true => CREATE_DIRECTORY,
-            false => CREATE_FILE,
-        };
-        self.host
-            .commands
-            .execute(command.into(), vec![Argument::new("path", path.clone())])?;
-        // Shown when the core says it is there.
-        self.reveal(&path)
     }
 
     /// Select Opened File: the file of the editor in front, the directories above it expanded, the window shown.
@@ -505,6 +634,7 @@ impl ProjectTree {
         *self.revealing() = Some(Revealing {
             node: path.to_owned(),
             above: above.iter().cloned().collect(),
+            holder: None,
         });
         self.host.tool_windows.select(WINDOW.into(), first)?;
         // The levels the core has are asked again, to say that they are expanded.
@@ -538,6 +668,24 @@ fn text(args: &[Argument], name: &str) -> Option<String> {
         Value::Text(text) if argument.name == name => Some(text.clone()),
         _ => None,
     })
+}
+
+/// The rows that a command is for (U10): all the selected ones when there are several, else the one of [`ELEMENT`]. The root
+/// of the project is not among them, and what is in a directory that is one of them goes with it.
+fn rows_of(args: &[Argument]) -> Vec<String> {
+    let several = args.iter().find_map(|argument| match &argument.value {
+        Value::Texts(rows) if argument.name == ELEMENTS => Some(rows.clone()),
+        _ => None,
+    });
+    let mut rows = several.unwrap_or_else(|| text(args, ELEMENT).into_iter().collect());
+    rows.retain(|row| row != ROOT);
+    let all = rows.clone();
+    let is_above = |above: &String, row: &str| {
+        row.strip_prefix(above.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    rows.retain(|row| !all.iter().any(|above| is_above(above, row)));
+    rows
 }
 
 /// Where the project is, with `~` for the home of the person.
@@ -578,14 +726,16 @@ impl CommandHandler for ProjectTree {
         Box::pin(async move {
             match command.as_str() {
                 TOGGLE => self.host.tool_windows.toggle(WINDOW.into()),
-                NEW => self.ask_name(args),
-                CREATE => self.create(args).await,
+                new::CREATE => self.create(args).await,
                 SELECT_OPENED_FILE => self.select_opened_file(),
                 SELECT_PATH => self.select_path(&args),
-                _ => match self.run_menu_command(&command, args).await {
-                    Some(done) => done,
-                    None => Err(unexpected("command", &command)),
-                },
+                _ => {
+                    if let Some(done) = self.new_of(&command, &args).await {
+                        return done;
+                    }
+                    let done = self.run_menu_command(&command, args).await;
+                    done.unwrap_or_else(|| Err(unexpected("command", &command)))
+                }
             }
         })
     }
@@ -604,7 +754,10 @@ impl ToolWindowHandler for ProjectTree {
                     self.host.project.read_directory(ROOT.into()).await?;
                     Ok(vec![self.root().await])
                 }
-                Some(directory) => self.children(directory).await,
+                Some(node) => match self.files_under(&node)? {
+                    Some(files) => Ok(files),
+                    None => self.children(node).await,
+                },
             }
         })
     }
@@ -617,10 +770,12 @@ impl ToolWindowHandler for ProjectTree {
         Box::pin(async move {
             match event {
                 ToolWindowEvent::Activated(path) if self.is_file(&path) => {
+                    self.editor().opens(&path);
                     let args = vec![Argument::new("path", path)];
                     self.host.commands.execute(OPEN_FILE.into(), args)
                 }
                 ToolWindowEvent::Selected(path) if self.shows_previews() && self.is_file(&path) => {
+                    self.editor().opens(&path);
                     let args = vec![Argument::new("path", path)];
                     self.host.commands.execute(PREVIEW_FILE.into(), args)
                 }
@@ -689,6 +844,36 @@ impl ProjectHandler for ProjectTree {
     }
 }
 
+impl DocumentHandler for ProjectTree {
+    fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match event {
+                DocumentEvent::SelectionChanged(active) => self.follow(&active.path),
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
+impl SettingsHandler for ProjectTree {
+    /// The order of the rows is another one, or the tree follows the editor from now on.
+    fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match key.as_str() {
+                FOLDERS_FIRST | SORT_BY_TYPE | NESTING | RULES => {
+                    self.host.tool_windows.refresh(WINDOW.into(), None)
+                }
+                FOLLOW_EDITOR if value == Value::Boolean(true) => {
+                    let active = self.host.documents.active();
+                    let active = active.filter(|active| !active.path.starts_with('/'));
+                    active.map_or(Ok(()), |active| self.reveal(&active.path))
+                }
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
 /// The core calls only what the manifest contributes, so this is a defect of the plugin.
 fn unexpected(what: &str, id: &str) -> ApiError {
     ApiError {
@@ -715,6 +900,48 @@ mod tests {
         assert_eq!(shown_path("/work/shop", home), "/work/shop");
         assert_eq!(shown_path("/work/shop", None), "/work/shop");
         assert_eq!(shown_path("/work/shop", Some("")), "/work/shop");
+    }
+
+    /// U7: the tree goes to a file that came to the front, and not to one that was opened from it: the person may be at
+    /// another row by then.
+    #[test]
+    fn u7_the_tree_follows_what_was_not_opened_from_it() {
+        let mut editor = Followed::default();
+        assert!(editor.came("a.ts"));
+        assert!(!editor.came("a.ts"), "the caret moved");
+        editor.opens("a.ts");
+        assert!(editor.opened_here.is_empty(), "it is in front already");
+        // The arrows went over three files, and the editor showed the second and the last one.
+        for path in ["b.ts", "c.ts", "d.ts"] {
+            editor.opens(path);
+        }
+        assert!(!editor.came("c.ts"));
+        assert!(!editor.came("d.ts"));
+        assert!(editor.opened_here.is_empty());
+        assert!(editor.came("b.ts"), "from a tab");
+        assert!(editor.came("c.ts"));
+    }
+
+    /// U10: a command is for all the selected rows; the root is not a file, and what is in a selected directory goes with it.
+    #[test]
+    fn u10_a_command_is_for_all_the_selected_rows() {
+        let one = Argument::new(ELEMENT, "b.ts");
+        let several = |rows: &[&str]| {
+            let rows: Vec<String> = rows.iter().map(ToString::to_string).collect();
+            rows_of(&[one.clone(), Argument::new(ELEMENTS, rows)])
+        };
+        assert_eq!(rows_of(std::slice::from_ref(&one)), ["b.ts"]);
+        assert_eq!(rows_of(&[]), Vec::<String>::new());
+        assert_eq!(
+            rows_of(&[Argument::new(ELEMENT, ROOT)]),
+            Vec::<String>::new()
+        );
+        assert_eq!(several(&["a.ts", "b.ts"]), ["a.ts", "b.ts"]);
+        assert_eq!(several(&[ROOT, "b.ts"]), ["b.ts"]);
+        assert_eq!(
+            several(&["src", "src/a.ts", "src/deep", "src2/a.ts"]),
+            ["src", "src2/a.ts"]
+        );
     }
 
     #[test]

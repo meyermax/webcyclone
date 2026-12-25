@@ -13,6 +13,8 @@ use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, Keymap, Keys,
     api::{
+        commands::Command,
+        manifest::Contribution,
         menus::{Menu, TitleItem},
         settings::Settings as _,
         values::Value,
@@ -22,11 +24,15 @@ use webcyclone_view_api::MenuLine as ViewMenuLine;
 
 use super::{
     host::WantedMenu,
+    options::PROJECT,
     panel::Content,
-    view::{content_key, options_key, row_key},
+    view::{action_key, content_key, options_key, row_key},
 };
 use crate::{
-    editor::views,
+    editor::{
+        menu::{marks, open_in},
+        views,
+    },
     menus::{
         Item, Line, Place,
         model::{Added, Press, Theme, arranged},
@@ -50,12 +56,33 @@ pub fn submenu_key(window: &str, name: &str) -> String {
     format!("tool-window-menu-theme-{window}-{name}")
 }
 
+/// Opens the kinds of files of New ▸ as a list: the keys and the button "+" of the window Project (U9,
+/// docs/decisions/0189).
+pub const NEW_IN_PROJECT: &str = "editor.new-in-project";
+/// The name of its submenu.
+const NEW: &str = "new";
+
 /// The narrowest a menu is: the longest titles of the menu of the window Project fit with their keys.
 const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 3] = [
+static THEMES: [Theme; 7] = [
+    Theme {
+        name: NEW,
+        commands: &[
+            "project-tree.new",
+            "project-tree.new-directory",
+            "project-tree.new-typescript",
+            "project-tree.new-tsx",
+            "project-tree.new-javascript",
+            "project-tree.new-html",
+            "project-tree.new-stylesheet",
+            "project-tree.new-json",
+            "project-tree.new-package-json",
+            "project-tree.new-editorconfig",
+        ],
+    },
     Theme {
         name: "copy-path",
         commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
@@ -76,7 +103,38 @@ static THEMES: [Theme; 3] = [
         name: "open-in",
         commands: &[
             "project-tree.reveal-in-finder",
+            open_in::ASSOCIATED,
+            open_in::BROWSER,
             "project-tree.open-in-terminal",
+            open_in::FILE_PATH,
+            open_in::HOSTING,
+        ],
+    },
+    Theme {
+        name: "mark-directory",
+        commands: &[
+            "editor.mark-directory-as-excluded",
+            "editor.mark-directory-as-tests",
+            "editor.mark-directory-as-resources",
+        ],
+    },
+    // Of the menu of the title (U7).
+    Theme {
+        name: "appearance",
+        commands: &[
+            "editor.toggle-tree-folders-first",
+            "editor.toggle-tree-sort-by-type",
+            "editor.toggle-tree-guides",
+            "editor.toggle-tree-compact",
+        ],
+    },
+    Theme {
+        name: "behavior",
+        commands: &[
+            "editor.toggle-tabs-preview",
+            "editor.toggle-tree-files-on-click",
+            "editor.toggle-tree-directories-on-click",
+            "editor.toggle-tree-follows-editor",
         ],
     },
 ];
@@ -84,9 +142,13 @@ static THEMES: [Theme; 3] = [
 /// What the line of a submenu says.
 fn title_of(theme: &Theme) -> String {
     let title = match theme.name {
+        NEW => t!("menus.themes.new"),
         "copy-path" => t!("menus.themes.copy_path"),
         "refactor" => t!("menus.themes.refactor"),
         "open-in" => t!("menus.themes.open_in"),
+        "mark-directory" => t!("menus.themes.mark_directory"),
+        "appearance" => t!("menus.themes.appearance"),
+        "behavior" => t!("menus.themes.behavior"),
         name => name.into(),
     };
     title.into_owned()
@@ -106,8 +168,8 @@ const WHOSE: Whose = Whose {
 enum Spot {
     /// Where the pointer was, in the points of the window.
     At(f32, f32),
-    /// Under the button "⋮" of the title.
-    UnderTheButton,
+    /// Under an element of the window: its key, and which of its edges the menu keeps to.
+    Under(String, Align),
 }
 
 /// The menu while it is open.
@@ -143,7 +205,7 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
     let Some(index) = index else {
         return;
     };
-    panel.act(&requester, |elements| elements.select(index));
+    panel.act(&requester, |elements| elements.select_for_menu(index));
     let menu = Menu::ToolWindow(window.to_owned());
     show(s, window, &menu, Spot::At(at.0, at.1), tx);
 }
@@ -163,7 +225,72 @@ pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> 
 
 /// The button "⋮" of the title was pressed.
 pub(super) fn open_of_title(s: &mut State, window: &str, tx: &mut Tx) {
-    show(s, window, &of_title(window), Spot::UnderTheButton, tx);
+    let button = Spot::Under(options_key(window), Align::End);
+    show(s, window, &of_title(window), button, tx);
+}
+
+/// The commands of the lists of the window Project, for the manifest.
+pub(crate) fn contributions() -> [Contribution; 1] {
+    let command = Command {
+        id: NEW_IN_PROJECT.into(),
+        title_key: "editor.menu.commands.new_in_project".into(),
+        condition: Some(format!("tool-window == {PROJECT} && !several-elements")),
+        parameters: Vec::new(),
+    };
+    [command.into()]
+}
+
+/// New ▸ of the selected row as a list of its own, under the button "+". Without a selected row it is about the root of
+/// the project.
+pub(super) fn open_new(s: &mut State, tx: &mut Tx) {
+    let tool_windows = &mut s.tool_windows;
+    if let Some(requester) = tool_windows.requester.clone()
+        && let Some(panel) = tool_windows.panels.get_mut(PROJECT)
+        && let Content::Elements(elements) = &panel.content
+        && elements.selected_row().is_none()
+        && let Some(root) = elements.root_row()
+    {
+        panel.act(&requester, |elements| elements.select_for_menu(root));
+    }
+    super::take_focus(s, PROJECT, tx);
+    let context = super::context_keys(s, PROJECT);
+    let menu = lines(s, &Menu::ToolWindow(PROJECT.to_owned()), &context);
+    let kinds = menu.into_iter().find_map(|line| match line {
+        Line::Submenu { name, lines, .. } if name == NEW => Some(lines),
+        _ => None,
+    });
+    let menu = view::Open::new(kinds.unwrap_or_default(), Place::line(0));
+    s.tool_windows.menu = menu.map(|menu| OpenMenu {
+        window: PROJECT.to_owned(),
+        is_in_the_editors: false,
+        spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT), Align::End),
+        menu,
+        context,
+    });
+}
+
+/// The list of a command of the core about a row of the window, under it, with a line chosen already (U35).
+pub(crate) fn open_list(
+    s: &mut State,
+    window: &str,
+    element: &str,
+    lines: Vec<Line>,
+    line: usize,
+    tx: &mut Tx,
+) {
+    if s.tool_windows.panel(window).is_none() {
+        return;
+    }
+    super::take_focus(s, window, tx);
+    let context = super::context_keys(s, window);
+    let menu = view::Open::new(lines, Place::line(line));
+    s.tool_windows.menu = menu.map(|menu| OpenMenu {
+        window: window.to_owned(),
+        is_in_the_editors: false,
+        spot: Spot::Under(row_key(window, element), Align::Start),
+        menu,
+        context,
+    });
 }
 
 /// Opens a menu of the window, which gets the focus. Without items nothing opens.
@@ -253,9 +380,22 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
     let keymap = project.keymap.keymap();
     let entries = catalog
         .menu(menu, context, &rust_i18n::locale())
-        .into_iter();
-    let added = entries.map(|entry| {
+        .into_iter()
+        .filter(|entry| {
+            open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
+                && marks::is_shown(&entry.command, entry.is_available)
+        });
+    let element = context.element().map(|element| vec![element.to_owned()]);
+    let selected = match context.elements() {
+        [] => element.unwrap_or_default(),
+        several => several.to_vec(),
+    };
+    let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
+        if let Some((title, does)) = marks::item(&s.tool_windows.marks, &entry.command, &selected) {
+            entry.title = title;
+            entry.is_available &= does;
+        }
         let mark = entry.setting.map(|setting| project.settings.get(setting));
         Added {
             group: entry.group,
@@ -326,11 +466,9 @@ pub(crate) fn overlay(s: &State, window: &str) -> Vec<El> {
         theme: submenu_key(window, ""),
     };
     view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, |menu| {
-        let menu = match open.spot {
-            Spot::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
-            Spot::UnderTheButton => {
-                menu.anchored(options_key(window).as_str(), Side::Bottom, Align::End, 4.)
-            }
+        let menu = match &open.spot {
+            Spot::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
+            Spot::Under(key, align) => menu.anchored(key.as_str(), Side::Bottom, *align, 4.),
         };
         // The keys of the window are the menu's; this is for the focus that went elsewhere.
         menu.on_escape(|s: &mut State, tx: &mut Tx| {
@@ -363,6 +501,9 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     match open.is_in_the_editors {
         true => s.editor.give_the_view_the_focus(),
         false => tx.focus(content_key(&open.window), false),
+    }
+    if open_in::chosen(s, command) {
+        return;
     }
     if let Some(project) = &s.project {
         project.runner.run(command, &open.context);

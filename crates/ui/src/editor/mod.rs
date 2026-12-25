@@ -198,7 +198,7 @@ pub struct Editor {
     /// The changes of several files that Undo in one of them takes back in all (RS-13).
     groups: groups::Groups,
     /// What the person is asked about before it goes to the Trash (`files::question`).
-    deleting: Option<files::Found>,
+    deleting: Vec<files::Found>,
     link: Option<Link>,
 }
 
@@ -264,6 +264,10 @@ enum News {
         name: String,
         trashed: Result<(), Option<ApiError>>,
     },
+    /// What went to the Trash together, for the undo (U34).
+    Deleted(Vec<files::deleted::Deleted>),
+    /// What was copied into the project from other places (U33).
+    Made(Vec<String>),
     /// A closed document of the history did not open again.
     NotOpened {
         target: history::places::Place,
@@ -272,10 +276,10 @@ enum News {
     },
     /// Closed files of Recent Files that are not on the disk any more.
     Gone(Vec<String>),
-    /// Whether the disk lets the file of a dialog go to `to` (N17).
+    /// Whether the disk lets the files of a dialog go to `to` (N17); the error is what the dialog says.
     MayGo {
         to: String,
-        result: Result<(), ApiError>,
+        result: Result<(), String>,
     },
     /// The directories that go on from what is typed in the dialog Move (N17).
     Directories { typed: String, found: Vec<String> },
@@ -321,6 +325,8 @@ impl News {
             | Self::Compared { tab, .. } => Some(tab),
             Self::Locked { .. }
             | Self::Trashed { .. }
+            | Self::Deleted(_)
+            | Self::Made(_)
             | Self::NotOpened { .. }
             | Self::Gone(_)
             | Self::MayGo { .. }
@@ -637,6 +643,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Refactored {
             change,
             done,
+            joins,
             answer,
         } => {
             let refactor::plan::Done {
@@ -644,11 +651,16 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
                 in_editors,
             } = done;
             let groups = &mut editor.groups;
-            groups.moved(&change.from, &change.to, on_disk, in_editors);
+            groups.moved(&change.from, &change.to, on_disk, in_editors, joins);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Made { name, answer } => {
+            editor.groups.made(vec![name]);
             let _ = answer.try_send(Ok(()));
         }
         Request::AskToDelete { found, answer } => {
-            editor.deleting = Some(found);
+            editor.deleting = found;
+            editor.groups.keeps_what_was_made();
             let _ = answer.try_send(Ok(()));
         }
         Request::Command {
@@ -996,6 +1008,14 @@ fn take_news(s: &mut State, mut news: News) -> bool {
                 }
             }
             true
+        }
+        News::Made(names) => {
+            editor.groups.made(names);
+            false
+        }
+        News::Deleted(all) => {
+            editor.groups.deleted(all);
+            false
         }
         News::NotOpened {
             target,

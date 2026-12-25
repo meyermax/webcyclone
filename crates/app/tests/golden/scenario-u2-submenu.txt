@@ -210,8 +210,8 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "key": "tool-window-action-project-tree.project-project-tree.new",
-                                          "name": "New File or Directory…"
+                                          "key": "tool-window-action-project-tree.project-editor.new-in-project",
+                                          "name": "New…"
                                         },
                                         {
                                           "actions": [
@@ -564,18 +564,21 @@
               "children": [
                 {
                   "actions": [
-                    "click"
+                    "click",
+                    "expand"
                   ],
-                  "role": "menu-item",
+                  "states": [
+                    "collapsed"
+                  ],
                   "children": [
                     {
                       "role": "label",
-                      "name": "⌘N"
+                      "name": "›"
                     }
                   ],
-                  "description": "⌘N",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.new",
-                  "name": "New File or Directory…"
+                  "key": "tool-window-menu-theme-project-tree.project-new",
+                  "name": "New",
+                  "role": "menu-item"
                 },
                 {
                   "role": "splitter"
