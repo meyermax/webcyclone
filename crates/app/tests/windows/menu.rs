@@ -6,7 +6,7 @@ use webcyclone_ui::{
         menu::{self, table},
     },
     testing::click,
-    tool_windows::view::tree::row_key,
+    tool_windows::row_key,
 };
 
 const TREE: &str = "project-tree.project";
