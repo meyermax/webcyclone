@@ -195,7 +195,7 @@ pub(super) fn open_wanted_menu(s: &mut State, host: &Host, wanted: WantedMenu, t
         let place = tx.active_key_context();
         return super::menu::open_of_view(s, wanted, &place, tx);
     }
-    let focus = view_of(s, &wanted.window, "").and_then(|view| view.focus_key());
+    let focus = view_of(s, &wanted.window, &wanted.key).and_then(|view| view.focus_key());
     tx.focus(focus.unwrap_or_else(|| content_key(&wanted.window)), false);
     host.wait_with_menu(wanted);
 }
@@ -273,6 +273,16 @@ pub(crate) fn poll(
         }
     }
     changed
+}
+
+/// The project closes: the views of the tool windows give what they keep, before the stores of the plugins are written.
+pub(crate) fn closes(tool_windows: &ToolWindows) {
+    for panel in tool_windows.panels.values() {
+        if let Content::Native(Native::View(view)) = &panel.content {
+            // The end goes on without what a view that panics keeps (REL-1).
+            let _ = catch_unwind(AssertUnwindSafe(|| view.closes()));
+        }
+    }
 }
 
 /// Does a command of a plugin in one of the views of its contributions `ids` that are made: the one with the focus first,

@@ -667,8 +667,8 @@ thread_local! {
 
 /// A native view with a list that takes the focus and opens a menu, a field for a text and a button (RS-2).
 fn fielded_views(
-    _registry: &webcyclone_core::Registry,
-    _host: &webcyclone_core::api::Host,
+    registry: &webcyclone_core::Registry,
+    host: &webcyclone_core::api::Host,
 ) -> (
     Vec<webcyclone_view_api::NativeViews>,
     Vec<webcyclone_core::api::errors::ApiError>,
@@ -676,6 +676,7 @@ fn fielded_views(
     use std::{cell::RefCell, rc::Rc};
 
     use rune::{PointerHandler, TextEdit, TextStyle, Tx, TxHandler};
+    use webcyclone_core::api::storage::{Storage, Store};
     use webcyclone_view_api::{Look, MenuLine, NativeView, NativeViews, ViewHost};
 
     use crate::testing::SAMPLE_TOGGLE;
@@ -683,6 +684,7 @@ fn fielded_views(
     struct Fielded {
         edit: TextEdit,
         host: RefCell<Option<Rc<dyn ViewHost>>>,
+        storage: std::sync::Arc<dyn Storage>,
     }
 
     impl NativeView for Fielded {
@@ -752,13 +754,22 @@ fn fielded_views(
             let told = format!("{key}: {}", self.edit.text);
             TYPED.with_borrow_mut(|typed| typed.push(told));
         }
+
+        fn closes(&self) {
+            let text = Some(self.edit.text.clone());
+            let kept = self.storage.set(Store::Project, "typed".into(), text);
+            kept.expect("the store");
+        }
     }
 
     let mut views = NativeViews::new();
-    views.add(SAMPLE_WINDOW, |_key: &str| {
-        let host = RefCell::default();
-        let edit = TextEdit::new(String::new());
-        Box::new(Fielded { edit, host }) as Box<dyn NativeView>
+    let storage = registry.host_of(host, "sample").storage;
+    views.add(SAMPLE_WINDOW, move |_key: &str| {
+        Box::new(Fielded {
+            edit: TextEdit::new(String::new()),
+            host: RefCell::default(),
+            storage: storage.clone(),
+        }) as Box<dyn NativeView>
     });
     (vec![views], Vec::new())
 }
@@ -793,6 +804,30 @@ fn rs2_ui27_a_native_view_has_a_field_and_the_focus_where_it_wants_it() {
     assert_eq!(typed, ["fielded-field: a", "fielded-field: ab"]);
     let shown = crate::testing::element(&rt, FIELD_OF_THE_VIEW).text;
     assert_eq!(shown.as_deref(), Some("ab"));
+}
+
+/// U27, PL-13: a native view gives what it keeps when the program quits and when its window closes, and the store of its
+/// plugin is written with it.
+#[test]
+fn u27_pl13_a_native_view_keeps_what_it_has_at_the_close() {
+    let ends: [fn(&mut State); 2] = [crate::testing::quit, crate::projects::closed];
+    for end in ends {
+        let (project, mut rt) = open_fielded();
+        click(&mut rt, FIELD_OF_THE_VIEW);
+        key(&mut rt, Key::Text("a".into()));
+        end(&mut rt.state);
+        let stores = project.paths().plugin_data().join("sample/projects");
+        let kept = || {
+            let files = std::fs::read_dir(&stores).into_iter().flatten().flatten();
+            let texts = files.filter_map(|file| std::fs::read_to_string(file.path()).ok());
+            texts.collect::<String>().contains("typed = \"a\"")
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !kept() {
+            assert!(std::time::Instant::now() < deadline, "it is not written");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
 }
 
 /// RS-2, UI-23, UI-27: a native view opens a menu at the pointer with lines of its own: it is drawn as the menu of a tree,

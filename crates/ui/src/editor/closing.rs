@@ -107,7 +107,10 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
         return;
     }
     let Some(tab) = editor.tab(id) else {
-        views::close(editor, id);
+        match views::may_close(editor, id) {
+            true => views::close(editor, id),
+            false => bring_to_front(editor, id),
+        }
         return;
     };
     if !tab.is_modified() {

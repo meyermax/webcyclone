@@ -4,7 +4,8 @@
       "children": [
         {
           "actions": [
-            "click"
+            "click",
+            "context-menu"
           ],
           "children": [
             {
@@ -29,6 +30,14 @@
           ],
           "key": "terminal-new-tab",
           "name": "New Tab",
+          "role": "button"
+        },
+        {
+          "actions": [
+            "click"
+          ],
+          "key": "terminal-new-session",
+          "name": "New Predefined Session…",
           "role": "button"
         }
       ],

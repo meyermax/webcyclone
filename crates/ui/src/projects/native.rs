@@ -222,7 +222,9 @@ struct Host {
 const LOOKS: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn host(program: &Program) -> App<Host> {
-    let mut state = State::without_project(None);
+    // Its jobs open projects and files too, when no window is there (U20).
+    let here = here::Here::new(program.clone(), HOST, WindowKind::Welcome);
+    let mut state = State::without_project(Some(here));
     state.program = program.0.behind.clone();
     let state = Host {
         program: program.clone(),
@@ -276,12 +278,11 @@ fn ends_without_windows(s: &mut Host, tx: &mut Tx) {
 #[cfg(target_os = "macos")]
 fn ends_without_windows(_s: &mut Host, _tx: &mut Tx) {}
 
-/// The system opens files with the program (`open -a WebCyclone <directory>`, a drop on its icon): each directory is a
-/// project (UI-8).
+/// The system opens files with the program (`open -a WebCyclone <path>`, a drop on its icon): each directory is a
+/// project (UI-8), and a file opens in the one that has it (U20).
 pub(crate) fn open_all(program: &Program, paths: &[PathBuf]) {
-    for path in paths {
-        program.open_directory(path.clone());
-    }
+    let paths = paths.iter().map(|path| (path.clone(), None));
+    program.open_from_outside(paths.collect());
 }
 
 /// Runs the program with its windows until it quits. `rune`: the arguments for the tools of Rune (`--scene`,
