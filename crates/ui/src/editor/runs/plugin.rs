@@ -79,6 +79,9 @@ pub const HOW: &str = "how";
 pub const NODE: &str = "runs.node";
 /// The package manager; empty: by the lock file.
 pub const MANAGER: &str = "runs.package-manager";
+/// The run that is started before a commit when the person wants the tests there (G40); empty: the tests that the files of the
+/// commit have to do with.
+pub const BEFORE_A_COMMIT: &str = "runs.before-commit";
 
 /// Everywhere but in a terminal, whose program gets such keys, and in the list of the window Find, which groups and
 /// filters its rows with them.
@@ -471,17 +474,20 @@ fn contributions() -> Vec<Contribution> {
     }
     all.extend(items());
     // Both name programs that run (SEC-1): only the person says them.
-    let program = |key: &str, description: &str| {
+    let text = |key: &str, description: &str, program| {
         Contribution::from(Setting {
             key: key.into(),
             kind: ValueKind::Text,
             default: "".into(),
             description_key: description.into(),
             choices: Vec::new(),
-            program: true,
+            program,
         })
     };
-    all.push(program(NODE, "editor.runs.settings.node"));
-    all.push(program(MANAGER, "editor.runs.settings.manager"));
+    all.push(text(NODE, "editor.runs.settings.node", true));
+    all.push(text(MANAGER, "editor.runs.settings.manager", true));
+    // It names a run that is there, which the person looks at before the first start.
+    let before_a_commit = "editor.runs.settings.before_a_commit";
+    all.push(text(BEFORE_A_COMMIT, before_a_commit, false));
     all
 }

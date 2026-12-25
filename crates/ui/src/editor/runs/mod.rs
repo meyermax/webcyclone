@@ -4,6 +4,7 @@
 //! - [`plugin`]: the commands with their keys, the settings.
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
+//! - [`commit`]: what runs before a commit.
 //! - [`launch`]: the one start of them all, and what goes on.
 //! - [`margin`]: the arrows before the lines, and what their menus do.
 //! - [`widget`]: the selected run in the title bar, with its buttons.
@@ -12,6 +13,7 @@
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
 pub mod code;
+pub mod commit;
 pub mod kept;
 pub mod launch;
 pub mod margin;

@@ -256,3 +256,34 @@ fn g40_the_steps_are_kept() {
     running.git.read_steps();
     assert_eq!(steps(&running), [Step::Imports, Step::Errors]);
 }
+
+/// G40, RN-81: a test that failed holds the commit back, although its file is not in it, and so does what did not end well;
+/// without a word about them the commit is made.
+#[test]
+fn g40_rn81_a_failed_test_holds_the_commit_back() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("tests");
+    write(&root.join("a.txt"), "one\nTWO\nthree\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    running.command(Step::Tests.command(), Vec::new()).unwrap();
+    running.host.take_log();
+    commit(&running, "Tested", COMMIT);
+    assert_eq!(asked(&running), "prepare [a.txt] [] [tests] 1");
+    let lines = [
+        "test\tsrc/shop.test.ts\t3\tShop › adds",
+        "test\t\t0\t“api” ended with code 1",
+        "test\ta.txt\t0\tShop",
+    ];
+    answer(&running, "1", &lines);
+    let expected = [
+        "src/shop.test.ts:3 Test(\"Shop › adds\")",
+        " Test(\"“api” ended with code 1\")",
+        "a.txt Test(\"Shop\")",
+    ];
+    assert_eq!(found(&running), expected);
+    assert_eq!(count(&fixture, &root), "1");
+    commit(&running, "Tested", COMMIT);
+    answer(&running, "2", &[]);
+    assert!(is_committed(&running));
+}

@@ -38,7 +38,8 @@ use webcyclone_core::{
     run_configurations::{Configuration, Kind, Tests},
     test_runs::{
         Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
-        coverage::Coverage, framework_of, names, own_place, tests_of,
+        coverage::Coverage, framework_of, frameworks::is_named_as_tests, names, own_place,
+        tests_of,
     },
 };
 
@@ -395,8 +396,53 @@ pub(super) async fn start_configured(
     runs::start(parts, debugging, runtime, bell, asked).await
 }
 
+/// The tests that these files have to do with (G40), a run for each package that has some. Reads the disk.
+pub(super) fn about(parts: &Parts, files: &[String]) -> Vec<Asked> {
+    let root = parts.root();
+    let mut found: Vec<(Package, Framework, Vec<PathBuf>)> = Vec::new();
+    for file in files {
+        let path = root.join(file);
+        let Some(package) = Package::of(&path, &root) else {
+            continue;
+        };
+        // The tests of the pages take minutes: nobody waits for them before a commit.
+        let mut all = package.frameworks.iter().copied();
+        let Some(framework) = all.find(|framework| *framework != Framework::Playwright) else {
+            continue;
+        };
+        let is_wanted = match framework.knows_what_is_about() {
+            true => is_a_module(file),
+            false => is_named_as_tests(file),
+        };
+        if !is_wanted {
+            continue;
+        }
+        let of_the_package = found
+            .iter_mut()
+            .find(|(known, ..)| known.directory == package.directory);
+        match of_the_package {
+            Some((.., files)) => files.push(path),
+            None => found.push((package, framework, vec![path])),
+        }
+    }
+    let asked = found.into_iter().map(|(package, framework, files)| Asked {
+        several: t!("editor.tests.of_the_commit").into_owned(),
+        ..Asked::from(What::new(framework, package, Scope::About(files)))
+    });
+    asked.collect()
+}
+
+/// Whether a test can import a file.
+fn is_a_module(path: &str) -> bool {
+    let extension = path.rsplit_once('.').map(|(_, extension)| extension);
+    matches!(
+        extension,
+        Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "json")
+    )
+}
+
 /// The tool window is one of the windows of the project from now on. Whether it is.
-fn add_window(s: &mut State) -> bool {
+pub(super) fn add_window(s: &mut State) -> bool {
     if s.editor.parts.test_runs.is_there {
         return true;
     }

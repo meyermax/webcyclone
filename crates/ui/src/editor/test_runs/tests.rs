@@ -627,3 +627,58 @@ fn r13_a_row_of_the_window_project() {
     assert!(rt.find(&mark_key(1)).is_none());
     assert!(menu::opened(&rt.state).is_none());
 }
+
+/// G40, RN-81: before a commit the tests run that its files have to do with, and the ones that failed are told; without a
+/// module among the files nothing runs. A run that the person chose takes their place.
+#[test]
+fn g40_rn81_the_tests_before_a_commit() {
+    use webcyclone_core::run_configurations::{Configuration, Kind};
+    let project = project();
+    let mut rt = window(&project, true);
+    let check = |rt: &mut Runtime<State>, files: &[&str]| -> Vec<String> {
+        let desk = runs::desk(&rt.state).unwrap();
+        let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+        let (runtime, told) = (desk.runtime.clone(), Arc::new(Mutex::new(None)));
+        let tells = told.clone();
+        runtime.spawn(Box::pin(async move {
+            let failed = desk.check(&files).await;
+            *tells.lock().unwrap() = Some(failed);
+        }));
+        wait_until(rt, "the end of the tests", |_| {
+            told.lock().unwrap().is_some()
+        });
+        let failed = told.lock().unwrap().take().unwrap().into_iter();
+        let lines = failed.map(|it| format!("{}:{} {}", it.path, it.line, it.says));
+        lines.collect()
+    };
+    assert_eq!(check(&mut rt, &["notes.md"]), [""; 0]);
+    assert!(asked(&project).is_empty());
+    let failed = check(&mut rt, &["src/shop.ts", "notes.md"]);
+    assert_eq!(failed, ["shop.test.ts:3 Shop › fails"]);
+    let said = asked(&project).remove(0);
+    assert!(said.contains(" --findRelatedTests ") && said.ends_with("/src/shop.ts"));
+    assert_eq!(shown(&rt.state).unwrap().title, "Tests of the Commit");
+
+    let parts = rt.state.project.as_ref().unwrap().runs.clone();
+    let tests = webcyclone_core::run_configurations::Tests {
+        path: "shop.test.ts".into(),
+        ..Default::default()
+    };
+    parts.runs.change(|list| {
+        list.all
+            .push(Configuration::new("shop", Kind::Tests(tests)));
+    });
+    rt.update(|s, _| {
+        let chosen = Value::Text("shop".into());
+        editor::code_view::settings::set(s, runs::plugin::BEFORE_A_COMMIT, chosen);
+    });
+    wait_until(&mut rt, "the setting", |s| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        editor::code_view::settings::choice(settings, runs::plugin::BEFORE_A_COMMIT) == "shop"
+    });
+    let failed = check(&mut rt, &["notes.md"]);
+    assert_eq!(failed, ["shop.test.ts:3 Shop › fails"]);
+    parts.runs.change(|list| list.remove("shop"));
+    let failed = check(&mut rt, &["notes.md"]);
+    assert_eq!(failed, [":0 There is no run “shop”"]);
+}

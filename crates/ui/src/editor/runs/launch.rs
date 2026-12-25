@@ -159,7 +159,7 @@ impl Launches {
         self.lock().change(id, change);
     }
 
-    fn get(&self, id: u64) -> Option<Launch> {
+    pub(super) fn get(&self, id: u64) -> Option<Launch> {
         self.lock().all.iter().find(|it| it.id == id).cloned()
     }
 }
@@ -197,7 +197,7 @@ fn told(name: &str, wrong: &Wrong) -> ApiError {
 }
 
 /// Whether a program that ended did what it was started for.
-fn is_good(code: Option<i32>) -> bool {
+pub(super) fn is_good(code: Option<i32>) -> bool {
     code == Some(0)
 }
 
@@ -352,7 +352,7 @@ impl Desk {
         Ok(command)
     }
 
-    fn debugging(&self) -> Debugging {
+    pub(super) fn debugging(&self) -> Debugging {
         Debugging {
             parts: self.debugger.clone(),
             wanted: debugger::wanted(&self.debugger, &self.parts.settings),
@@ -419,7 +419,7 @@ impl Desk {
         ended.ok().flatten()
     }
 
-    async fn end_of_the_tests(&self, run: u64) -> Option<i32> {
+    pub(super) async fn end_of_the_tests(&self, run: u64) -> Option<i32> {
         loop {
             {
                 let list = self.tests.runs.lock();

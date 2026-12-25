@@ -43,6 +43,7 @@ again = "Run “%{name}”: %{state} the last time"
 
 [editor.runs.settings]
 node = "Node.js that runs the files, a path; empty: the first one that your shell finds"
+before_a_commit = "The run that starts before a commit when Run Tests is on in the window Commit, by its name; empty: the tests that the files of the commit have to do with"
 manager = "The program that runs the scripts of package.json: npm, pnpm, yarn or bun; empty: by the lock file of the project"
 
 # Run/Debug Configurations.
@@ -97,6 +98,8 @@ no_command = "It has no command"
 no_program = "It is not a program"
 missing = "%{path} is not there"
 fix = "Correct the run in Edit Configurations"
+ended = "“%{name}” ended with code %{code}"
+killed = "“%{name}” was stopped or did not start"
 step = "“%{step}”, which runs before it, ended with code %{code}"
 step_killed = "“%{step}”, which runs before it, was stopped or did not start"
 step_fix = "Correct what the step tells of, or take the step away"

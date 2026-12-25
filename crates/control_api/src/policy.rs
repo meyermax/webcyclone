@@ -1476,6 +1476,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.check-format", CHECKS, ASK),
     asks("git.check-errors", CHECKS, ASK),
     asks("git.check-notes", CHECKS, ASK),
+    asks("git.check-tests", CHECKS, ASK),
     asks(
         "git.commit-anyway",
         "commits what the checks of a person held back",

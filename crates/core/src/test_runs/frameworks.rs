@@ -99,6 +99,11 @@ impl Framework {
     pub fn has_snapshots(self) -> bool {
         matches!(self, Self::Vitest | Self::Jest | Self::Playwright)
     }
+
+    /// Whether it finds the tests that import a file ([`Scope::About`]).
+    pub fn knows_what_is_about(self) -> bool {
+        matches!(self, Self::Vitest | Self::Jest)
+    }
 }
 
 /// The frameworks of a package by its `package.json` and by the names of the files beside it.
@@ -185,6 +190,9 @@ pub enum Scope {
     },
     /// Some tests of some files, such as the ones that failed.
     Several(Vec<Chosen>),
+    /// The tests that these files have to do with, by who imports them (G40). Only Jest and Vitest know it
+    /// ([`Framework::knows_what_is_about`]): the others take the files as the tests.
+    About(Vec<PathBuf>),
 }
 
 /// A test of [`Scope::Several`].
@@ -284,6 +292,11 @@ pub fn arguments(
                 Scope::All => {}
                 // The words that are left are regular expressions over the paths.
                 Scope::Directory(directory) => add(format!("{}/", escaped(&shown(directory)))),
+                Scope::About(_) => {
+                    add("--passWithNoTests".into());
+                    add("--findRelatedTests".into());
+                    files.into_iter().for_each(&mut add);
+                }
                 _ => {
                     add("--runTestsByPath".into());
                     files.into_iter().for_each(&mut add);
@@ -291,7 +304,13 @@ pub fn arguments(
             }
         }
         Framework::Vitest => {
-            add("run".into());
+            if let Scope::About(_) = scope {
+                add("related".into());
+                add("--run".into());
+                add("--passWithNoTests".into());
+            } else {
+                add("run".into());
+            }
             add("--reporter=default".into());
             add(format!("--reporter={reporter}"));
             add("--includeTaskLocation".into());
@@ -372,6 +391,11 @@ pub fn arguments(
                         });
                     }
                 }
+                Scope::About(files) => {
+                    for file in files {
+                        add(format!("{}$", escaped(file)));
+                    }
+                }
             }
         }
         Framework::Node => {
@@ -419,6 +443,7 @@ fn files(scope: &Scope) -> Vec<String> {
             files.dedup();
             files
         }
+        Scope::About(files) => files.iter().map(|file| shown(file)).collect(),
     }
 }
 
@@ -643,6 +668,20 @@ mod tests {
             jest.ends_with("Results --runTestsByPath /p/a.ts /p/b.ts"),
             "{jest}"
         );
+        // G40: the tests that some files have to do with.
+        let about = Scope::About(vec!["/p/b.ts".into(), "/p/a.ts".into()]);
+        let jest = run(Framework::Jest, &about);
+        assert!(
+            jest.ends_with("Results --passWithNoTests --findRelatedTests /p/b.ts /p/a.ts"),
+            "{jest}"
+        );
+        let vitest = run(Framework::Vitest, &about);
+        assert!(
+            vitest.starts_with("related --run --passWithNoTests --reporter="),
+            "{vitest}"
+        );
+        assert!(vitest.ends_with(" /p/b.ts /p/a.ts"), "{vitest}");
+        assert!(run(Framework::Mocha, &about).ends_with(" /p/b.ts /p/a.ts"));
         let playwright = run(Framework::Playwright, &failed);
         assert!(playwright.ends_with(" /p/b\\.ts:3 /p/a\\.ts:3 /p/b\\.ts:3"));
 
