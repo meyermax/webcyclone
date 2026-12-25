@@ -64,6 +64,7 @@ over = "Step Over"
 into = "Step Into"
 out = "Step Out"
 to_cursor = "Run to Cursor"
+only_to_cursor = "Force Run to Cursor"
 show_point = "Show Execution Point"
 set_condition = "Set Condition of a Breakpoint"
 set_expression = "Set Logged Expression of a Breakpoint"
@@ -86,6 +87,7 @@ remove = "Remove Breakpoint"
 [editor.debugger.settings]
 errors = "Which exceptions stop the program that is debugged"
 error_names = "The names of the exceptions that stop it, such as TypeError; without names every exception does"
+error_condition = "An expression, such as id > 5: an exception stops the program only while it is true where it was thrown"
 skipped = "Files that Step Into does not go into, besides node_modules and Node.js itself: masks such as **/generated/**"
 
 # The choices of the first setting.

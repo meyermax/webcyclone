@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{Cursor, El, Mods, PointerPress, TextStyle, Tx, el, text};
+use rune::{Cursor, DragPayload, El, Mods, PointerEvent, PointerPress, TextStyle, Tx, el, text};
 use rust_i18n::t;
 use webcyclone_core::{api::themes::ColorRole, debugger::Set};
 use webcyclone_view_api::Look;
@@ -39,6 +39,22 @@ pub struct Shown {
     /// Where the running programs have them.
     set: Rc<BTreeMap<u64, Set>>,
     is_debugged: bool,
+    /// The window: the ones of the program share a drag, and the numbers of the breakpoints are of a project.
+    window: String,
+}
+
+/// A breakpoint that is dragged to the number of another line (RN-37).
+struct Dragged {
+    window: String,
+    id: u64,
+}
+
+/// The breakpoint that is dragged, when it is one of the file.
+fn dragged(s: &State, payload: &DragPayload, path: &str) -> Option<u64> {
+    let dragged = payload.downcast_ref::<Dragged>()?;
+    let breakpoints = s.project.as_ref()?.debugger.breakpoints.lock();
+    let breakpoint = breakpoints.get(dragged.id)?;
+    (dragged.window == s.projects.key && breakpoint.path == path).then_some(dragged.id)
 }
 
 pub fn mark_key(line: usize) -> String {
@@ -59,6 +75,7 @@ pub(crate) fn of(s: &State, tab: &Tab) -> Shown {
         is_muted: breakpoints.is_muted(),
         set: own.set.clone(),
         is_debugged: own.is_debugged,
+        window: s.projects.key.clone(),
     }
 }
 
@@ -151,7 +168,19 @@ pub(crate) fn pressed(number: El, tab: u64, path: &str, line: usize) -> El {
             super::press(s, button(path.clone(), line as u32));
         }
     };
+    let (takes, drops) = (path.to_owned(), path.to_owned());
     number
+        .accepts_payload(move |s: &State, payload| dragged(s, payload, &takes).is_some())
+        .on_payload_drop(
+            move |s: &mut State, payload: &DragPayload, _: PointerEvent, tx: &mut Tx| {
+                let id = dragged(s, payload, &drops);
+                if let (Some(id), Some(project)) = (id, &s.project) {
+                    // With Cmd it is a copy, as everywhere files and texts are dragged.
+                    let mut breakpoints = project.debugger.breakpoints.lock();
+                    breakpoints.put_at(id, line as u32, tx.mods().cmd);
+                }
+            },
+        )
         .cursor(Cursor::Pointer)
         .preserve_focus_on_press(true)
         .on_press(press(Button::Toggle))
@@ -204,6 +233,10 @@ pub(crate) fn view(
             .help(name)
             .cursor(Cursor::Pointer)
             .preserve_focus_on_press(true)
+            .drag_payload(Dragged {
+                window: shown.window.clone(),
+                id,
+            })
             .on_press(press(Button::Remove(id)))
             .on_press_with(Mods::ALT, press(Button::Turn(id, Turned::On)))
             .on_secondary_press(move |s: &mut State, place: PointerPress, _: &mut Tx| {

@@ -58,6 +58,8 @@ pub const OVER: &str = "debugger.step-over";
 pub const INTO: &str = "debugger.step-into";
 pub const OUT: &str = "debugger.step-out";
 pub const TO_CURSOR: &str = "debugger.run-to-cursor";
+/// The same past every breakpoint on the way.
+pub const ONLY_TO_CURSOR: &str = "debugger.force-run-to-cursor";
 pub const SHOW_POINT: &str = "debugger.show-execution-point";
 
 /// The window Debug (R9): the calls of a program that stands and the variables of one of them.
@@ -90,6 +92,8 @@ pub const UNCAUGHT: &str = "uncaught";
 pub const ALL: &str = "all";
 /// The names of the errors that it is about; empty: every one.
 pub const ERROR_NAMES: &str = "debugger.stop-on-errors-named";
+/// An expression: an error stops the program only while it is true.
+pub const ERROR_CONDITION: &str = "debugger.stop-on-errors-if";
 /// The files that a step does not go into, as patterns.
 pub const SKIPPED: &str = "debugger.skipped-files";
 
@@ -366,6 +370,15 @@ fn commands() -> Vec<(
             ["alt-f9", "alt-f9"],
         ),
         (
+            ONLY_TO_CURSOR,
+            "editor.debugger.commands.only_to_cursor",
+            Some(format!(
+                "{DEBUGGER} == {STANDS} && {}",
+                key_contexts::EDITOR
+            )),
+            ["alt-cmd-f9", "ctrl-alt-f9"],
+        ),
+        (
             SHOW_POINT,
             "editor.debugger.commands.show_point",
             stands(),
@@ -571,6 +584,13 @@ fn contributions() -> Vec<Contribution> {
             ValueKind::Texts,
             texts(),
             "editor.debugger.settings.error_names",
+        )
+        .into(),
+        setting(
+            ERROR_CONDITION,
+            ValueKind::Text,
+            "".into(),
+            "editor.debugger.settings.error_condition",
         )
         .into(),
         setting(

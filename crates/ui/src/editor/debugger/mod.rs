@@ -21,6 +21,7 @@ pub mod variables;
 
 use std::{
     collections::{BTreeMap, HashMap},
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -197,7 +198,7 @@ pub fn press(s: &mut State, button: Button) {
         Button::Expression(id) => Some((plugin::EXPRESSION, Of::There(id))),
         Button::RunTo(path, line) => {
             drop(breakpoints);
-            run_to(s, &path, line);
+            run_to(s, &path, line, Go::To);
             return;
         }
     };
@@ -295,6 +296,12 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         plugin::DEBUG_FILE => return Some(debug_the_file(s)),
         plugin::STOP => return Some(stop(s)),
         plugin::SHOW_POINT => return Some(show_the_point(s)),
+        plugin::ONLY_TO_CURSOR => {
+            if let Some((path, line)) = here(&mut s.editor) {
+                run_to(s, &path, line, Go::OnlyTo);
+            }
+            None
+        }
         plugin::TO_CURSOR => here(&mut s.editor).map(|(path, line)| Button::RunTo(path, line)),
         plugin::RESUME => {
             go(s, Go::Resume);
@@ -371,12 +378,12 @@ fn go(s: &mut State, go: Go) {
     }
 }
 
-fn run_to(s: &mut State, path: &str, line: u32) {
+fn run_to(s: &mut State, path: &str, line: u32, how: fn(PathBuf, Spot) -> Go) {
     let Some(project) = &s.project else {
         return;
     };
     let file = project.debugger.root().join(path);
-    go(s, Go::To(file, Spot::new(line, 0)));
+    go(s, how(file, Spot::new(line, 0)));
 }
 
 /// The person looks at another call of the program: its line comes in sight, and its variables.
@@ -644,6 +651,7 @@ fn wanted(parts: &Parts, settings: &SettingsStore) -> Wanted {
         is_muted: breakpoints.is_muted(),
         errors,
         error_names: texts(plugin::ERROR_NAMES),
+        error_condition: choice(settings, plugin::ERROR_CONDITION),
         skipped: texts(plugin::SKIPPED)
             .iter()
             .filter_map(|mask| places::pattern_of_a_mask(mask))

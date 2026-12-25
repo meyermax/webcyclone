@@ -692,6 +692,7 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.step-into", DEBUGS, ASK),
     asks("debugger.step-out", DEBUGS, ASK),
     asks("debugger.run-to-cursor", DEBUGS, ASK),
+    asks("debugger.force-run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(

@@ -950,6 +950,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "names of the errors that stop a program under the debugger (R8)",
     ),
     (
+        "debugger.stop-on-errors-if",
+        "an expression that the program under the debugger works out itself (R8)",
+    ),
+    (
         "debugger.skipped-files",
         "masks of the files that a step does not go into (R7)",
     ),

@@ -152,6 +152,38 @@ fn r8_rn37_a_breakpoint_before_the_text() {
     assert_eq!(places(&rt), [""; 0]);
 }
 
+/// R8, RN-37: a breakpoint that is dragged to the number of another line is there, with all that the person said of it; with
+/// Cmd it is on both lines. A line that has one keeps its own.
+#[test]
+fn r8_rn37_a_breakpoint_is_dragged() {
+    let project = project();
+    let mut rt = window(&project);
+    press_the_number(&mut rt, 1);
+    let of = [(plugin::ELEMENT, "breakpoint-1"), (plugin::TEXT, "x")];
+    run(&mut rt, plugin::SET_CONDITION, &of);
+    let drag = |rt: &mut Runtime<State>, from: usize, to: usize, mods: Mods| {
+        rt.physical_input(PhysicalInput::Modifiers(mods));
+        let (x, y) = rt.find(&mark_key(from - 1)).unwrap();
+        let (_, end) = number(rt, to);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        for step in 1..=6 {
+            rt.pointer_move(x, y + (end - y) * step as f32 / 6.);
+            rt.frame(1. / 60.);
+        }
+        rt.pointer_up(x, end);
+        rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        settle(rt, 2);
+    };
+    drag(&mut rt, 1, 4, Mods::NONE);
+    assert_eq!(places(&rt), ["a.js:4"]);
+    assert_eq!(all(&rt)[0].condition, "x");
+    drag(&mut rt, 4, 2, Mods::CMD);
+    assert_eq!(places(&rt), ["a.js:4", "a.js:2"]);
+    drag(&mut rt, 4, 2, Mods::NONE);
+    assert_eq!(places(&rt), ["a.js:4", "a.js:2"]);
+}
+
 /// R8, RN-38, RN-39: the menu of the right button on a number makes a breakpoint of each kind and changes the one that is
 /// there; what is asked for is typed into a field.
 #[test]
@@ -417,7 +449,7 @@ fn r7_a_run_that_does_not_start() {
 #[test]
 fn r8_rn42_the_errors_of_the_settings() {
     let settings = format!(
-        "[debugger]\n{} = \"uncaught\"\nstop-on-errors-named = [\"TypeError\"]\nskipped-files = [\"*.gen.ts\", \"\"]\n",
+        "[debugger]\n{} = \"uncaught\"\nstop-on-errors-named = [\"TypeError\"]\nstop-on-errors-if = \"id > 5\"\nskipped-files = [\"*.gen.ts\", \"\"]\n",
         ERRORS.trim_start_matches("debugger.")
     );
     let project = project().settings(&settings);
@@ -429,6 +461,7 @@ fn r8_rn42_the_errors_of_the_settings() {
     let wanted = super::wanted(&opened.debugger, &opened.settings);
     assert_eq!(wanted.errors, webcyclone_core::debugger::Errors::Uncaught);
     assert_eq!(wanted.error_names, ["TypeError"]);
+    assert_eq!(wanted.error_condition, "id > 5");
     assert_eq!(wanted.skipped.len(), 1);
     assert!(!wanted.breakpoints[0].is_on);
     assert_eq!(

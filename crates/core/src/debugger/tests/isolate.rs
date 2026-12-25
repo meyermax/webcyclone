@@ -650,6 +650,71 @@ fn r7_rn54_to_the_cursor() {
     assert!(played.removed().contains(&"too late".to_owned()));
 }
 
+/// R7, RN-54: Force Run to Cursor passes the breakpoints; the line may be the first one of a file that is loaded on the way.
+#[test]
+fn r7_rn54_to_the_cursor_past_the_breakpoints() {
+    let mut played = standing([
+        breakpoint(1, "/work/a.js", 5),
+        breakpoint(2, "/work/b.js", 9),
+    ]);
+    played.isolate.want(wanted([
+        breakpoint(1, "/work/a.js", 5),
+        breakpoint(2, "/work/b.js", 9),
+    ]));
+    played.sets("one", (5, 0));
+    let to = |go: fn(PathBuf, Spot) -> Go| go("/work/b.js".into(), Spot::new(0, 0));
+    played.isolate.go(to(Go::OnlyTo));
+    played.methods();
+    played.resumes();
+    assert_eq!(played.pauses("other", &["one"], &[("main", "1", 5, 0)]), []);
+    assert_eq!(played.methods(), ["resume"]);
+    played.loads("2", "file:///work/b.js", "");
+    let first = [("", "2", 1, 0), ("main", "1", 6, 0)];
+    assert_eq!(played.pauses("other", &["entry"], &first), []);
+    played.sets("to", (1, 0));
+    let (_, news) = played.sets("two", (9, 0));
+    assert_eq!(news, [News::Breakpoints, News::State]);
+    assert_eq!(played.stands(), Some(("/work/b.js:2:0".into(), Why::Asked)));
+}
+
+/// R8, RN-42: an error stops the program only while the condition is true where it was thrown.
+#[test]
+fn r8_rn42_an_error_with_a_condition() {
+    for (answer, stands) in [
+        (json!({"result": {"type": "boolean", "value": true}}), true),
+        (
+            json!({"result": {"type": "boolean", "value": false}}),
+            false,
+        ),
+        (
+            json!({"result": {"type": "object"}, "exceptionDetails": {}}),
+            false,
+        ),
+    ] {
+        let conditional = Wanted {
+            errors: Errors::All,
+            error_condition: " id > 5 ".into(),
+            ..wanted([])
+        };
+        let mut played = Played::new(conditional, Written::default());
+        played.starts();
+        played.loads("1", "file:///work/a.js", "");
+        let params = json!({
+            "reason": "exception", "callFrames": frames(&[("find", "1", 4, 0)]),
+            "data": {"type": "object", "subtype": "error", "className": "Error", "description": "Error: no"},
+        });
+        assert_eq!(played.event("Debugger.paused", params), []);
+        assert_eq!(played.stands(), None);
+        let (asked, _) = played.answer("Debugger.evaluateOnCallFrame", answer);
+        assert_eq!(asked["callFrameId"], "frame of find");
+        assert_eq!(asked["expression"], "!!(id > 5\n)");
+        let error = stands.then(|| ("/work/a.js:5:0".into(), Why::Error("Error: no".into())));
+        assert_eq!(played.stands(), error);
+        let after: &[&str] = if stands { &[] } else { &["resume"] };
+        assert_eq!(played.methods(), after);
+    }
+}
+
 /// R7: an error that stops the program, and what the person asked to be stopped at.
 #[test]
 fn r7_an_error_stops_the_program() {
