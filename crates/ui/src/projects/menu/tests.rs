@@ -3,10 +3,11 @@ use std::collections::{BTreeSet, HashMap};
 use webcyclone_core::{
     ContextKeys, Keymap, Registry, TrustLevel,
     api::{
-        Handlers, Plugin,
+        Plugin,
         commands::Command,
         manifest::{Manifest, StringResource},
     },
+    testing::handlers,
 };
 
 use super::*;
@@ -62,7 +63,7 @@ fn registry(scope: Scope) -> Registry {
             activation: Vec::new(),
             permissions: None,
         };
-        let handlers = Handlers::default();
+        let handlers = handlers(|_| async { Ok(()) });
         let editor = Plugin { manifest, handlers };
         registry.register(editor, TrustLevel::BuiltIn).unwrap();
     }

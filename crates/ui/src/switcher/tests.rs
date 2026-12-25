@@ -361,14 +361,17 @@ fn u21_ui9_a_project_is_taken_out_of_the_recent_ones() {
 #[test]
 fn u21_what_is_dropped_on_a_window_opens() {
     let (work, person) = (Work::new(), Person::new());
-    let [a, b] = ["alpha", "beta"].map(|name| work.project(name));
+    let [a, b, c] = ["alpha", "beta", "gamma"].map(|name| work.project(name));
     let mut desk = Desk::start(&person, None);
     desk.settle(2);
-    let drop = |desk: &mut Desk, path: &Path| {
+    let drop_on = |desk: &mut Desk, key: &str, path: &Path| {
         let rt = &mut desk.front().rt;
-        rt.drop_files(vec![path.to_owned()], Some((300., 200.)));
+        let [x, y, w, h] = crate::testing::rect(rt, key);
+        let place = Some((x + w / 2., y + h / 2.));
+        rt.drop_files(vec![path.to_owned()], place);
     };
-    drop(&mut desk, &a);
+    let drop = |desk: &mut Desk, path: &Path| drop_on(desk, "title-bar", path);
+    drop_on(&mut desk, LIST_ID, &a);
     desk.wait("alpha opens", |desk| desk.roots().iter().eq([&a]));
     assert!(!desk.has_welcome());
     drop(&mut desk, &b);
@@ -379,6 +382,11 @@ fn u21_what_is_dropped_on_a_window_opens() {
         let front = desk.front().rt.state.editor.front();
         front.is_some_and(|tab| tab.name == "a.ts")
     });
+    // An editor takes the files that are dropped on it, and no directories.
+    let tab = desk.front().rt.state.editor.front.unwrap();
+    drop_on(&mut desk, &crate::editor::view::text_key(tab), &c);
+    desk.wait("gamma opens", |desk| desk.roots().len() == 3);
+    assert_eq!(desk.roots()[2], c);
 }
 
 /// UI-8: a list of recent projects that cannot be read stops nothing: the list says why it is empty, and the next project

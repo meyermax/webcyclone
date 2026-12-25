@@ -7,6 +7,7 @@ use crate::{
     palettes::{Row, actions::with_the_last_ones},
     projects::desk::{Desk, Directory, Person},
     settings_window::Page,
+    shell::status_widgets,
 };
 
 fn rows(rt: &Runtime<State>) -> &[Row] {
@@ -24,6 +25,7 @@ fn find(rt: &mut Runtime<State>, query: &str) {
 fn go_to(rt: &mut Runtime<State>, target: &Target) -> usize {
     let index = rows(rt).iter().position(|row| row.target == *target);
     let index = index.unwrap_or_else(|| panic!("{target:?} among {:?}", labels(&rt.state)));
+    assert!(rows(rt)[index].available, "{target:?}");
     while rt.state.palettes.open.as_ref().unwrap().selected != Some(index) {
         press(rt, "down");
     }
@@ -60,7 +62,9 @@ fn u16_ui134_a_setting_is_turned_in_the_list() {
 #[test]
 fn u16_ui134_a_command_that_turns_something_leaves_the_list_open() {
     let project = TestProject::new();
+    std::fs::write(project.root().join("a.txt"), "a\n").unwrap();
     let mut rt = window(&project);
+    crate::testing::open_file(&mut rt, "a.txt");
     find(&mut rt, "Show Indent Guides");
     let target = Target::Action(margin::TOGGLE_INDENT_GUIDES.into());
     let index = go_to(&mut rt, &target);
@@ -166,8 +170,8 @@ fn u16_ui131_alt_enter_gives_the_action_its_keys() {
     settle(&mut rt, 2);
     assert_eq!(open_kind(&rt), None);
     assert!(rt.state.assign_keys.is_open());
-    let command = crate::testing::element_text(&rt, crate::assign_keys::COMMAND_ID);
-    assert_eq!(command.as_deref(), Some("Test.one"));
+    let command = crate::testing::element(&rt, crate::assign_keys::COMMAND_ID);
+    assert_eq!(command.label.as_deref(), Some("Test.one"));
     ran_nothing(&mut rt, &log);
 }
 
@@ -177,8 +181,8 @@ fn u16_rel3_the_last_actions_are_there_after_a_new_start() {
     let person = Person::new();
     let (a, b) = (Directory::new("a"), Directory::new("b"));
     let mut desk = Desk::start(&person, Some(a.root()));
-    let id = margin::TOGGLE_INDENT_GUIDES;
-    find(&mut desk.front().rt, "Show Indent Guides");
+    let id = status_widgets::TOGGLE;
+    find(&mut desk.front().rt, "Show Status Bar");
     go_to(&mut desk.front().rt, &Target::Action(id.into()));
     press(&mut desk.front().rt, "enter");
     press(&mut desk.front().rt, "escape");

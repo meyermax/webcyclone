@@ -716,9 +716,11 @@ fn ru6_ui4_the_arrows_and_the_mouse_choose_another_action() {
         Some(1),
         "up from the first goes around"
     );
+    // The action that ran the last time is the first of the ones that match as well (U16).
+    assert_eq!(labels(&rt.state), ["Test.two", "Test.one"]);
     settle(&mut rt, 30);
     click(&mut rt, &super::view::row_key(0));
-    ran(&mut rt, &log, &["run test.one"]);
+    ran(&mut rt, &log, &["run test.two"]);
     assert_eq!(open_kind(&rt), None);
 }
 
@@ -872,19 +874,20 @@ fn ru6_ui4_the_list_follows_the_plugins() {
     let log = Log::default();
     press(&mut rt, "cmd-shift-a");
     settle(&mut rt, 2);
-    type_text(&mut rt, "test.");
+    // Two letters are not looked for in the settings.
+    type_text(&mut rt, "zq");
     assert!(labels(&rt.state).is_empty());
-    register(&mut rt, vec![command("test.two", None)], &log);
-    wait_until(&mut rt, "the action comes", |s| labels(s) == ["Test.two"]);
-    register_as(&mut rt, "test2", vec![command("test2.later", None)], &log);
+    register_as(&mut rt, "zq", vec![command("zq.two", None)], &log);
+    wait_until(&mut rt, "the action comes", |s| labels(s) == ["Zq.two"]);
+    register_as(&mut rt, "zq2", vec![command("zq2.later", None)], &log);
     wait_until(&mut rt, "the other action comes", |s| labels(s).len() == 2);
     let palette = rt.state.palettes.open.as_ref().unwrap();
     assert_eq!(
         palette.rows[palette.selected.unwrap()].label,
-        "Test.two",
+        "Zq.two",
         "the highlight stays"
     );
-    assert_eq!(palette.query.text, "test.");
+    assert_eq!(palette.query.text, "zq");
 }
 
 /// UI-4 (`main`: `ui4_other_threads_ask_the_window_to_do_a_command_of_the_core`): a plugin runs Find Action on another

@@ -375,6 +375,8 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
     let all = dialog.query.text.len();
     dialog.query.set_selection(0, all);
     dialog.focus(Field::Query);
+    // A pinned one is no modal one: the field of the editor would keep the focus.
+    tx.focus(QUERY, false);
     dialog.history = None;
     dialog.choosing = None;
     let is_the_same = dialog.asked().as_ref() == dialog.live.asked();

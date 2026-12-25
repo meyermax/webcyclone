@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+    menus::model::Line,
     projects::session::file,
     settings_window,
     shell::title_menu::{
@@ -165,8 +166,8 @@ fn u24_the_buttons_at_the_right_of_the_title_bar() {
         assert!(shown.contains(title), "{title}: {shown}");
     }
     assert!(
-        shown.contains("⌘,") || !cfg!(target_os = "macos"),
-        "{shown}"
+        matches!(&lines[0], Line::Item(item) if item.keys.is_some()),
+        "the keys of the settings"
     );
     press_keys(&mut desk.front().rt, "escape");
     desk.settle(2);

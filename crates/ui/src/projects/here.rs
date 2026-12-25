@@ -888,6 +888,13 @@ pub fn dropped(s: &State, paths: &[std::path::PathBuf]) {
     program.open_from_outside(paths.collect());
 }
 
+/// The same on an editor, which takes the files itself: the directories open as projects.
+pub fn dropped_on_an_editor(s: &State, paths: &[std::path::PathBuf]) {
+    if let Some(program) = &s.projects.program {
+        program.open_directories_among(paths);
+    }
+}
+
 /// The scene of the window without a project, over the project of `--scene`.
 pub(super) fn scene_welcome(s: &mut State) {
     s.project = None;

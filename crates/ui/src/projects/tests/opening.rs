@@ -374,11 +374,12 @@ fn rs3_ui8_the_last_project_closed_leaves_the_window_without_a_project() {
     assert!(desk.has_welcome());
     desk.run(RECENT_PROJECTS);
     let rows = desk.front().rt.state.switcher.labels();
-    assert_eq!(rows.len(), 4, "{rows:?}");
-    assert_eq!(rows[1], "# Recent Projects", "{rows:?}");
+    // Open… is a button of the window.
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[0], "# Recent Projects", "{rows:?}");
     // The last one opened first.
-    assert!(rows[2].starts_with("b "), "{rows:?}");
-    assert!(rows[3].starts_with("a "), "{rows:?}");
+    assert!(rows[1].starts_with("b "), "{rows:?}");
+    assert!(rows[2].starts_with("a "), "{rows:?}");
 }
 
 /// U41, UI-8: Close Other Projects leaves the window it was asked from, Close All Projects none; the program goes on with

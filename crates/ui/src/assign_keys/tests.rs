@@ -152,7 +152,8 @@ fn u15_ui130_a_conflict_is_shown_before_the_file_is_written() {
     let two = "[[bindings]]\ncommand = \"acme.two\"\nkeys = \"ctrl-alt-9\"\n";
     let mut window = Window::of(two, "acme.one");
     window.press("ctrl-alt-9");
-    assert!(window.warns().contains("acme.two"), "{}", window.warns());
+    let warns = window.warns();
+    assert!(warns.contains("Now they run: Title."), "{warns}");
     assert_eq!(window.file(), two);
     click(&mut window.rt, ASSIGN_ID);
     window.until_closed();

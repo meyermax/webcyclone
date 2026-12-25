@@ -17,10 +17,12 @@ fn bind(project: &TestProject, rt: &mut Runtime<State>, bindings: &[(&str, &'sta
     std::fs::write(project.paths().keymap(), written).unwrap();
     let reload = rt.state.project.as_ref().unwrap().keymap.reload();
     reload.detach();
-    let last = Keys::parse(bindings.last().unwrap().0).unwrap();
+    let &(last, command) = bindings.last().unwrap();
+    let last = Keys::parse(last).unwrap();
     wait_until(rt, "the window has the keys of the file", move |s| {
         let keymap = s.palettes.bindings().unwrap().keymap();
-        keymap.bindings().iter().any(|binding| binding.keys == last)
+        let mut bindings = keymap.bindings().iter();
+        bindings.any(|binding| binding.keys == last && binding.command == command)
     });
 }
 
@@ -39,7 +41,7 @@ fn u46_ui132_the_side_buttons_run_what_the_keymap_says() {
     let mut rt = window(&project);
     let bindings = rt.state.palettes.bindings().unwrap();
     let mut context = ContextKeys::new();
-    context.add(crate::key_contexts::MAIN_WINDOW);
+    context.add(crate::key_contexts::EDITOR);
     for (button, command) in [
         (PointerButton::Back, crate::navigation::BACK),
         (PointerButton::Forward, crate::navigation::FORWARD),
@@ -93,12 +95,11 @@ fn u46_ui132_a_click_with_modifiers_runs_what_the_keymap_says() {
         ..Mods::SHIFT
     };
     click(&mut rt, both);
-    ran(&mut rt, &log, &["run test.one"]);
+    click(&mut rt, both);
+    ran(&mut rt, &log, &["run test.one", "run test.two"]);
     let edit = &rt.state.editor.front().unwrap().edit;
     assert!(edit.focus > 0, "the caret is under the pointer");
     assert!(!edit.has_extra_carets());
-    click(&mut rt, both);
-    ran(&mut rt, &log, &["run test.two"]);
     settle(&mut rt, 60);
     click(&mut rt, Mods::SHIFT);
     ran_nothing(&mut rt, &log);

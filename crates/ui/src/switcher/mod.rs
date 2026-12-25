@@ -221,13 +221,14 @@ fn make(s: &mut State, spot: Spot, now: f64) {
 }
 
 /// The window without a project has the list all the time; it is made again when the projects are others.
-fn keep_in_the_window(s: &mut State, now: f64) -> bool {
+fn keep_in_the_window(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.projects.is_welcome() {
         return false;
     }
-    let shown = s.switcher.open.as_ref();
-    if shown.is_some_and(|open| open.made_of == projects_of(s)) {
-        return false;
+    match &s.switcher.open {
+        Some(open) if open.made_of == projects_of(s) => return false,
+        Some(_) => {}
+        None => tx.focus(QUERY_ID, false),
     }
     make(s, Spot::OfTheWindow, now);
     true
@@ -333,8 +334,8 @@ fn poll_pictures(s: &mut State) -> bool {
 }
 
 /// What the disk said since the last frame, in time.
-pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
-    let mut changed = keep_in_the_window(s, now);
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = keep_in_the_window(s, now, tx);
     changed |= poll_pictures(s);
     let Some(open) = &mut s.switcher.open else {
         return changed;
@@ -414,10 +415,10 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
     let Some(open) = &s.switcher.open else {
         return;
     };
-    let Some(line) = open.list.lines.get(line) else {
+    if !open.list.can_choose(line) {
         return;
-    };
-    let row = match line.entry {
+    }
+    let row = match open.list.lines[line].entry {
         Entry::Open => None,
         Entry::Project(row) => Some(open.list.rows[row].clone()),
     };
@@ -597,7 +598,9 @@ fn lines(s: &State, open: &Open, title: String, sized: impl FnOnce(El, f32) -> E
                 .role("option")
                 .label(list.label(line))
                 .says_selected(is_on)
-                .disabled(!list.can_choose(at))
+                // The button in the row of a project that is gone works.
+                .aria_disabled(!list.can_choose(at))
+                .aria_disabled_pressable(true)
                 .h(line_height)
                 .px(surface::ROW_PADDING)
                 .gap(match line.entry {

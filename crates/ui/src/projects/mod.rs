@@ -69,9 +69,9 @@ mod tests;
 pub use directory::Directory;
 pub use files::Outside;
 pub use here::{
-    Here, before_closing, closed, dropped, focused, on_key, open_from_outside,
-    opened_by_the_system, overlay, placed, poll, put_together_behind, run, run_bound,
-    without_project,
+    Here, before_closing, closed, dropped, dropped_on_an_editor, focused, on_key,
+    open_from_outside, opened_by_the_system, overlay, placed, poll, put_together_behind, run,
+    run_bound, without_project,
 };
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
@@ -342,6 +342,8 @@ struct Open {
     is_built: bool,
     /// The window of the files that are opened without a project ([`single`]).
     is_of_files: bool,
+    /// Its window is about to close.
+    is_leaving: bool,
     /// How it is, for the next run: as it was left until its window says more.
     state: ProjectState,
     /// Where the window is.
@@ -823,6 +825,7 @@ impl Program {
             title: String::new(),
             is_built: builds,
             is_of_files,
+            is_leaving: false,
             state: left,
             bounds: None,
         });
@@ -868,13 +871,19 @@ impl Program {
     /// Opens what came from outside the windows ([`files`]), one after another: a directory as a project, a file in the
     /// project that has it, with the caret at its place. The window of the last one is in front.
     pub fn open_from_outside(&self, all: Vec<Outside>) {
+        self.open_those(all, |_| true);
+    }
+
+    /// Opens what `is_wanted` of them; it is asked on another thread and may look at the disk.
+    fn open_those(&self, all: Vec<Outside>, is_wanted: fn(&Outside) -> bool) {
         let roots = self.built_roots();
         let of_files = self.directory_of_files();
         let has_window = self.front().is_some();
         self.find_out(move || {
             let home = std::env::home_dir().map(|home| directory::real_path(&home));
             let home = home.as_deref();
-            let found = all.into_iter().map(|outside| {
+            let wanted = all.into_iter().filter(is_wanted);
+            let found = wanted.map(|outside| {
                 let found = match files::look(outside.looked_at(), home) {
                     Ok(files::Found::File(file)) => {
                         let near = outside.near.as_deref();
@@ -899,6 +908,12 @@ impl Program {
             });
             News::Many(found.collect())
         });
+    }
+
+    /// Opens the directories among the paths, each as a project.
+    fn open_directories_among(&self, paths: &[PathBuf]) {
+        let all = paths.iter().cloned().map(Outside::new).collect();
+        self.open_those(all, |outside| outside.path.is_dir());
     }
 
     /// The directories of the projects that are put together.
@@ -1258,8 +1273,13 @@ impl Program {
     /// program is never without a window (UI-8).
     fn closing(&self, key: &str) {
         let is_last = {
-            let set = self.0.set.borrow();
-            set.open.len() == 1 && set.get(key).is_some() && !set.is_quitting
+            let mut set = self.0.set.borrow_mut();
+            let Some(open) = set.get_mut(key) else {
+                return;
+            };
+            open.is_leaving = true;
+            // Several of them may close at once (Close All Projects).
+            set.open.iter().all(|open| open.is_leaving) && !set.is_quitting
         };
         if is_last {
             self.show_welcome();
