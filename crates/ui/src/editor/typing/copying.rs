@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor, http,
+        Editor, data, http,
         source::{aligning, imports::carried},
     },
     window::State,
