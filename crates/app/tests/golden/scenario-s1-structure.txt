@@ -34,7 +34,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -45,7 +46,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -56,7 +58,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -67,7 +70,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -78,7 +82,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -103,7 +108,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -114,7 +120,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -125,7 +132,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -136,7 +144,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -147,7 +156,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -158,7 +168,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -183,583 +194,603 @@
                       "role": "group",
                       "children": [
                         {
-                          "actions": [
-                            "focus"
-                          ],
                           "role": "group",
                           "children": [
                             {
                               "actions": [
                                 "focus"
                               ],
-                              "states": [
-                                "focused"
-                              ],
+                              "role": "group",
                               "children": [
                                 {
-                                  "role": "group",
-                                  "children": [
-                                    {
-                                      "role": "heading",
-                                      "key": "tool-window-name-navigation.structure",
-                                      "name": "Structure"
-                                    },
-                                    {
-                                      "role": "toolbar",
-                                      "children": [
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "tool-window-action-navigation.structure-navigation.structure-view-options",
-                                          "name": "Structure: View Options"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "tool-window-action-navigation.structure-navigation.structure-expand-all",
-                                          "name": "Structure: Expand All"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "tool-window-action-navigation.structure-ui.collapse-all",
-                                          "name": "Collapse All Nodes"
-                                        }
-                                      ],
-                                      "key": "tool-window-actions-navigation.structure",
-                                      "name": "Structure"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "key": "tool-window-hide-navigation.structure",
-                                      "name": "Hide"
-                                    }
+                                  "actions": [
+                                    "focus"
                                   ],
-                                  "key": "tool-window-title-navigation.structure"
-                                },
-                                {
-                                  "role": "group",
+                                  "states": [
+                                    "focused"
+                                  ],
                                   "children": [
                                     {
-                                      "actions": [
-                                        "context-menu",
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
-                                      ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "setSize": 10,
+                                          "role": "heading",
+                                          "key": "tool-window-name-navigation.structure",
+                                          "name": "Structure"
+                                        },
+                                        {
+                                          "role": "toolbar",
                                           "children": [
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
+                                                "click"
                                               ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Interface:Shape/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Interface:Shape/label",
-                                                      "name": "Shape"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Interface:Shape/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Interface:Shape",
-                                              "level": 1,
-                                              "name": "Shape",
-                                              "position": 1,
-                                              "role": "tree-item"
+                                              "role": "button",
+                                              "key": "tool-window-action-navigation.structure-navigation.structure-view-options",
+                                              "name": "Structure: View Options"
                                             },
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
-                                                "scroll-into-view"
+                                                "click"
                                               ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle/label",
-                                                      "name": "Circle"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Circle/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Circle",
-                                              "level": 1,
-                                              "name": "Circle",
-                                              "position": 2,
-                                              "role": "tree-item"
+                                              "role": "button",
+                                              "key": "tool-window-action-navigation.structure-navigation.structure-expand-all",
+                                              "name": "Structure: Expand All"
                                             },
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
+                                                "click"
                                               ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/label",
-                                                      "name": "constructor"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/detail",
-                                                      "name": "(private readonly radius: number): void"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor",
-                                              "level": 2,
-                                              "name": "constructor",
-                                              "position": 3,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/label",
-                                                      "name": "area"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/detail",
-                                                      "name": "(): number"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area",
-                                              "level": 2,
-                                              "name": "area",
-                                              "position": 4,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square/label",
-                                                      "name": "Square"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Square/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Square",
-                                              "level": 1,
-                                              "name": "Square",
-                                              "position": 5,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/label",
-                                                      "name": "constructor"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/detail",
-                                                      "name": "(private readonly side: number): void"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor",
-                                              "level": 2,
-                                              "name": "constructor",
-                                              "position": 6,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/label",
-                                                      "name": "area"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/detail",
-                                                      "name": "(): number"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area",
-                                              "level": 2,
-                                              "name": "area",
-                                              "position": 7,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Function:largest/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Function:largest/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Function:largest/label",
-                                                      "name": "largest"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Function:largest/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Function:largest",
-                                              "level": 1,
-                                              "name": "largest",
-                                              "position": 8,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/label",
-                                                      "name": "sorted"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted",
-                                              "level": 2,
-                                              "name": "sorted",
-                                              "position": 9,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-navigation.structure-Constant:unused/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-navigation.structure-Constant:unused/label",
-                                                      "name": "unused"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-navigation.structure-Constant:unused/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-navigation.structure-Constant:unused",
-                                              "level": 1,
-                                              "name": "unused",
-                                              "position": 10,
-                                              "role": "tree-item"
+                                              "role": "button",
+                                              "key": "tool-window-action-navigation.structure-ui.collapse-all",
+                                              "name": "Collapse All Nodes"
                                             }
                                           ],
-                                          "key": "tool-window-rows-navigation.structure-list",
-                                          "name": "Structure",
-                                          "role": "tree"
+                                          "key": "tool-window-actions-navigation.structure",
+                                          "name": "Structure"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-navigation.structure",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-navigation.structure",
+                                          "name": "Hide"
                                         }
                                       ],
-                                      "key": "tool-window-rows-navigation.structure",
-                                      "role": "scroll-view"
+                                      "key": "tool-window-title-navigation.structure"
+                                    },
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "context-menu",
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
+                                          ],
+                                          "states": [
+                                            "clips"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "setSize": 10,
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Interface:Shape/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Interface:Shape/label",
+                                                          "name": "Shape"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Interface:Shape/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Interface:Shape",
+                                                  "level": 1,
+                                                  "name": "Shape",
+                                                  "position": 1,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "collapse",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle/label",
+                                                          "name": "Circle"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Circle/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Circle",
+                                                  "level": 1,
+                                                  "name": "Circle",
+                                                  "position": 2,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/label",
+                                                          "name": "constructor"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/detail",
+                                                          "name": "(private readonly radius: number): void"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:constructor",
+                                                  "level": 2,
+                                                  "name": "constructor",
+                                                  "position": 3,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/label",
+                                                          "name": "area"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/detail",
+                                                          "name": "(): number"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Circle\u0000Method:area",
+                                                  "level": 2,
+                                                  "name": "area",
+                                                  "position": 4,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "collapse",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square/label",
+                                                          "name": "Square"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Square/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Square",
+                                                  "level": 1,
+                                                  "name": "Square",
+                                                  "position": 5,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/label",
+                                                          "name": "constructor"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/detail",
+                                                          "name": "(private readonly side: number): void"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:constructor",
+                                                  "level": 2,
+                                                  "name": "constructor",
+                                                  "position": 6,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/label",
+                                                          "name": "area"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/detail",
+                                                          "name": "(): number"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Class:Square\u0000Method:area",
+                                                  "level": 2,
+                                                  "name": "area",
+                                                  "position": 7,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "collapse",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Function:largest/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Function:largest/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Function:largest/label",
+                                                          "name": "largest"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Function:largest/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Function:largest",
+                                                  "level": 1,
+                                                  "name": "largest",
+                                                  "position": 8,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/label",
+                                                          "name": "sorted"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted",
+                                                  "level": 2,
+                                                  "name": "sorted",
+                                                  "position": 9,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-navigation.structure-Constant:unused/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-navigation.structure-Constant:unused/label",
+                                                          "name": "unused"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-navigation.structure-Constant:unused/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-navigation.structure-Constant:unused",
+                                                  "level": 1,
+                                                  "name": "unused",
+                                                  "position": 10,
+                                                  "role": "tree-item"
+                                                }
+                                              ],
+                                              "key": "tool-window-rows-navigation.structure-list",
+                                              "name": "Structure",
+                                              "role": "tree"
+                                            }
+                                          ],
+                                          "key": "tool-window-rows-navigation.structure",
+                                          "role": "scroll-view"
+                                        }
+                                      ],
+                                      "key": "tool-window-rows-navigation.structure-scroll-area"
                                     }
                                   ],
-                                  "key": "tool-window-rows-navigation.structure-scroll-area"
+                                  "key": "tool-window-navigation.structure",
+                                  "name": "Structure",
+                                  "role": "region"
                                 }
                               ],
-                              "key": "tool-window-navigation.structure",
-                              "name": "Structure",
-                              "role": "region"
+                              "key": "place-left"
                             }
                           ],
-                          "key": "place-left"
+                          "key": "place-left-island"
                         }
                       ],
-                      "key": "place-left-island"
+                      "key": "side-left"
                     },
                     {
                       "role": "splitter",
