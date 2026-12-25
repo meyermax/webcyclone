@@ -81,7 +81,11 @@ fn press_the_link(rt: &mut Runtime<State>, words: &str) {
 fn n29_nv23_the_documentation_that_was_asked_for_stays() {
     let (_project, mut rt, _language) = started("");
     asked_for(&mut rt);
-    let (x, y) = point_after(&rt, "\noth");
+    // Another name that the popup does not cover.
+    let (x, y) = point_after(&rt, "imp");
+    let [left, top, width, height] = rect(&rt, view::HOVER);
+    let is_covered = (left..left + width).contains(&x) && (top..top + height).contains(&y);
+    assert!(!is_covered);
     rt.pointer_move(x, y);
     settle(&mut rt, 90);
     // Not the one of the name under the pointer in its place.
