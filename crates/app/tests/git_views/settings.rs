@@ -53,13 +53,10 @@ fn g56_gt205_the_page_says_which_git_it_is() {
         said(desk).is_some_and(|words| words.contains("Version 2."))
     });
     let rt = &mut desk.front().rt;
-    let keys = [
-        "git.push-window-after-commit",
-        "git.push-rejected-update",
-        "git.update-method",
-    ];
-    for key in keys {
-        assert!(has(rt, &field_key(key)), "{key}");
+    assert!(has(rt, &field_key("git.push-window-after-commit")));
+    for list in ["git.push-rejected-update", "git.update-method"] {
+        let list = format!("{}-trigger", field_key(list));
+        assert!(has(rt, &list), "{list}");
     }
     assert!(has(rt, "button-git.configure-gpg-key"));
 
