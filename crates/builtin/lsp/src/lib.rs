@@ -56,6 +56,7 @@ mod glob;
 mod hierarchy;
 mod imports;
 mod insight;
+pub mod live;
 mod locate;
 mod marks;
 mod members;
@@ -64,6 +65,7 @@ pub mod own_checks;
 mod prettier;
 pub mod project_errors;
 mod promises;
+mod service;
 mod snippet;
 mod status;
 mod sync;
@@ -235,6 +237,26 @@ fn own_check(key: &str, description_key: &str) -> Contribution {
     .into()
 }
 
+fn choice((value, title): (&str, &str)) -> SettingChoice {
+    SettingChoice {
+        value: SettingValue::Text(value.into()),
+        title_key: title.into(),
+    }
+}
+
+/// A setting that names a program, or a file with code: only a person says it (docs/decisions/0102).
+fn own_program(key: &str, description_key: &str) -> Contribution {
+    Setting {
+        key: key.into(),
+        kind: ValueKind::Text,
+        default: SettingValue::Text(String::new()),
+        description_key: description_key.into(),
+        choices: Vec::new(),
+        program: true,
+    }
+    .into()
+}
+
 fn contributions() -> Vec<Contribution> {
     let languages = || LANGUAGES.map(str::to_owned).to_vec();
     let mut contributions: Vec<Contribution> = vec![
@@ -265,6 +287,61 @@ fn contributions() -> Vec<Contribution> {
         BackgroundTask {
             id: eslint::TASK.into(),
             at_start: false,
+        }
+        .into(),
+        // ESLint while a person types, and the process that it and Prettier run in.
+        BackgroundTask {
+            id: live::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        BackgroundTask {
+            id: service::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: service::PROCESS.into(),
+        }
+        .into(),
+        Setting {
+            key: live::ESLINT.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.eslint".into(),
+            choices: [
+                (live::AUTOMATIC, "choices.eslint.automatic"),
+                (live::OFF, "choices.eslint.off"),
+            ]
+            .map(choice)
+            .into(),
+            // Whether a program of the project runs: only a person says it (docs/decisions/0102, 0209).
+            program: true,
+        }
+        .into(),
+        own_program(live::PACKAGE, "settings.eslint-package"),
+        own_program(live::CONFIG, "settings.eslint-config"),
+        Setting {
+            key: live::FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.eslint-files".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: live::SEVERITY.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::OF_THE_RULE.into()),
+            description_key: "settings.eslint-severity".into(),
+            choices: [
+                (live::OF_THE_RULE, "choices.eslint.of-the-rule"),
+                (live::ALWAYS_WARNING, "choices.eslint.warning"),
+            ]
+            .map(choice)
+            .into(),
+            program: false,
         }
         .into(),
         Process {
@@ -714,6 +791,10 @@ pub(crate) struct State {
     own_checks: own_checks::OwnChecks,
     /// What ESLint said of the files a person inspected (N44).
     inspection: eslint::Inspection,
+    /// The open files that ESLint looks at while a person types (L6).
+    live: live::Live,
+    /// The process with ESLint and Prettier (L6, L8).
+    service: service::Service,
 }
 
 #[derive(Clone)]
@@ -938,6 +1019,7 @@ impl DocumentHandler for Lsp {
                     self.opened(&document);
                     self.pull_diagnostics();
                     self.look_at(&document.path);
+                    self.check_soon([document.path.clone()]);
                     // The first document starts the server.
                     self.talk()
                 }
@@ -945,6 +1027,7 @@ impl DocumentHandler for Lsp {
                     self.text_changed(&change.path);
                     self.lose_problems(&change.path);
                     self.look_at(&change.path);
+                    self.check_soon([change.path.clone()]);
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -958,11 +1041,13 @@ impl DocumentHandler for Lsp {
                 }
                 DocumentEvent::Closed(path) => {
                     self.closed(&path);
+                    self.forget_the_check(&path);
                     self.forget_diagnostics(&path);
                     Ok(())
                 }
                 DocumentEvent::Lost => {
                     self.send_everything(&mut self.state());
+                    self.check_everything();
                     Ok(())
                 }
             }
@@ -976,6 +1061,7 @@ impl ProjectHandler for Lsp {
             match event {
                 ProjectEvent::TrustChanged(is_trusted) => {
                     self.count_a_change();
+                    self.check_everything();
                     self.trust_changed(is_trusted)
                 }
                 ProjectEvent::FilesChanged(changes) => {
@@ -985,6 +1071,7 @@ impl ProjectHandler for Lsp {
                     self.forget_projects(&changes);
                     self.errors_are_old(&changes);
                     self.inspect_changed(&changes);
+                    self.checks_changed(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
@@ -992,6 +1079,8 @@ impl ProjectHandler for Lsp {
                 ProjectEvent::Rescan(_) => {
                     self.state().marks.forget(None);
                     self.count_a_change();
+                    self.restart_the_service();
+                    self.check_everything();
                     self.restart()
                 }
             }
@@ -1010,6 +1099,8 @@ impl BackgroundHandler for Lsp {
                 project_errors::TASK => self.check_until_fresh().await,
                 own_checks::TASK => self.run_own_checks().await,
                 eslint::TASK => self.run_inspections().await,
+                live::TASK => self.check_while_typing().await,
+                service::TASK => self.run_the_service().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }

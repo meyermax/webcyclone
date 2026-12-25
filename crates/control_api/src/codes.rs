@@ -526,6 +526,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "look for marks of a conflict in the file itself",
     },
     OtherCode {
+        code: "lsp.checks-failed",
+        from: From::BuiltIn,
+        meaning: "ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted",
+        fix: "do what the message names; `lsp.node` names the program node",
+    },
+    OtherCode {
         code: "file-templates.unexpected-call",
         from: From::BuiltIn,
         meaning: "the templates of files were called for something they do not contribute",

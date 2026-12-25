@@ -540,9 +540,9 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
-                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
-                return Ok(fixes.unwrap_or_default());
+                let mut fixes = self.fixes_at(&document.path, range);
+                fixes.retain(|fix| kind.is_none_or(|kind| kind == fix.kind));
+                return Ok(fixes);
             }
             self.the_server(&provider)?;
             if !self.can("codeActionProvider") {
@@ -560,7 +560,10 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                return self.fix_of(&document, &data);
+                return match self.do_about(&document, &data, true).await {
+                    Some(done) => done,
+                    None => self.fix_of(&document, &data),
+                };
             }
             self.the_server(&provider)?;
             self.resolve_action(document, data).await

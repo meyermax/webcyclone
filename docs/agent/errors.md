@@ -4,7 +4,7 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 352 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 353 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
 Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
@@ -259,6 +259,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 ## `lsp` — The built-in language servers and Prettier
 
+- `lsp.checks-failed`: ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted. Fix: do what the message names; `lsp.node` names the program node.
 - `lsp.not-inspected`: ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed. Fix: do what the message names, then run lsp.inspect-code.
 - `lsp.not-running`: the language server needed for the command is not running. Fix: open a file of its language and call again in a moment; diagnostics.list shows when it works.
 - `lsp.prettier-failed`: Prettier did not format the file: it ended with an error or was stopped. Fix: read the message for the line Prettier stopped at; correct the syntax of the file and format again.

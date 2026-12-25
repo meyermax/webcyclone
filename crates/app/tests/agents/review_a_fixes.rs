@@ -907,6 +907,8 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "which issues of Jira are in the list of the tasks (R33)",
     ),
     (
+        "lsp.eslint-files",
+        "lsp.eslint-severity",
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
     ),
@@ -994,6 +996,9 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The program docker (R31, docs/decisions/0205).
             "docker.path",
             "git.path",
+            "lsp.eslint",
+            "lsp.eslint-config",
+            "lsp.eslint-package",
             "lsp.node",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",

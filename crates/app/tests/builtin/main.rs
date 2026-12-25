@@ -6,4 +6,6 @@
 #[cfg(feature = "builtin-git")]
 mod git;
 #[cfg(feature = "builtin-lsp")]
+mod checks;
+#[cfg(feature = "builtin-lsp")]
 mod lsp;

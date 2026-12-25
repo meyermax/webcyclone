@@ -51,7 +51,18 @@ impossible = "This cannot be renamed: %{reason}"
 not-a-name = "“%{name}” is not a name"
 keyword = "“%{name}” is a reserved word"
 
+[choices.eslint]
+automatic = "Automatic"
+off = "Off"
+of-the-rule = "As the rule says"
+warning = "Warning"
+
 [settings]
+eslint = "Whether ESLint of the project looks at the open files while you type: the one of the nearest node_modules, with the nearest configuration. A project without them has none"
+eslint-package = "The folder of a package eslint that is used instead of the nearest one, such as node_modules/eslint or an absolute path"
+eslint-config = "The configuration of ESLint that is used instead of the nearest one, such as config/eslint.config.js"
+eslint-files = "The files that ESLint looks at, as masks such as src/**/*.ts; without masks every file of TypeScript and JavaScript"
+eslint-severity = "How the problems of ESLint are marked"
 server = "Whether the language server of TypeScript runs. It reads the whole project when it starts; false keeps it from starting, with no completion, navigation or diagnostics of TypeScript"
 which = "Which TypeScript answers: the one of the package that the file in front is in, or the one of WebCyclone. TypeScript of a version before 7 does not speak as a language server, so the one of WebCyclone answers for it"
 suggestions = "Whether what TypeScript suggests has a weak mark: a function that can be async, an import that can be written otherwise. What nothing uses stays pale, what is deprecated stays struck through"
