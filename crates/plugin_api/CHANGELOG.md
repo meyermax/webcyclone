@@ -6,7 +6,7 @@
 
 ## 0.4.2 — дополнено 2026-12-25: больше языкового сервера (только встроенным)
 
-Встроенный поставщик языка отвечает на новые вопросы (этап E, `docs/decisions/0194`). Версия контракта не менялась: вопросы только встроенным, они в отдельном мире `built-in`. Мир `plugin`, из которого собираются движок, SDK и модули сторонних плагинов, прежний, так что плагин, собранный раньше, работает без пересборки.
+Встроенный поставщик языка отвечает на новые вопросы (этап E, `docs/decisions/0194`). Версия контракта не менялась: вопросы только встроенным, они в отдельном мире `built-in`. В мире `plugin`, из которого собираются движок, SDK и модули сторонних плагинов, прибавилась одна функция службы, `project.read-times`: модуль, собранный раньше, её не импортирует и работает без пересборки.
 
 | Что | Как перейти |
 | --- | --- |
@@ -20,6 +20,8 @@
 | `code-insight-handler.members(provider, document)`, `inherited-members(provider, place)` и записи `code-insight.member`, `visibility`: члены типов документа и те, что тип получил сверху (`api-2`) | То же с возможностью `members` |
 | `code-insight-handler.sources(provider, place)`: код имени, у которого в объявлении его нет (`api-2`) | То же с возможностью `source-definitions` |
 | `code-insight.inlay-hint-kind`: случаи `parameter-of-expression`, `enum-value` (`api-2`) | Встроенному: `match` по виду добавляет случаи |
+| `project.read-times(path)` и запись `project.entry-time`: когда меняли файлы и папки каталога, в миллисекундах с начала 1970 года (`api-2`). Права те же, что у `read-directory` | Ничего. Своя реализация `Project` в Rust добавляет функцию |
+| `menus.title-item`: поле `value` — пункт один из нескольких на выбор, отметка стоит, пока у настройки это значение (`api-2`) | В литерале — `value: None` (`tool-window-title` появился в этом же дополнении) |
 | `menus.menu`: случай `tool-window-title` с записью `title-item` (окно и настройка, чьё значение — отметка пункта): меню кнопки «⋮» в заголовке окна инструментов | Плагину ничего. `match` по меню в Rust добавляет случай или `_`; в `plugin.toml` — `menu = { tool-window-title = { window = "…" } }` |
 | `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members`, `source-definitions` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
 
