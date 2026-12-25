@@ -41,7 +41,7 @@ impl Inspector {
     }
 
     /// The next message; `None`: the debugger has left.
-    pub fn next(&mut self) -> Option<Value> {
+    pub fn hear(&mut self) -> Option<Value> {
         let kind = byte(&mut self.stream)? & 0x0f;
         let length = match byte(&mut self.stream)? & 0x7f {
             126 => usize::from(byte(&mut self.stream)?) << 8 | usize::from(byte(&mut self.stream)?),
@@ -62,7 +62,7 @@ impl Inspector {
     /// Answers the messages up to one of the method with nothing, and gives that one.
     pub fn up_to(&mut self, method: &str) -> Value {
         loop {
-            let message = self.next().unwrap_or_else(|| panic!("no {method}"));
+            let message = self.hear().unwrap_or_else(|| panic!("no {method}"));
             let is_it = message["method"] == method;
             if !is_it {
                 self.say(&json!({"id": message["id"], "result": {}}));

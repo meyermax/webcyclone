@@ -110,7 +110,7 @@ fn r7_a_session_with_a_process() {
 
     let unanswered = session.ask(&thread.key, "Runtime.evaluate", json!({}));
     inspector.event("NodeRuntime.waitingForDisconnect", json!({}));
-    while inspector.next().is_some() {}
+    while inspector.hear().is_some() {}
     drop(inspector);
     wait_for("the end", || session.threads().is_empty().then_some(()));
     assert_eq!(block_on(unanswered), Err("the program has ended".into()));
@@ -136,8 +136,8 @@ fn r7_the_end_of_a_session() {
 
     session.end();
     assert!(session.threads().is_empty());
-    while first.next().is_some() {}
-    while second.next().is_some() {}
+    while first.hear().is_some() {}
+    while second.hear().is_some() {}
     wait_for("the folder to go", || (!folder.exists()).then_some(()));
 }
 
