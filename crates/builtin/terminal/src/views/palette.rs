@@ -31,6 +31,9 @@ const ANSI: [ColorRole; 16] = [
     ColorRole::AnsiBrightWhite,
 ];
 
+/// How much of its color a match has, as in the editors.
+const FOUND_SHARE: f32 = 0.35;
+
 /// The colors of the theme, ready for every cell of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -39,6 +42,8 @@ pub struct Palette {
     pub cursor: Rgb,
     /// The selection may be translucent over the background.
     pub selection: rune::Color,
+    /// Over the background of a match of the search.
+    pub found: rune::Color,
     pub ansi: [Rgb; 16],
 }
 
@@ -51,6 +56,7 @@ impl Palette {
             background: srgb(look.color(ColorRole::TerminalBackground)),
             cursor: srgb(look.color(ColorRole::TerminalCursor)),
             selection: look.color(ColorRole::TerminalSelection),
+            found: look.color(ColorRole::Warning).alpha(FOUND_SHARE),
             ansi: ANSI.map(|role| srgb(look.color(role))),
         }
     }

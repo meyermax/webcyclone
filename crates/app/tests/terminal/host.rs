@@ -16,7 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{App, AppSpec, Color, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col, el};
+use rune::{
+    App, AppSpec, Color, Cx, EditLens, El, Env, Ime, KeyEvent, Runtime, Tx, TxHandler, col, el,
+};
 use webcyclone_builtin_terminal::WINDOW;
 use webcyclone_core::{
     ClipboardRequest,
@@ -87,8 +89,13 @@ impl ViewHost for Window {
         code::code_colors()
     }
 
-    fn field(&self, _key: &str, input: El) -> El {
+    fn field(&self, key: &str, input: El) -> El {
+        let (lens, changed) = (key.to_owned(), key.to_owned());
+        let lens = rune::edit_access_opt(move |host: &mut Host| host.view.field(&lens));
+        let typed = move |host: &mut Host, _tx: &mut Tx| host.view.typed(&changed);
         input
+            .on_edit_handler(EditLens::new_opt(lens))
+            .on_input_change_handler(TxHandler::new(typed))
     }
 
     fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {

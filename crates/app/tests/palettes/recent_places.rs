@@ -146,7 +146,7 @@ fn n38_nv89_the_tool_windows_are_beside_the_files() {
 /// it takes a letter of the query.
 #[test]
 fn n38_nv89_backspace_takes_a_file_out_of_the_list() {
-    let project = places();
+    let project = places().file("src/four.ts", "let four;\n");
     let mut rt = window(&project);
     for path in ["src/one.ts", "src/two.ts", "src/three.ts"] {
         go_to(&mut rt, path, 0);
@@ -167,6 +167,19 @@ fn n38_nv89_backspace_takes_a_file_out_of_the_list() {
     press_keys(&mut rt, "cmd-e");
     assert_eq!(rows(&rt), ["one.ts"], "for good");
     assert_eq!(rt.state.editor.tabs.len(), 3, "the tabs stay");
+
+    // The row that takes the place of the one that went is highlighted.
+    press(&mut rt, Key::Escape);
+    for path in ["src/two.ts", "src/four.ts", "src/three.ts"] {
+        go_to(&mut rt, path, 0);
+    }
+    press_keys(&mut rt, "cmd-e");
+    settle(&mut rt, 2);
+    assert_eq!(rows(&rt), ["four.ts", "two.ts", "one.ts"]);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(rows(&rt), ["four.ts", "one.ts"]);
+    assert_eq!(rt.state.palettes.open.as_ref().unwrap().selected, Some(1));
 }
 
 /// The first line of the code of each place.

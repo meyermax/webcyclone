@@ -189,6 +189,7 @@ fn row_print(cells: &[Cell], extra: Extra) -> u64 {
         color_print(cell.bg, &mut hasher);
         cell.flags.bits().hash(&mut hasher);
         cell.selected.hash(&mut hasher);
+        cell.found.hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -212,10 +213,11 @@ pub fn colors_of(cell: &Cell, palette: &Palette, colors: &Colors) -> (Rgb, Backg
     if cell.flags.contains(Flags::INVERSE) {
         std::mem::swap(&mut fg, &mut bg);
     }
-    let background = match (cell.selected, bg == palette.background) {
-        (true, _) => Background::Selection,
-        (false, true) => Background::Screen,
-        (false, false) => Background::Color(bg),
+    let background = match bg == palette.background {
+        _ if cell.selected => Background::Selection,
+        _ if cell.found => Background::Found,
+        true => Background::Screen,
+        false => Background::Color(bg),
     };
     (fg, background)
 }
@@ -227,6 +229,8 @@ pub enum Background {
     Screen,
     Color(Rgb),
     Selection,
+    /// A match of the search, in place of the color the program gave the cell.
+    Found,
 }
 
 /// The style of a run of the line.
@@ -265,6 +269,7 @@ pub fn row(
             Background::Screen => None,
             Background::Color(rgb) => Some(color(rgb)),
             Background::Selection => Some(palette.selection),
+            Background::Found => Some(palette.found),
         };
         if block == Some(column) {
             fg = palette.background;
