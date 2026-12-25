@@ -5,6 +5,7 @@
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
 //! - [`launch`]: the one start of them all, and what goes on.
+//! - [`widget`]: the selected run in the title bar, with its buttons.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
@@ -12,6 +13,7 @@ pub mod code;
 pub mod kept;
 pub mod launch;
 pub mod plugin;
+pub mod widget;
 
 use std::sync::Arc;
 
@@ -219,17 +221,20 @@ pub fn run(
             let name = text_of(args, plugin::NAME).unwrap_or_default().to_owned();
             start(s, &name, how_of(args));
         }
-        plugin::STOP => return Some(stop(s, &parts)),
+        plugin::STOP => {
+            let which = text_of(args, plugin::LAUNCH).and_then(|id| id.parse().ok());
+            return Some(stop(s, &parts, which));
+        }
         _ => {}
     }
     Some(Ok(()))
 }
 
-/// Ends the last start that goes on; without one the tests or the program that were started otherwise: from the window Tests,
+/// Ends a start, or the last one that goes on; without one the tests or the program that were started otherwise: from the window Tests,
 /// by attaching the debugger.
-fn stop(s: &mut State, parts: &Parts) -> Result<(), ApiError> {
-    let last = parts.launches.lock().running().next().map(|it| it.id);
-    match (last, desk(s)) {
+fn stop(s: &mut State, parts: &Parts, which: Option<u64>) -> Result<(), ApiError> {
+    let last = || parts.launches.lock().running().next().map(|it| it.id);
+    match (which.or_else(last), desk(s)) {
         (Some(last), Some(desk)) => desk.stop(last),
         _ if test_runs::stop_the_last(s) => {}
         _ => return super::debugger::stop(s),

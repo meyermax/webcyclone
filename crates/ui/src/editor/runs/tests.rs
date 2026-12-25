@@ -8,13 +8,17 @@ use webcyclone_core::{
     run_configurations::{Configuration, Kind, Step, kept::FOLDER},
 };
 
-use super::{launch::Phase, plugin};
+use super::{launch::Phase, plugin, widget};
 use crate::{
     editor::{
         self,
         test_runs::tests::{plays_at, with_a_terminal},
     },
-    testing::{TestProject, headless, open_file, press_keys, settle, wait_until},
+    shell::title_menu,
+    testing::{
+        TestProject, click, element, headless, open_file, press_keys, settle, shown_in_menu,
+        wait_until,
+    },
     window::{Done, State},
 };
 
@@ -274,4 +278,76 @@ fn r1_sec2_an_untrusted_project_runs_nothing() {
     until_over(&mut rt, 1);
     assert_eq!(launches(&rt.state)[0].1, Phase::Over(None));
     assert!(asked(project.root()).is_empty());
+}
+
+/// RN-01, RN-07: the widget has the selected run with its state; its menu has the file in front and every run, the menu of
+/// three dots keeps a temporary run and takes one away; Stop is there while something runs.
+#[test]
+fn r1_rn01_the_widget_of_the_title_bar() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    let name = |rt: &Runtime<State>| element(rt, widget::SELECTED).label.unwrap_or_default();
+    assert_eq!(name(&rt), "Current File");
+    assert!(rt.find(widget::STOP).is_none());
+    let in_a_folder = Configuration {
+        folder: "Services".into(),
+        ..command("api", "exec sleep 60")
+    };
+    add(&mut rt, vec![command("one", "exit 0"), in_a_folder]);
+    let titles = |rt: &Runtime<State>| shown_in_menu(title_menu::lines(&rt.state).unwrap());
+    click(&mut rt, widget::SELECTED);
+    settle(&mut rt, 2);
+    assert_eq!(
+        titles(&rt),
+        ["Current File", "—", "one", "Services ▸ api"]
+    );
+    click(&mut rt, &title_menu::item_key("runs-select:one"));
+    settle(&mut rt, 2);
+    assert_eq!(name(&rt), "one");
+    click(&mut rt, widget::RUN);
+    until_over(&mut rt, 1);
+
+    rt.update(|s, _| {
+        let parts = &s.project.as_ref().unwrap().runs;
+        parts
+            .runs
+            .change(|list| list.of_the_code(command("temporary", "exec sleep 60")));
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, widget::RUN);
+    wait_until(&mut rt, "the program", |s| {
+        launches(s)
+            .last()
+            .is_some_and(|(_, it)| *it == Phase::Running)
+    });
+    settle(&mut rt, 2);
+    assert_eq!(name(&rt), "temporary, running");
+    start(&mut rt, "api");
+    wait_until(&mut rt, "both", |s| {
+        let all = launches(s);
+        all.iter().filter(|(_, it)| *it == Phase::Running).count() == 2
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, widget::STOP);
+    settle(&mut rt, 2);
+    assert_eq!(titles(&rt), ["api", "temporary", "—", "Stop All"]);
+    click(&mut rt, &title_menu::item_key("runs-end-all"));
+    until_over(&mut rt, 3);
+    assert!(rt.find(widget::STOP).is_none());
+
+    click(&mut rt, widget::MORE);
+    settle(&mut rt, 2);
+    click(&mut rt, &title_menu::item_key("runs-save"));
+    settle(&mut rt, 2);
+    let is_temporary = |s: &State| {
+        let runs = s.project.as_ref().unwrap().runs.runs.lock();
+        runs.list.get("temporary").map(|run| run.is_temporary)
+    };
+    assert_eq!(is_temporary(&rt.state), Some(false));
+    click(&mut rt, widget::MORE);
+    settle(&mut rt, 2);
+    click(&mut rt, &title_menu::item_key("runs-delete"));
+    settle(&mut rt, 2);
+    assert_eq!(is_temporary(&rt.state), None);
+    assert_eq!(names(&rt.state), ["one", "api"]);
 }

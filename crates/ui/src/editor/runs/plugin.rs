@@ -15,7 +15,11 @@ use webcyclone_core::{
         errors::ApiError,
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
+        pick_list_handler::PickListHandler,
+        pick_lists::{PickAnchor, PickItem, PickList},
+        search::CommandTarget,
         settings::Setting,
+        texts::{Label, Message},
         values::ValueKind,
     },
     run_configurations::List,
@@ -38,6 +42,16 @@ pub const START: &str = "runs.start";
 pub const RUN_HERE: &str = "runs.run-at-caret";
 pub const DEBUG_HERE: &str = "runs.debug-at-caret";
 
+/// The lists of the runs, to start one of them, and of what goes on, to end one of it (RN-03, RN-06).
+pub const CHOOSE_AND_RUN: &str = "runs.choose-and-run";
+pub const CHOOSE_AND_DEBUG: &str = "runs.choose-and-debug";
+pub const SHOW_RUNNING: &str = "runs.show-running";
+const TO_RUN: &str = "runs.to-run";
+const TO_DEBUG: &str = "runs.to-debug";
+const RUNNING: &str = "runs.running";
+
+/// Which start [`STOP`] ends, by its number; without it the last one.
+pub const LAUNCH: &str = "launch";
 pub const NAME: &str = "name";
 pub const HOW: &str = "how";
 
@@ -109,10 +123,15 @@ pub fn plugin(
         paths,
         settings,
     };
+    let handler = Arc::new(Handler {
+        parts: parts.clone(),
+        main_thread,
+    });
     let plugin = Plugin {
         manifest: manifest(),
         handlers: Handlers {
-            command_handler: Some(Arc::new(Handler { main_thread })),
+            command_handler: Some(handler.clone()),
+            pick_list_handler: Some(handler),
             ..Handlers::default()
         },
     };
@@ -120,18 +139,94 @@ pub fn plugin(
 }
 
 struct Handler {
+    parts: Parts,
     main_thread: MainThreadCommands,
 }
 
 impl CommandHandler for Handler {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(self.main_thread.run(command, args))
+        Box::pin(async move {
+            let list = match command.as_str() {
+                CHOOSE_AND_RUN => TO_RUN,
+                CHOOSE_AND_DEBUG => TO_DEBUG,
+                SHOW_RUNNING => RUNNING,
+                _ => return self.main_thread.run(command, args).await,
+            };
+            let lists = &self.parts.host.pick_lists;
+            lists.show(list.into(), None, PickAnchor::Center)
+        })
+    }
+}
+
+impl PickListHandler for Handler {
+    fn items(
+        &self,
+        list: String,
+        _context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        let items = match list.as_str() {
+            TO_RUN => self.runs("run"),
+            TO_DEBUG => self.runs("debug"),
+            _ => self.running(),
+        };
+        Box::pin(std::future::ready(Ok(items)))
+    }
+}
+
+/// An item that runs a command of the plugin.
+fn item(label: Label, detail: Option<String>, command: &str, arguments: Vec<Argument>) -> PickItem {
+    PickItem {
+        label,
+        detail,
+        icon: None,
+        group_key: None,
+        pinned: false,
+        command: CommandTarget {
+            command: command.into(),
+            arguments,
+        },
+    }
+}
+
+impl Handler {
+    /// The runs to start: the selected one first, then the others in their order.
+    fn runs(&self, how: &str) -> Vec<PickItem> {
+        let held = self.parts.runs.lock();
+        let is_selected = |name: &str| held.list.selected.as_deref() == Some(name);
+        let mut all: Vec<_> = held.list.all.iter().collect();
+        all.sort_by_key(|run| !is_selected(&run.name));
+        let runs = all.into_iter().map(|run| {
+            let folder = (!run.folder.is_empty()).then(|| run.folder.clone());
+            let arguments = vec![
+                Argument::new(NAME, run.name.clone()),
+                Argument::new(HOW, how),
+            ];
+            item(Label::Data(run.name.clone()), folder, START, arguments)
+        });
+        runs.collect()
+    }
+
+    fn running(&self) -> Vec<PickItem> {
+        let launches = self.parts.launches.lock();
+        let mut items: Vec<PickItem> = launches
+            .running()
+            .map(|launch| {
+                let which = vec![Argument::new(LAUNCH, launch.id.to_string())];
+                item(Label::Data(launch.name.clone()), None, STOP, which)
+            })
+            .collect();
+        if items.is_empty() {
+            let nothing = Label::Message(Message::new("editor.runs.nothing_runs"));
+            items.push(item(nothing, None, CHOOSE_AND_RUN, Vec::new()));
+        }
+        items
     }
 }
 
 /// Whether the window does the command itself, in the keystroke that runs it.
 pub fn is_window_command(command: &str) -> bool {
-    command.starts_with("runs.")
+    let is_a_list = matches!(command, CHOOSE_AND_RUN | CHOOSE_AND_DEBUG | SHOW_RUNNING);
+    command.starts_with("runs.") && !is_a_list
 }
 
 fn manifest() -> Manifest {
@@ -160,7 +255,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 6] = [
+const COMMANDS: [Described; 9] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -180,6 +275,24 @@ const COMMANDS: [Described; 6] = [
         ["cmd-f2", "ctrl-f2"],
     ),
     (START, "editor.runs.commands.start", None, ["", ""]),
+    (
+        CHOOSE_AND_RUN,
+        "editor.runs.commands.choose_and_run",
+        None,
+        ["ctrl-alt-r", "alt-shift-f10"],
+    ),
+    (
+        CHOOSE_AND_DEBUG,
+        "editor.runs.commands.choose_and_debug",
+        None,
+        ["ctrl-alt-d", "alt-shift-f9"],
+    ),
+    (
+        SHOW_RUNNING,
+        "editor.runs.commands.show_running",
+        None,
+        ["shift-cmd-f2", "ctrl-shift-f2"],
+    ),
     (
         RUN_HERE,
         "editor.runs.commands.run_here",
@@ -225,11 +338,24 @@ fn contributions() -> Vec<Contribution> {
                 condition: condition.map(str::to_owned),
                 parameters: match id {
                     START => vec![parameter(NAME, true), parameter(HOW, false)],
+                    STOP => vec![parameter(LAUNCH, false)],
                     _ => Vec::new(),
                 },
             }
             .into(),
         );
+    }
+    for (list, title) in [
+        (TO_RUN, "editor.runs.commands.choose_and_run"),
+        (TO_DEBUG, "editor.runs.commands.choose_and_debug"),
+        (RUNNING, "editor.runs.commands.show_running"),
+    ] {
+        let list = PickList {
+            id: list.into(),
+            title_key: title.into(),
+            placeholder_key: None,
+        };
+        all.push(list.into());
     }
     // Both name programs that run (SEC-1): only the person says them.
     let program = |key: &str, description: &str| {

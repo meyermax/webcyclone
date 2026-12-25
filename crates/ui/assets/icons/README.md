@@ -13,6 +13,7 @@ or file format is used.
 | `pin.svg` | A tab that is pinned (stage E, `docs/decisions/0176`): in the place of its cross, takes the pin out; a mask |
 | `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `step-over.svg`, `step-into.svg`, `step-out.svg`, `resume.svg`, `pause.svg`, `mute-breakpoints.svg` | The buttons of the window Debug (stage E, `docs/decisions/0203`); masks |
+| `debug.svg`, `more.svg` | The runs in the title bar (stage R, `docs/decisions/0201`): Debug beside Run, a beetle, and three dots for the rest; masks |
 | `todo.svg`, `todo@20x20.svg`, `clock@20x20.svg` | The windows TODO and Local History on the stripe (stage U, `docs/decisions/0188`): the contract has no such pictures; masks |
 | `clock.svg`, `funnel.svg` | In Find in Files (stage E, `docs/decisions/0182`): the list of what a field had before, and what of a text counts; masks |
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |

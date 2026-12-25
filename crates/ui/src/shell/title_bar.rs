@@ -47,6 +47,7 @@ pub fn view(s: &State, leading: f32) -> El {
             })
             .child(switcher::button(s))
             .child(el().grow(1.))
+            .children(crate::editor::runs::widget::view(s))
             .child(search(s))
             .child(gear(s));
     }

@@ -1,18 +1,34 @@
 # What a person runs (R1–R5, R15–R18, docs/decisions/0201).
 [editor.runs]
 title = "Run"
+current_file = "Current File"
+select = "Select what Run and Debug start"
+more = "More Actions of the Run"
+cover = "Run with Coverage"
+save = "Save Configuration"
+delete = "Delete"
+stop = "Stop: %{count} running"
+stop_all = "Stop All"
+nothing_runs = "Nothing runs: choose what to start"
 
 [editor.runs.commands]
 run = "Run"
 debug = "Debug"
 stop = "Stop"
 start = "Run by Name"
+choose_and_run = "Choose and Run…"
+choose_and_debug = "Choose and Debug…"
+show_running = "Stop Background Processes…"
 run_here = "Run Context Configuration"
 debug_here = "Debug Context Configuration"
 
 [editor.runs.settings]
 node = "Node.js that runs the files, a path; empty: the first one that your shell finds"
 manager = "The program that runs the scripts of package.json: npm, pnpm, yarn or bun; empty: by the lock file of the project"
+
+[editor.runs.states]
+starting = "starts"
+running = "running"
 
 # Why a run does not start.
 [editor.runs.wrong]
