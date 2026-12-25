@@ -106,6 +106,8 @@ fn e23_a_file_selected_in_the_project_is_previewed() {
         focused(&mut rt).is_some_and(|key| key.contains(TREE)),
         "the focus is in the tree"
     );
+    // The first click was on this row too: within half a second the next one would be the second of a double click.
+    settle(&mut rt, 40);
     double_click(&mut rt, &row_key(TREE, "one.txt"));
     wait_until(&mut rt, "the file that stays", |s| {
         let front = s.editor.front();
