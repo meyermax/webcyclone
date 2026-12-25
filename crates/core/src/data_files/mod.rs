@@ -6,6 +6,7 @@ pub mod complete;
 pub mod fixes;
 pub mod json;
 pub mod known;
+pub mod names;
 pub mod schema;
 pub mod store;
 pub mod yaml;

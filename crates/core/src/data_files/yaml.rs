@@ -961,7 +961,7 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
             value.range.start <= line_end && !text[property.key_range.end..at].trim().is_empty();
         let is_simple = !matches!(value.value, Value::Object(_) | Value::Array(_));
         let is_on_the_line = value.range.is_empty() || value.range.end <= line_end;
-        if !is_here || !is_simple || !is_on_the_line || at > value.range.end.max(at.min(line_end)) {
+        if !is_here || !is_simple || !is_on_the_line {
             return None;
         }
         let (written, quote) = match value.range.contains(&at) || value.range.end == at {

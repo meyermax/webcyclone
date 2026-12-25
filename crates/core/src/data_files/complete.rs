@@ -5,7 +5,7 @@ use std::ops::Range;
 use serde_json::Value as Json;
 
 use super::{
-    Id, Slot, Tree, Value, Written, json,
+    Id, Slot, Tree, Value, Written, json, names,
     schema::{About, Described, Key},
     yaml::{self, Document},
 };
@@ -85,6 +85,28 @@ pub fn in_json(text: &str, tree: &Tree, at: usize, schema: &Described<'_>) -> Op
             })
         }
     }
+}
+
+/// The parts of the file itself that may be named at a byte of a text of YAML: they need no schema.
+pub fn names_in_yaml(path: &str, text: &str, document: &Document, at: usize) -> Option<Choices> {
+    let place = yaml::place(text, document, at)?;
+    let own = place.values.or(place.keys.map(|(id, _)| id))?;
+    let parts = names::parts_for(path, &document.tree, own).into_iter();
+    let choices = parts.map(|part| Choice {
+        text: match place.quote {
+            Some(_) => part.name.clone(),
+            None => written_in_yaml(&part.name),
+        },
+        label: part.name,
+        is_a_key: false,
+        detail: None,
+        words: None,
+        is_deprecated: false,
+    });
+    Some(Choices {
+        choices: choices.collect(),
+        range: place.written,
+    })
 }
 
 /// The same for a text of YAML; a value and the first key of an object may stand at one place.
