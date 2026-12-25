@@ -1,0 +1,1257 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "actions": [
+            "context-menu"
+          ],
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click",
+                "expand"
+              ],
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-search",
+              "name": "Search Everywhere"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-settings",
+              "name": "Settings and more"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-todo.window",
+                      "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "focus"
+                              ],
+                              "role": "group",
+                              "children": [
+                                {
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "role": "region",
+                                  "children": [
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "tab-list",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "states": [
+                                                "selected"
+                                              ],
+                                              "key": "tool-window-tab-git.commit-window-commit",
+                                              "name": "Commit",
+                                              "role": "tab"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "key": "tool-window-tab-git.commit-window-shelf",
+                                              "name": "Shelf",
+                                              "role": "tab"
+                                            }
+                                          ],
+                                          "key": "tool-window-tabs-git.commit-window",
+                                          "name": "Commit"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-git.commit-window",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-git.commit-window",
+                                          "name": "Hide"
+                                        }
+                                      ],
+                                      "key": "tool-window-title-git.commit-window"
+                                    },
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "toolbar",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.refresh-commit-window",
+                                              "name": "Refresh"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.rollback",
+                                              "name": "Rollback…"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.show-commit-diff",
+                                              "name": "Show Diff"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.shelve",
+                                              "name": "Shelve Changes…"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.group-changes-by-directory",
+                                              "name": "Group by Directory",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.select-opened-file-in-changes",
+                                              "name": "Select Opened File"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.expand-all-in-commit-window",
+                                              "name": "Expand All"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.collapse-all-in-commit-window",
+                                              "name": "Collapse All"
+                                            }
+                                          ],
+                                          "key": "commit-toolbar",
+                                          "name": "Actions of the changes"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "focus",
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
+                                              ],
+                                              "states": [
+                                                "clips"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "setSize": 3,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "collapse",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "expanded",
+                                                        "unselected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "commit-arrow:section:changes"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:section:changes",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "Changes"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "2 files"
+                                                        }
+                                                      ],
+                                                      "key": "commit-row:section:changes",
+                                                      "level": 1,
+                                                      "name": "Changes",
+                                                      "position": 1,
+                                                      "role": "tree-item"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unselected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:file:README.md",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "README.md"
+                                                        }
+                                                      ],
+                                                      "description": "Modified",
+                                                      "key": "commit-row:file:README.md",
+                                                      "level": 2,
+                                                      "name": "README.md",
+                                                      "position": 2,
+                                                      "role": "tree-item"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "selected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:file:src%2Fgreet.ts",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "greet.ts"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "src"
+                                                        }
+                                                      ],
+                                                      "description": "Modified, src",
+                                                      "key": "commit-row:file:src%2Fgreet.ts",
+                                                      "level": 2,
+                                                      "name": "greet.ts",
+                                                      "position": 3,
+                                                      "role": "tree-item"
+                                                    }
+                                                  ],
+                                                  "key": "commit-changes-rows",
+                                                  "role": "group"
+                                                }
+                                              ],
+                                              "key": "commit-changes",
+                                              "name": "Changes to commit",
+                                              "role": "tree"
+                                            }
+                                          ],
+                                          "key": "commit-changes-scroll-area"
+                                        },
+                                        {
+                                          "states": [
+                                            "live-polite"
+                                          ],
+                                          "key": "commit-count",
+                                          "name": "2 of 2 files chosen",
+                                          "role": "status"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "description": "Replace the last commit with the chosen changes and the message",
+                                          "key": "commit-amend",
+                                          "name": "Amend",
+                                          "role": "check-box"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
+                                              ],
+                                              "states": [
+                                                "clips"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "focus",
+                                                    "set-value",
+                                                    "replace-selected-text",
+                                                    "set-text-selection",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "value": "",
+                                                  "key": "commit-message",
+                                                  "name": "Commit message",
+                                                  "placeholder": "Commit message",
+                                                  "role": "multiline-text-input"
+                                                }
+                                              ],
+                                              "key": "commit-message-place",
+                                              "role": "scroll-view"
+                                            }
+                                          ],
+                                          "key": "commit-message-place-scroll-area"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "commit-commit",
+                                          "name": "Commit"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "commit-and-push",
+                                          "name": "Commit and Push"
+                                        }
+                                      ],
+                                      "key": "git-commit-window"
+                                    }
+                                  ],
+                                  "key": "tool-window-git.commit-window",
+                                  "name": "Commit"
+                                }
+                              ],
+                              "key": "place-left"
+                            }
+                          ],
+                          "key": "place-left-island"
+                        }
+                      ],
+                      "key": "side-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "focus"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "children": [
+                                {
+                                  "role": "tab-list",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
+                                      ],
+                                      "states": [
+                                        "clips"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "unselected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "description": "Close the tab",
+                                              "key": "close-tab-1",
+                                              "name": "Close greet.ts: HEAD vs Working Tree"
+                                            }
+                                          ],
+                                          "key": "tab-1",
+                                          "name": "greet.ts: HEAD vs Working Tree",
+                                          "role": "tab"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "context-menu",
+                                            "scroll-into-view"
+                                          ],
+                                          "states": [
+                                            "selected"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "button",
+                                              "description": "Close the tab",
+                                              "key": "close-tab-2",
+                                              "name": "Close greet.ts"
+                                            }
+                                          ],
+                                          "description": "~/sample/src/greet.ts",
+                                          "key": "tab-2",
+                                          "name": "src/greet.ts",
+                                          "role": "tab"
+                                        }
+                                      ],
+                                      "key": "editor-tabs-row-0",
+                                      "role": "scroll-view"
+                                    }
+                                  ],
+                                  "key": "editor-tabs",
+                                  "name": "Editor tabs"
+                                },
+                                {
+                                  "role": "toolbar",
+                                  "children": [
+                                    {
+                                      "role": "label",
+                                      "name": "Revision <head>, read-only"
+                                    },
+                                    {
+                                      "role": "label",
+                                      "name": "Current version"
+                                    },
+                                    {
+                                      "role": "label",
+                                      "name": "1 difference"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "beside-previous",
+                                      "name": "Previous Change"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "beside-next",
+                                      "name": "Next Change"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click",
+                                        "focus"
+                                      ],
+                                      "role": "button",
+                                      "key": "beside-close",
+                                      "name": "Close"
+                                    }
+                                  ],
+                                  "key": "beside-bar",
+                                  "name": "Comparison with version control"
+                                },
+                                {
+                                  "role": "group",
+                                  "children": [
+                                    {
+                                      "role": "region",
+                                      "children": [
+                                        {
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
+                                              ],
+                                              "states": [
+                                                "clips"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "setSize": 3,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "export function greet(name: string): string {"
+                                                        }
+                                                      ],
+                                                      "key": "beside-line-0"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "description": "Take the old lines\nWith ⌘ they come after the new ones",
+                                                          "key": "beside-change-0",
+                                                          "name": "Take the old lines: Changed lines 2–3"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "  return `Hello, ${name}`;"
+                                                        }
+                                                      ],
+                                                      "key": "beside-line-1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "}"
+                                                        }
+                                                      ],
+                                                      "key": "beside-line-2"
+                                                    }
+                                                  ],
+                                                  "key": "beside-lines-2",
+                                                  "role": "group"
+                                                }
+                                              ],
+                                              "key": "beside-scroll-2",
+                                              "role": "scroll-view"
+                                            }
+                                          ],
+                                          "key": "beside-scroll-2-scroll-area"
+                                        }
+                                      ],
+                                      "key": "beside-2",
+                                      "name": "Old version"
+                                    },
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
+                                              ],
+                                              "states": [
+                                                "clips"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "setSize": 2,
+                                                          "children": [
+                                                            {
+                                                              "actions": [
+                                                                "click",
+                                                                "scroll-into-view"
+                                                              ],
+                                                              "role": "button",
+                                                              "key": "change-0",
+                                                              "name": "Changed lines 2–3"
+                                                            }
+                                                          ],
+                                                          "key": "editor-change-bars-2",
+                                                          "role": "group"
+                                                        }
+                                                      ],
+                                                      "key": "editor-changes-2"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-0",
+                                                      "name": "Collapse line 1"
+                                                    }
+                                                  ],
+                                                  "key": "editor-margin-2"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "group",
+                                                          "children": [
+                                                            {
+                                                              "actions": [
+                                                                "click",
+                                                                "focus",
+                                                                "context-menu",
+                                                                "set-value",
+                                                                "replace-selected-text",
+                                                                "set-text-selection",
+                                                                "scroll-into-view"
+                                                              ],
+                                                              "value": "export function greet(name: string): string {\n  const who = name.trim();\n  return `Good morning, ${who}`;\n}\n",
+                                                              "key": "input",
+                                                              "name": "src/greet.ts",
+                                                              "role": "multiline-text-input",
+                                                              "states": [
+                                                                "focused"
+                                                              ]
+                                                            }
+                                                          ],
+                                                          "key": "code-pane"
+                                                        }
+                                                      ],
+                                                      "key": "body"
+                                                    }
+                                                  ],
+                                                  "key": "editor-text-2"
+                                                }
+                                              ],
+                                              "key": "editor-scroll-2",
+                                              "role": "scroll-view"
+                                            }
+                                          ],
+                                          "key": "editor-scroll-2-scroll-area"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "editor-stripe",
+                                          "name": "Marks of the file: problems, notes, usages and changes"
+                                        },
+                                        {
+                                          "actions": [
+                                            "context-menu"
+                                          ],
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "children": [
+                                                {
+                                                  "role": "label",
+                                                  "name": "⋮"
+                                                }
+                                              ],
+                                              "key": "problems-widget-menu",
+                                              "name": "Highlighting level"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "problems-widget-counts",
+                                              "name": "The file is not analyzed yet"
+                                            }
+                                          ],
+                                          "key": "problems-widget-2"
+                                        }
+                                      ],
+                                      "key": "editor-body"
+                                    }
+                                  ],
+                                  "key": "editor-sides-2"
+                                },
+                                {
+                                  "actions": [
+                                    "context-menu"
+                                  ],
+                                  "role": "navigation",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "breadcrumbs-0",
+                                      "name": "greet()"
+                                    }
+                                  ],
+                                  "key": "breadcrumbs",
+                                  "name": "Breadcrumbs"
+                                }
+                              ],
+                              "key": "editors"
+                            }
+                          ],
+                          "key": "island-editors"
+                        }
+                      ],
+                      "key": "island-editors-island"
+                    }
+                  ],
+                  "key": "islands-middle"
+                }
+              ],
+              "key": "islands"
+            },
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "description": "Notifications",
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications, unread",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-right-top"
+                }
+              ],
+              "key": "stripe-right"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "actions": [
+            "context-menu"
+          ],
+          "role": "group",
+          "children": [
+            {
+              "role": "navigation",
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-0",
+                  "name": "sample",
+                  "role": "button"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-1",
+                  "name": "src",
+                  "role": "button"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-2",
+                  "name": "greet.ts",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            },
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Where the caret is: press to go to another line and column",
+                  "key": "status-caret",
+                  "name": "2:1"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The line breaks of the file: press to change them",
+                  "key": "status-line-breaks",
+                  "name": "LF"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "status-item-lsp.status",
+                  "name": "TypeScript: no language server"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The encoding of the file: press to change it",
+                  "key": "status-encoding",
+                  "name": "UTF-8"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The indentation of the file, found in the text: press to change it",
+                  "key": "status-indentation",
+                  "name": "2 spaces"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Git branch main, without an upstream. Click to see the branches",
+                  "key": "status-item-git.branch",
+                  "name": "main"
+                }
+              ],
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "children": [
+                {
+                  "states": [
+                    "live-assertive"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-lsp.missing-close",
+                      "name": "Close the notification"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "notification-action-lsp.missing-0",
+                      "name": "Download"
+                    }
+                  ],
+                  "key": "notification-lsp.missing",
+                  "name": "The TypeScript language server is not found. Download TypeScript 7.0.2 from npm for completion, hover and signatures?",
+                  "role": "alert"
+                }
+              ],
+              "key": "cards"
+            }
+          ],
+          "key": "shell-layers"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
