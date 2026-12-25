@@ -5,10 +5,7 @@ use rune::{Cursor, El, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsLayer,
-    api::{
-        commands::Command, manifest::Contribution, settings::Settings as _, themes::ColorRole,
-        values::Value,
-    },
+    api::{commands::Command, manifest::Contribution, themes::ColorRole, values::Value},
     data_files::{
         known,
         store::{ALWAYS, NETWORK, NEVER, SCHEMAS, host_of},
