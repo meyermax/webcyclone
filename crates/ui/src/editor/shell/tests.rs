@@ -27,7 +27,7 @@ const ANSWER: &str = r#"{"comments":[{"line":2,"endLine":2,"column":8,"endColumn
 fn project() -> TestProject {
     let project = TestProject::new().file(FILE, TEXT);
     let check = format!(
-        "#!/bin/sh\necho \"$PWD $*\" >> \"$(dirname \"$0\")/asked\"\nif grep -q '   $1'; then echo '{ANSWER}'; exit 1; fi\necho '{{\"comments\":[]}}'\n"
+        "#!/bin/sh\necho \"$PWD $*\" >> \"$(dirname \"$0\")/asked\"\nif grep -q '   $1'; then printf '%s' '{ANSWER}'; exit 1; fi\nprintf '%s' '{{\"comments\":[]}}'\n"
     );
     let format = "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/asked\"\nexec tr -s ' '\n";
     let mut settings = String::from("[shell]\n");
