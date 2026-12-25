@@ -813,6 +813,11 @@ pub const CLOSED: &[Closed] = &[
         "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
         "run the package manager yourself",
     ),
+    person(
+        "packages.install-types",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
     asks("editor.open-file-path", CHOOSE, ASK),
     asks(
         "editor.new-in-project",

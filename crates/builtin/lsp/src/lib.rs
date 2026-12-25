@@ -91,6 +91,10 @@ pub const OF_THE_PROJECT: &str = "project";
 pub const BUNDLED: &str = "bundled";
 /// The folder of a package `typescript` that answers instead of both.
 pub const PACKAGE_FOLDER: &str = "lsp.typescript-package";
+/// Whether what the server suggests, and does not call wrong, is marked (L18, LG-010).
+pub const SUGGESTIONS: &str = "lsp.typescript-suggestions";
+/// How much memory the server tries to stay in, in megabytes; 0: as much as it takes (L18, LG-011).
+pub const MEMORY: &str = "lsp.typescript-memory";
 /// What that python runs: it starts the program its arguments name, with the pipes it got itself, waits for it and
 /// ends with its code. It stays the parent of the server while the server runs.
 pub const UNDER_PYTHON: &str = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))";
@@ -362,6 +366,24 @@ fn contributions() -> Vec<Contribution> {
             .into(),
             // Which program runs: only a person says it (docs/decisions/0102, 0210).
             program: true,
+        }
+        .into(),
+        Setting {
+            key: SUGGESTIONS.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.suggestions".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: MEMORY.into(),
+            kind: ValueKind::Integer,
+            default: SettingValue::Integer(0),
+            description_key: "settings.memory".into(),
+            choices: Vec::new(),
+            program: false,
         }
         .into(),
         Setting {
@@ -637,6 +659,10 @@ pub(crate) struct State {
     hello: Option<i64>,
     /// Which TypeScript the settings asked for when the program was looked for: another choice starts another one.
     wanted: locate::Wanted,
+    /// How much memory the server was started with.
+    memory: Option<u32>,
+    /// The suggestions are left out of what the editors hear.
+    without_suggestions: bool,
     /// The program that was started, until it answers `initialize`.
     pending: Option<locate::Program>,
     /// What waits to be written to the server, in order.

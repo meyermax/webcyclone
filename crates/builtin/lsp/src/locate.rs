@@ -12,7 +12,10 @@
 
 use webcyclone_plugin_api::{errors::ApiError, project::EntryKind, values::Value};
 
-use crate::{BUNDLED, EXECUTABLE, Kind, Lsp, NATIVE, PACKAGE_FOLDER, PINNED, WHICH};
+use crate::{BUNDLED, EXECUTABLE, Kind, Lsp, MEMORY, NATIVE, PACKAGE_FOLDER, PINNED, WHICH};
+
+/// In megabytes.
+const LEAST_MEMORY: u32 = 256;
 
 /// Which TypeScript the person wants.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,6 +115,21 @@ impl Lsp {
             (false, _) => Wanted::At(folder),
             (true, true) => Wanted::Bundled,
             (true, false) => Wanted::Project,
+        }
+    }
+
+    /// How much memory the server is started with, in megabytes; `None`: nobody limits it.
+    pub(crate) fn wanted_memory(&self) -> Option<u32> {
+        if !matches!(self.kind, Kind::TypeScript) {
+            return None;
+        }
+        match self.host.settings.get(MEMORY.into()) {
+            Ok(Value::Integer(megabytes)) => {
+                // Less than this is not enough to load the types of the language itself.
+                let megabytes = u32::try_from(megabytes).ok().filter(|it| *it > 0)?;
+                Some(megabytes.max(LEAST_MEMORY))
+            }
+            _ => None,
         }
     }
 

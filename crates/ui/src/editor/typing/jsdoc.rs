@@ -1,5 +1,6 @@
 //! The documentation of a function (E29, docs/decisions/0178): `/**` and Enter make a stub with its parameters, Enter in a
-//! comment goes on with a star, Fix Doc Comment adds the tags that are missing.
+//! comment goes on with a star, Fix Doc Comment adds the tags that are missing and takes away the ones of parameters that
+//! are gone (L18, LG-025).
 
 use std::ops::Range;
 
@@ -183,6 +184,7 @@ pub fn written(
 ) -> Option<String> {
     let signature = Signature {
         parameters,
+        has_patterns: false,
         returns,
         range: 0..0,
     };
@@ -191,8 +193,8 @@ pub fn written(
     (!tags.is_empty()).then(|| format!("/**{tags}\n{deep} */"))
 }
 
-/// Fix Doc Comment: the tags the documentation of the function around the caret lacks, each in its place; a function without
-/// documentation gets the whole of it. `None`: no function is there.
+/// Fix Doc Comment: the tags the documentation of the function around the caret lacks, each in its place, without the ones of
+/// parameters that the function has no more; a function without documentation gets the whole of it. `None`: no function is there.
 pub fn fix(text: &str, caret: &Caret, language: &str) -> Option<Change> {
     completed(text, caret.focus, language, None)
 }
@@ -242,6 +244,12 @@ fn completed(text: &str, at: usize, language: &str, more: Option<&str>) -> Optio
             lines
         }
     };
+    let before = lines.len();
+    // The name of a parameter that is taken apart is the one of its documentation alone: nobody knows it here.
+    if more.is_none() && !signature.has_patterns {
+        without_the_gone(&mut lines, &wanted);
+    }
+    let is_shorter = lines.len() < before;
     let mut added = 0;
     let mut place = None;
     for tag in &wanted {
@@ -269,13 +277,29 @@ fn completed(text: &str, at: usize, language: &str, more: Option<&str>) -> Optio
             }
         }
     }
-    if added == 0 {
+    if added == 0 && !is_shorter {
         return Some(Change::default());
     }
     let first = text[token.start..].lines().next().unwrap_or("/**");
     let first = if is_on_a_line { "/**" } else { first };
     let new = format!("{first}\n{}\n{deep} */", lines.join("\n"));
     Some(Change::new(vec![(token.range(), new)], None))
+}
+
+/// Takes away the tags of parameters that are not among the wanted ones, with all their lines.
+fn without_the_gone(lines: &mut Vec<String>, wanted: &[String]) {
+    let mut at = 0;
+    while at < lines.len() {
+        let is_of_a_parameter = matches!(tag_of(&lines[at]), Some("@param" | "@arg" | "@argument"));
+        let is_wanted = || wanted.iter().any(|tag| is_tag(&lines[at], tag));
+        match is_of_a_parameter && !is_wanted() {
+            true => {
+                let end = end_of_the_tag(lines, at);
+                lines.drain(at..end);
+            }
+            false => at += 1,
+        }
+    }
 }
 
 /// The tag a line of a comment starts with: `@param`.
