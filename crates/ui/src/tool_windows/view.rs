@@ -48,7 +48,7 @@ use crate::{
     },
     navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
-    scroll_bars,
+    scopes, scroll_bars,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
@@ -584,6 +584,14 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
             let path = element.path.as_deref();
+            // The color of its scope (U50), but not over what is outside of the project.
+            let outside = statuses::outside(statuses.as_deref(), path, element.is_directory());
+            let color = path.filter(|_| outside.is_none());
+            let color = color.and_then(|path| scopes::background(s, path, element.is_directory()));
+            let row = match color {
+                Some(color) => row.fill(color),
+                None => row,
+            };
             let of = dragged::Row {
                 window,
                 id: &element.id,

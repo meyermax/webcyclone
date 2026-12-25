@@ -828,6 +828,9 @@ impl PickListHandler for Git {
                     if let Some(items) = self.list_items(&list, context.as_deref()) {
                         return Ok(items);
                     }
+                    if let Some(items) = self.compare_items(&list, context.as_deref()) {
+                        return Ok(items);
+                    }
                     if let Some(items) = self.push_items(&list).await {
                         return items;
                     }

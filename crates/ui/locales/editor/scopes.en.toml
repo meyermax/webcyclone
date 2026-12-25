@@ -1,0 +1,4 @@
+# The texts of the part `scopes` of the editors (docs/decisions/0175, 0193): only the table below and the ones in it.
+[editor.scopes.commands]
+edit = "Edit Scopes"
+edit_of_the_project = "Edit Scopes of the Project"

@@ -208,12 +208,10 @@ impl Git {
         // The titles are names: a plugin has its texts in its views only.
         let key = DiffKey::texts(path, format!("{path}.patch"));
         let given = Given {
-            old: old.into(),
+            old: Some(old.into()),
             new: Some(new.into()),
             language: documents.language_of(after.or(before).unwrap_or_default().to_owned()),
         };
-        self.texts.keep(key.clone(), given, &self.diff_tabs);
-        self.changes.file(&key.path);
-        self.open_diff(&key, true)
+        self.show_given(key, given)
     }
 }

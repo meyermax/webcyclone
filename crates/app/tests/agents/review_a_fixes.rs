@@ -889,6 +889,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the modules nothing is imported from by itself (N25)",
     ),
     (
+        "local-history.exclude",
+        "the masks of the files without a history (U18)",
+    ),
+    (
         "project-tree.nesting-rules",
         "the ends of the names of the files that stand under another one (U31)",
     ),
