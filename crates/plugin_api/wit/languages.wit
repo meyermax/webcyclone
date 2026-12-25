@@ -125,6 +125,10 @@ interface languages {
     /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
     /// `document-highlights`.
     code-action-previews,
+    /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+    members,
+    /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+    source-definitions,
   }
 
   /// What the user asks about.

@@ -209,6 +209,8 @@ impl Wanted {
                 });
                 self.parameters && !is_left_out
             }
+            // Nobody can ask for them yet (N30).
+            InlayHintKind::ParameterOfExpression | InlayHintKind::EnumValue => false,
         }
     }
 }

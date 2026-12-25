@@ -1,5 +1,6 @@
 /// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
-/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what.
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what, the
+/// members of a type, the code a package was built from.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -46,10 +47,15 @@ interface code-insight {
   }
 
   enum inlay-hint-kind {
-    /// The name of the parameter that an argument is for.
+    /// The name of the parameter that an argument is for, where the argument says nothing itself: a number, a string,
+    /// `true`, `null`.
     parameter,
+    /// The same before any other argument: a name, a call, a function.
+    parameter-of-expression,
     /// The type of a variable, a property, a parameter or of what a function returns.
     %type,
+    /// The value of a member of an enumeration that has none in the text.
+    enum-value,
     /// The provider does not say.
     other,
   }
@@ -92,20 +98,54 @@ interface code-insight {
     /// What extends and implements it.
     subtypes,
   }
+
+  /// What a type of a tree does with a method. Whether it inherits a body the tree says: a type above it has one.
+  record type-method {
+    /// The name of the method where the type itself declares it; absent if it does not.
+    location: option<location>,
+    /// The declaration there has a body, or a value.
+    has-body: bool,
+    /// The type is a class that is not abstract: it needs a body of the method, its own or one from above.
+    is-concrete: bool,
+  }
+
+  /// Who may use a member.
+  enum visibility {
+    public,
+    protected,
+    private,
+  }
+
+  /// A member of a class or an interface: what `languages.document-symbol` does not say of it.
+  record member {
+    name: string,
+    kind: symbol-kind,
+    /// Its name where it is declared; in the document of the question the same as `document-symbol.selection`.
+    location: location,
+    /// The name of the type that declares it.
+    of-type: string,
+    visibility: visibility,
+    is-static: bool,
+    is-abstract: bool,
+    /// The declaration in one line, without its decorators, its body and its value.
+    signature: string,
+  }
 }
 
 /// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
-/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` and `code-action-previews`. `provider` is the id of the contribution.
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members` and
+/// `source-definitions`. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
 /// the rest.
 interface code-insight-handler {
   use code-insight.{
-    call-direction, hierarchy, hierarchy-call, hierarchy-item, highlight, inlay-hint, tab-stop, type-direction,
+    call-direction, hierarchy, hierarchy-call, hierarchy-item, highlight, inlay-hint, member, tab-stop, type-direction,
+    type-method,
   };
   use documents.{document, document-edits};
   use errors.{api-error};
-  use languages.{place};
+  use languages.{location, place};
   use text.{range};
 
   /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
@@ -130,8 +170,24 @@ interface code-insight-handler {
   /// `prepare-hierarchy` or `types` gave.
   types: async func(provider: string, data: string, direction: type-direction) -> result<list<hierarchy-item>, api-error>;
 
+  /// What a type of a tree does with the method `name`, for a tree of the method; `data` is the one of an item that
+  /// `prepare-hierarchy` or `types` gave. Of the feature `type-hierarchy`.
+  method: async func(provider: string, data: string, name: string) -> result<type-method, api-error>;
+
   /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
   /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
   /// not known before the action is done.
   preview-code-action: async func(provider: string, document: document, data: string) -> result<option<list<document-edits>>, api-error>;
+
+  /// The members of every class and interface of the document, in the order of the text. Of the feature `members`.
+  members: async func(provider: string, document: document) -> result<list<member>, api-error>;
+
+  /// The members that the type whose name is at the place has from the types above it: the nearest ones first, without the
+  /// ones it declares itself, the private ones and the constructors. Of the feature `members`.
+  inherited-members: async func(provider: string, place: place) -> result<list<member>, api-error>;
+
+  /// Where the code of the name at the place is: of a name from a package the JavaScript or the TypeScript it was built
+  /// from, where `languages.locate` leads to its `.d.ts`. Empty if the provider finds none. Of the feature
+  /// `source-definitions`.
+  sources: async func(provider: string, place: place) -> result<list<location>, api-error>;
 }
