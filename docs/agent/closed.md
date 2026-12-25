@@ -65,6 +65,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
 | `editor.change-parameters` | makes one object of the parameters of a function in all of its calls, as Refactor This of a person says | edit the files yourself |
 | `editor.change-function` | gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says | edit the files yourself |
+| `editor.extract-class-interface` | extracts an interface of a class and puts it where the class stood in all the project, as the dialog Extract Interface of a person says | edit the files yourself |
 | `editor.move-declarations` | moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says | edit the files yourself |
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
@@ -210,6 +211,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
 | `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.change-signature` | asks for the name, the type and the parameters of the function at the caret | edit the files yourself |
+| `editor.update-usages` | asks what the calls give for the parameters that were written into a function | edit the files yourself |
 | `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself; editor.copy-file copies a file to a new path |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |

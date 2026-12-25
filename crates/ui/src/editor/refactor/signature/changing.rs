@@ -17,8 +17,9 @@ use webcyclone_core::{
 
 use super::{
     Function,
-    calls::{Edited, Says, changed, says},
-    change::{Change, Fault, Met, Parameter, Signature, signature_of},
+    callers::{PASSES, THROUGH, places_of},
+    calls::{Edited, Says, give, says},
+    change::{Cells, Change, Fault, Met, Parameter, Signature, signature_of, written},
     declared_function, function_at,
 };
 use crate::{
@@ -27,19 +28,19 @@ use crate::{
         files::TO,
         refactor::{
             asked::{self, PREVIEW},
-            code::Code,
+            code::{Code, Refused},
             conflicts::{Conflict, clashes},
             exports::{arguments_of_a_place, parameters_of_a_place},
-            form::{self, Answer, Choice, Field, Form, Line, Next, Table},
+            form::{self, Answer, Choice, Field, Form, Line, Next, Table, Tick},
             introduce::{code_in_front, refuse},
             moving::Services,
             placed::placed,
-            plan::{self, Plan},
+            plan::{self, Plan, stale},
             preview::Pending,
             removal::is_known_outside,
             symbol::Rename,
         },
-        syntax::Id,
+        syntax::{Id, Role},
         text,
     },
     window::State,
@@ -49,6 +50,11 @@ use crate::{
 pub const CHANGE_SIGNATURE: &str = "editor.change-signature";
 /// The change itself: `path`, `line`, `character`, and the signature.
 pub const CHANGE_FUNCTION: &str = "editor.change-function";
+/// The calls follow a signature that the person changed in the text.
+pub const UPDATE_USAGES: &str = "editor.update-usages";
+
+/// The key of the check box that asks which callers get the new parameters too.
+pub const PASSES_ID: &str = "refactor-signature-passes";
 
 const VISIBILITY: &str = "visibility";
 const RETURNS: &str = "returns";
@@ -56,6 +62,8 @@ const RETURNS: &str = "returns";
 /// what the calls give for it.
 const PARAMETERS: &str = "parameters";
 const PARTS: usize = 5;
+/// The parameters that the function had, three texts for each: it has the new ones in the text already.
+const FORMER: &str = "former";
 
 /// Who may see a member, as the dialog lists it: without a word everybody.
 const WORDS: [&str; 4] = ["", "public", "protected", "private"];
@@ -66,6 +74,9 @@ pub fn parameters() -> Vec<Accepted> {
         (VISIBILITY, ValueKind::Text),
         (RETURNS, ValueKind::Text),
         (PARAMETERS, ValueKind::Texts),
+        (FORMER, ValueKind::Texts),
+        (PASSES, ValueKind::Boolean),
+        (THROUGH, ValueKind::Texts),
         (PREVIEW, ValueKind::Boolean),
     ];
     let others = others.map(|(name, kind)| Accepted {
@@ -122,12 +133,57 @@ fn wanted(args: &[Argument], before: &Signature) -> Signature {
     after
 }
 
+/// The parameters of before, when the person changed the function in the text.
+fn former(args: &[Argument]) -> Option<Vec<Parameter>> {
+    let mut args = args.iter();
+    let cells = args.find_map(|argument| match &argument.value {
+        Value::Texts(cells) if argument.name == FORMER => Some(cells),
+        _ => None,
+    })?;
+    let (cells, _) = cells.as_chunks::<3>();
+    let parameters = cells.iter().enumerate().map(|(at, cells)| Parameter {
+        from: Some(at),
+        cells: cells.clone(),
+        value: String::new(),
+    });
+    Some(parameters.collect())
+}
+
+/// A function that gets another signature.
+struct Of {
+    path: String,
+    node: Id,
+    change: Change,
+    is_a_constructor: bool,
+    /// It is the one that the person asked about, and has the signature already.
+    is_made: bool,
+    /// The names of the new parameters that it gives on.
+    names: Option<Vec<String>>,
+}
+
 /// A file with what is known of it.
+#[derive(Default)]
 struct File {
     text: Arc<str>,
-    /// Where the function is said.
-    said: Vec<Range<usize>>,
+    /// Where the functions are said, by their numbers.
+    said: BTreeMap<usize, Vec<Range<usize>>>,
     edited: Edited,
+}
+
+/// The file of a text; what is known of it was read from the same one.
+fn file_of<'a>(
+    files: &'a mut BTreeMap<String, File>,
+    name: &str,
+    text: &Arc<str>,
+) -> Result<&'a mut File, ApiError> {
+    let file = files.entry(name.to_owned()).or_insert_with(|| File {
+        text: text.clone(),
+        ..File::default()
+    });
+    match file.text == *text {
+        true => Ok(file),
+        false => Err(stale(name)),
+    }
 }
 
 impl Services {
@@ -150,16 +206,41 @@ impl Services {
         let Ok(function) = function_at(&code, lines.offset(&text, rename.position)) else {
             return Ok(None);
         };
-        let before = signature_of(&code, &function);
-        let after = wanted(args, &before);
-        let change = Change { before, after };
-        if change.is_none() || change.check(&code).is_err() {
+        let Some((change, is_made)) = change_of(args, &code, &function) else {
             return Ok(None);
-        }
+        };
         let mut files: BTreeMap<String, File> = BTreeMap::new();
         for (file, (text, said)) in self.said(calls, &path, &code, &function.declared).await? {
-            let edited = Edited::default();
-            files.insert(file, File { text, said, edited });
+            file_of(&mut files, &file, &text)?.said.insert(0, said);
+        }
+        let mut functions = vec![Of {
+            path: path.clone(),
+            node: function.node,
+            change: change.clone(),
+            is_a_constructor: function.is_a_constructor,
+            is_made,
+            names: None,
+        }];
+        let through = places_of(args);
+        if !through.is_empty() {
+            let callers = self.callers(calls, &path, &code, &function, Some(&through));
+            for caller in callers.await?.found {
+                let (change, names) = change.through(&caller.code, &caller.function);
+                let said = self.said_of(calls, &caller).await?;
+                for (file, (text, said)) in said {
+                    let said_there = &mut file_of(&mut files, &file, &text)?.said;
+                    said_there.insert(functions.len(), said);
+                }
+                file_of(&mut files, &caller.path, &caller.code.text)?;
+                functions.push(Of {
+                    path: caller.path,
+                    node: caller.function.node,
+                    change,
+                    is_a_constructor: caller.function.is_a_constructor,
+                    is_made: false,
+                    names: Some(names),
+                });
+            }
         }
         let mut conflicts = Vec::new();
         let own = code.syntax.range(function.declared.name);
@@ -172,11 +253,7 @@ impl Services {
                 let renamed = self.renamed(calls, &rename).await?;
                 conflicts.extend(renamed.conflicts(&self.documents));
                 for (file, (text, changes)) in renamed.places() {
-                    let file = files.entry(file).or_insert_with(|| File {
-                        text,
-                        said: Vec::new(),
-                        edited: Edited::default(),
-                    });
+                    let file = file_of(&mut files, &file, &text)?;
                     let changes = changes.into_iter().map(|change| (change.range, change.new));
                     file.edited.edits.extend(changes);
                 }
@@ -201,9 +278,10 @@ impl Services {
         for (name, file) in files {
             let language = self.documents.language_of(name.clone());
             let read = match name == path {
-                true => Some((code.clone(), Some(function.node))),
-                false => Code::read(&language, file.text.clone()).map(|code| (code, None)),
+                true => Some(code.clone()),
+                false => Code::read(&language, file.text.clone()),
             };
+            let mut said = file.said;
             let lines = Lines::new(&file.text);
             let mut says = |range: Range<usize>, what: String| {
                 conflicts.push(Conflict {
@@ -213,21 +291,21 @@ impl Services {
                 });
             };
             let not_changed = || t!("editor.refactor.conflicts.not_changed", name = old);
-            let Some((code, own)) = read else {
-                for range in file.said {
+            let Some(code) = read else {
+                for range in said.into_values().flatten() {
                     says(range, not_changed().into_owned());
                 }
                 plan.add(name, file.text, changes_of(file.edited));
                 continue;
             };
-            let found = in_a_file(
-                &change,
-                &code,
-                own,
-                file.said,
-                file.edited,
-                function.is_a_constructor,
-            );
+            let here = functions.iter().enumerate().map(|(at, of)| Changed {
+                change: &of.change,
+                own: (of.path == name && !of.is_made).then_some(of.node),
+                said: said.remove(&at).unwrap_or_default(),
+                is_a_constructor: of.is_a_constructor,
+                names: of.names.as_deref(),
+            });
+            let found = in_a_file(&code, &here.collect::<Vec<_>>(), file.edited);
             for (at, met) in found.met {
                 match met {
                     Met::IsGone(name) => {
@@ -240,8 +318,11 @@ impl Services {
                     }
                 }
             }
-            for range in found.left {
-                says(range, not_changed().into_owned());
+            for (at, range) in found.left {
+                let of = &functions[at].change.before.name;
+                let of = of.as_ref().unwrap_or(&old);
+                let what = t!("editor.refactor.conflicts.not_changed", name = of);
+                says(range, what.into_owned());
             }
             plan.add(name.clone(), file.text.clone(), changes_of(found.edited));
         }
@@ -267,50 +348,122 @@ fn changes_of(edited: Edited) -> Vec<plan::Change> {
     changes
 }
 
+/// What the arguments of the command change of a function, and whether it has its new signature already; `None`: it is
+/// another function by now, or nothing changes.
+fn change_of(args: &[Argument], code: &Code, function: &Function) -> Option<(Change, bool)> {
+    let now = signature_of(code, function);
+    let after = wanted(args, &now);
+    let Some(parameters) = former(args) else {
+        let change = Change { before: now, after };
+        let is_good = !change.is_none() && change.check(code).is_ok();
+        return is_good.then_some((change, false));
+    };
+    let cells = |of: &Signature| -> Vec<Cells> {
+        let parameters = of.parameters.iter();
+        parameters
+            .map(|parameter| parameter.cells.clone())
+            .collect()
+    };
+    let is_as_said = cells(&now) == cells(&after) && now.name == after.name;
+    let before = Signature { parameters, ..now };
+    let change = Change { before, after };
+    (is_as_said && change.check_the_values(code).is_ok()).then_some((change, true))
+}
+
+/// A function that gets another signature, as one file has it.
+pub(super) struct Changed<'a> {
+    pub change: &'a Change,
+    /// The function itself, in the file that declares it and unless it has the signature already.
+    pub own: Option<Id>,
+    /// Where it is said.
+    pub said: Vec<Range<usize>>,
+    pub is_a_constructor: bool,
+    /// The names of the new parameters that it gives on.
+    pub names: Option<&'a [String]>,
+}
+
 /// What the change does in one file.
 pub(super) struct InAFile {
     pub edited: Edited,
     pub met: Vec<(Range<usize>, Met)>,
-    /// The places that say the function and stay as they are.
-    pub left: Vec<Range<usize>>,
+    /// The places that say a function, by its number, and stay as they are.
+    pub left: Vec<(usize, Range<usize>)>,
 }
 
-/// `own` is the function itself in the file that declares it, `edited` has the new names of it.
-pub(super) fn in_a_file(
-    change: &Change,
-    code: &Code,
-    own: Option<Id>,
-    said: Vec<Range<usize>>,
-    mut edited: Edited,
-    is_a_constructor: bool,
-) -> InAFile {
-    let (mut nodes, mut called, mut left) = (Vec::from_iter(own), Vec::new(), Vec::new());
-    for range in said {
-        match says(code, &range, is_a_constructor) {
-            Says::Calls(found) => called.extend(found),
-            Says::Nothing => {}
-            Says::Declares => match declared_function(code, code.syntax.at(&range)) {
-                Some(node) if !nodes.contains(&node) => nodes.push(node),
-                Some(_) => {}
-                None => left.push(range),
-            },
-            Says::Unsure => left.push(range),
+enum Job {
+    Call(Id),
+    Head(Id),
+}
+
+/// `edited` has the new names of the first function, the one that the person asked about.
+pub(super) fn in_a_file(code: &Code, functions: &[Changed], mut edited: Edited) -> InAFile {
+    let (mut heads, mut calls, mut left) = (Vec::<(usize, Id)>::new(), BTreeMap::new(), Vec::new());
+    for (at, function) in functions.iter().enumerate() {
+        let mut others = Vec::new();
+        // One that has another signature by the function before it does not get a second one.
+        let mut put = |node: Id| {
+            if !heads.iter().any(|(_, own)| *own == node) {
+                heads.push((at, node));
+            }
+        };
+        function.own.into_iter().for_each(&mut put);
+        for range in &function.said {
+            match says(code, range, function.is_a_constructor) {
+                Says::Calls(found) => calls.extend(found.into_iter().map(|call| (call, at))),
+                Says::Nothing => {}
+                Says::Declares => match declared_function(code, code.syntax.at(range)) {
+                    Some(node) => put(node),
+                    None => others.push((at, range.clone())),
+                },
+                Says::Unsure => others.push((at, range.clone())),
+            }
         }
-    }
-    if !change.is_for_the_calls() {
-        left.clear();
+        if function.change.is_for_the_calls() {
+            left.extend(others);
+        }
     }
     // The names first: an argument of a call and a default of a parameter have some of them inside.
     let mut met = Vec::new();
-    for node in &nodes {
-        met.extend(change.names(code, *node, &mut edited));
+    for (at, node) in &heads {
+        met.extend(functions[*at].change.names(code, *node, &mut edited));
     }
-    left.extend(changed(code, &called, &mut edited, |given| {
-        change.arguments(given)
-    }));
-    for node in &nodes {
-        change.head(code, *node, &mut edited);
+    let names_at = |call: Id| {
+        code.syntax.from(call).find_map(|around| {
+            let own = functions.iter().enumerate();
+            let mut own = own.filter(|(_, function)| function.own == Some(around));
+            let (at, function) = own.next()?;
+            function.names.filter(|_| heads.contains(&(at, around)))
+        })
+    };
+    // Then what is inside of something else: a call in an argument or in a default, a function in an argument.
+    let length = |id: Id| code.syntax.range(id).len();
+    let of_a_head = |node: Id| {
+        let parameters = code.syntax.child(node, Role::Parameters);
+        parameters.map_or(0, length)
+    };
+    let of_calls = calls
+        .iter()
+        .map(|(call, at)| (length(*call), *at, Job::Call(*call)));
+    let of_heads = heads
+        .iter()
+        .map(|(at, node)| (of_a_head(*node), *at, Job::Head(*node)));
+    let mut jobs: Vec<(usize, usize, Job)> = of_calls.chain(of_heads).collect();
+    jobs.sort_by_key(|(length, ..)| *length);
+    for (_, at, job) in jobs {
+        let change = functions[at].change;
+        match job {
+            Job::Call(call) => {
+                let names = names_at(call);
+                if !give(code, call, &mut edited, |given| {
+                    change.arguments(given, names)
+                }) {
+                    left.push((at, code.syntax.range(call)));
+                }
+            }
+            Job::Head(node) => change.head(code, node, &mut edited),
+        }
     }
+    left.sort_by_key(|(at, range)| (range.start, *at));
     InAFile { edited, met, left }
 }
 
@@ -390,12 +543,20 @@ fn open(editor: &mut Editor, path: &str, caret: usize, code: Code, function: &Fu
         let change = Change { before, after };
         change.check(&code).map_err(|fault| why(&fault))?;
         if !change.is_none() {
-            let args = arguments(&change.after, answer.previews);
+            let mut args = arguments(&change.after, answer.previews);
+            let mut new = change.after.parameters.iter();
+            let passes = answer.ticks == [true] && new.any(Parameter::goes_through);
+            args.push(Argument::new(PASSES, Value::Boolean(passes)));
             asked::run(editor, CHANGE_FUNCTION, [place.clone(), args].concat());
         }
         Ok(Next::Done)
     });
     form.preview = Some(t!("editor.refactor.dialog.preview").into_owned());
+    form.ticks.push(Tick {
+        key: PASSES_ID.to_owned(),
+        label: t!("editor.refactor.signature.passes").into_owned(),
+        is_on: false,
+    });
     if let Some(name) = &before.name {
         let label = t!("editor.refactor.signature.name").into_owned();
         form.fields.push(Field::new(label, name));
@@ -439,4 +600,61 @@ fn open(editor: &mut Editor, path: &str, caret: usize, code: Code, function: &Fu
         add: t!("editor.refactor.signature.add").into_owned(),
     });
     form::open(editor, form);
+}
+
+/// The calls follow what the person changed in the text of the function at the caret. The values of its new parameters are
+/// asked for first.
+pub fn update(s: &mut State) -> Result<(), ApiError> {
+    let editor = &mut s.editor;
+    let Some((id, code)) = code_in_front(editor) else {
+        return Ok(());
+    };
+    let Some(tab) = editor.tab(id) else {
+        return Ok(());
+    };
+    let caret = tab.edit.focus;
+    let place = arguments_of_a_place(&tab.name, text::position(&code.text, caret));
+    let former = tab.parts.refactor.watched.former();
+    let changed = former.and_then(|former| former.change(&tab.language, &code, caret));
+    let Some((function, change)) = changed else {
+        refuse(editor, &Refused::IsAsBefore);
+        return Ok(());
+    };
+    let before = change.before.parameters.iter();
+    let before: Vec<String> = before.flat_map(|it| it.cells.clone()).collect();
+    let run = move |editor: &mut Editor, after: &Signature, previews: bool| {
+        let former = Argument::new(FORMER, Value::Texts(before.clone()));
+        let args = [place.clone(), arguments(after, previews), vec![former]];
+        asked::run(editor, CHANGE_FUNCTION, args.concat());
+    };
+    let is_asked = |it: &Parameter| it.from.is_none() && !it.may_be_left_out();
+    if !change.after.parameters.iter().any(is_asked) {
+        run(editor, &change.after, false);
+        return Ok(());
+    }
+    let name = code.of(function.declared.name).to_owned();
+    let fields = change.after.parameters.iter().filter(|it| is_asked(it));
+    let fields = fields.map(|parameter| Field::new(written(&parameter.cells), ""));
+    let fields = fields.collect();
+    let mut form = Form::new(
+        t!("editor.refactor.signature.update").into_owned(),
+        t!("editor.refactor.signature.values", name = name).into_owned(),
+        t!("editor.refactor.dialog.refactor").into_owned(),
+        move |editor, answer: &Answer| {
+            let mut change = change.clone();
+            let new = change.after.parameters.iter_mut().filter(|it| is_asked(it));
+            for (parameter, value) in new.zip(&answer.fields) {
+                parameter.value.clone_from(value);
+            }
+            change
+                .check_the_values(&code)
+                .map_err(|fault| why(&fault))?;
+            run(editor, &change.after, answer.previews);
+            Ok(Next::Done)
+        },
+    );
+    form.fields = fields;
+    form.preview = Some(t!("editor.refactor.dialog.preview").into_owned());
+    form::open(editor, form);
+    Ok(())
 }
