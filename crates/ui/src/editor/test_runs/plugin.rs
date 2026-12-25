@@ -80,7 +80,8 @@ pub const MARKS: &str = "tests.marks";
 const IN_WINDOW: &str = "tool-window == tests.window";
 /// Where the keys of the window work: the negations say to the check of the keymap that the focus is in one place
 /// (docs/decisions/0140).
-const KEYS: &str = "tool-window == tests.window && !editor && !terminal && !view";
+const KEYS: &str =
+    "tool-window == tests.window && !editor && !terminal && !view && tool-window-content != tree";
 const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory || project-element == root)";
 
 /// The setting with the options of a framework.

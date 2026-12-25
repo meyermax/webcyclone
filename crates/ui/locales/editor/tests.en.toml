@@ -2,7 +2,6 @@
 [editor.tests]
 title = "Tests"
 several = "Failed Tests"
-all = "All Tests"
 nothing = "No tests were run yet. Press the arrow beside a test, or run the tests of a file"
 no_framework = "no framework of tests is in package.json"
 no_tests = "the text in front has no tests"

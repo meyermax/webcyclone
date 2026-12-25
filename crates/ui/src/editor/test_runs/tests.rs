@@ -43,7 +43,7 @@ fn jest(root: &Path, events: &[&str], rest: &str) {
 const EVENTS: [&str; 5] = [
     r#"{"is":"file","file":"ROOT/shop.test.ts","state":"running"}"#,
     r#"{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","adds"],"state":"passed","ms":3,"line":2}"#,
-    r#"{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","fails"],"state":"failed","ms":5,"line":3,"failures":[{"message":"expected 2","stack":"Error: expected 2\n    at Object.<anonymous> (ROOT/shop.test.ts:4:15)","expected":"2","actual":"1"}]}"#,
+    r#"{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","fails"],"state":"failed","ms":5,"line":3,"failures":[{"message":"expected 2","stack":"Error: expected 2\n    at Object.<anonymous> (shop.test.ts:4:15)","expected":"2","actual":"1"}]}"#,
     r#"{"is":"test","file":"ROOT/shop.test.ts","names":["alone"],"state":"skipped","line":7}"#,
     r#"{"is":"file","file":"ROOT/shop.test.ts","state":"failed","ms":20,"output":"from the file"}"#,
 ];
@@ -290,7 +290,13 @@ fn r14_rn74_the_failed_tests_run_again() {
     assert!(asked(&project)[1].contains("--testNamePattern=^(Shop fails)$ --runTestsByPath"));
     run(&mut rt, plugin::RERUN);
     let again = until_over(&mut rt, failed.id);
-    assert_eq!(asked(&project)[2], asked(&project)[0]);
+    // Each run has a folder of its own for its reporter.
+    let without_folder = |arguments: &str| {
+        let words = arguments.split(' ').filter(|word| !word.ends_with(".cjs"));
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let all = asked(&project);
+    assert_eq!(without_folder(&all[2]), without_folder(&all[0]));
 
     jest(project.root(), &EVENTS[..2], "sleep 60\n");
     run(&mut rt, plugin::RERUN);

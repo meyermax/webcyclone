@@ -36,8 +36,8 @@ use webcyclone_core::{
         values::Value,
     },
     test_runs::{
-        Found, Framework, Package, Part, Scope, Shows, State as Went, at_line, coverage::Coverage,
-        framework_of, names, own_place, place_in, tests_of,
+        Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
+        coverage::Coverage, framework_of, names, own_place, tests_of,
     },
 };
 
@@ -489,8 +489,8 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
                 failures.find_map(|failure| own_place(&failure.stack, &root))
             });
             drop((list, shown));
-            if let (Some(place), Some(project)) = (place, &s.project) {
-                open_place(project, &place.path, place.line, place.column);
+            if let Some(place) = place {
+                open_written(s, &place);
             }
         }
         plugin::SHOW_DIFFERENCE => {
@@ -616,9 +616,19 @@ fn open_test(project: &Project, file: PathBuf, line: Option<u32>, names_of: Vec<
     }));
 }
 
-/// The place of a line of the output, for the view.
-pub(super) fn place_of(line: &str) -> Option<webcyclone_core::test_runs::Place> {
-    place_in(line)
+/// Opens a place that the shown run wrote: a path that is not whole begins where the run was.
+pub(super) fn open_written(s: &State, place: &Place) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let path = {
+        let list = project.tests.runs.lock();
+        let run = list.shown();
+        run.map(|run| run.what.package.directory.join(&place.path))
+    };
+    if let Some(path) = path {
+        open_place(project, &path, place.line, place.column);
+    }
 }
 
 /// The next failed test of the window, for the keys that go through the places of every list. Whether there is one.

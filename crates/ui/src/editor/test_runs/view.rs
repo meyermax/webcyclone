@@ -3,12 +3,13 @@
 
 use std::{
     cell::{Cell, RefCell},
+    ops::Range,
     rc::Rc,
 };
 
 use rune::{
-    Color, Cursor, El, GrowthSpec, Key, KeyEvent, PointerPress, ScrollPos, ScrollSpec, TextStyle,
-    Tx, TxHandler, col, el, row, text,
+    Color, El, GrowthSpec, Key, KeyEvent, Link, LinkPaint, PointerPress, ScrollPos, ScrollSpec,
+    Span, TextStyle, Tx, TxHandler, col, el, row, text,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -17,7 +18,7 @@ use webcyclone_core::{
         icons::{ActionIcon, Icon},
         themes::ColorRole,
     },
-    test_runs::{Counts, Order, Results, Row, State as Went},
+    test_runs::{Counts, Order, Results, Row, State as Went, place_in},
 };
 use webcyclone_view_api::{
     ContentTab, ContentTabs, Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost,
@@ -710,16 +711,12 @@ fn output_line(at: usize, line: &Line, style: TextStyle, look: &Look) -> El {
             .nowrap()
             .selectable(true)
     };
-    let link = |title: String, pressed: TxHandler| {
-        text(title.clone())
-            .key(line_key(at))
-            .role("link")
-            .label(title)
-            .font(style)
-            .color(look.accent())
-            .nowrap()
-            .cursor(Cursor::Pointer)
-            .on_press(pressed)
+    // A part of a line that does something when it is pressed; the line is selected as the others are.
+    let linked = |line: El, range: Range<usize>| {
+        let color = look.color(ColorRole::Link);
+        let link = Link::new(range.clone(), line_key(at));
+        line.spans(vec![Span::new(range.start, range.end).color(color)])
+            .link(link.hover(LinkPaint::new().underline(color)))
     };
     let shown = row().px(8.).h(style.line_px()).w_full();
     let muted = |title: String| words(&title, look.muted());
@@ -738,40 +735,30 @@ fn output_line(at: usize, line: &Line, style: TextStyle, look: &Look) -> El {
         Line::Actual => shown.child(muted(t!("editor.tests.window.actual").into_owned())),
         Line::Difference(node, failure) => {
             let (node, failure) = (*node, *failure);
-            let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            let title = t!("editor.tests.window.difference");
+            let line = linked(words(&title, look.panel_text()), 0..title.len());
+            shown.child(line.on_link(move |s: &mut State, _, _: &mut Tx| {
                 super::show_difference(s, node, failure);
-            });
-            shown.child(link(
-                t!("editor.tests.window.difference").into_owned(),
-                pressed,
-            ))
+            }))
         }
         Line::Snapshot(node) => {
             let node = *node;
-            let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            let title = t!("editor.tests.window.update_snapshot");
+            let line = linked(words(&title, look.panel_text()), 0..title.len());
+            shown.child(line.on_link(move |s: &mut State, _, _: &mut Tx| {
                 super::update_snapshot(s, node);
-            });
-            shown.child(link(
-                t!("editor.tests.window.update_snapshot").into_owned(),
-                pressed,
-            ))
+            }))
         }
         Line::Plain(plain) => {
-            let place = super::place_of(plain).filter(|place| place.range.end <= LONGEST);
+            let line = words(plain, look.panel_text());
+            let place = place_in(plain).filter(|place| place.range.end <= LONGEST);
             let Some(place) = place else {
-                return shown.child(words(plain, look.panel_text()));
+                return shown.child(line);
             };
-            let (before, rest) = plain.split_at(place.range.start);
-            let (written, after) = rest.split_at(place.range.end - place.range.start);
-            let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| {
-                if let Some(project) = &s.project {
-                    super::open_place(project, &place.path, place.line, place.column);
-                }
-            });
-            shown
-                .child(words(before, look.panel_text()))
-                .child(link(written.to_owned(), pressed))
-                .child(words(after, look.panel_text()))
+            let line = linked(line, place.range.clone());
+            shown.child(line.on_link(move |s: &mut State, _, _: &mut Tx| {
+                super::open_written(s, &place);
+            }))
         }
     }
 }
