@@ -156,7 +156,7 @@ impl Git {
         either::act(&server, path, number, &Act::Say(say)).await?;
         if let Ok(timeline) = either::timeline(&server, path, number).await {
             let now = Talk::of(&talk.project, number, &talk.revisions, &timeline);
-            self.reviews.keep_talk(now);
+            self.keep_the_talk(now);
         }
         self.reviews.changed(number);
         Ok(())
@@ -287,6 +287,10 @@ impl ReviewSource for GitReviews {
             git.look_for_the_review(true);
             Ok(())
         })
+    }
+
+    fn keep_talk(&self, talk: Talk) {
+        self.0.keep_the_talk(talk);
     }
 
     fn people(&self, project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>> {

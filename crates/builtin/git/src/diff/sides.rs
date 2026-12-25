@@ -26,7 +26,8 @@ use super::{
     Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides, texts::Given,
 };
 use crate::{
-    Git, base,
+    Git,
+    base::{self, commit_of},
     repository::{Opened, Read, ReadError},
     review::{Place, ReviewState, detail::Say, lines::Talk, said, server::Trouble},
     worker,
@@ -375,8 +376,14 @@ impl Git {
     /// The sides whose commits the repository does not have, from the server of the merge request (G28,
     /// docs/decisions/0200): it is read without a fetch. Where the person is not logged in, they stay unknown.
     async fn with_the_server(&self, key: &DiffKey, mut read: Read2) -> Result<Read2, Problem> {
-        let (Revision::Commit(old), Revision::Commit(new)) = (&key.old, &key.new) else {
+        let Revision::Commit(old) = &key.old else {
             return Ok(read);
+        };
+        let new = match &key.new {
+            Revision::Commit(new) => new,
+            // The file of the project has its text; an unread side of it is not unknown.
+            Revision::WorkingTree => old,
+            _ => return Ok(read),
         };
         let is_unknown = |found: &Found| matches!(found, Found::Unknown);
         if !is_unknown(&read.old) && !read.new.as_ref().is_some_and(is_unknown) {
@@ -633,11 +640,6 @@ fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Rea
     Ok(Found::Bytes(
         entry.object().map_err(ReadError::of)?.detach().data,
     ))
-}
-
-fn commit_of<'repo>(repository: &'repo gix::Repository, id: &str) -> Option<gix::Commit<'repo>> {
-    let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
-    repository.find_commit(id).ok()
 }
 
 /// What a file that is not in HEAD is.
