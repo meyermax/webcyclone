@@ -14,6 +14,7 @@ mod files;
 mod hosting;
 mod log;
 mod look_c;
+mod message;
 mod network;
 mod partly;
 mod push;

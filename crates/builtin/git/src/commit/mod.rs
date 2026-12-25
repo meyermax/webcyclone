@@ -315,6 +315,24 @@ impl State {
             .collect()
     }
 
+    /// The chosen changes, each with the groups that the person left out.
+    pub fn planned(&self) -> Vec<Planned> {
+        let locked = self.is_locked();
+        let changes = self.chosen_changes().into_iter();
+        let planned = changes.map(|change| Planned {
+            excluded_groups: match locked {
+                true => BTreeSet::new(),
+                false => self.choice.excluded_groups(&change.in_project),
+            },
+            before: match locked {
+                true => Vec::new(),
+                false => self.choice.before(&change.in_project),
+            },
+            change,
+        });
+        planned.collect()
+    }
+
     /// Why Amend cannot be turned on now; `None` when it can.
     pub fn no_amend(&self) -> Option<NoAmend> {
         if self.is_locked() {
@@ -677,23 +695,7 @@ impl Commit {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
         let tree = state.tree.clone().unwrap_or_default();
-        let locked = state.is_locked();
-        let files: Vec<Planned> = tree
-            .changes()
-            .iter()
-            .filter(|change| state.choice.check(change, locked) != Check::Unchecked)
-            .map(|change| Planned {
-                change: change.clone(),
-                excluded_groups: match locked {
-                    true => BTreeSet::new(),
-                    false => state.choice.excluded_groups(&change.in_project),
-                },
-                before: match locked {
-                    true => Vec::new(),
-                    false => state.choice.before(&change.in_project),
-                },
-            })
-            .collect();
+        let files = state.planned();
         let amend = match state.amend {
             true => match (&state.last_commit, state.no_amend()) {
                 (Some(last), None) => Some(last.id.clone()),

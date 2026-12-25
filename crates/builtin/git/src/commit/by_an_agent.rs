@@ -20,7 +20,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Change, Kind};
+use super::{Change, Kind, Planned};
 use crate::{
     Git,
     failure::{Failure, Reason},
@@ -58,6 +58,27 @@ exec "$@""#;
 const WORDS: &str = "Write the message of a git commit for the changes on the standard input. Answer with the message only: no \
 quotes, no code fence, no explanation. The first line says what changes, in at most 72 characters; a body only when the \
 reason is not plain from the changes. Follow the language and the style of the recent messages, which come first.";
+
+/// The names of the files are arguments of git: the ones over this, in bytes, are named and not shown.
+const MOST_NAMES: usize = 64 * 1024;
+
+/// What the agent is told of the words that stand in the field.
+const BEGUN: &str = "The person began the message so, keep what it begins with";
+const AMENDED: &str = "The changes go into the last commit, write the message for both. It has now";
+
+/// Why there is no message.
+enum Why {
+    /// What the window Commit says beside its buttons, as for a commit.
+    Git(Failure),
+    /// The words of the program; empty: it said nothing.
+    Program(String),
+}
+
+impl From<Failure> for Why {
+    fn from(failure: Failure) -> Self {
+        Self::Git(failure)
+    }
+}
 
 /// The run that is on its way.
 #[derive(Default)]
@@ -147,27 +168,35 @@ impl Git {
 
     /// The task.
     pub(crate) async fn message_by_an_agent(&self) {
-        let (changes, before) = {
+        let (files, before, is_amend) = {
             let state = self.commit.lock();
-            (state.chosen_changes(), state.message.clone())
+            (state.planned(), state.message.clone(), state.amend)
         };
-        let written = self.asked_for_the_message(&changes, &before).await;
+        let written = self.asked_for_the_message(&files, &before, is_amend).await;
         let is_stopped = self.writing().take().is_none_or(|run| run.is_stopped);
         self.commit.set_writing(false);
         match written {
             _ if is_stopped => {}
             Ok(message) => self.commit.put_message(&before, message),
-            Err(reason) if reason.is_empty() => self.tell(Told::new(SAID_NOTHING)),
-            Err(reason) => self.tell(Told::new(NOT_WRITTEN).with("reason", reason)),
+            Err(Why::Git(failure)) => self.commit.refused(failure),
+            Err(Why::Program(said)) if said.is_empty() => self.tell(Told::new(SAID_NOTHING)),
+            Err(Why::Program(said)) => self.tell(Told::new(NOT_WRITTEN).with("reason", said)),
         }
     }
 
     async fn asked_for_the_message(
         &self,
-        changes: &[Change],
+        files: &[Planned],
         before: &str,
-    ) -> Result<String, String> {
-        let input = self.changes_for_an_agent(changes, before).await?;
+        is_amend: bool,
+    ) -> Result<String, Why> {
+        let difference = self.changes_for_an_agent(files).await?;
+        let recent = self.recent_messages().await?;
+        let begun = match is_amend {
+            true => AMENDED,
+            false => BEGUN,
+        };
+        let input = input_of(&recent, begun, before, &difference);
         let own = match self.host.settings.get(REQUEST.into()) {
             Ok(Value::Text(own)) => own,
             _ => String::new(),
@@ -178,7 +207,7 @@ impl Git {
         };
         let command = ProcessCommand::new("/bin/sh", arguments(&program, &own));
         let processes = &self.host.processes;
-        let words = |error: ApiError| error.message;
+        let words = |error: ApiError| Why::Program(error.message);
         let process = processes
             .start(PROCESS.into(), command)
             .await
@@ -192,7 +221,7 @@ impl Git {
         };
         if is_stopped {
             let _ = processes.kill(process);
-            return Err(String::new());
+            return Err(Why::Program(String::new()));
         }
         // A program that ends before it has read all says why itself.
         let _ = processes.write(process, input.into_bytes());
@@ -216,40 +245,41 @@ impl Git {
                 let failed = String::from_utf8_lossy(&failed).into_owned();
                 let why = failed.lines().chain(message.lines());
                 let mut why = why.map(str::trim).filter(|line| !line.is_empty());
-                Err(why.next().unwrap_or_default().to_owned())
+                Err(Why::Program(why.next().unwrap_or_default().to_owned()))
             }
         }
     }
 
-    /// The recent messages, what the person began with, and the changes.
-    async fn changes_for_an_agent(
-        &self,
-        changes: &[Change],
-        before: &str,
-    ) -> Result<String, String> {
-        let target = self.target().ok_or_else(String::new)?;
-        let run = async |arguments: Vec<String>| {
-            let run = GitRun::new(Access::Read, arguments);
-            self.queue().run(&target, run).await
-        };
-        let strings = |all: &[&str]| all.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>();
-        // A branch without a commit has no examples.
-        let recent = run(strings(&[
-            "log",
-            EXAMPLES,
-            "--no-merges",
-            "--format=%B%n---",
-        ]))
-        .await;
-        let recent = recent.map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
-        let shown: Vec<String> = changes
-            .iter()
-            .filter(|change| change.kind != Kind::Untracked && !is_secret(&change.path))
-            .flat_map(Change::paths)
-            .collect();
-        let mut difference = String::new();
-        if !shown.is_empty() {
-            let options = [
+    /// The last messages of the branch, none before its first commit.
+    async fn recent_messages(&self) -> Result<String, Failure> {
+        let log = ["log", EXAMPLES, "--no-merges", "--format=%B%n---"];
+        let target = self.target().ok_or_else(no_repository)?;
+        let said = self.queue().run(&target, GitRun::new(Access::Read, log));
+        let said = said.await.map(|output| output.stdout).unwrap_or_default();
+        Ok(String::from_utf8_lossy(&said).into_owned())
+    }
+
+    /// The chosen changes as a patch: of a file with lines left out the others only. A new file is given as it is.
+    async fn changes_for_an_agent(&self, files: &[Planned]) -> Result<String, Failure> {
+        let target = self.target().ok_or_else(no_repository)?;
+        let (whole, parts) = self.chosen_parts(files).await?;
+        let has_commits = self.head_now(&target, "HEAD").await?.is_some();
+        let mut said = String::new();
+        let mut not_shown: Vec<&Change> = Vec::new();
+        let mut new = Vec::new();
+        let mut names = Vec::new();
+        for Planned { change, .. } in &whole {
+            let length: usize = names.iter().map(String::len).sum();
+            if has_secrets(change) || length > MOST_NAMES {
+                not_shown.push(change);
+            } else if change.kind == Kind::Untracked || !has_commits {
+                new.push(change);
+            } else {
+                names.extend(change.paths());
+            }
+        }
+        if !names.is_empty() {
+            let diff = [
                 "diff",
                 "HEAD",
                 "--no-color",
@@ -258,28 +288,45 @@ impl Git {
                 "-M",
                 "--",
             ];
-            let arguments = strings(&options).into_iter().chain(shown).collect();
-            let output = run(arguments).await.map_err(|failure| failure.text)?;
-            difference = String::from_utf8_lossy(&output.stdout).into_owned();
+            let arguments = diff.into_iter().map(str::to_owned).chain(names);
+            // A name with a star is a name.
+            let run = GitRun {
+                environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+                ..GitRun::new(Access::Read, arguments)
+            };
+            let output = self.queue().run(&target, run).await?;
+            said = String::from_utf8_lossy(&output.stdout).into_owned();
         }
-        for change in changes
-            .iter()
-            .filter(|change| change.kind == Kind::Untracked)
-        {
-            difference.push_str(&format!("\nNew file {}\n", change.path));
-            if is_secret(&change.path) || difference.len() > MOST {
+        for part in &parts {
+            match has_secrets(&part.change) {
+                true => not_shown.push(&part.change),
+                false => said.push_str(&part.chosen().patch()),
+            }
+        }
+        for change in new {
+            said.push_str(&format!("\nNew file {}\n", change.path));
+            if said.len() > MOST {
                 continue;
             }
             // A directory and a picture have no text: their names say enough.
             if let Ok(text) = self.host.documents.read(change.in_project.clone()).await {
-                difference.push_str(&text);
+                said.push_str(&text);
             }
         }
-        for change in changes.iter().filter(|change| is_secret(&change.path)) {
-            difference.push_str(&format!("\nChanged, not shown: {}\n", change.path));
+        for change in not_shown {
+            said.push_str(&format!("\nChanged, not shown: {}\n", change.path));
         }
-        Ok(input_of(&recent.unwrap_or_default(), before, &difference))
+        Ok(said)
     }
+}
+
+fn no_repository() -> Failure {
+    Failure::new(Reason::Other, "the project is not in a repository")
+}
+
+/// The name of the file, or the one it had, says that it has passwords or keys.
+fn has_secrets(change: &Change) -> bool {
+    change.paths().iter().any(|path| is_secret(path))
 }
 
 fn arguments(program: &str, own: &str) -> Vec<String> {
@@ -306,13 +353,10 @@ fn arguments(program: &str, own: &str) -> Vec<String> {
     arguments.map(str::to_owned).to_vec()
 }
 
-fn input_of(recent: &str, before: &str, difference: &str) -> String {
+fn input_of(recent: &str, begun: &str, before: &str, difference: &str) -> String {
     let mut input = format!("Recent messages:\n\n{}\n", recent.trim());
     if !before.trim().is_empty() {
-        input.push_str(&format!(
-            "\nThe person began the message so:\n\n{}\n",
-            before.trim()
-        ));
+        input.push_str(&format!("\n{begun}:\n\n{}\n", before.trim()));
     }
     input.push_str("\nThe changes:\n\n");
     let end = match difference.len() > MOST {
@@ -348,14 +392,14 @@ mod tests {
 
     #[test]
     fn l36_lg127_what_the_agent_is_given() {
-        let input = input_of("One\n---\n", "", "diff --git a b\n");
+        let input = input_of("One\n---\n", BEGUN, "", "diff --git a b\n");
         assert_eq!(
             input,
             "Recent messages:\n\nOne\n---\n\nThe changes:\n\ndiff --git a b\n"
         );
-        assert!(input_of("", " Fix ", "").contains("The person began the message so:\n\nFix\n"));
+        assert!(input_of("", BEGUN, " Fix ", "").contains("keep what it begins with:\n\nFix\n"));
         let long = "строка\n".repeat(MOST / 6);
-        let cut = input_of("", "", &long);
+        let cut = input_of("", BEGUN, "", &long);
         assert!(cut.len() < MOST + 200 && cut.ends_with("the rest is left out.\n"));
         assert!(!cut.contains("стро\n"), "whole lines");
 

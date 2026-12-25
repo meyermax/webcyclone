@@ -68,6 +68,23 @@ struct Partly {
     left: Vec<GroupKey>,
 }
 
+/// A chosen file with some of its groups or of their lines left out, as it is now.
+pub(super) struct Part {
+    pub change: Change,
+    difference: Difference,
+    takes: Vec<Takes>,
+}
+
+impl Part {
+    /// HEAD and what the commit has of the file.
+    pub fn chosen(&self) -> Difference {
+        let (old, new) = (self.difference.old(), self.difference.new_side());
+        let committed = self.difference.partial(&self.takes);
+        let committed = Side::bytes(new.path.clone(), new.label.clone(), &committed);
+        Difference::new(old.clone(), committed)
+    }
+}
+
 fn other(text: impl Into<String>) -> Failure {
     Failure::new(Reason::Other, text)
 }
@@ -215,7 +232,11 @@ impl Git {
     }
 
     /// The commit `revision` names now (`HEAD`, `HEAD^`); `None` when it names none, as before the first commit.
-    async fn head_now(&self, target: &Target, revision: &str) -> Result<Option<String>, Failure> {
+    pub(super) async fn head_now(
+        &self,
+        target: &Target,
+        revision: &str,
+    ) -> Result<Option<String>, Failure> {
         let verify = format!("{revision}^{{commit}}");
         let run = GitRun::new(
             Access::Read,
@@ -341,13 +362,16 @@ impl Git {
         }
     }
 
-    /// The files with some of their groups left out, read again now; the others are whole. A file whose
-    /// groups are all left out is not committed.
-    async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
+    /// The files that go whole, and the ones with some of their groups left out, read again now. A file whose groups are all
+    /// left out is in neither.
+    pub(super) async fn chosen_parts(
+        &self,
+        files: &[Planned],
+    ) -> Result<(Vec<Planned>, Vec<Part>), Failure> {
         let mut whole = Vec::new();
-        let mut partly = Vec::new();
+        let mut parts = Vec::new();
         let mut undecided = Vec::new();
-        for planned in &plan.files {
+        for planned in files {
             let has_choice = planned
                 .before
                 .iter()
@@ -381,25 +405,38 @@ impl Git {
             if takes.iter().all(|takes| *takes == Takes::All) {
                 whole.push(planned.clone());
             } else if takes.iter().any(|takes| *takes != Takes::Nothing) {
-                let (old, new) = (difference.old(), difference.new_side());
-                let committed = difference.partial(&takes);
-                let committed = Side::bytes(old.path.clone(), old.label.clone(), &committed);
-                let left = group_keys(&Difference::new(committed, new.clone()));
-                let groups = difference.groups().iter();
-                partly.push(Partly {
+                parts.push(Part {
                     change: planned.change.clone(),
-                    groups: groups
-                        .map(|group| (group.old.clone(), group.new.clone()))
-                        .collect(),
+                    difference,
                     takes,
-                    left,
                 });
             }
         }
         if !undecided.is_empty() {
             return Err(Failure::new(Reason::GroupsChanged { files: undecided }, ""));
         }
-        Ok((whole, partly))
+        Ok((whole, parts))
+    }
+
+    /// See [`Git::chosen_parts`]: with the groups that are left of each part against the new HEAD.
+    async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
+        let (whole, parts) = self.chosen_parts(&plan.files).await?;
+        let partly = parts.into_iter().map(|part| {
+            let (old, new) = (part.difference.old(), part.difference.new_side());
+            let committed = part.difference.partial(&part.takes);
+            let committed = Side::bytes(old.path.clone(), old.label.clone(), &committed);
+            let left = group_keys(&Difference::new(committed, new.clone()));
+            let groups = part.difference.groups().iter();
+            Partly {
+                groups: groups
+                    .map(|group| (group.old.clone(), group.new.clone()))
+                    .collect(),
+                change: part.change,
+                takes: part.takes,
+                left,
+            }
+        });
+        Ok((whole, partly.collect()))
     }
 
     /// The commit through the temporary index, on `parent`, the commit HEAD named when the turn began (`None`
