@@ -184,7 +184,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
 }
 
 /// The layer the menus of the tool windows go to (`El::overlay_target`).
-pub const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
+pub use webcyclone_view_api::OVERLAYS as MENUS;
 
 /// The region of a window: the whole place, its children in a column.
 fn frame(id: &str, look: &Look) -> El {

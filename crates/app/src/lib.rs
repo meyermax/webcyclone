@@ -18,6 +18,8 @@ pub mod program;
 pub mod projects;
 mod recordings;
 pub mod rust_compiler;
+#[cfg(feature = "builtin-terminal")]
+mod shell_scripts;
 pub mod terminal_command;
 mod terminate;
 

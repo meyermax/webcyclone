@@ -45,9 +45,12 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    PROVIDER, Signal, kept,
-    limits::{MARKS_LIMIT, OutputFilter},
+    PROVIDER, Signal,
+    blocks::{self, Blocks, Which},
+    kept,
+    limits::{MARKS_LIMIT, OutputFilter, RawMark},
     links::{self, Found, Target},
+    marks::{Completions, Mark, Own},
     search::{Count, Query, Search},
     settings::Settings,
 };
@@ -113,6 +116,8 @@ pub enum Told {
     Output(String),
     /// The program rang the bell (BEL).
     Bell,
+    /// The shell answered [`crate::marks::ASK`].
+    Completions(Completions),
     /// The program ended: its code, none when it was killed or could not start.
     Ended(Option<i32>),
     /// The program could not start: why.
@@ -157,14 +162,29 @@ pub enum Change {
     FindNext(bool),
     /// What the settings say of the model (U30).
     Behave(Behavior),
+    /// To the beginning of the command above what is in sight, or of the next one (U29, [`crate::blocks`]).
+    Go {
+        is_up: bool,
+    },
+    SelectOutput(Which),
+    /// The output of a command, as [`Told::Copied`].
+    CopyOutput(Which),
+    /// The command itself, as [`Told::Copied`].
+    CopyCommand(Which),
+    /// Folds the output of a command into the line `title`, or puts it back ([`Blocks::fold`]).
+    Fold {
+        which: Which,
+        title: String,
+    },
 }
 
-/// What the settings say of the model: the lines it keeps above the screen and the cursor of the programs that do not
-/// choose one.
+/// What the settings say of the model: the lines it keeps above the screen, the cursor of the programs that do not
+/// choose one, and whether the marks of the shell say where its commands are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Behavior {
     pub scrollback: usize,
     pub cursor_shape: CursorShape,
+    pub follows_commands: bool,
 }
 
 impl From<&Settings> for Behavior {
@@ -172,6 +192,7 @@ impl From<&Settings> for Behavior {
         Self {
             scrollback: settings.scrollback,
             cursor_shape: settings.cursor_shape,
+            follows_commands: settings.shell_integration,
         }
     }
 }
@@ -234,6 +255,8 @@ pub struct Snapshot {
     pub history: usize,
     /// What the search found, while there is one.
     pub found: Option<Count>,
+    /// The rows of the screen where a prompt begins (U29).
+    pub borders: Vec<usize>,
     pub made: Instant,
 }
 
@@ -248,6 +271,7 @@ impl Snapshot {
             display_offset: 0,
             history: 0,
             found: None,
+            borders: Vec::new(),
             made: Instant::now(),
         }
     }
@@ -316,6 +340,14 @@ pub struct SessionShared {
     search: Mutex<Option<Search>>,
     /// A thread waits until the output is to be looked through again.
     looks_later: AtomicBool,
+    /// The commands in the output, with the model in hand only as [`Self::search`].
+    blocks: Mutex<Blocks>,
+    /// The setting has the marks of the shell heard.
+    follows_commands: AtomicBool,
+    /// What the script of the terminal in its own shell says with its marks ([`Own`]).
+    token: OnceLock<String>,
+    /// That shell reads a line now.
+    reads: AtomicBool,
 }
 
 /// Where the lines of the output were written (RUN-3): the directory of the group in the foreground at the
@@ -371,6 +403,11 @@ impl EventListener for Listener {
 }
 
 impl SessionShared {
+    /// The shell of the tab runs with the script of the terminal, whose marks have this token.
+    pub fn expects(&self, token: String) {
+        let _ = self.token.set(token);
+    }
+
     fn write(&self, bytes: Vec<u8>) {
         let process = {
             let mut early = lock(&self.early);
@@ -487,6 +524,10 @@ impl Session {
             places: Mutex::default(),
             search: Mutex::default(),
             looks_later: AtomicBool::new(false),
+            blocks: Mutex::default(),
+            follows_commands: AtomicBool::new(true),
+            token: OnceLock::new(),
+            reads: AtomicBool::new(false),
         });
         let config = Behavior::from(&Settings::default()).config();
         let term = Term::new(config, &size, Listener(shared.clone()));
@@ -503,6 +544,36 @@ impl Session {
     /// The number of the process, once it started.
     pub fn process(&self) -> Option<u32> {
         self.shared.process.get().copied()
+    }
+
+    /// Whether the shell reads a line and may be asked for the completions ([`crate::marks::ASK`]).
+    pub fn reads_a_line(&self) -> bool {
+        self.shared.reads.load(Ordering::Acquire)
+    }
+
+    /// The line goes to the shell: until its next prompt whatever is typed may be for a program.
+    pub fn line_is_done(&self) {
+        self.shared.reads.store(false, Ordering::Release);
+    }
+
+    /// The number of the command that a row of the screen is of, when the model is free.
+    pub fn command_at(&self, line: usize) -> Option<u32> {
+        let term = self.model.try_lock_unfair()?;
+        let point = Self::within_the_model(&term, line, 0)?;
+        let number = || lock(&self.shared.blocks).number_at(&term, point.line);
+        self.shared.contained(number).flatten()
+    }
+
+    /// The number of the command whose output is folded into the line at a cell of the screen, when the model is free.
+    pub fn folded_at(&self, line: usize, column: usize) -> Option<u32> {
+        let term = self.model.try_lock_unfair()?;
+        blocks::folded_at(&term, Self::within_the_model(&term, line, column)?)
+    }
+
+    /// The view may already have a size that the model gets later (finding 1 of the review B).
+    fn within_the_model<T>(term: &Term<T>, line: usize, column: usize) -> Option<Point> {
+        let is_there = line < term.screen_lines() && column < term.columns();
+        is_there.then(|| point_at(term.grid().display_offset(), line, column))
     }
 
     /// Ends the program of the tab, also one that is still starting (`terminals.stop`).
@@ -555,7 +626,7 @@ impl Session {
             if term.mode().contains(TermMode::ALT_SCREEN) {
                 term.swap_alt();
             }
-            kept::output_of(&term)
+            kept::output_of(&term, &lock(&self.shared.blocks))
         });
         output.flatten()
     }
@@ -575,11 +646,14 @@ impl Session {
     /// has no program. Waits for the model.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
-        let bytes = OutputFilter::default().filter(bytes).into_owned();
+        let mut filter = OutputFilter::default();
+        let bytes = filter.filter(bytes).into_owned();
+        let marks = filter.take_marks();
         let model = &self.model;
         self.shared.contained(|| {
             let mut term = model.lock();
-            parser.advance(&mut *term, &bytes);
+            let mut blocks = lock(&self.shared.blocks);
+            blocks.advance(&mut parser, &mut *term, &bytes, &marks);
         });
         self.shared.signal.notify();
     }
@@ -688,11 +762,8 @@ impl Session {
             return None;
         }
         let term = self.model.try_lock_unfair()?;
-        // The view may already have a size the model gets later (finding 1 of the review B): a cell the model
-        // does not have is no link.
-        if line >= term.screen_lines() || column >= term.columns() {
-            return None;
-        }
+        // A cell the model does not have is no link.
+        Self::within_the_model(&term, line, column)?;
         let found = self
             .shared
             .contained(|| link_in(&term, line, column))
@@ -789,6 +860,10 @@ async fn parse(
         };
         // A broken model reads to the end of its program, which the core then forgets, and parses nothing.
         let bytes = filter.filter(&bytes);
+        let mut marks = filter.take_marks();
+        if !shared.follows_commands.load(Ordering::Acquire) {
+            marks.clear();
+        }
         let parsed = shared.contained(|| {
             let mut term = model.lock();
             if parser
@@ -798,7 +873,7 @@ async fn parse(
             {
                 parser.stop_sync(&mut *term);
             }
-            parser.advance(&mut *term, &bytes);
+            lock(&shared.blocks).advance(&mut parser, &mut *term, &bytes, &marks);
             if let Some(search) = lock(&shared.search).as_mut() {
                 search.outdate();
             }
@@ -809,6 +884,7 @@ async fn parse(
         let Some(row) = parsed else {
             continue;
         };
+        hear_the_shell(shared, &marks);
         remember_place(shared, process, row);
         // A program that is in the middle of a synchronized update is drawn when it ends.
         if parser.sync_bytes_count() < bytes.len() {
@@ -819,6 +895,21 @@ async fn parse(
             } else {
                 untold = true;
             }
+        }
+    }
+}
+
+/// What the marks say of the shell itself: whether it reads a line, and its completions.
+fn hear_the_shell(shared: &SessionShared, marks: &[RawMark]) {
+    for mark in marks {
+        if matches!(Mark::read(mark), Some(Mark::Output(_))) {
+            shared.reads.store(false, Ordering::Release);
+        }
+        let token = shared.token.get();
+        match token.and_then(|token| Own::read(mark, token)) {
+            Some(Own::Reads) => shared.reads.store(true, Ordering::Release),
+            Some(Own::Completions(found)) => shared.tell(Told::Completions(found)),
+            None => {}
         }
     }
 }
@@ -944,15 +1035,22 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
         }
         Change::Copy => return term.selection_to_string(),
         Change::Keep => {
-            if let Some(output) = kept::output_of(term) {
+            if let Some(output) = kept::output_of(term, &lock(&shared.blocks)) {
                 shared.tell(Told::Output(output));
             }
         }
         Change::Clear => {
             clear(term);
+            if !term.mode().contains(TermMode::ALT_SCREEN) {
+                lock(&shared.blocks).clear();
+            }
             look_again(shared);
         }
         Change::Find { query, goes } => {
+            // The text is looked for in the folded outputs too.
+            if query.is_some() {
+                lock(&shared.blocks).unfold_all(term);
+            }
             let mut search = lock(&shared.search);
             *search = query.as_ref().and_then(Search::new);
             match search.as_mut() {
@@ -968,6 +1066,24 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
         }
         Change::Behave(behavior) => {
             term.set_options(behavior.config());
+            let mut blocks = lock(&shared.blocks);
+            blocks.scrollback = behavior.scrollback;
+            if !behavior.follows_commands {
+                blocks.unfold_all(term);
+                blocks.stop(term);
+                shared.reads.store(false, Ordering::Release);
+            }
+            drop(blocks);
+            let follows = behavior.follows_commands;
+            (shared.follows_commands).store(follows, Ordering::Release);
+            look_again(shared);
+        }
+        Change::Go { is_up } => lock(&shared.blocks).go(term, is_up),
+        Change::SelectOutput(which) => lock(&shared.blocks).select(term, which),
+        Change::CopyOutput(which) => return lock(&shared.blocks).output(term, which),
+        Change::CopyCommand(which) => return lock(&shared.blocks).command(term, which),
+        Change::Fold { which, title } => {
+            lock(&shared.blocks).fold(term, which, &title);
             look_again(shared);
         }
     }
@@ -1036,6 +1152,7 @@ fn picture(term: &Term<Listener>, shared: &SessionShared) -> Snapshot {
         }
         snapshot.found = Some(search.count());
     }
+    snapshot.borders = lock(&shared.blocks).borders(term);
     snapshot
 }
 
@@ -1076,6 +1193,7 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
         display_offset: offset,
         history: term.grid().history_size(),
         found: None,
+        borders: Vec::new(),
         made: Instant::now(),
     }
 }
@@ -1083,7 +1201,8 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
 fn link_in<T>(term: &Term<T>, line: usize, column: usize) -> Option<Link> {
     let offset = term.grid().display_offset();
     let point = point_at(offset, line, column);
-    if let Some(hyperlink) = term.grid()[point].hyperlink() {
+    let hyperlink = term.grid()[point].hyperlink();
+    if let Some(hyperlink) = hyperlink.filter(|link| !blocks::is_a_number(link)) {
         return Some(osc8(term, &hyperlink, line, column));
     }
     let logical = Logical::of(term, point.line);
