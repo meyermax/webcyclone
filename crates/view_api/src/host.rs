@@ -122,6 +122,16 @@ pub enum MenuLine {
     },
     /// A setting that is on or off: marked while it is on, choosing it turns it the other way.
     Switch { setting: String, title: String },
+    /// An item about something else than what the view has selected, such as a branch in the menu of its commit (G8,
+    /// docs/decisions/0197): its command gets this element.
+    ItemOf {
+        command: String,
+        title: String,
+        available: bool,
+        element: String,
+        /// The key context of the place where such an element is selected: the condition of the command sees it too.
+        context: String,
+    },
     /// A line that opens a menu of its own (U8, docs/decisions/0189).
     Submenu {
         /// Of the element, one in the menu, for the tests and the readers of the screen.

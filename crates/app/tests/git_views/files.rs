@@ -120,19 +120,25 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     let rest = "—, Push…, Update Project, Fetch";
     assert_eq!(
         of(&mut rt, FILE),
-        format!("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, {rest}")
+        format!("Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, {rest}")
     );
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit File…, Add, —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File…, Add, —, Show Diff (off), Show History, Rollback… (off), {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, OTHER_FILE),
-        format!("Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Show History, Rollback… (off), {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, "src"),
-        format!("Git ▸ Commit Directory…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!(
+            "Git ▸ Commit Directory…, Add, —, Show Diff (off), Show History, Rollback…, {rest}"
+        )
     );
     click(&mut rt, &row_key(TREE, FILE));
     let held = Mods {
@@ -147,7 +153,7 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     settle(&mut rt, 1);
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit Files…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!("Git ▸ Commit Files…, Add, —, Show Diff (off), Show History, Rollback…, {rest}")
     );
 
     click(&mut rt, &row_key(TREE, OTHER_FILE));
@@ -170,10 +176,10 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let (project, mut rt) = started();
     open_file(&mut rt, FILE);
     open_file(&mut rt, OTHER_FILE);
-    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, —, Push…, Update \
+    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, —, Push…, Update \
                           Project, Fetch";
     let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Annotate with Git Blame, Show Diff (off), \
-                       Show History for Selection, Rollback… (off), —, Push…, Update Project, Fetch";
+                       Show History, Show History for Selection, Rollback… (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);
@@ -187,7 +193,11 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     type_text(&mut rt, "/* typed */ ");
     let lines = menu_of_text(&mut rt);
     let shown = git_of(&lines).expect("the submenu");
-    assert!(shown.starts_with("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback… (off)"));
+    assert!(
+        shown.starts_with(
+            "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback… (off)"
+        )
+    );
     open_the_submenu_of(&mut rt, &lines, "git.commit-file", text_menu::submenu_key);
     click(&mut rt, &text_menu::item_key("git.commit-file"));
     wait_for(&mut rt, "the change is read", |rt| {

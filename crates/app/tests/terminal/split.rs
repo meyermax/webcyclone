@@ -319,6 +319,7 @@ fn u5_ui146_the_menus() {
                 true => command.clone(),
                 false => format!("({command})"),
             },
+            MenuLine::ItemOf { command, .. } => panic!("{command}: nothing else is meant here"),
             MenuLine::Submenu { name, .. } => format!("{name} ›"),
             MenuLine::Choice { setting, .. } | MenuLine::Switch { setting, .. } => setting.clone(),
         });
@@ -338,6 +339,8 @@ fn u5_ui146_the_menus() {
         "terminal.paste",
         "terminal.clear",
         "terminal.find",
+        "terminal.pause-output",
+        "terminal.scroll-to-end",
         "-",
     ];
     let menu = press_right(&mut rt, SCREEN);

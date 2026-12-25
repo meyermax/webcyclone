@@ -24,20 +24,34 @@ use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE, not_open};
 
 use super::{
     alarm::Alarm,
+    history::laid_out,
     parts::{Given, Picture, Tool},
 };
-use crate::log::{
-    LogSource, Zone,
-    commands::{
-        BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL, FILES_KEY,
-        FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, USER_CHOSEN,
+use crate::{
+    branch_tree::HEAD,
+    diff::DiffKey,
+    history::{
+        file, part,
+        rewrite::Rewrite,
+        show::{ALL_BRANCHES, ALL_FILES},
+    },
+    log::{
+        AskedFile, LogSource, News, ObjectId, Zone,
+        commands::{
+            BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
+            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, TO_PARENTS,
+            USER_CHOSEN,
+        },
+        look::{Look as Parts, Part},
     },
 };
 
+mod about;
 mod bar;
 mod branch_state;
 mod branches;
 mod graph;
+mod links;
 mod list;
 mod model;
 mod panel;
@@ -45,10 +59,17 @@ mod panel;
 mod tests;
 mod tree;
 
-pub use bar::{REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
+pub use bar::{OPTIONS_BUTTON, REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
-pub use list::{LIST, author_key, commit_key, date_key, labels_key, subject_key};
+pub use list::{LIST, author_key, commit_key, date_key, hash_key, labels_key, subject_key};
 pub use panel::{COPY_ID, FILES, PANEL, file_key, panel_button_key};
+
+/// The keys that only the tests of the tab look for.
+#[cfg(test)]
+use self::{
+    links::commit_link,
+    panel::{BRANCHES_WITH, MORE_SELECTED, SHOW_ALL, SIGNATURE, TAGS_WITH, message_key},
+};
 
 use branch_state::BranchState;
 use model::Model;
@@ -58,6 +79,7 @@ pub const LOG: &str = "git-log";
 /// The keys of the edges that change the width of the branches and of the panel of the commit.
 pub const BRANCHES_EDGE: &str = "git-log-branches-edge";
 pub const PANEL_EDGE: &str = "git-log-panel-edge";
+pub const PREVIEW_EDGE: &str = "git-log-preview-edge";
 
 /// The bar of the filters, and the row of the field of the branches at its left, which is as high.
 const BAR: f32 = 32.;
@@ -70,6 +92,9 @@ const EDGE: f32 = 5.;
 const LIST_MIN: f32 = 300.;
 /// The key of the store of the plugin with the width of the panel of the commit, in points.
 const PANEL_WIDTH_KEY: &str = "log.panel.width";
+const PREVIEW_WIDTH_KEY: &str = "log.preview.width";
+/// The key of what the person changed in the look of the log (G45).
+const LOOK_KEY: &str = "log.look";
 
 /// A place of the tab that takes the focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,14 +210,24 @@ pub(super) struct Log {
     wishes: RefCell<Vec<Wish>>,
     branches: Width,
     panel: Width,
+    preview: Width,
     /// The list is too narrow for the date and the whole column of the author.
     is_narrow: Cell<bool>,
+    /// What a command asked of the window: the history of a file (G15), the log in front.
+    asked_file: RefCell<Option<AskedFile>>,
+    asked_repository: Cell<Option<ObjectId>>,
+    asked_rewrite: RefCell<Option<Rewrite>>,
+    in_front: Cell<bool>,
 }
 
 impl Log {
     pub(super) fn new(source: Arc<dyn LogSource>) -> Rc<Self> {
         let alarm = Alarm::new();
         let state = source.state().clone();
+        // The history of a file has its columns as they are at first, and every commit of the file.
+        if source.file().is_none() {
+            state.begin_with(Parts::of(source.remembered(LOOK_KEY).as_deref()));
+        }
         let seen = state.seen();
         let mut model = Model::new(source.clone(), alarm.clone());
         let mut refs = BranchState::new(source.clone(), alarm.clone());
@@ -204,9 +239,19 @@ impl Log {
         // Hide or Show of the past is in the store already.
         news.tree = None;
         refs.take_news(&news);
+        // Beside the history of a file is a difference, which needs more room.
+        let panel = match source.file() {
+            Some(_) => [640., 240., 2_000.],
+            None => [360., 200., 800.],
+        };
         Rc::new(Self {
             branches: Width::new(branch_state::WIDTH_KEY, [240., 120., 800.], &*source),
-            panel: Width::new(PANEL_WIDTH_KEY, [360., 200., 800.], &*source),
+            panel: Width::new(PANEL_WIDTH_KEY, panel, &*source),
+            preview: Width::new(PREVIEW_WIDTH_KEY, [480., 240., 2_000.], &*source),
+            asked_file: RefCell::new(news.file),
+            asked_repository: Cell::new(news.repository_at),
+            asked_rewrite: RefCell::new(news.rewrite),
+            in_front: Cell::new(false),
             source,
             alarm,
             given: RefCell::default(),
@@ -229,6 +274,67 @@ impl Log {
         change(&mut self.given.borrow_mut());
     }
 
+    pub(super) fn given(&self) -> Given {
+        self.given.borrow().clone()
+    }
+
+    /// The file whose history a command asked for since the last call (G15), and whether the log is to be in front.
+    pub(super) fn take_asked(&self) -> (Option<AskedFile>, bool) {
+        (self.asked_file.take(), self.in_front.take())
+    }
+
+    /// The plan of commits made anew that a command asked to show since the last call (G11).
+    pub(super) fn take_asked_rewrite(&self) -> Option<Rewrite> {
+        self.asked_rewrite.take()
+    }
+
+    /// The commit whose files a command asked for since the last call (G43).
+    pub(super) fn take_asked_repository(&self) -> Option<ObjectId> {
+        self.asked_repository.take()
+    }
+
+    // The history of one file (G15).
+
+    /// What became of the file in the selected commits; `None` until they are read.
+    pub(super) fn difference(&self) -> Option<DiffKey> {
+        let model = self.model.borrow();
+        Some(model.selected_combined()?.key())
+    }
+
+    pub(super) fn shows_every_branch(&self) -> bool {
+        self.source.state().filter().branch.is_none()
+    }
+
+    /// Whether a part of the log is there (G45).
+    pub(super) fn has(&self, part: Part) -> bool {
+        self.source.state().look().has(part)
+    }
+
+    pub(super) fn is_of_a_file(&self) -> bool {
+        self.source.file().is_some()
+    }
+
+    /// The commits of the file with the words about the selected one, and `diff` beside them.
+    pub(super) fn view_of_a_file(self: &Rc<Self>, bar: El, diff: El, look: &Look) -> El {
+        let given = self.given();
+        let commits = list::view(self, &given, look);
+        let words = panel::words(self, &given, look);
+        let diff = col().min_w(0.).child(diff.grow(1.).min_h(0.));
+        let edge = self.edge(PANEL_EDGE, look);
+        let diff = self.side(PANEL_EDGE, diff);
+        col()
+            .key(LOG)
+            .key_context(KEY)
+            .w_full()
+            .h_full()
+            .min_h(0.)
+            .fill(look.editor_card())
+            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+            .color(look.text())
+            .child(bar)
+            .child(laid_out(commits, words, edge, diff))
+    }
+
     /// Takes what came since the last frame; `true` when the tab is to be drawn again.
     pub(super) fn poll(&self) -> bool {
         if !self.alarm.take() {
@@ -237,6 +343,11 @@ impl Log {
         let mut changed = self.take_news();
         changed |= self.model.borrow_mut().look();
         changed |= self.refs.borrow_mut().look();
+        let goes_to = self.refs.borrow_mut().goes_to.take();
+        let goes_to = goes_to.and_then(|branch| self.model.borrow().commit_of(&branch));
+        if let Some(commit) = goes_to {
+            self.source.state().select(commit.to_string());
+        }
         // A commit that is not under the filter took the filters away: the log is read again at once.
         changed | self.take_news()
     }
@@ -251,6 +362,7 @@ impl Log {
                 let was_hidden = self.refs.borrow().hidden;
                 self.model.borrow_mut().take_news(&news);
                 self.refs.borrow_mut().take_news(&news);
+                self.remember_what_was_asked(&news);
                 // The tree that had the focus is hidden: the commits have it.
                 let hides = self.refs.borrow().hidden && !was_hidden;
                 if hides && matches!(self.spot.get(), Spot::Branches | Spot::BranchSearch) {
@@ -270,8 +382,19 @@ impl Log {
         }
     }
 
-    pub(super) fn text(&self, key: &str) -> String {
-        self.given.borrow().text(key)
+    fn remember_what_was_asked(&self, news: &News) {
+        if let Some(file) = &news.file {
+            self.asked_file.replace(Some(file.clone()));
+        }
+        if let Some(rewrite) = &news.rewrite {
+            self.asked_rewrite.replace(Some(rewrite.clone()));
+        }
+        if news.repository_at.is_some() {
+            self.asked_repository.set(news.repository_at);
+        }
+        if news.in_front || news.select.is_some() {
+            self.in_front.set(true);
+        }
     }
 
     // The two fields.
@@ -353,6 +476,7 @@ impl Log {
     /// The place that has the focus or had it last; the files and the tree only while they are there.
     fn place(&self) -> Spot {
         match self.spot.get() {
+            Spot::Files if !self.has(Part::Details) => Spot::Commits,
             Spot::Files if self.model.borrow().shown().is_none() => Spot::Commits,
             Spot::Branches | Spot::BranchSearch if self.refs.borrow().hidden => Spot::Commits,
             spot => spot,
@@ -393,6 +517,17 @@ impl Log {
         Some(id.to_string())
     }
 
+    /// The selected commits when they are several, the newest first: what a command with the parameter `elements` gets
+    /// (G10).
+    pub(super) fn elements(&self) -> Vec<String> {
+        let model = self.model.borrow();
+        if model.count_selected() < 2 || self.place() == Spot::Branches {
+            return Vec::new();
+        }
+        let commits = model.selected_commits().into_iter();
+        commits.map(|id| id.to_string()).collect()
+    }
+
     // The commands.
 
     /// Does a command of the view on the main thread.
@@ -408,15 +543,44 @@ impl Log {
             EXPAND_ALL => self.model.borrow_mut().expand_all(),
             COLLAPSE_ALL => self.model.borrow_mut().collapse_all(),
             JUMP_TO_SOURCE => self.model.borrow().jump_to_source(),
+            ALL_BRANCHES => {
+                let branch = self.shows_every_branch().then(|| HEAD.to_owned());
+                self.source.state().set_branch(branch);
+            }
+            ALL_FILES => {
+                if let Some(id) = self.model.borrow().selected_commit() {
+                    self.source.show_commit(id.to_string());
+                }
+            }
+            TO_PARENTS => self.model.borrow_mut().toggle_parents(),
+            command if Part::of(command).is_some() => {
+                if let Some(part) = Part::of(command) {
+                    let look = self.source.state().toggle(part);
+                    self.source.remember(LOOK_KEY, look.kept());
+                    if part == Part::Directories {
+                        self.model.borrow_mut().lay_out_the_files();
+                    }
+                }
+            }
+            command if part::OF_FILES.contains(&command) => {
+                let files = self.model.borrow().selected_files();
+                self.source.change_files(command, &files);
+            }
+            command if file::OF_A_FILE.contains(&command) => {
+                self.model.borrow_mut().run_on_file(command);
+            }
             COPY_PATH => {
                 let path = self.model.borrow().path_to_copy();
                 path.into_iter()
                     .for_each(|path| self.wish(Wish::Copy(path)));
             }
             COPY_REVISION => {
-                let id = self.model.borrow().selected_commit();
-                id.into_iter()
-                    .for_each(|id| self.wish(Wish::Copy(id.to_string())));
+                // Of several the oldest first, as `git cherry-pick` takes them (G10).
+                let ids = self.model.borrow().selected_commits().into_iter().rev();
+                let ids: Vec<String> = ids.map(|id| id.to_string()).collect();
+                if !ids.is_empty() {
+                    self.wish(Wish::Copy(ids.join(" ")));
+                }
             }
             _ => return Err(not_open(command)),
         }
@@ -426,7 +590,7 @@ impl Log {
     /// The handler of a button that runs a command of the registry (UI-4). Its condition is the place of the button:
     /// `spot` takes the focus first; without one the focus stays anywhere in the tab, and comes to the commits from
     /// elsewhere.
-    fn command(self: &Rc<Self>, command: &'static str, spot: Option<Spot>) -> TxHandler {
+    pub(super) fn command(self: &Rc<Self>, command: &'static str, spot: Option<Spot>) -> TxHandler {
         let log = self.clone();
         TxHandler::any(move |tx: &mut Tx| match spot {
             None if tx.focus_within(LOG) => log.do_now(Then::Run(command)),
@@ -463,6 +627,7 @@ impl Log {
         self: &Rc<Self>,
         search: &TextEdit,
         branch_search: &TextEdit,
+        preview: Option<El>,
         look: &Look,
     ) -> El {
         let given = self.given.borrow().clone();
@@ -490,13 +655,30 @@ impl Log {
             .w_full()
             .grow(1.)
             .min_h(0.)
-            .child(list::view(self, &given, look))
-            .child(self.edge(PANEL_EDGE, look))
-            .child(panel::view(self, &given, look));
+            .child(list::view(self, &given, look));
+        // What the person hid gives its room to the commits (G45).
+        let has_details = self.has(Part::Details);
+        let mut under_the_bar = under_the_bar;
+        if has_details {
+            under_the_bar = under_the_bar
+                .child(self.edge(PANEL_EDGE, look))
+                .child(panel::view(self, &given, look));
+        }
+        let mut beside = match has_details {
+            true => EDGE + self.panel.least,
+            false => 0.,
+        };
+        if let Some(preview) = preview {
+            let preview = col().child(preview.grow(1.).min_h(0.));
+            under_the_bar = under_the_bar
+                .child(self.edge(PREVIEW_EDGE, look))
+                .child(self.side(PREVIEW_EDGE, preview));
+            beside += EDGE + self.preview.least;
+        }
         let right = col()
             .key("git-log-right")
             .grow(1.)
-            .min_w(LIST_MIN + EDGE + self.panel.least)
+            .min_w(LIST_MIN + beside)
             .h_full()
             .min_h(0.)
             .child(bar::view(self, &given, &filter, search, look))
@@ -544,6 +726,7 @@ impl Log {
     fn dragged(&self, edge: &str) -> (&Width, f32) {
         match edge {
             BRANCHES_EDGE => (&self.branches, 1.),
+            PREVIEW_EDGE => (&self.preview, -1.),
             _ => (&self.panel, -1.),
         }
     }

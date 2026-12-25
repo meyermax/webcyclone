@@ -235,9 +235,11 @@ impl Git {
 
     /// An operation is over: the window with the conflicts opens by itself when it left some.
     pub(crate) fn after_an_operation(&self, told: &Told) {
-        const WITH_CONFLICTS: [&str; 4] = [
+        const WITH_CONFLICTS: [&str; 6] = [
             "git.failed.conflict-merge",
             "git.failed.conflict-rebase",
+            "git.failed.conflict-cherry-pick",
+            "git.failed.conflict-revert",
             "git.stash-conflict",
             "git.stash-conflict-kept",
         ];

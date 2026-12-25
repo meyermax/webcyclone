@@ -19,6 +19,13 @@ use crate::{
 const DETAIL: f32 = 420.;
 /// The place of the check mark before the titles.
 const CHECK: f32 = 14.;
+/// Around the lines, around the plate, and a line between two groups with the room over and under it.
+const PADDING: f32 = 4.;
+const BORDER: f32 = 1.;
+const SEPARATOR: f32 = 1.;
+const AROUND_A_SEPARATOR: f32 = 4.;
+/// How far a menu stays from the edges of the window.
+pub const MARGIN: f32 = 8.;
 
 /// A menu while it is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +139,15 @@ pub fn press(s: &mut State, press: Press, whose: Whose, tx: &mut Tx) -> bool {
     true
 }
 
+/// How high a menu with these lines is when nothing of it is cut.
+pub fn height_of(lines: &[Line]) -> f32 {
+    let lines = lines.iter().map(|line| match line {
+        Line::Separator => SEPARATOR + 2. * AROUND_A_SEPARATOR,
+        Line::Item(_) | Line::Submenu { .. } => ROW_HEIGHT,
+    });
+    lines.sum::<f32>() + 2. * (PADDING + BORDER)
+}
+
 /// The menu and the submenus that are open, the menu first. `placed` puts the menu where it hangs; a submenu stands at
 /// the right of its line.
 pub fn overlay(
@@ -204,11 +220,11 @@ fn plate(key: String, width: f32, look: &Look) -> El {
         .key(key)
         .role("menu")
         .min_w(width)
-        .padding(4.)
+        .padding(PADDING)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border())
-        .anchored_margin(8.)
+        .border(BORDER, look.border())
+        .anchored_margin(MARGIN)
 }
 
 /// The lines of the menu, or of the submenu that is open at a level.
@@ -237,8 +253,8 @@ fn rows(
             Line::Separator => {
                 plate = plate.child(
                     el().role("separator")
-                        .h(1.)
-                        .my(4.)
+                        .h(SEPARATOR)
+                        .my(AROUND_A_SEPARATOR)
                         .mx(4.)
                         .fill(look.border()),
                 );

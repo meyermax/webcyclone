@@ -232,6 +232,11 @@ impl DiffView {
         }
     }
 
+    /// The view shows another file: the difference beside the history of a file goes along with the commits (G15).
+    pub(crate) fn go_to(&self, key: DiffKey) {
+        self.core.show_file(key, None);
+    }
+
     /// What a person sees of the tab, in a line: for the tests.
     pub fn summary(&self) -> String {
         self.core.summary()
@@ -261,6 +266,11 @@ impl Drop for DiffView {
 }
 
 impl Inner {
+    /// One version of a file has no sides (G14).
+    fn is_split(&self) -> bool {
+        self.split && !self.key.is_one()
+    }
+
     fn compared(&self) -> Option<&Compared> {
         match &self.shown {
             Shown::Difference(compared) => Some(compared),
@@ -275,9 +285,10 @@ impl Inner {
 
     /// Makes the rows of what is shown, by the layout and the folding.
     fn lay_out(&mut self) {
+        let folds = self.collapsed && !self.key.is_one();
         let layout = Layout {
-            split: self.split,
-            context: self.collapsed.then_some(self.options.context),
+            split: self.is_split(),
+            context: folds.then_some(self.options.context),
         };
         let columns = Some(self.columns).filter(|columns| self.options.wraps && *columns > 0);
         let rows = self.compared().map(|compared| {
@@ -384,6 +395,11 @@ impl Inner {
             return self.given.message(&message);
         }
         let name = self.key.path.rsplit('/').next().unwrap_or(&self.key.path);
+        if self.key.is_one() {
+            let message = Message::new("diff.title-of-one").with("name", name);
+            let message = message.with("revision", self.revision_name(&self.key.new));
+            return self.given.message(&message);
+        }
         let message = Message::new("diff.title")
             .with("name", name)
             .with("old", self.revision_name(&self.key.old))
@@ -600,6 +616,9 @@ impl Core {
     /// Folds the unchanged lines or shows them all; the tabs that open next do the same
     /// (`git.diff-collapse-unchanged`).
     fn toggle_unchanged(&self) {
+        if self.inner.borrow().key.is_one() {
+            return;
+        }
         let collapsed = !self.inner.borrow().collapsed;
         self.source.set_collapsed(collapsed);
         self.keeping_the_place(|inner| {
@@ -610,6 +629,9 @@ impl Core {
 
     /// Two columns, or one; the tabs that open next have the same (`git.toggle-diff-layout`).
     fn toggle_layout(&self) {
+        if self.inner.borrow().key.is_one() {
+            return;
+        }
         let split = !self.inner.borrow().split;
         self.source.set_split(split);
         self.keeping_the_place(|inner| {
@@ -658,8 +680,14 @@ impl Core {
 
     /// Jump to Source (`git.diff-jump-to-source`): the working file in the editor at the line of [`Inner::source_line`].
     fn jump_to_source(&self) {
+        // Of one version of a file the line at the top; it has no groups.
+        let top = self.top().map(|(anchor, _)| anchor);
         let mut inner = self.inner.borrow_mut();
-        let Some(line) = inner.source_line() else {
+        let line = match (inner.key.is_one(), top) {
+            (true, Some(Anchor::Old(line) | Anchor::New(line))) => Some(line),
+            _ => inner.source_line(),
+        };
+        let Some(line) = line else {
             return;
         };
         inner.note = None;
@@ -862,7 +890,11 @@ impl Core {
     fn summary(&self) -> String {
         let chosen = self.chosen_groups();
         let inner = self.inner.borrow();
-        let layout = if inner.split { "split" } else { "unified" };
+        let layout = match (inner.key.is_one(), inner.split) {
+            (true, _) => "one",
+            (false, true) => "split",
+            (false, false) => "unified",
+        };
         let what = match &inner.shown {
             Shown::Loading => "loading".to_owned(),
             Shown::Problem(problem) => format!("{problem:?}"),

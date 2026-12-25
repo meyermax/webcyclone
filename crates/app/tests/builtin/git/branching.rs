@@ -215,10 +215,12 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
     assert_eq!(
         running.picks(None),
         [
-            "!New Branch…",
-            "!Fetch",
             "!Update Project",
+            "!Commit…",
             "!Push…",
+            "!New Branch…",
+            "!Checkout Tag or Revision…",
+            "!Fetch",
             "[Local] main (current) — origin/main ↑1",
             "[Local] alpha",
             "[Local] zeta",
@@ -522,7 +524,7 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.unstaged-changes: There are uncommitted changes: a rebase needs them committed or stashed first"
+        "git.failed.unstaged-changes: There are uncommitted changes: git needs them committed or stashed first"
     );
 }
 
@@ -544,7 +546,7 @@ fn sec2_an_untrusted_project_lists_the_branches_and_writes_nothing() {
         },
     );
     assert_eq!(running.branch_item().as_deref(), Some("main"));
-    assert_eq!(running.picks(None).len(), 6, "{:?}", running.picks(None));
+    assert_eq!(running.picks(None).len(), 8, "{:?}", running.picks(None));
     for (command, args) in [
         ("git.checkout", branch("refs/heads/other")),
         ("git.fetch", Vec::new()),
@@ -577,7 +579,7 @@ fn git4_no_git_or_an_old_one_says_so() {
             ..Start::default()
         },
     );
-    assert_eq!(running.picks(None).len(), 6);
+    assert_eq!(running.picks(None).len(), 8);
     running.told();
     running
         .command("git.checkout", branch("refs/heads/other"))

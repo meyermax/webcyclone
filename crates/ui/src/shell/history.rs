@@ -60,7 +60,7 @@ const PADDING: f32 = 12.;
 const WAKE: WakeKey = WakeKey::new(0x5512_0001);
 
 /// The command, the window and the setting of the kinds, for the plugin `ui`.
-pub(crate) fn contributions() -> [Contribution; 3] {
+pub(crate) fn contributions() -> [Contribution; 4] {
     let toggle = Command {
         id: TOGGLE.into(),
         title_key: "commands.toggle_notifications".into(),
@@ -78,7 +78,8 @@ pub(crate) fn contributions() -> [Contribution; 3] {
         open_at_start: false,
         actions: Vec::new(),
     };
-    [toggle.into(), window.into(), kinds::contribution()]
+    let signals = super::signals::contribution();
+    [toggle.into(), window.into(), kinds::contribution(), signals]
 }
 
 /// Whose an entry is.

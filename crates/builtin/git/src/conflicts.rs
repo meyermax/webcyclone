@@ -25,6 +25,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git,
     failure::Failure,
+    history::{self, pick::Pick},
     operations::{Operation, Told},
     repository::{Operation as InProgress, Read, ReadError},
     run::{Access, GitRun},
@@ -141,7 +142,22 @@ fn stopped_again(waits: InProgress, operation: &Operation) -> Operation {
         InProgress::Rebase => Operation::Rebase {
             branch: String::new(),
         },
-        _ => operation.clone(),
+        _ => match pick_of(waits) {
+            Some(pick) => Operation::History(history::Step::Pick {
+                pick,
+                commits: Vec::new(),
+            }),
+            None => operation.clone(),
+        },
+    }
+}
+
+/// What an operation that puts commits of the log onto the branch does with them.
+fn pick_of(waits: InProgress) -> Option<Pick> {
+    match waits {
+        InProgress::CherryPick => Some(Pick::Take),
+        InProgress::Revert => Some(Pick::Revert),
+        _ => None,
     }
 }
 
@@ -302,6 +318,26 @@ impl Git {
         items
     }
 
+    /// The operation that waits goes on to its end, which is told as `done`, or to the next commit with conflicts. A commit
+    /// of which nothing is left is passed over (G9).
+    async fn go_on(
+        &self,
+        operation: &Operation,
+        waits: InProgress,
+        arguments: Vec<String>,
+        done: &'static str,
+    ) -> Told {
+        let ran = self.run_git(operation, Access::Write, arguments).await;
+        let ran = match pick_of(waits) {
+            Some(pick) => self.past_the_empty(operation, pick, ran).await.map(|_| ()),
+            None => ran.map(|_| ()),
+        };
+        match ran {
+            Ok(()) => Told::new(done),
+            Err(failure) => self.failed(&failure, &stopped_again(waits, operation)),
+        }
+    }
+
     /// Runs Continue or Abort for the operation that waits.
     pub(crate) async fn conflict_operate(&self, operation: &Operation, step: Step) -> Option<Told> {
         let nothing = nothing_to(step);
@@ -330,13 +366,7 @@ impl Git {
         }
         if step == Step::Skip {
             let arguments = vec![verb.to_owned(), "--skip".into()];
-            return Some(
-                match self.run_git(operation, Access::Write, arguments).await {
-                    Ok(_) => Told::new("git.skipped"),
-                    // The next commit may have conflicts too.
-                    Err(failure) => self.failed(&failure, &stopped_again(waits, operation)),
-                },
-            );
+            return Some(self.go_on(operation, waits, arguments, "git.skipped").await);
         }
         let conflicted = self.read_conflicted().await;
         if !conflicted.is_empty() {
@@ -362,11 +392,8 @@ impl Git {
         }
         let arguments = vec![verb.to_owned(), "--continue".into()];
         Some(
-            match self.run_git(operation, Access::Write, arguments).await {
-                Ok(_) => Told::new("git.continued"),
-                // A rebase that meets the conflicts of its next commit stops again.
-                Err(failure) => self.failed(&failure, &stopped_again(waits, operation)),
-            },
+            self.go_on(operation, waits, arguments, "git.continued")
+                .await,
         )
     }
 }

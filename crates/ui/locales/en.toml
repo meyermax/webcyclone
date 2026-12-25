@@ -180,6 +180,7 @@ side_by_side_left = "Two tool windows at the left stand beside one another, not 
 side_by_side_right = "Two tool windows at the right stand beside one another, not one above the other"
 size_of_each_tool_window = "Every tool window has a size of its own; without it the size is of the side"
 compact_mode = "Compact Mode: lower rows, bars and titles, smaller buttons and gaps"
+system_notifications = "Whether the system shows a notification when work that took longer than 10 seconds ends while WebCyclone is not in front"
 quiet_notifications = "The kinds of notifications that are no cards: `git.pushed: window` is only in the window Notifications, `git.pushed: off` nowhere. The tab Kinds of that window chooses it too"
 hidden_status_widgets = "What the status bar does not show: `caret`, `line-breaks`, `encoding`, `indentation`, `lock`, and the ids of the items of plugins. A press of the right button on the bar chooses it too"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
@@ -363,6 +364,12 @@ delete = "Delete"
 cancel = "Cancel"
 
 # The shell of the window (stage R, station R1, docs/decisions/0156).
+# The notifications of the system (U40, docs/decisions/0188): the title is what the work is called.
+[signals]
+finished = "Finished in %{project}"
+failed = "Failed in %{project}"
+from = "%{said} — %{plugin}"
+
 [shell]
 # The edge of a place in the gap toward the editors: dragged, it changes the size of the place.
 resize = "The edge of the place: drag it to change its size"
