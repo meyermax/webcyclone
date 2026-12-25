@@ -294,7 +294,7 @@ fn rs1_nav7_a_far_move_of_the_caret_is_a_jump_and_arrows_and_typing_are_not() {
     for _ in 0..JUMP_LINES + 2 {
         press_keys(&mut rt, "enter");
     }
-    press_keys(&mut rt, "cmd-up");
+    press_keys(&mut rt, "cmd-home");
     settle(&mut rt, 2);
     assert_eq!(caret(&rt), at(MAIN, 0, 0));
     let from = at(MAIN, 2 * JUMP_LINES + 6, 0);

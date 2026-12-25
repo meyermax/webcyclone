@@ -95,6 +95,11 @@ pub(super) struct Hidden {
     names: BTreeSet<String>,
 }
 
+/// Whether the whole bar is not to be seen now.
+pub(crate) fn is_hidden(s: &State) -> bool {
+    Hidden::of(s).is_bar
+}
+
 impl Hidden {
     pub(super) fn of(s: &State) -> Self {
         let settings = s.project.as_ref().map(|project| &project.settings);

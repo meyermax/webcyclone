@@ -27,7 +27,7 @@ pub mod windows;
 
 use std::{ops::Range as Offsets, sync::Arc, time::Duration};
 
-use rune::{InputPress, Key, KeyEvent, Tx, WakeKey};
+use rune::{Key, KeyEvent, Tx, WakeKey};
 use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Runtime, SettingsLayer,
@@ -162,22 +162,16 @@ fn put_caret(editor: &mut Editor, at: usize) {
     editor.touched();
 }
 
-/// Cmd+click is Go to Declaration and Cmd+Alt+click Go to Implementation (docs/decisions/0016, 0033): the caret goes
-/// where the pointer is, then the command runs as from its keys. Whether the press was one of them.
-pub(super) fn click(editor: &mut Editor, press: &InputPress) -> bool {
-    let mods = press.mods();
-    if !link::is_a_jump(mods) || press.clicks() != 1 {
-        return false;
-    }
-    let Some(at) = press.offset() else {
-        return false;
-    };
+/// The person clicked at a byte of the text in front to do something there.
+pub(super) fn enter_at(editor: &mut Editor, at: usize) {
     super::take_focus(editor);
     put_caret(editor, at);
-    let command = match mods.alt {
-        true => GO_TO_IMPLEMENTATION,
-        false => GO_TO_DECLARATION,
-    };
+}
+
+/// A click that is Go to Declaration or Go to Implementation (docs/decisions/0016, 0033): the caret goes where the pointer
+/// is, then the command runs as from its keys.
+pub(super) fn go_from(editor: &mut Editor, at: usize, command: &str) -> bool {
+    enter_at(editor, at);
     run(editor, command)
 }
 
