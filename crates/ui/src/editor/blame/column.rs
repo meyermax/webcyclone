@@ -47,8 +47,6 @@ const LANES: [ColorRole; 6] = [
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
-/// The page of the commit on the server (G31).
-pub const PAGE: &str = "git.open-revision-on-hosting";
 
 /// The column of a tab, for the tests.
 pub fn column_key(id: u64) -> String {
@@ -187,7 +185,6 @@ fn lines(s: &State, id: u64, revision: &str) -> Vec<Line> {
     ];
     // What only a provider that has these commands can do.
     let of_the_provider = [
-        (PAGE, t!("editor.blame.page"), true),
         (PREVIOUS, t!("editor.blame.previous"), true),
         (HIDE, t!("editor.blame.hide"), true),
         (RESTORE, t!("editor.blame.restore"), false),

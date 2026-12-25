@@ -29,8 +29,6 @@ pub const COMMIT_DATE: &str = "git.blame-commit-date";
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
-/// The page of the commit on the server (G31).
-pub const PAGE: &str = "git.open-revision-on-hosting";
 const PATH: &str = "path";
 const REVISION: &str = "revision";
 const NOTHING_HIDDEN: &str = "git.no-hidden-revisions";
@@ -162,7 +160,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             &[PATH, REVISION],
         )
         .into(),
-        command(PAGE, "commands.open-revision-on-hosting", &[PATH, REVISION]).into(),
         Notification {
             id: NOTHING_HIDDEN.into(),
             severity: Severity::Information,
@@ -258,13 +255,6 @@ impl Git {
                 match self.work_with_the_one_of(path) {
                     Ok(true) => self.annotate_before(revision, path).await,
                     other => other.map(|_| ()),
-                }
-            }
-            PAGE => {
-                let (path, revision) = (argument(args, PATH), argument(args, REVISION));
-                match is_id(revision) {
-                    true => self.page_of_a_line(path, revision).await,
-                    false => Ok(()),
                 }
             }
             _ => return None,

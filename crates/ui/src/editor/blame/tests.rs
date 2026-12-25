@@ -414,16 +414,14 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_git = [column::HIDE, column::PAGE].map(|command| {
-        let parameters = [("path", true), ("revision", true)];
-        webcyclone_core::testing::text_command(command, &parameters).into()
-    });
+    let of_git =
+        webcyclone_core::testing::text_command(column::HIDE, &[("path", true), ("revision", true)]);
     let plugin = Plugin {
         handlers: Handlers {
             command_handler: Some(Arc::new(sample.clone())),
             ..Handlers::default()
         },
-        ..webcyclone_core::testing::plugin("git", of_git.into())
+        ..webcyclone_core::testing::plugin("git", vec![of_git.into()])
     };
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();
@@ -435,12 +433,5 @@ fn g47_gt129_the_menu_of_the_column() {
     wait_until(&mut rt, "the command", move |_| {
         let log = log.lock().unwrap();
         log.contains(&"git.hide-revision path=a.txt revision=bbb2".to_owned())
-    });
-    let items = open(&mut rt);
-    choose(&mut rt, &items, "View Commit in Browser");
-    let log = sample.log.clone();
-    wait_until(&mut rt, "the page of the commit", move |_| {
-        let log = log.lock().unwrap();
-        log.contains(&"git.open-revision-on-hosting path=a.txt revision=bbb2".to_owned())
     });
 }
