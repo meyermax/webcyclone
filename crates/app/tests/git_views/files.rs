@@ -172,8 +172,8 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     open_file(&mut rt, OTHER_FILE);
     let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, —, Push…, Update \
                           Project, Fetch";
-    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), —, \
-                       Push…, Update Project, Fetch";
+    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Annotate with Git Blame, Show Diff (off), \
+                       Show History for Selection, Rollback… (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);

@@ -194,15 +194,27 @@ impl Git {
     }
 
     fn hidden_revisions(&self) -> Vec<String> {
-        let kept = self.host.storage.get(Store::Project, HIDDEN.into());
-        let kept = kept.ok().flatten().unwrap_or_default();
-        let kept = kept.split_whitespace().filter(|id| is_id(id));
-        kept.map(str::to_owned).collect()
+        match self.host.storage.get(Store::Project, HIDDEN.into()) {
+            Ok(kept) => {
+                let kept = kept.unwrap_or_default();
+                let kept = kept.split_whitespace().filter(|id| is_id(id));
+                kept.map(str::to_owned).collect()
+            }
+            // The store is still read, or cannot keep anything: what this run chose.
+            Err(_) => self.hidden().clone(),
+        }
+    }
+
+    fn hidden(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.hidden
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn hide(&self, hidden: &[String]) {
+        *self.hidden() = hidden.to_vec();
         let kept = (!hidden.is_empty()).then(|| hidden.join(" "));
-        // A store that cannot keep it leaves the annotations as they were.
+        // A store that cannot keep it leaves the choice of this run.
         let _ = self.host.storage.set(Store::Project, HIDDEN.into(), kept);
         self.annotations_changed();
     }

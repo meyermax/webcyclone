@@ -1164,6 +1164,7 @@ fn u45_ui116_the_pages_are_a_tree() {
         ".Backup",
         "Keymap",
         "Editor",
+        "Version Control",
         "Directories",
         "Tools",
         "Other Settings",

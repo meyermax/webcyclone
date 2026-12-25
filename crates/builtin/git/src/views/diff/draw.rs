@@ -976,10 +976,11 @@ fn authors_cell(drawing: &Rc<Drawing>, index: usize, row_: Row, old: bool) -> El
         style: drawing.style,
     };
     let cell = authors::cell(&drawing.core, &column, (index, row_), above, old);
-    match drawing.ground(row_, old) {
+    // The key of the row itself is the list's.
+    row().child(match drawing.ground(row_, old) {
         Some(ground) => cell.fill(ground),
         None => cell,
-    }
+    })
 }
 
 /// A line of the code, or the band of a fold.

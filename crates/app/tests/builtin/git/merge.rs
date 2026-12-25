@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use webcyclone_builtin_git::{
     conflicts::{ABORT, CONTINUE, SKIP},
     diff::Problem,
-    merge::{self, Conflicts, Did, MergeSource, Side, Versions, commands::RESOLVE},
+    merge::{self, Conflicts, Side, Versions, commands::RESOLVE},
     repository::Operation,
 };
 use webcyclone_core::{api::commands::Argument, testing::wait};

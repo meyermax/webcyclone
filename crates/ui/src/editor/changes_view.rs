@@ -152,6 +152,9 @@ pub(super) fn pieces(groups: &[Group], line: f32, rows: &Rows) -> Vec<Piece> {
 }
 
 /// The strip of a document, before the numbers of its lines: nothing without a provider of version control. Rune builds
+/// How the mark of a group looks: its kind and its color.
+type Drawn = (Kind, [u32; 4]);
+
 /// the pieces in sight only, so a file with thousands of changes costs a frame what one with a few does.
 pub(super) fn strip(
     tab: &Tab,
@@ -171,7 +174,7 @@ pub(super) fn strip(
         .iter()
         .map(|group| marks.color(tab, group, look))
         .collect();
-    let version: Vec<(u32, Option<(Kind, [u32; 4])>)> = pieces
+    let version: Vec<(u32, Option<Drawn>)> = pieces
         .iter()
         .map(|piece| {
             let of = |index: usize| {
@@ -357,7 +360,7 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             })
             .child(icons::element(&Icon::Action(icon), look.dark, 16.))
     };
-    let mut head = row()
+    let head = row()
         .w_full()
         .gap(8.)
         .center_y()
@@ -378,16 +381,16 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             t!("editor.changes.next").into_owned(),
             ActionIcon::Next,
             true,
-        ))
-        .child(button(
-            REVERT,
-            t!("editor.changes.revert").into_owned(),
-            TxHandler::new(move |s: &mut State, _: &mut Tx| {
-                changes::revert(&mut s.editor, id, &[index]);
-            }),
         ));
+    let mut acts = row().gap(8.).child(button(
+        REVERT,
+        t!("editor.changes.revert").into_owned(),
+        TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            changes::revert(&mut s.editor, id, &[index]);
+        }),
+    ));
     if changes::has_diff(&s.editor) {
-        head = head.child(button(
+        acts = acts.child(button(
             SHOW_DIFF,
             t!("editor.changes.show_diff").into_owned(),
             TxHandler::new(move |s: &mut State, _: &mut Tx| {
@@ -397,7 +400,7 @@ pub(crate) fn panel(s: &State) -> Option<El> {
     }
     if !old.is_empty() {
         let copied = old.to_owned();
-        head = head.child(button(
+        acts = acts.child(button(
             COPY,
             t!("editor.changes.copy").into_owned(),
             TxHandler::new(move |_: &mut State, tx: &mut Tx| tx.copy(copied.clone())),
@@ -470,6 +473,7 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             }
         })
         .child(head)
+        .child(acts)
         .child(lines);
     Some(panel)
 }

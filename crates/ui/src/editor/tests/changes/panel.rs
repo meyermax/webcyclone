@@ -47,6 +47,12 @@ fn g48_gt134_the_old_lines_are_copied() {
     rt.use_clipboard(&clipboard);
     click(&mut rt, &bar_key(1));
     settle(&mut rt, 2);
+    // All of the buttons are in the panel: a press beside it closes it.
+    let (panel, button) = (rect(&rt, PANEL), rect(&rt, COPY));
+    assert!(
+        button[0] + button[2] <= panel[0] + panel[2],
+        "{button:?} in {panel:?}"
+    );
     click(&mut rt, COPY);
     settle(&mut rt, 2);
     let copied = clipboard.text().expect("the copied text").to_string();

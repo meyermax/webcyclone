@@ -125,6 +125,8 @@ fn g49_gt144_a_file_is_folded_by_its_name() {
         "src/before.ts -/1, src/a.ts -/2 folded, src/after.ts -/2"
     );
     assert!(found(&rt, &all::row_key(1, 1)).is_none());
+    // The rows under it move up in a moment.
+    settle(&mut rt, 60);
     assert_eq!(place(&rt, 2, 0), 3. * LINE);
     run(&mut rt, FOLD_FILES);
     assert_eq!(view.summary().matches("folded").count(), 3);

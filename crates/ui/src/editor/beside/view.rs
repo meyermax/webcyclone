@@ -340,7 +340,6 @@ impl Old {
             .selectable(true)
             .spans(with_grounds(spans, &gone, removed.alpha(WORD_TINT)));
         let mut line = row()
-            .key(line_key(at))
             .h(self.style.line_px())
             .w_full()
             .child(number)
@@ -440,7 +439,7 @@ fn old_side(s: &State, tab: &Tab) -> El {
         .virtual_rows(
             count,
             style.line_px(),
-            |_: &State, at| format!("beside-{at}").into(),
+            |_: &State, at| line_key(at).into(),
             move |_: &State, at| old.row(at),
         )
         .virtual_rows_version(&version);

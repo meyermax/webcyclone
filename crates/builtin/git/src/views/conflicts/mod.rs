@@ -16,7 +16,7 @@ use webcyclone_plugin_api::{
     commands::Argument, errors::ApiError, icons::Icon, texts::Message, themes::ColorRole,
 };
 use webcyclone_view_api::{
-    Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost,
+    Look, NativeView, NativeViews, Says as _, Texts, UI_TEXT_SIZE, ViewHost,
     controls::{self, Face},
     not_open,
 };
@@ -496,7 +496,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             .key(GROUP)
             .role("checkbox")
             .label(given.text("conflicts.group"))
-            .checked(inner.is_grouped)
+            .says_checked(inner.is_grouped)
             .gap(6.)
             .center_y()
             .child(super::parts::flag(

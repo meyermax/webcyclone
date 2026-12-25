@@ -449,7 +449,8 @@ mod tests {
         assert_eq!(rt.state.view.title(), "History of a.ts: 2–3");
         let patch = |rt: &Runtime<Stage>| {
             let elements = rt.elements().into_iter();
-            let lines = elements.filter(|it| it.path.contains("git-lines-history-lines/"));
+            let lines =
+                elements.filter(|it| !it.exiting && it.path.contains("git-lines-history-lines/"));
             lines.filter_map(|line| line.text).collect::<Vec<_>>()
         };
         assert!(is_selected(&rt, &commit_key("bbbb")));

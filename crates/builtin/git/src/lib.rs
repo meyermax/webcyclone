@@ -177,6 +177,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
+        hidden: Mutex::default(),
         by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
@@ -327,6 +328,8 @@ pub struct Git {
     collapsed: AtomicBool,
     /// The differences have who last changed their lines (G47).
     annotated: AtomicBool,
+    /// The revisions that the annotations look behind, as this run knows them (G47).
+    hidden: Mutex<Vec<String>>,
     /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
     by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
@@ -1095,8 +1098,9 @@ mod tests {
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
-        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
-        assert_eq!(bound, 74);
+        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24). The list of a
+        // difference (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21).
+        assert_eq!(bound, 88);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

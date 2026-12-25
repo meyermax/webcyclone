@@ -87,6 +87,10 @@ fn front(rt: &Runtime<State>) -> u64 {
     rt.state.editor.front.unwrap()
 }
 
+fn has_the_focus(rt: &Runtime<State>) -> bool {
+    rt.state.editor.front().unwrap().edit.focused
+}
+
 fn text_of(rt: &Runtime<State>) -> String {
     rt.state.editor.front().unwrap().snapshot.to_string()
 }
@@ -106,9 +110,9 @@ fn g18_gt136_the_text_is_edited_beside_its_old_version() {
     let (_project, mut rt) = window(OLD, NEW);
     let id = front(&rt);
     let key = crate::editor::view::text_key(id);
-    assert!(element(&rt, &key).focused);
+    assert!(has_the_focus(&rt));
     run(&mut rt, COMPARE);
-    assert!(element(&rt, &key).focused);
+    assert!(has_the_focus(&rt));
     let (old, new) = (element(&rt, &side_key(id)).rect, element(&rt, &key).rect);
     assert!(old[0] + old[2] <= new[0], "{old:?} {new:?}");
     let shown = |rt: &Runtime<State>, line: usize| {
@@ -131,13 +135,13 @@ fn g18_gt136_the_text_is_edited_beside_its_old_version() {
     click(&mut rt, &arrow_key(0));
     settle(&mut rt, 2);
     assert_eq!(text_of(&rt), NEW.replace("sum", "total"));
-    assert!(element(&rt, &key).focused);
+    assert!(has_the_focus(&rt));
     run(&mut rt, UNDO);
     assert_eq!(text_of(&rt), NEW);
 
     run(&mut rt, COMPARE);
     assert!(!is_there(&rt, &side_key(id)));
-    assert!(element(&rt, &key).focused);
+    assert!(has_the_focus(&rt));
 }
 
 /// GT-136, Append: with Cmd held the old lines come after the new ones, also after a last line without a line break.

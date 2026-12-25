@@ -95,7 +95,7 @@ mod tests {
             gone.map(|range| old[range].to_owned()).collect()
         };
         assert_eq!(gone("let total = 1;\n", "let sum = 1;\n"), ["total"]);
-        assert_eq!(gone("f(a, b);\ng();\n", "f(a);\n"), [", b", "g();"]);
+        assert_eq!(gone("f(a, b);\nstop\n", "f(a);\n"), [", b", "stop"]);
         assert_eq!(
             gone("let a = 1;\n", "let a = 1;\nlet b;\n"),
             Vec::<String>::new()

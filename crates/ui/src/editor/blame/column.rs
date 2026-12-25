@@ -107,7 +107,7 @@ pub(in crate::editor) fn view(
             },
             ..style
         };
-        row()
+        let shown = row()
             .key(line_key(at))
             .w(width)
             .h(line)
@@ -129,7 +129,9 @@ pub(in crate::editor) fn view(
                 let lines = lines(s, id, &of_the_menu);
                 s.editor.parts.code_view.menu = Some(Menu::new(Place::At(at.x, at.y), lines));
             })
-            .child(text(commit.short(shows)).font(style).color(color).nowrap())
+            .child(text(commit.short(shows)).font(style).color(color).nowrap());
+        // The key of the row itself is the list's.
+        row().w(width).h(line).child(shown)
     };
     let lines = rune::col()
         .key(format!("editor-blame-lines-{id}"))
