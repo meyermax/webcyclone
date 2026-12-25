@@ -393,7 +393,8 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let editor = match wrapped {
         Some(width) => editor
             .wrap_anywhere(true)
-            .wrap_width(Some(width - 2. * PAD_X)),
+            .wrap_width(Some(width - 2. * PAD_X))
+            .wrap_to_indent(tab.parts.code_view.wraps.is_indented()),
         None => editor,
     };
     let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);

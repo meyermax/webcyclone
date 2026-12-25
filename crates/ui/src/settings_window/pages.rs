@@ -253,6 +253,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.soft-wrap",
                     "editor.soft-wrap-files",
                     "editor.soft-wrap-longer-than",
+                    "editor.soft-wrap-indent",
                 ],
             ),
         ],

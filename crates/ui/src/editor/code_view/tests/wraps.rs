@@ -15,7 +15,7 @@ use crate::{
             rows::Rows,
             settings::choice,
             whitespaces::blanks_key,
-            wraps::{CONFIGURE, MEASURED, TOGGLE, sign_key},
+            wraps::{CONFIGURE, INDENT, MEASURED, TOGGLE, sign_key},
         },
         splits::{
             layout::Node,
@@ -498,4 +498,108 @@ fn e40_nfr1_a_key_measures_its_line_only() {
     let measured = MEASURED.get() - before;
     assert!(measured < 20, "{measured} for a key");
     assert_as_drawn(&rt, "after the key");
+}
+
+/// E40, RS-11: the rows after the first one of a line begin under its first letter, or in the middle when that is further:
+/// a press puts the caret at the letter that is counted there. Without the setting they begin at the left.
+#[test]
+fn e40_rs11_the_rows_of_a_line_begin_under_its_first_letter() {
+    let words = "the quick brown fox jumps over the lazy dog ".repeat(9);
+    let lines = [
+        format!("- {words}"),
+        format!("    - {words}"),
+        format!("\t\t- {words}"),
+        format!(
+            "      {}",
+            "широкая электрификация южных губерний ".repeat(8)
+        ),
+        format!("  {}", "x".repeat(700)),
+        format!("{}{words}", " ".repeat(120)),
+        "the end".to_owned(),
+    ];
+    let text = lines.join("\n");
+    for is_indented in [true, false] {
+        let settings = format!("[editor]\nsoft-wrap-indent = {is_indented}\n");
+        let (_project, mut rt) = started("notes.md", &text, &settings);
+        let what = format!("with {INDENT} = {is_indented}");
+        assert_as_drawn(&rt, &what);
+        let style = rt.state.code_font.style();
+        let cell = rune::text::advance("0", style);
+        let id = rt.state.editor.front().unwrap().id;
+        let field = rect(&rt, &text_key(id));
+        let half = (field[2] - 2. * PAD_X) / 2.;
+        for (line, blanks) in [0, 4, 8, 6, 2, 120].into_iter().enumerate() {
+            let (start, length) = {
+                let tab = rt.state.editor.front().unwrap();
+                (tab.start_of(line), lines[line].len())
+            };
+            let content = rt.state.editor.front().unwrap().snapshot.clone();
+            let place = |rt: &Runtime<State>, at: usize| {
+                let tab = rt.state.editor.front().unwrap();
+                tab.box_of(&(at..at + 1), rt.state.code_font.style())
+            };
+            let first = place(&rt, start)[1];
+            // The first letter of every row after the first one, and one in it.
+            let letters = (start..start + length).filter(|at| content.is_char_boundary(*at));
+            let mut firsts: Vec<(usize, [f32; 4])> = Vec::new();
+            for at in letters {
+                let there = place(&rt, at);
+                if there[1] > firsts.last().map_or(first, |(_, last)| last[1]) {
+                    firsts.push((at, there));
+                }
+            }
+            assert!(firsts.len() > 1, "{what}, the line {line}");
+            let expected = match is_indented {
+                true => (blanks as f32 * cell).min(half),
+                false => 0.,
+            };
+            for (at, [left, top, ..]) in firsts {
+                assert!(
+                    (left - PAD_X - expected).abs() < 0.5,
+                    "{what}, the line {line}: {left}, not {expected}"
+                );
+                let next = content[at..].chars().next().unwrap().len_utf8();
+                for (at, x) in [(at, left), (at + next, left + cell)] {
+                    let (x, y) = (field[0] + x + 1., field[1] + top + style.line_px() / 2.);
+                    rt.pointer_down(x, y);
+                    rt.pointer_up(x, y);
+                    settle(&mut rt, 1);
+                    let focus = rt.state.editor.front().unwrap().edit.focus;
+                    assert_eq!(focus, at, "{what}, the line {line}");
+                }
+            }
+        }
+    }
+}
+
+/// TEMPORARY: what a key costs with the indent and without it.
+#[test]
+fn e40_temporary_the_price_of_the_indent() {
+    let mut says = Vec::new();
+    for lines in [500, 3_000, 12_000] {
+        for is_indented in [true, false, true, false] {
+            let text: String = (0..lines)
+                .map(|at| {
+                    format!(
+                        "{}- {at} {}\n",
+                        " ".repeat(at % 5 * 2),
+                        "word ".repeat(at % 50)
+                    )
+                })
+                .collect();
+            let settings = format!("[editor]\nsoft-wrap-indent = {is_indented}\n");
+            let (_project, mut rt) = started("notes.md", &text, &settings);
+            select(&mut rt, 40..40);
+            type_text(&mut rt, "a");
+            settle(&mut rt, 3);
+            let begun = std::time::Instant::now();
+            for _ in 0..20 {
+                type_text(&mut rt, "b");
+                settle(&mut rt, 1);
+            }
+            let each = begun.elapsed().as_secs_f64() * 1000. / 20.;
+            says.push(format!("{lines} lines, {is_indented}: {each:.2} ms"));
+        }
+    }
+    panic!("{}", says.join("; "));
 }
