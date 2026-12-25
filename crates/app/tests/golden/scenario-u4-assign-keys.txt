@@ -1,0 +1,102 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "focus"
+                  ],
+                  "role": "heading",
+                  "key": "assign-keys-title",
+                  "name": "Keyboard shortcut"
+                },
+                {
+                  "role": "label",
+                  "key": "assign-keys-command",
+                  "name": "More Tool Windows"
+                },
+                {
+                  "role": "label",
+                  "name": "No shortcut yet"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "value": "",
+                  "key": "assign-keys-field",
+                  "name": "Press the new shortcut, or click with a modifier held",
+                  "role": "group",
+                  "states": [
+                    "focused"
+                  ]
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "assign-keys-second",
+                  "name": "Second keystroke",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "assign-keys-cancel",
+                  "name": "Cancel"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "assign-keys-assign",
+                  "name": "Assign",
+                  "role": "button"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "assign-keys-close",
+                  "name": "Close"
+                }
+              ],
+              "key": "assign-keys",
+              "name": "Keyboard shortcut",
+              "role": "alert-dialog"
+            }
+          ],
+          "key": "assign-keys-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

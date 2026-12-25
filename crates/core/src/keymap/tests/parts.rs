@@ -33,6 +33,8 @@ pub(super) const PARTS: &[Part] = &[
     TOOL_WINDOWS,
     ROWS,
     HTTP,
+    MOUSE,
+    WAY,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -62,6 +64,30 @@ const HTTP: Part = Part {
     commands: &["editor.http-send"],
     macos: &["ctrl-enter editor.http-send"],
     windows_linux: &["ctrl-alt-r editor.http-send"],
+};
+
+/// What the mouse does (U46, docs/decisions/0191).
+const MOUSE: Part = Part {
+    commands: &[],
+    macos: &[
+        "cmd-click editor.go-to-declaration",
+        "alt-cmd-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+    windows_linux: &[
+        "ctrl-click editor.go-to-declaration",
+        "ctrl-alt-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+};
+
+/// The navigation bar (U38, docs/decisions/0191).
+const WAY: Part = Part {
+    commands: &["ui.navigation-bar"],
+    macos: &["cmd-up ui.navigation-bar"],
+    windows_linux: &["alt-home ui.navigation-bar"],
 };
 
 /// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
