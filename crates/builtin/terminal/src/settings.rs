@@ -49,6 +49,36 @@ pub const SCROLLBACK: &str = "terminal.scrollback";
 /// The least contrast of the text with its background, as WCAG counts it; 1: the colors as they are.
 pub const MINIMUM_CONTRAST: &str = "terminal.minimum-contrast";
 
+/// Whether the marks of the shell say where its commands are, and the shells that the terminal knows get its scripts for
+/// it (U29, UI-151, [`crate::integration`]).
+pub const SHELL_INTEGRATION: &str = "terminal.shell-integration";
+/// When the list of completions opens (UI-150): [`Completes`].
+pub const COMPLETION: &str = "terminal.completion";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Completes {
+    /// With its key only.
+    OnRequest,
+    /// While what comes after the name of a command is typed.
+    Parameters,
+    Always,
+}
+
+/// The values of [`COMPLETION`] and their titles, the default one first.
+const COMPLETIONS: [(&str, Completes, &str); 3] = [
+    (
+        "on-request",
+        Completes::OnRequest,
+        "choices.complete-on-request",
+    ),
+    (
+        "parameters",
+        Completes::Parameters,
+        "choices.complete-parameters",
+    ),
+    ("always", Completes::Always, "choices.complete-always"),
+];
+
 /// What of the tabs comes back with the project (U27, UI-147): [`Restore`].
 pub const RESTORE: &str = "terminal.restore";
 
@@ -119,6 +149,8 @@ pub struct Settings {
     pub scrollback: usize,
     pub minimum_contrast: f32,
     pub restore: Restore,
+    pub shell_integration: bool,
+    pub completes: Completes,
 }
 
 impl Default for Settings {
@@ -142,6 +174,8 @@ impl Default for Settings {
             scrollback: SCROLLBACK_LINES,
             minimum_contrast: READABLE,
             restore: Restore::TabsAndOutput,
+            shell_integration: true,
+            completes: Completes::OnRequest,
         }
     }
 }
@@ -167,6 +201,10 @@ impl Settings {
         let shape = CURSOR_SHAPES
             .iter()
             .find(|(value, ..)| shape.as_deref() == Some(*value));
+        let completes = text(COMPLETION);
+        let completes = COMPLETIONS
+            .iter()
+            .find(|(value, ..)| completes.as_deref() == Some(*value));
         // Without a value that is known nothing is kept: the person wanted another one than the default.
         let restore = text(RESTORE).map_or(default.restore, |chosen| {
             let known = RESTORES.iter().find(|(value, ..)| *value == chosen);
@@ -208,6 +246,8 @@ impl Settings {
             scrollback,
             minimum_contrast,
             restore,
+            shell_integration: switch(SHELL_INTEGRATION, default.shell_integration),
+            completes: completes.map_or(default.completes, |(_, completes, _)| *completes),
         }
     }
 
@@ -252,6 +292,7 @@ impl Settings {
         };
         let shapes = CURSOR_SHAPES.map(|(value, _, title)| (value, title));
         let restores = RESTORES.map(|(value, _, title)| (value, title));
+        let completions = COMPLETIONS.map(|(value, _, title)| (value, title));
         let default = Self::default();
         vec![
             setting(
@@ -352,6 +393,13 @@ impl Settings {
                 "settings.minimum-contrast",
             ),
             choice(RESTORE, &restores, "settings.restore"),
+            setting(
+                SHELL_INTEGRATION,
+                ValueKind::Boolean,
+                Value::Boolean(default.shell_integration),
+                "settings.shell-integration",
+            ),
+            choice(COMPLETION, &completions, "settings.completion"),
         ]
     }
 }
@@ -389,6 +437,26 @@ mod tests {
                 source: None,
             })
         }
+    }
+
+    /// U29: the marks of the commands are on, the list of completions opens with its key; another value is the default.
+    #[test]
+    fn u29_the_settings_of_the_commands() {
+        let read = |completion: &str| {
+            let given = Given(BTreeMap::from([
+                (SHELL_INTEGRATION, Value::Boolean(false)),
+                (COMPLETION, Value::Text(completion.into())),
+            ]));
+            let settings = Settings::read(&given);
+            assert!(!settings.shell_integration);
+            settings.completes
+        };
+        let read = ["on-request", "parameters", "always", "never"].map(read);
+        use Completes::{Always, OnRequest, Parameters};
+        assert_eq!(read, [OnRequest, Parameters, Always, OnRequest]);
+        let defaults = Settings::default();
+        assert!(defaults.shell_integration);
+        assert_eq!(defaults.completes, OnRequest);
     }
 
     /// RUN-1 (docs/decisions/0061): what the settings say, and the defaults: the shell of the user, the font of the
@@ -466,7 +534,9 @@ mod tests {
                 CURSOR_SHAPE,
                 SCROLLBACK,
                 MINIMUM_CONTRAST,
-                RESTORE
+                RESTORE,
+                SHELL_INTEGRATION,
+                COMPLETION,
             ]
         );
     }

@@ -96,6 +96,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -120,6 +122,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.rename-tab` | opens a field where a person types | terminal.rename-tab-to with `text`, the name |
+| `terminal.complete` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-predefined-session` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.start-ssh-session` | opens a field where a person types | run the program yourself, or ask the person for what needs a terminal |
 | `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
