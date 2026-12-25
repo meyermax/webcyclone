@@ -254,8 +254,10 @@ fn l27_lg079_ed147_the_menu_has_insert() {
     let has_items = |rt: &Runtime<State>| {
         let items = context_menu::items(&rt.state).into_iter();
         let commands: Vec<String> = items.map(|item| item.command).collect();
-        let has = |command: &&str| commands.iter().any(|it| it == command);
-        commands::INSERTS.iter().filter(has).count()
+        let inserts = commands::INSERTS.into_iter();
+        inserts
+            .filter(|command| commands.iter().any(|it| it == command))
+            .count()
     };
     assert_eq!(has_items(&rt), 4);
     let (_project, rt) = with("a.ts", "‸a\n", "");
