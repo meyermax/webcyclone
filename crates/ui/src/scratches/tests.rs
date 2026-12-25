@@ -88,12 +88,12 @@ fn u47_ui157_a_scratch_file_has_the_language_the_person_chose() {
     run(&mut rt, NEW, &[]);
     until_asked(&mut rt, "show-list scratches.languages");
     let languages = rows(&mut rt);
-    // The ones of the parts of the window too: requests and Dockerfiles.
-    assert_eq!(languages.len(), LANGUAGES.len() + 2);
-    for name in ["HTTP Request", "Dockerfile"] {
-        assert!(languages.iter().any(|it| it == name), "{languages:?}");
+    // The ones of the parts of the window too: requests, Dockerfiles and the files beside the code.
+    for name in ["CSS", "HTTP Request", "Dockerfile", "YAML", "Shell Script"] {
+        let found = languages.iter().filter(|it| *it == name).count();
+        assert_eq!(found, 1, "{name} in {languages:?}");
     }
-    assert_eq!(languages[0], "CSS");
+    assert_eq!(languages[0], ".env");
     type_text(&mut rt, "JSON with");
     press_keys(&mut rt, "enter");
     until_in_front(&mut rt, "scratch.jsonc");
@@ -311,19 +311,16 @@ fn u47_ui157_a_scratch_file_goes_when_the_person_says_so() {
 /// U47: the languages of plugins have the extension the plugin says; one without any is a text.
 #[test]
 fn u47_the_extension_is_the_one_of_the_language() {
-    let of_a_plugin = |id: &str, extensions: &[&str]| {
-        let language = Language {
-            id: id.into(),
-            name_key: String::new(),
-            extensions: extensions.iter().map(|one| (*one).to_owned()).collect(),
-            file_names: Vec::new(),
-            comment: None,
-            block_comment: None,
-            brackets: Vec::new(),
-            auto_closing: Vec::new(),
-            grammar: None,
-        };
-        (language, id.to_owned())
+    let of_a_plugin = |id: &str, extensions: &[&str]| Language {
+        id: id.into(),
+        name_key: String::new(),
+        extensions: extensions.iter().map(|one| (*one).to_owned()).collect(),
+        file_names: Vec::new(),
+        comment: None,
+        block_comment: None,
+        brackets: Vec::new(),
+        auto_closing: Vec::new(),
+        grammar: None,
     };
     let of_plugins = [
         of_a_plugin("toml", &["toml", "lock"]),
@@ -331,7 +328,7 @@ fn u47_the_extension_is_the_one_of_the_language() {
     ];
     assert_eq!(extension_of("toml", &of_plugins), "toml");
     assert_eq!(extension_of("jakefile", &of_plugins), "txt");
-    for language in LANGUAGES {
+    for language in webcyclone_core::LANGUAGES {
         let name = format!("scratch.{}", extension_of(language, &of_plugins));
         assert_eq!(webcyclone_core::language_of(&name), language);
     }

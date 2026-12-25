@@ -28,6 +28,15 @@
                 "click"
               ],
               "role": "button",
+              "description": "Git branch main, without an upstream. Click to see the branches",
+              "key": "title-branch",
+              "name": "main"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
               "key": "title-bar-search",
               "name": "Search Everywhere"
             },
@@ -425,6 +434,14 @@
                                                             "scroll-into-view"
                                                           ],
                                                           "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-/kind",
+                                                          "name": "main"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
                                                           "key": "tool-window-row-project-tree.project-/detail",
                                                           "name": "<sample>"
                                                         }
@@ -432,6 +449,7 @@
                                                       "key": "tool-window-row-project-tree.project-/plate"
                                                     }
                                                   ],
+                                                  "description": "main",
                                                   "key": "tool-window-row-project-tree.project-",
                                                   "level": 1,
                                                   "name": "sample",

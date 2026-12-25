@@ -30,7 +30,7 @@ const JSON_WITH_COMMENTS: [&str; 2] = ["tsconfig", "jsconfig"];
 
 /// The language of a file by its name among the ones of plugins (`languages.language`): its whole name first,
 /// then its extension. A plugin cannot take what a built-in language has (`languages.taken`).
-pub(crate) fn language_of_plugins<'a>(
+pub fn language_of_plugins<'a>(
     path: &str,
     languages: impl IntoIterator<Item = &'a Language> + Clone,
 ) -> Option<&'a str> {

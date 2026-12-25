@@ -10,6 +10,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod branch_tabs;
 mod checkout;
 mod clone;
 mod commit;
@@ -28,6 +29,8 @@ mod reviews;
 mod server;
 mod settings;
 mod sonar;
+mod tags;
 mod tasks;
 mod texts;
+mod title;
 mod two;

@@ -16,4 +16,4 @@ take_away = "Uninject Language or Reference"
 edit = "Edit Fragment"
 
 [editor.injected.settings]
-rules = "Languages of strings, a rule in a line: tag sql: SQL, call db.query 1: SQL, name *Html: HTML. A comment language=SQL before a string comes first"
+rules = "Languages of strings, a rule in a line: tag sql: SQL, call db.query 1: SQL, name *Html: HTML, text query: SQL for a string that reads as a query. A comment language=SQL before a string comes first"

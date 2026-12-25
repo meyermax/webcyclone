@@ -28,6 +28,15 @@
                 "click"
               ],
               "role": "button",
+              "description": "Git branch main, without an upstream. Click to see the branches",
+              "key": "title-branch",
+              "name": "main"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
               "key": "title-bar-search",
               "name": "Search Everywhere"
             },

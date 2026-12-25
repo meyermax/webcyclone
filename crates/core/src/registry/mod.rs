@@ -676,7 +676,9 @@ impl Registry {
         if built_in != crate::languages::PLAIN_TEXT {
             return built_in.to_owned();
         }
-        let languages = self.all::<Language>();
+        let mut languages = self.all::<Language>();
+        // The ones of the program give way to the ones of the person.
+        languages.sort_by_key(|entry| !entry.plugin.as_str().contains('.'));
         let of_plugins = languages.iter().map(|entry| &entry.value);
         let found = crate::languages::language_of_plugins(path, of_plugins);
         found.unwrap_or(built_in).to_owned()
