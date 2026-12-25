@@ -15,7 +15,7 @@ use std::{rc::Rc, sync::Arc};
 
 use rune::{
     Color, El, Key, KeyEvent, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col,
-    row, text, text_input,
+    el, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -36,7 +36,8 @@ use crate::{
     commit::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, Check, EXPAND_ALL, GROUP_BY_DIRECTORY,
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
-        SHELVE, SHOW_COMMIT_DIFF, Said, Section, State, TOGGLE_AMEND, Tree, commands::CHANGES_KEY,
+        SHELVE, SHOW_COMMIT_DIFF, Said, Section, State, TOGGLE_AMEND, Tree,
+        by_an_agent::WRITE_MESSAGE, commands::CHANGES_KEY,
     },
     failure::Reason,
     views::parts::{BOX, Given, SMALL_TEXT, checkbox, flag, small},
@@ -54,6 +55,8 @@ pub const AMEND: &str = "commit-amend";
 pub const COMMIT_BUTTON: &str = "commit-commit";
 pub const AND_PUSH: &str = "commit-and-push";
 pub const SAID: &str = "commit-said";
+/// The button that asks an agent for the message (L36).
+pub const WRITE: &str = "commit-write";
 
 /// The height of the field of the message, about four lines, and of a line in it.
 const FIELD: f32 = 92.;
@@ -85,6 +88,7 @@ struct Can {
     grouped: bool,
     no_amend: Option<NoAmend>,
     amend: bool,
+    writing: bool,
 }
 
 impl Can {
@@ -116,6 +120,7 @@ impl Can {
             grouped: state.grouped,
             no_amend: state.no_amend(),
             amend: state.amend,
+            writing: state.writing,
         }
     }
 }
@@ -705,7 +710,18 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
             .on_press(core.command(TOGGLE_AMEND)),
         false => flag.disabled(true),
     };
-    row().w_full().px(8.).pt(4.).child(flag.h(AMEND_LINE))
+    let (title, help) = match can.writing {
+        true => ("commit.agent.stop", "commit.agent.writing"),
+        false => ("commit.agent.write", "commands.write-commit-message"),
+    };
+    let help = given.tooltip(&given.text(help), WRITE_MESSAGE);
+    let press = core.command(WRITE_MESSAGE);
+    let write = controls::button(WRITE, given.text(title), Face::Ghost, look, press);
+    let write = write.keyboard_focus_only().preserve_focus_on_press(true);
+    let line = row().w_full().px(8.).pt(4.).center_y();
+    line.child(flag.h(AMEND_LINE))
+        .child(el().grow(1.))
+        .child(write.h(AMEND_LINE).px(6.).help(help))
 }
 
 /// The field of the message, four lines high; a longer message scrolls in it.

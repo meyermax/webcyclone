@@ -287,6 +287,12 @@ pub const CLOSED: &[Closed] = &[
         "writes into the prompt of Claude Code, where a person writes",
         "documents.list says which file and lines the person is at",
     ),
+    // The message of a commit (L36).
+    person(
+        "git.write-commit-message",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
     // The other agents (L39).
     person("agent.start-an-agent", CHOOSE, DO_IT_YOURSELF),
     person(

@@ -8,7 +8,6 @@ use std::{cmp::Reverse, future::Future, time::Duration};
 
 use webcyclone_control_api::{
     Call, Handlers, Pending,
-    hook::is_secret,
     search::{
         Argument, SearchKind, SearchResult, SearchResults, SearchResultsAnswer, SearchResultsInput,
         Target, TargetKind, refusals,
@@ -21,6 +20,7 @@ use webcyclone_core::{
     api::{
         errors::ApiError,
         search::{self as contract, SearchOptions, SearchSource, SearchTarget},
+        secret_files::is_secret,
     },
 };
 use webcyclone_ui::State;

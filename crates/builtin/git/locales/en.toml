@@ -3,6 +3,7 @@
 name = "Git"
 
 [settings]
+commit-message-request = "What Claude Code is asked for besides the message of a commit, such as its language or its form. Empty: nothing"
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
 
 [notifications]
@@ -54,6 +55,7 @@ other = "Git failed"
 
 # The branches and the network (step 7 of stage 3, docs/decisions/0057).
 [commands]
+write-commit-message = "Write the Commit Message with AI"
 stop-confirmed = "Stop the Git Operation"
 abort-confirmed = "Abort the Operation that Waits"
 branches = "Branches…"
@@ -471,6 +473,15 @@ expand-all = "Expand All"
 collapse-all = "Collapse All"
 
 # The buttons of the strip of the tab Commit and the items of the menu of a row (UI-27).
+# The message by an agent (L36, docs/decisions/0212).
+[commit.agent]
+write = "Write with AI"
+stop = "Stop"
+writing = "Claude Code writes the message of the commit. Press to stop it"
+not-written = "The message of the commit was not written: %{reason}"
+said-nothing = "Claude Code said nothing, so the message of the commit is as it was"
+untrusted = "The project is not trusted, so no agent gets its changes. Trust it first"
+
 [commit.buttons]
 refresh = "Refresh"
 rollback = "Rollback…"

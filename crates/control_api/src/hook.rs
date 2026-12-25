@@ -9,6 +9,7 @@
 use std::{path::Path, time::Duration};
 
 use serde_json::{Value, json};
+use webcyclone_core::api::secret_files::is_secret;
 
 use crate::{
     client,
@@ -135,33 +136,6 @@ fn between(text: &str, start: (u32, u32), end: (u32, u32)) -> Option<&str> {
     let selected = text.get(offset(start)?..offset(end)?)?;
     let is_short = selected.len() <= MOST_BYTES && selected.lines().count() <= MOST_LINES;
     is_short.then_some(selected)
-}
-
-/// The files with passwords and keys, by their names: nothing of them goes to an agent by itself, nor as an answer about the
-/// code or of a search.
-pub fn is_secret(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
-    let ends = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"];
-    let names = [
-        ".npmrc",
-        ".netrc",
-        ".pgpass",
-        ".htpasswd",
-        "credentials",
-        "secrets",
-    ];
-    let begins = [
-        ".env",
-        "id_rsa",
-        "id_dsa",
-        "id_ecdsa",
-        "id_ed25519",
-        "credentials.",
-        "secrets.",
-    ];
-    ends.iter().any(|end| name.ends_with(end))
-        || names.contains(&name.as_str())
-        || begins.iter().any(|begin| name.starts_with(begin))
 }
 
 #[cfg(test)]

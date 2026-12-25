@@ -24,6 +24,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+pub(crate) mod by_an_agent;
 pub mod choice;
 pub(crate) mod commands;
 mod only;
@@ -219,6 +220,8 @@ pub struct State {
     pub said: Option<Said>,
     /// A commit runs.
     pub busy: bool,
+    /// An agent writes the message (L36).
+    pub writing: bool,
     /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
     /// from its store at the start and keeps it there.
     pub grouped: bool,
@@ -699,6 +702,24 @@ impl Commit {
         Ok(plan)
     }
 
+    pub fn set_writing(&self, writing: bool) {
+        let mut state = self.lock();
+        state.writing = writing;
+        self.changed(state);
+    }
+
+    /// The message that an agent wrote takes the place of the one it was asked with; under what the person typed meanwhile it
+    /// stands apart.
+    pub fn put_message(&self, before: &str, message: String) {
+        let mut state = self.lock();
+        state.message = match state.message == before {
+            true => message,
+            false => format!("{}\n\n{message}", state.message.trim_end()),
+        };
+        state.message_version += 1;
+        self.changed(state);
+    }
+
     pub fn set_busy(&self, busy: bool) {
         let mut state = self.lock();
         state.busy = busy;
@@ -906,6 +927,19 @@ mod tests {
         );
         commit.set_last_commit(None);
         assert!(!commit.lock().amend, "no commit: Amend goes off");
+    }
+
+    /// LG-127 (L36): what an agent wrote stands in the field; what the person typed meanwhile is not lost.
+    #[test]
+    fn l36_lg127_the_written_message_goes_into_the_field() {
+        let commit = Commit::new();
+        commit.set_message("Fix".into());
+        commit.put_message("Fix", "Fix the sum".into());
+        assert_eq!(commit.lock().message, "Fix the sum");
+        assert_eq!(commit.lock().message_version, 1);
+        commit.set_message("Typed\n".into());
+        commit.put_message("Fix the sum", "Fix the sum again".into());
+        assert_eq!(commit.lock().message, "Typed\n\nFix the sum again");
     }
 
     /// UI-27: Select Opened File puts the cursor on the file and expands what it is under; Collapse All collapses every

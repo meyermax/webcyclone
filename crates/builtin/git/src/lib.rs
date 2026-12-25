@@ -174,6 +174,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         texts: diff::texts::Texts::default(),
         main_thread,
         log: log::LogState::new(),
+        writing_the_message: commit::by_an_agent::Writing::default(),
         log_worker: Worker::new("git.log"),
         search: Worker::new("git.search"),
     });
@@ -257,6 +258,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(diff::commands::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
+    // The message by an agent (L36, docs/decisions/0212).
+    contributions.extend(commit::by_an_agent::contributions());
     // Git ▸ of a file (G4, docs/decisions/0196).
     contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
@@ -313,6 +316,8 @@ pub struct Git {
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
     log: Arc<log::LogState>,
+    /// The agent that writes the message of a commit (L36).
+    writing_the_message: commit::by_an_agent::Writing,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
@@ -853,6 +858,10 @@ impl BackgroundHandler for Git {
                 REFRESH => self.refresh().await,
                 operations::TASK => {
                     self.run_operations().await;
+                    Ok(())
+                }
+                commit::by_an_agent::TASK => {
+                    self.message_by_an_agent().await;
                     Ok(())
                 }
                 _ => Ok(()),

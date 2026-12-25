@@ -15,7 +15,6 @@ use webcyclone_control_api::{
         CodeSymbolAnswer, CodeSymbolInput, CodeUsages, CodeUsagesAnswer, CodeUsagesInput,
         Direction, limit, place_in, refusals, shown,
     },
-    hook::is_secret,
     table::Spec,
 };
 use webcyclone_core::{
@@ -25,6 +24,7 @@ use webcyclone_core::{
         documents::{Document, Documents, Indentation},
         errors::ApiError,
         languages::{Location, Target},
+        secret_files::is_secret,
         text::{Position, Range},
     },
 };

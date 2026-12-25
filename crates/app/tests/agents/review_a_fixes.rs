@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 23] = [
+const NOT_PROGRAMS: [(&str, &str); 24] = [
     (
         "agent.requests",
         "what a person asks an agent about the code (L35)",
@@ -850,6 +850,10 @@ const NOT_PROGRAMS: [(&str, &str); 23] = [
         "the name of a scheme of colors (U43)",
     ),
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
+    (
+        "git.commit-message-request",
+        "what an agent is asked for besides the message of a commit (L36)",
+    ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
         "editor.breadcrumbs-except",

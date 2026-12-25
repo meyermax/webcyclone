@@ -39,6 +39,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+use super::by_an_agent::WRITE_MESSAGE;
 use super::{Change, Kind, NoAmend, Plan, ShelfRequest, WindowTab};
 use crate::{
     Git,
@@ -397,6 +398,11 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         let without = match command {
             TOGGLE_WINDOW => return Some(self.host.tool_windows.toggle(WINDOW.into())),
+            // The message by an agent (L36, docs/decisions/0212).
+            WRITE_MESSAGE => {
+                let _ = self.host.tool_windows.show(WINDOW.into(), false);
+                return Some(self.write_the_message());
+            }
             SHOW_SHELF => {
                 // Shown also without a repository: the tab says there is none.
                 self.commit.ask_to_show(WindowTab::Shelf);
