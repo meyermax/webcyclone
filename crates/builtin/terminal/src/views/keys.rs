@@ -5,7 +5,7 @@
 use alacritty_terminal::term::TermMode;
 use rune::{Key, KeyEvent, Mods};
 
-use crate::{KEPT_BY_THE_IDE, VIEW_KEYS};
+use crate::{EDITOR_TAB_KEYS, KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
 
 /// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -24,10 +24,10 @@ pub fn to_bytes(
     mode: TermMode,
     option_as_meta: bool,
 ) -> Option<Vec<u8>> {
-    let m = event.mods;
-    if m.logo || (MACOS && m.cmd) {
+    if has_cmd(event) {
         return None;
     }
+    let m = event.mods;
     let code = modifier_code(m);
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
     let csi = |final_byte: char| -> Vec<u8> {
@@ -138,21 +138,32 @@ fn control_byte(c: char) -> Option<u8> {
     })
 }
 
+/// Whether the key is with Cmd of macOS, or with the Super key: the IDE's or the system's, never the program's.
+pub fn has_cmd(event: &KeyEvent) -> bool {
+    event.mods.logo || (MACOS && event.mods.cmd)
+}
+
 /// Whether the IDE keeps the key over the terminal: the bindings of [`KEPT_BY_THE_IDE`] in the context of the
-/// terminal, and off macOS the keys of the commands of the view ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd
-/// and never reach the shell. The terminal leaves them to the keymap of the window.
+/// terminal, the one that takes a tab into the editors and back, and off macOS the keys of the commands of the view
+/// ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd ([`has_cmd`]). The terminal leaves them to the keymap of the
+/// window.
 pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
     let kept = KEPT_BY_THE_IDE.iter().map(|(_, keys)| *keys);
     let of_the_view = VIEW_KEYS
         .iter()
         .filter(|_| !MACOS)
         .map(|(_, _, others)| *others);
-    kept.chain(of_the_view)
+    kept.chain([EDITOR_TAB_KEYS])
+        .chain(of_the_view)
         .filter(|keys| !keys.is_empty())
         .any(|keys| matches(keys, event))
 }
 
-/// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
+/// Whether a key goes over the terminals of a split tab ([`SPLIT_KEYS`]), which are keys of macOS.
+pub fn is_for_a_split(event: &KeyEvent) -> bool {
+    MACOS && SPLIT_KEYS.iter().any(|(_, keys)| matches(keys, event))
+}
+
 /// A key without modifiers.
 pub fn is_plain(event: &KeyEvent) -> bool {
     event.mods == Mods::NONE
@@ -173,6 +184,7 @@ pub fn is_match_case(event: &KeyEvent, key_base: Option<char>) -> bool {
     is_alone && is_c
 }
 
+/// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
 fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     let mut parts: Vec<&str> = keystroke.split('-').collect();
     let Some(key) = parts.pop() else {
@@ -183,12 +195,13 @@ fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     if has("shift") != m.shift || has("alt") != m.alt || has("ctrl") != m.ctrl {
         return false;
     }
-    if has("cmd") != (m.logo || (MACOS && m.cmd)) {
+    if has("cmd") != has_cmd(event) {
         return false;
     }
     let name = match &event.key {
         Key::Function(number) => format!("f{number}"),
         Key::Escape => "escape".into(),
+        Key::Enter => "enter".into(),
         Key::Tab => "tab".into(),
         Key::Right => "right".into(),
         Key::Left => "left".into(),

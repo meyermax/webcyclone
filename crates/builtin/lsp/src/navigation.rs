@@ -191,15 +191,7 @@ impl Lsp {
             self.server(true).await?;
             return Ok(None);
         }
-        let cached = self.state().projects.clone();
-        let projects = match cached {
-            Some(projects) => projects,
-            None => {
-                let projects = self.walk().await;
-                self.state().projects = Some(projects.clone());
-                projects
-            }
-        };
+        let projects = self.projects().await;
         let is_open = !self
             .host
             .documents
@@ -256,6 +248,33 @@ impl Lsp {
             held.paths.push(path.clone());
         }
         Ok(Some(held))
+    }
+
+    /// Whether the server has every project of TypeScript there is here, without a question that loads them
+    /// ([`Self::load_projects`]): only then the usages it names are all of them. Without a configuration it knows the
+    /// open files only.
+    pub(crate) async fn knows_every_project(&self) -> bool {
+        let configs = self.projects().await.configs;
+        let owner = |path: &str| {
+            let above = configs.iter().filter(|config| is_inside(path, config));
+            above.max_by_key(|config| config.len())
+        };
+        let state = self.state();
+        let is_loaded = |config| state.sent.keys().any(|path| owner(path) == Some(config));
+        !configs.is_empty() && configs.iter().all(is_loaded)
+    }
+
+    /// The configurations of the project, looked for once.
+    pub(crate) async fn projects(&self) -> Projects {
+        let cached = self.state().projects.clone();
+        match cached {
+            Some(projects) => projects,
+            None => {
+                let projects = self.walk().await;
+                self.state().projects = Some(projects.clone());
+                projects
+            }
+        }
     }
 
     /// A configuration came or went: the projects are looked for again.
@@ -503,7 +522,10 @@ impl Lsp {
                 })
             })
             .await?;
-        let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        let mut found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        if kind.is_none_or(|kind| kind == CodeActionKind::QuickFix) {
+            found.extend(self.own_fixes(&document, at));
+        }
         Ok(self.state().actions.keep(found, versions))
     }
 
@@ -697,7 +719,7 @@ impl Lsp {
 /// The configurations of the project and the source files, nearer to the root first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Projects {
-    configs: Vec<String>,
+    pub(crate) configs: Vec<String>,
     sources: Vec<String>,
 }
 
@@ -876,7 +898,7 @@ fn matches(name: &str, query: &str) -> Vec<Span> {
 }
 
 /// Whether a path of the project is in a directory of it; the root is the empty path.
-fn is_inside(path: &str, directory: &str) -> bool {
+pub(crate) fn is_inside(path: &str, directory: &str) -> bool {
     directory.is_empty()
         || path
             .strip_prefix(directory)

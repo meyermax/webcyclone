@@ -107,7 +107,10 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     page(&mut rt, "Git");
     assert_eq!(settings(&rt).shown(), ["git.path"]);
     for (query, found) in [
-        ("shell of a new tab", &terminal[..2]),
+        (
+            "shell of a new tab",
+            &[terminal[0], terminal[1], "terminal.environment"][..],
+        ),
         ("font terminal", &terminal[4..]),
         ("as meta key", &terminal[2..3]),
         ("osc 52", &terminal[3..4]),

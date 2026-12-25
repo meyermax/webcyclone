@@ -1,0 +1,885 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click",
+                "expand"
+              ],
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-todo.window",
+                      "name": "TODO",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "focus"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "focus"
+                              ],
+                              "role": "region",
+                              "children": [
+                                {
+                                  "role": "group",
+                                  "children": [
+                                    {
+                                      "role": "heading",
+                                      "key": "tool-window-name-project-tree.project",
+                                      "name": "Project"
+                                    },
+                                    {
+                                      "role": "toolbar",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-project-tree.project-project-tree.new",
+                                          "name": "New File or Directory…"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-project-tree.project-project-tree.select-opened-file",
+                                          "name": "Select Opened File"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-project-tree.project-ui.expand-selected",
+                                          "name": "Expand Selected"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-action-project-tree.project-ui.collapse-all",
+                                          "name": "Collapse All Nodes"
+                                        }
+                                      ],
+                                      "key": "tool-window-actions-project-tree.project",
+                                      "name": "Project"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "⋮"
+                                        }
+                                      ],
+                                      "key": "tool-window-options-project-tree.project",
+                                      "name": "Options"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-hide-project-tree.project",
+                                      "name": "Hide"
+                                    }
+                                  ],
+                                  "key": "tool-window-title-project-tree.project"
+                                },
+                                {
+                                  "role": "group",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "context-menu",
+                                        "scroll-up",
+                                        "scroll-down",
+                                        "set-scroll-offset"
+                                      ],
+                                      "states": [
+                                        "clips"
+                                      ],
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-into-view"
+                                          ],
+                                          "setSize": 4,
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "collapse",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "expanded",
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-/chevron"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-/icon"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "tool-window-row-project-tree.project-/label",
+                                                      "name": "sample"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "tool-window-row-project-tree.project-/detail",
+                                                      "name": "<sample>"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-/plate"
+                                                }
+                                              ],
+                                              "key": "tool-window-row-project-tree.project-",
+                                              "level": 1,
+                                              "name": "sample",
+                                              "position": 1,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "expand",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "collapsed",
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-src/chevron"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-src/icon"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "tool-window-row-project-tree.project-src/label",
+                                                      "name": "src"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-src/plate"
+                                                }
+                                              ],
+                                              "key": "tool-window-row-project-tree.project-src",
+                                              "level": 2,
+                                              "name": "src",
+                                              "position": 2,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-package.json/icon"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "tool-window-row-project-tree.project-package.json/label",
+                                                      "name": "package.json"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-package.json/plate"
+                                                }
+                                              ],
+                                              "key": "tool-window-row-project-tree.project-package.json",
+                                              "level": 2,
+                                              "name": "package.json",
+                                              "position": 3,
+                                              "role": "tree-item"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "selected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "image",
+                                                      "key": "tool-window-row-project-tree.project-README.md/icon"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "tool-window-row-project-tree.project-README.md/label",
+                                                      "name": "README.md"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-README.md/plate"
+                                                }
+                                              ],
+                                              "key": "tool-window-row-project-tree.project-README.md",
+                                              "level": 2,
+                                              "name": "README.md",
+                                              "position": 4,
+                                              "role": "tree-item"
+                                            }
+                                          ],
+                                          "key": "tool-window-rows-project-tree.project-list",
+                                          "name": "Project",
+                                          "role": "tree"
+                                        }
+                                      ],
+                                      "key": "tool-window-rows-project-tree.project",
+                                      "role": "scroll-view"
+                                    }
+                                  ],
+                                  "key": "tool-window-rows-project-tree.project-scroll-area"
+                                }
+                              ],
+                              "key": "tool-window-project-tree.project",
+                              "name": "Project",
+                              "owns": [
+                                "tool-window-menu-project-tree.project",
+                                "tool-window-submenu-project-tree.project"
+                              ]
+                            }
+                          ],
+                          "key": "place-left"
+                        }
+                      ],
+                      "key": "place-left-island"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "focus"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "key": "editors",
+                              "name": "No file is open"
+                            }
+                          ],
+                          "key": "island-editors"
+                        }
+                      ],
+                      "key": "island-editors-island"
+                    }
+                  ],
+                  "key": "islands-middle"
+                }
+              ],
+              "key": "islands"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "actions": [
+            "context-menu"
+          ],
+          "role": "group",
+          "children": [
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "menu",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘N"
+                    }
+                  ],
+                  "description": "⌘N",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.new",
+                  "name": "New File or Directory…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘X"
+                    }
+                  ],
+                  "description": "⌘X",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.cut",
+                  "name": "Cut File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘C"
+                    }
+                  ],
+                  "description": "⌘C",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy",
+                  "name": "Copy File"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "expand"
+                  ],
+                  "states": [
+                    "collapsed"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-project-tree.project-copy-path",
+                  "name": "Copy Path/Reference",
+                  "role": "menu-item"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘V"
+                    }
+                  ],
+                  "description": "⌘V",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.paste",
+                  "name": "Paste File"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥F7"
+                    }
+                  ],
+                  "description": "⌥F7",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-usages",
+                  "name": "Find Usages"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
+                  "name": "Find in Files…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.replace-in-directory",
+                  "name": "Replace in Files…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "collapse"
+                  ],
+                  "states": [
+                    "expanded"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-project-tree.project-refactor",
+                  "name": "Refactor",
+                  "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥⌘L"
+                    }
+                  ],
+                  "description": "⌥⌘L",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reformat-code",
+                  "name": "Reformat Code"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌃⌥O"
+                    }
+                  ],
+                  "description": "⌃⌥O",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.optimize-imports",
+                  "name": "Optimize Imports"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌫"
+                    }
+                  ],
+                  "description": "⌫",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.delete",
+                  "name": "Delete…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧⏎"
+                    }
+                  ],
+                  "description": "⇧⏎",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-right-split",
+                  "name": "Open in Right Split"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "expand"
+                  ],
+                  "states": [
+                    "collapsed"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-project-tree.project-open-in",
+                  "name": "Open In",
+                  "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
+                  "name": "Show Diff of Selected File"
+                }
+              ],
+              "key": "tool-window-menu-project-tree.project"
+            },
+            {
+              "role": "menu",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⇧F6"
+                    }
+                  ],
+                  "description": "⇧F6",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.rename",
+                  "name": "Rename File…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F6"
+                    }
+                  ],
+                  "description": "F6",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.move",
+                  "name": "Move…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F5"
+                    }
+                  ],
+                  "description": "F5",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-to",
+                  "name": "Copy File To…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘⌦"
+                    }
+                  ],
+                  "description": "⌘⌦",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.safe-delete",
+                  "name": "Safe Delete…"
+                }
+              ],
+              "key": "tool-window-submenu-project-tree.project"
+            }
+          ],
+          "key": "tool-window-menus"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

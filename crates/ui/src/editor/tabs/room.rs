@@ -244,8 +244,8 @@ pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
         // Their row shows every one of them.
         hidden.retain(|tab| !group.strip().is_pinned(*tab));
     }
-    let popup = Popup::list(menu::items_of(s, hidden));
-    menu::show(s, popup, menu::About::Bar(bar), tx);
+    let list = Popup::list(menu::items_of(s, hidden));
+    menu::show(s, list.map(menu::Shown::List), menu::About::Bar(bar), tx);
 }
 
 /// Places the list under its button.

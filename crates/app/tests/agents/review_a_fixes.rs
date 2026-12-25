@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 15] = [
+const NOT_PROGRAMS: [(&str, &str); 17] = [
     (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
@@ -873,6 +873,11 @@ const NOT_PROGRAMS: [(&str, &str); 15] = [
         "the modules nothing is imported from by itself (N25)",
     ),
     ("terminal.font-family", "the font of the terminal"),
+    (
+        "terminal.start-directory",
+        "the directory a shell starts in (U30)",
+    ),
+    ("terminal.tab-name", "the name of a tab (U30)"),
     (
         "todo.filters",
         "names with parts of the patterns they show (N40)",
@@ -922,10 +927,14 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             "agent.claude-path",
             "git.path",
             "lsp.node",
+            // Whether that program checks the whole project (docs/decisions/0184).
+            "lsp.project-errors",
             // Whether the program of the server runs at all (docs/decisions/0120).
             "lsp.typescript-server",
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
+            // The variables of the shell of a tab (U30, docs/decisions/0190).
+            "terminal.environment",
             "terminal.shell-arguments",
             "terminal.shell-path"
         ]

@@ -822,6 +822,11 @@ fn write_merged(
     root: Option<&str>,
     changes: &BTreeMap<String, Option<String>>,
 ) -> io::Result<Result<BTreeMap<String, String>, String>> {
+    // For the eyes of the person alone: what a plugin keeps may be the output of a program (docs/decisions/0190).
+    if let Some(directory) = file.parent() {
+        writes::create_dir_all(directory, Some(0o700))
+            .map_err(|error| writes::failed_to_write(Place::Data, directory, error))?;
+    }
     let held = crate::paths::lock_for_writing(&file.with_extension("lock"))?;
     let mut values = match read_values(file) {
         Ok(values) => values,

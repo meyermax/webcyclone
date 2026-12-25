@@ -96,6 +96,13 @@ pub enum MenuLine {
         /// Gray and not pressed otherwise.
         available: bool,
     },
+    /// A line that opens a menu of its own (U8, docs/decisions/0189).
+    Submenu {
+        /// Of the element, one in the menu, for the tests and the readers of the screen.
+        name: String,
+        title: String,
+        lines: Vec<MenuLine>,
+    },
 }
 
 /// The kinds of the tokens of a text by their bytes, in order and apart; a kind is a place in the palette of

@@ -845,7 +845,7 @@ fn rs13_nav4_undo_after_rename_and_after_a_fix_takes_every_file_back() {
     });
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
-    assert_eq!(pick(&rt), ["> Fix everywhere"]);
+    assert_eq!(pick(&rt)[0], "> Fix everywhere");
     press(&mut rt, Key::Enter);
     answered(&mut rt);
     changed(&rt);
@@ -886,10 +886,17 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
     assert_eq!(
-        language.asked()[0],
+        language.asked_for_actions()[0],
         format!("code-actions {FILE} 1:6-1:6 None")
     );
-    assert_eq!(pick(&rt), ["> Add import", "Extract to function"]);
+    // The ones of the editor itself stand behind the ones of the provider (N45).
+    let ours = [
+        "Split into Declaration and Assignment",
+        "Introduce Destructuring",
+        "Move 'user' to File…",
+    ];
+    assert_eq!(pick(&rt)[..2], ["> Add import", "Extract to function"]);
+    assert_eq!(pick(&rt)[2..], ours);
     press(&mut rt, Key::Enter);
     answered(&mut rt);
     assert!(language.asked().contains(&"resolve-action import".into()));
@@ -928,6 +935,8 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     press_keys(&mut rt, "ctrl-alt-o");
     answered(&mut rt);
     assert_eq!(note(&rt).as_deref(), Some("The imports are in order"));
+    // On the empty line the editor has nothing of its own either.
+    caret_after(&mut rt, TEXT);
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
     assert_eq!(note(&rt).as_deref(), Some("No actions here"));

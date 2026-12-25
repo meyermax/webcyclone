@@ -104,7 +104,7 @@ const IN_WINDOW: &str = "tool-window == editor.find-results && !refactoring-prev
 
 /// The code is beside the lists of `code_preview::beside::LISTS`.
 const BESIDE_A_LIST: &str = "(tool-window == editor.find-results && !refactoring-preview) || tool-window == \
-    bookmarks.window || tool-window == todo.window";
+    editor.problems || tool-window == bookmarks.window || tool-window == todo.window";
 /// The editors follow the ones of them that have no Autoscroll to Source of their own.
 const FOLLOWED: &str = "(tool-window == editor.find-results && !refactoring-preview) || tool-window == bookmarks.window";
 

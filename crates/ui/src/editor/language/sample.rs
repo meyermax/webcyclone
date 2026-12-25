@@ -47,6 +47,7 @@ pub struct Answers {
     pub places: Vec<(Target, Vec<Location>)>,
     pub rename_check: Option<RenameCheck>,
     pub renamed: Vec<DocumentEdits>,
+    /// `{range}` in the `data` is the range they were asked for: `fix 0:4-0:4`.
     pub actions: Vec<CodeAction>,
     pub action_edits: Vec<DocumentEdits>,
     /// The quick fixes of a place, by its range: `3:0-3:5`. With any of them the ones of other places are none.
@@ -74,7 +75,13 @@ pub struct Answers {
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
-const UNASKED: [&str; 4] = ["line-marks ", "highlights ", "stops of ", "hints "];
+const UNASKED: [&str; 5] = [
+    "line-marks ",
+    "highlights ",
+    "stops of ",
+    "hints ",
+    "preview of ",
+];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]
@@ -160,30 +167,37 @@ impl SampleLanguage {
     /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
-        let mut asked = lock(&self.asked).clone();
-        asked.retain(|question| !UNASKED.iter().any(|unasked| question.contains(unasked)));
-        asked
+        self.asked_that(|question| {
+            !UNASKED.iter().any(|unasked| question.contains(unasked))
+                && !is_for_all_actions(question)
+        })
     }
 
     /// The same about the marks of inheritance, `line-marks a.ts 0:0-49:0`: nobody asks for them by a word, so they are not
     /// among the others.
     pub fn asked_for_marks(&self) -> Vec<String> {
-        self.asked_of(UNASKED[0])
+        self.asked_that(|question| question.contains(UNASKED[0]))
     }
 
     /// The same about the uses of the name at the caret, `highlights a.ts 0:3`.
     pub fn asked_for_highlights(&self) -> Vec<String> {
-        self.asked_of(UNASKED[1])
+        self.asked_that(|question| question.contains(UNASKED[1]))
     }
 
     /// The same about the hints between the words, `hints a.ts 0:0-49:0`.
     pub fn asked_for_hints(&self) -> Vec<String> {
-        self.asked_of(UNASKED[3])
+        self.asked_that(|question| question.contains(UNASKED[3]))
     }
 
-    fn asked_of(&self, unasked: &str) -> Vec<String> {
+    /// The same about the actions of any kind, `code-actions a.ts 0:0-0:0 None`: the bulb asks for them once the caret
+    /// rests (N14), so they are not among the others.
+    pub fn asked_for_actions(&self) -> Vec<String> {
+        self.asked_that(is_for_all_actions)
+    }
+
+    fn asked_that(&self, is_wanted: impl Fn(&str) -> bool) -> Vec<String> {
         let mut asked = lock(&self.asked).clone();
-        asked.retain(|question| question.contains(unasked));
+        asked.retain(|question| is_wanted(question));
         asked
     }
 
@@ -353,6 +367,12 @@ impl LanguageHandler for SampleLanguage {
                 false => Some(answers.actions.clone()),
             }
             .unwrap_or_default()
+            .into_iter()
+            .map(|action| CodeAction {
+                data: action.data.replace("{range}", &range.to_string()),
+                ..action
+            })
+            .collect()
         })
     }
 
@@ -497,6 +517,10 @@ impl CodeInsightHandler for SampleLanguage {
             answers.previews.get(&data).cloned()
         })
     }
+}
+
+fn is_for_all_actions(question: &str) -> bool {
+    question.contains("code-actions ") && question.ends_with(" None")
 }
 
 /// An item of a list with nothing but its name: its `data` is the name too.
