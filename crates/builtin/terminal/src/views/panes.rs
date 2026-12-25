@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE,
-    RENAME_TAB, RETURN_TO_WINDOW, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept, shell,
+    RENAME_TAB, RETURN_TO_WINDOW, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
