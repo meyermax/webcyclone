@@ -25,9 +25,8 @@ use super::{
         typing::commands::PASTE_FROM_HISTORY,
     },
     copy,
-    model::Theme,
 };
-use crate::plugin::FIND_IN_FILES;
+use crate::{menus::model::Theme, plugin::FIND_IN_FILES};
 
 /// Show Context Actions.
 const ACTIONS: i32 = 0;

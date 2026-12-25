@@ -614,26 +614,21 @@
                 },
                 {
                   "actions": [
-                    "click"
+                    "click",
+                    "expand"
                   ],
-                  "role": "menu-item",
+                  "states": [
+                    "collapsed"
+                  ],
                   "children": [
                     {
                       "role": "label",
-                      "name": "⇧⌘C"
+                      "name": "›"
                     }
                   ],
-                  "description": "⇧⌘C",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-path",
-                  "name": "Copy Path"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-relative-path",
-                  "name": "Copy Path From Project Root"
+                  "key": "tool-window-menu-theme-project-tree.project-copy-path",
+                  "name": "Copy Path/Reference",
+                  "role": "menu-item"
                 },
                 {
                   "actions": [
@@ -689,48 +684,21 @@
                 },
                 {
                   "actions": [
-                    "click"
+                    "click",
+                    "expand"
                   ],
-                  "role": "menu-item",
+                  "states": [
+                    "collapsed"
+                  ],
                   "children": [
                     {
                       "role": "label",
-                      "name": "⇧F6"
+                      "name": "›"
                     }
                   ],
-                  "description": "⇧F6",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.rename",
-                  "name": "Rename File…"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "children": [
-                    {
-                      "role": "label",
-                      "name": "F6"
-                    }
-                  ],
-                  "description": "F6",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.move",
-                  "name": "Move…"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "children": [
-                    {
-                      "role": "label",
-                      "name": "F5"
-                    }
-                  ],
-                  "description": "F5",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-to",
-                  "name": "Copy File To…"
+                  "key": "tool-window-menu-theme-project-tree.project-refactor",
+                  "name": "Refactor",
+                  "role": "menu-item"
                 },
                 {
                   "role": "splitter"
@@ -784,21 +752,6 @@
                   "name": "Delete…"
                 },
                 {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "children": [
-                    {
-                      "role": "label",
-                      "name": "⌘⌦"
-                    }
-                  ],
-                  "description": "⌘⌦",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.safe-delete",
-                  "name": "Safe Delete…"
-                },
-                {
                   "role": "splitter"
                 },
                 {
@@ -818,19 +771,21 @@
                 },
                 {
                   "actions": [
-                    "click"
+                    "click",
+                    "expand"
                   ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.reveal-in-finder",
-                  "name": "Reveal in Finder"
-                },
-                {
-                  "actions": [
-                    "click"
+                  "states": [
+                    "collapsed"
                   ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-project-tree.open-in-terminal",
-                  "name": "Open in Terminal"
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-project-tree.project-open-in",
+                  "name": "Open In",
+                  "role": "menu-item"
                 },
                 {
                   "role": "splitter"
