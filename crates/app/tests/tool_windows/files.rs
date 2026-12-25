@@ -514,7 +514,13 @@ fn u9_new_makes_a_file_of_a_kind() {
         &mut window.rt,
         &menu_item_key(TREE, "project-tree.new-typescript"),
     );
-    // The directory of the selected file.
+    // The directory of the selected file, which has one of this name.
+    window.answer("dark.css");
+    wait_until(&mut window.rt, "the field says why", |s| {
+        let open = s.palettes.open.as_ref();
+        let note = open.and_then(|palette| palette.note.as_deref());
+        note == Some("The project has a file or a directory with this name")
+    });
     window.answer("dark.d.ts");
     window.until_selected("lib/themes/dark.d.ts");
     assert_eq!(window.cards(), [""; 0]);

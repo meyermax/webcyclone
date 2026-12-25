@@ -320,8 +320,8 @@ pub fn open_dropped(editor: &mut Editor, files: &[PathBuf], split: GroupId) {
     };
     let (calls, files) = (link.calls.clone(), files.to_vec());
     link.runtime.spawn(Box::pin(async move {
-        for file in files.iter().filter(|file| file.is_file()) {
-            // The editor knows a file of the project by its absolute path too.
+        for file in files {
+            // The editor knows a file of the project by its absolute path too, and the command refuses a directory.
             let args = vec![Argument::new(PATH, file.to_string_lossy().into_owned())];
             if let Ok(opened) = calls.run_command_by_person(OPEN_FILE, args) {
                 let _ = opened.await;
