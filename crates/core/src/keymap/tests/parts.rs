@@ -15,7 +15,7 @@ pub(super) struct Part {
 
 pub(super) const PARTS: [Part; 16] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES, ROWS, SCRATCHES,
+    SOURCE, RECENT, SCHEMES, SCRATCHES, ROWS,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
