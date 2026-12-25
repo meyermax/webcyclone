@@ -505,6 +505,7 @@ fn question(editor: &mut Editor, file: String) -> Option<Question> {
     let open = bulk.open.as_ref()?;
     let steps = match open.what {
         What::Imports => vec![Step::Imports],
+        What::Prettier if open.is_directory => vec![Step::PrettierOfMany],
         What::Prettier => vec![Step::Prettier(Parts::Whole)],
         What::Reformat if bulk.chosen.imports && open.is_directory => {
             vec![Step::Imports, Step::Format(Parts::Whole)]
@@ -690,7 +691,7 @@ impl<F: Fn(indents::Said) -> Indentation> Work<F> {
                 // Nobody has imports in this language.
                 Err(_) => return Ok(Vec::new()),
             },
-            Step::Format(_) | Step::Prettier(_) => {
+            Step::Format(_) | Step::Prettier(_) | Step::PrettierOfMany => {
                 match tidy::formatted(&self.services.calls, record, step, None) {
                     Ok(edits) => edits.await.map(Option::unwrap_or_default),
                     Err(error) => Err(error),

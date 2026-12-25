@@ -550,6 +550,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to trust the project",
     },
     OtherCode {
+        code: "lsp.prettier-skipped",
+        from: From::BuiltIn,
+        meaning: "Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out",
+        fix: "leave the file as it is, or take it out of the file that leaves it out",
+    },
+    OtherCode {
         code: "file-templates.unexpected-call",
         from: From::BuiltIn,
         meaning: "the templates of files were called for something they do not contribute",

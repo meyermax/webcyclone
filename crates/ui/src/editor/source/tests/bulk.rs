@@ -365,19 +365,27 @@ fn l8_prettier_formats_the_files_of_a_directory() {
     desk.language.register_prettier(&registry).unwrap();
     let yaml = desk.project.root().join("src/deep/ci.yml");
     std::fs::write(&yaml, BEFORE).unwrap();
+    // It is asked about, and it is nothing to tell of.
+    let script = desk.project.root().join("src/deep/run.sh");
+    std::fs::write(&script, BEFORE).unwrap();
     desk.open(prettier::REFORMAT_FILES, DIRECTORY, "src/deep");
     let label = element(&desk.rt, CARD).label.expect("a title");
     assert_eq!(label.to_string(), "Reformat with Prettier: src/deep");
     assert!(desk.rt.find(IMPORTS).is_none());
     click(&mut desk.rt, RUN);
-    desk.until("Files changed: 2 of 2");
+    desk.until("Files changed: 2 of 3");
     assert_eq!(std::fs::read_to_string(&yaml).unwrap(), FORMATTED);
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), BEFORE);
     assert_eq!(desk.with(FORMATTED), ["src/deep/c.ts"]);
     let mut asked = desk.language.asked();
     asked.sort();
     assert_eq!(
         asked,
-        ["prettier src/deep/c.ts", "prettier src/deep/ci.yml"]
+        [
+            "prettier src/deep/c.ts",
+            "prettier src/deep/ci.yml",
+            "prettier src/deep/run.sh"
+        ]
     );
     press(&mut desk.rt, Key::Enter);
     settle(&mut desk.rt, 30);
@@ -389,6 +397,12 @@ fn l8_prettier_formats_the_files_of_a_directory() {
     run(&desk.rt, prettier::REFORMAT_FILES, path);
     desk.until("Files changed: 0 of 1");
     assert!(desk.is_open());
+    press(&mut desk.rt, Key::Enter);
+    settle(&mut desk.rt, 30);
+    // Whoever asks about the one file hears of it.
+    let path = vec![Argument::new(PATH, "src/deep/run.sh")];
+    run(&desk.rt, prettier::REFORMAT_FILES, path);
+    desk.until("Files changed: 0 of 1");
 }
 
 /// N52: a tab that opens while its file is on the way is the one that counts: the file is not written under it.

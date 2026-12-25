@@ -45,6 +45,8 @@ pub(in crate::editor) enum Step {
     Format(Parts),
     /// Reformat with Prettier: nobody else formats then.
     Prettier(Parts),
+    /// The same of a whole file among many: one that is not for Prettier stays as it is, and nothing is said.
+    PrettierOfMany,
 }
 
 /// How much of a document is formatted.
@@ -214,7 +216,11 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
             let task = futures_lite::future::or(done, limit);
             ask(editor, async move { Said::Tidied(task.await) })
         }
-        Step::Format(parts) | Step::Prettier(parts) => {
+        Step::Format(_) | Step::Prettier(_) | Step::PrettierOfMany => {
+            let parts = match &step {
+                Step::Format(parts) | Step::Prettier(parts) => parts,
+                _ => &Parts::Whole,
+            };
             let places = match parts {
                 Parts::Whole => vec![None],
                 Parts::Changed => match changed(tab) {
@@ -235,7 +241,9 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
             }
             let is_asked_for = matches!(run.then, Then::Say);
             let what = match step {
-                Step::Prettier(_) => t!("editor.source.commands.reformat_with_prettier"),
+                Step::Prettier(_) | Step::PrettierOfMany => {
+                    t!("editor.source.commands.reformat_with_prettier")
+                }
                 _ => t!("editor.commands.reformat"),
             };
             let formatted = async move {
@@ -268,9 +276,15 @@ pub(super) fn formatted(
     step: &Step,
     place: Option<Place>,
 ) -> Asked<Option<Vec<Edit>>> {
-    if let Step::Prettier(_) = step {
+    if let Step::Prettier(_) | Step::PrettierOfMany = step {
         let request = calls.format_by(prettier::PROVIDER, record, place)?;
-        return Ok(Box::pin(request));
+        let is_of_many = *step == Step::PrettierOfMany;
+        return Ok(Box::pin(async move {
+            match request.await {
+                Err(error) if is_of_many && error.code == prettier::SKIPPED => Ok(Some(Vec::new())),
+                answer => answer,
+            }
+        }));
     }
     let request = calls.format(record, place)?;
     Ok(Box::pin(async move {

@@ -25,6 +25,7 @@ pub const OFF: &str = "off";
 pub const PACKAGE: &str = "lsp.prettier-package";
 pub const FILES: &str = "lsp.prettier-files";
 
+const FAILED: &str = "lsp.prettier-failed";
 /// Lines of the error output that the user reads.
 const ERROR_LINES: usize = 5;
 /// A middle part of more lines than this is replaced as a whole: the diff is quadratic.
@@ -44,7 +45,10 @@ impl Lsp {
         let answer = self.formatted(&document, part, is_asked).await?;
         match answer {
             Ok(edits) => Ok(Some(edits)),
-            Err(why) if is_asked => Err(failed(path, why.words())),
+            Err(why) if is_asked => Err(ApiError {
+                code: why.code().into(),
+                ..failed(path, why.words())
+            }),
             // The project says that the file stays as it is: nobody else formats it either.
             Err(NotFor::Ignored) => Ok(Some(Vec::new())),
             Err(_) => Ok(None),
@@ -131,6 +135,14 @@ enum NotFor {
 }
 
 impl NotFor {
+    /// Whether the file itself is not for Prettier: among many files it is passed over.
+    fn code(self) -> &'static str {
+        match self {
+            Self::Ignored | Self::Unknown => "lsp.prettier-skipped",
+            Self::Untrusted | Self::Unwanted | Self::NoPackage => FAILED,
+        }
+    }
+
     fn words(self) -> &'static str {
         match self {
             Self::Untrusted => {
@@ -169,7 +181,7 @@ fn is_in(edit: Range, part: Range) -> bool {
 
 fn failed(path: &str, reason: &str) -> ApiError {
     ApiError {
-        code: "lsp.prettier-failed".into(),
+        code: FAILED.into(),
         place: format!("plugin lsp, Prettier, {path}"),
         message: format!("Prettier did not format the file: {reason}"),
         expected: "Prettier of the project formats the file".into(),

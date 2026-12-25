@@ -17,6 +17,9 @@ pub const REFORMAT_FILES: &str = "editor.reformat-files-with-prettier";
 /// The provider that is Prettier, asked by its name (crates/builtin/lsp).
 pub const PROVIDER: &str = "lsp.prettier-asked";
 
+/// The code of its error for a file that it does not know, or that the project leaves out.
+pub const SKIPPED: &str = "lsp.prettier-skipped";
+
 /// What Prettier reads, with the plugins people have for it, of the files that the editor has no language for.
 const EXTENSIONS: [&str; 13] = [
     "yaml",

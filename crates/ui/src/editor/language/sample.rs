@@ -433,11 +433,20 @@ impl LanguageHandler for SampleLanguage {
             false => "format",
         };
         let question = format!("{what} {}{range}", document.path);
+        // A file that Prettier does not know, for all the sample knows.
+        let is_unknown = what == "prettier" && document.path.ends_with(".sh");
         let answer = self.answer(question, |answers| {
             (answers.formatted.clone(), answers.format_fails.clone())
         });
         Box::pin(async move {
             match answer.await? {
+                _ if is_unknown => Err(ApiError::new(
+                    prettier::SKIPPED,
+                    "the sample",
+                    "it does not know files of this kind",
+                    "",
+                    "",
+                )),
                 (_, Some(why)) => Err(ApiError::new(
                     "lsp.prettier-failed",
                     "the sample",
