@@ -41,7 +41,7 @@ const ELEMENT: &str = "element";
 const PATH: &str = "path";
 const PROJECT: &str = "project-tree.project";
 const ON_FILES: &str = "editor || tool-window == project-tree.project";
-/// The place among the items about a file that the plugin adds: between Show Diff and what changes the file.
+/// The place in Git ▸ of a file (`crate::files`): between Show Diff and Rollback….
 const GROUP: i32 = 71;
 const ORDER: i32 = 40;
 

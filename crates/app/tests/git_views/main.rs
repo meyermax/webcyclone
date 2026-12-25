@@ -14,6 +14,7 @@ mod checkout;
 mod commit;
 mod commits;
 mod diff;
+mod files;
 mod kit;
 mod log;
 mod marks;

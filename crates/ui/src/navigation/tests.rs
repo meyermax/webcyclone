@@ -443,6 +443,19 @@ fn rs1_ui2_structure_selects_the_symbol_with_the_caret_in_sight() {
         "{row:?} is in sight of {window:?}"
     );
 
+    // The symbols are not read again now: the window follows the caret all the same, up and down.
+    for (line, id) in [(8, "Function:main"), (247, "Function:f119")] {
+        settle(&mut rt, 60);
+        click_at(&mut rt, line, 0);
+        wait_for_selected(&mut rt, id);
+        settle(&mut rt, 30);
+        let row = rect(&rt, &row_key(STRUCTURE, id));
+        assert!(
+            row[1] >= window[1] && row[1] + row[3] <= window[1] + window[3] + 0.5,
+            "{id}: {row:?} is in sight of {window:?}"
+        );
+    }
+
     // Inside a class that the person collapsed: it is expanded again.
     click_at(&mut rt, 2, 6);
     wait_for_selected(&mut rt, "Constant:items");

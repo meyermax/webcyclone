@@ -12,7 +12,8 @@
 //! layout. A tab opened from a list shows the next file in place, and Next Difference at the last difference of a file
 //! goes to the next one when it is pressed again.
 //!
-//! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does.
+//! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does; the lines of the
+//! groups may have flags of their own ([`lines`]).
 
 use std::{
     cell::{Cell, RefCell},
@@ -27,11 +28,11 @@ use webcyclone_view_api::{Look, NativeView, NativeViews, Texts, ViewHost, not_op
 
 use super::{parts::Given, shared::Shared};
 use crate::{
-    commit::{Check, Commit, GroupKey, group_keys, tree::file_id},
+    commit::{Check, Commit, GroupKey, Resolved, group_keys, tree::file_id},
     diff::{
         CONTEXT_LINES, DiffKey, DiffSource, Difference, Group, Problem, Revision,
         commands::{
-            COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
+            BY_LINES, COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
             PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
         sides::name_of,
@@ -40,6 +41,7 @@ use crate::{
 
 mod across;
 mod draw;
+pub mod lines;
 mod read;
 pub mod rows;
 #[cfg(test)]
@@ -103,10 +105,14 @@ struct Inner {
     rows: Rc<Rows>,
     split: bool,
     collapsed: bool,
+    /// The lines have a flag each, in a tab of a commit (G5).
+    by_lines: bool,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
     /// The group the person went to last, which Revert Difference takes back.
     current: Option<usize>,
+    /// The line of that group the keys are at, by its row in the group, among the flags of the lines (G5).
+    line: Option<usize>,
     /// Why the last revert or jump did not happen.
     note: Option<String>,
     /// A tab of a commit: the keys of its groups.
@@ -188,8 +194,10 @@ impl DiffView {
             rows: Rc::default(),
             split: source.split(),
             collapsed: source.collapsed(),
+            by_lines: source.by_lines(),
             opened: Opened::new(),
             current: None,
+            line: None,
             note: None,
             keys: Vec::new(),
             files: None,
@@ -424,6 +432,7 @@ impl Core {
             inner.dress = Rc::default();
             inner.opened.clear();
             inner.current = None;
+            inner.line = None;
             inner.note = None;
             inner.armed = None;
             inner.pending = go;
@@ -481,7 +490,10 @@ impl Core {
         }
         let split = !self.inner.borrow().split;
         self.source.set_split(split);
-        self.keeping_the_place(|inner| inner.split = split);
+        self.keeping_the_place(|inner| {
+            inner.split = split;
+            inner.line = None;
+        });
     }
 
     /// Shows the lines of the fold at a row, or a part of them.
@@ -600,15 +612,22 @@ impl Core {
         inner.go_to(next);
     }
 
-    /// Whether each group is chosen for the commit, in a tab of a commit.
-    fn chosen_groups(&self) -> Option<Vec<bool>> {
+    /// What each group is in the commit, in a tab of a commit.
+    fn group_states(&self) -> Option<Vec<Resolved>> {
         let commit = self.commit()?;
         let inner = self.inner.borrow();
-        let chosen = inner.keys.iter().map(|key| {
-            let chosen = commit.group_chosen(&inner.key.path, *key);
+        let states = inner.keys.iter().map(|key| {
+            let state = commit.group(&inner.key.path, *key);
             // A file that the statuses do not know yet is all in.
-            chosen.unwrap_or(true)
+            state.unwrap_or(Resolved::In)
         });
+        Some(states.collect())
+    }
+
+    /// Whether each group is in the commit, all of it or a part, in a tab of a commit.
+    fn chosen_groups(&self) -> Option<Vec<bool>> {
+        let states = self.group_states()?.into_iter();
+        let chosen = states.map(|state| matches!(state, Resolved::In | Resolved::Part(_)));
         Some(chosen.collect())
     }
 
@@ -625,6 +644,7 @@ impl Core {
         };
         let mut inner = self.inner.borrow_mut();
         inner.current = Some(group);
+        inner.line = None;
         inner.version += 1;
         if let Some(key) = inner.keys.get(group) {
             commit.set_group(&inner.key.path, &inner.keys, *key, chosen);
@@ -635,15 +655,15 @@ impl Core {
     /// in the commit or out of it, as a press on its flag does — the keyboard reaches what the pointer does (UI-4).
     /// `false` when the tab has no flags.
     fn toggle_current_group(&self) -> bool {
-        let Some(chosen) = self.chosen_groups() else {
+        let Some(states) = self.group_states() else {
             return false;
         };
-        if !self.can_choose() || chosen.is_empty() {
+        if !self.can_choose() || states.is_empty() {
             return false;
         }
         let current = self.inner.borrow().current.unwrap_or(0);
-        let group = current.min(chosen.len() - 1);
-        self.choose_group(group, !chosen[group]);
+        let group = current.min(states.len() - 1);
+        self.choose_group(group, states[group] != Resolved::In);
         true
     }
 
@@ -763,6 +783,7 @@ impl Core {
         let keys = commit.as_ref().map(|_| group_keys(&compared.difference));
         self.keeping_the_place(|inner| {
             inner.current = inner.current.filter(|current| *current < groups);
+            inner.line = None;
             inner.keys = keys.unwrap_or_default();
             // The colors and the words come after the lines.
             inner.dress = Rc::default();
@@ -853,6 +874,7 @@ impl Inner {
     fn go_to(&mut self, group: usize) {
         const ABOVE: usize = 2;
         self.current = Some(group);
+        self.line = None;
         self.version += 1;
         if let Some(row) = self.rows.of_group(group) {
             self.go = Some(Go {
@@ -887,6 +909,7 @@ impl NativeView for DiffView {
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),
+            BY_LINES => core.toggle_by_lines(),
             _ => return Err(not_open(command)),
         }
         Ok(())

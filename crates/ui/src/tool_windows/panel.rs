@@ -413,10 +413,6 @@ impl Panel {
         let window = self.entry.value.id.clone();
         match &mut self.content {
             Content::Elements(elements) => {
-                if self.reveal && elements.selected_row().is_some() {
-                    // The row may move when the levels above come again.
-                    self.reveal = !elements.is_selection_fresh();
-                }
                 self.unfold_stopped |= elements.take_unfold_stopped();
                 let garbage = elements.take_garbage();
                 if !garbage.is_empty() {
@@ -663,6 +659,14 @@ impl Panel {
         match &self.content {
             Content::Elements(elements) => elements.several_selected(),
             Content::Native(Native::View(view)) => view.elements(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The paths of the selected nodes of a tree of files, and whether each is a directory (G4).
+    pub(crate) fn selected_paths(&self) -> Vec<(String, bool)> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_paths(),
             _ => Vec::new(),
         }
     }
