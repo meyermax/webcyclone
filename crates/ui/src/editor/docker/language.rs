@@ -4,10 +4,11 @@
 
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
+use async_channel::{Receiver, Sender};
 use rust_i18n::t;
 use webcyclone_core::{
     Runtime,
@@ -72,17 +73,23 @@ fn pair((open, close): (&str, &str)) -> webcyclone_core::api::languages::Delimit
     }
 }
 
-/// The images that the computer has, and when that was asked.
+/// The images that the computer has, and when it said so.
 #[derive(Default)]
 struct Images {
     names: BTreeSet<String>,
-    asked: Option<Instant>,
+    said: Option<Instant>,
+    /// The program is asked now: closed when it has answered.
+    asking: Option<Receiver<()>>,
 }
 
 pub struct DockerfileRules {
     pub host: Host,
     pub runtime: Arc<dyn Runtime>,
-    images: Mutex<Images>,
+    images: Arc<Mutex<Images>>,
+}
+
+fn lock(images: &Mutex<Images>) -> MutexGuard<'_, Images> {
+    images.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl DockerfileRules {
@@ -90,28 +97,48 @@ impl DockerfileRules {
         Self {
             host,
             runtime,
-            images: Mutex::default(),
+            images: Arc::default(),
         }
     }
 
-    /// The images of the computer with their tags. Without the program, or without trust, there are none.
+    /// The images of the computer with their tags. Without the program, or without trust, there are none. The next letter
+    /// that is typed drops the question about the list, and not the one to the program: its answer is for all of them.
     async fn images(&self) -> BTreeSet<String> {
-        {
-            let mut images = self.images.lock().unwrap_or_else(PoisonError::into_inner);
-            let is_fresh = images.asked.is_some_and(|asked| asked.elapsed() < FRESH);
+        let asking = {
+            let mut images = lock(&self.images);
+            let is_fresh = images.said.is_some_and(|said| said.elapsed() < FRESH);
             if is_fresh || !self.host.project.is_trusted() {
                 return images.names.clone();
             }
-            images.asked = Some(Instant::now());
-        }
-        let arguments = ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"];
-        let said = cli::ask(&self.host, &self.runtime, &arguments).await;
-        let said = said.unwrap_or_default();
-        let names = said.lines().map(str::trim);
-        let names = names.filter(|name| !name.is_empty() && !name.contains("<none>"));
-        let mut images = self.images.lock().unwrap_or_else(PoisonError::into_inner);
-        images.names = names.map(str::to_owned).collect();
-        images.names.clone()
+            match &images.asking {
+                Some(asking) => asking.clone(),
+                None => {
+                    let (answered, asking) = async_channel::bounded::<()>(1);
+                    images.asking = Some(asking.clone());
+                    self.ask(answered);
+                    asking
+                }
+            }
+        };
+        // Nothing is ever sent.
+        let _ = asking.recv().await;
+        lock(&self.images).names.clone()
+    }
+
+    fn ask(&self, answered: Sender<()>) {
+        let (host, runtime, images) =
+            (self.host.clone(), self.runtime.clone(), self.images.clone());
+        self.runtime.spawn(Box::pin(async move {
+            let arguments = ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"];
+            let said = cli::ask(&host, &runtime, &arguments).await;
+            let said = said.unwrap_or_default();
+            let names = said.lines().map(str::trim);
+            let names = names.filter(|name| !name.is_empty() && !name.contains("<none>"));
+            let mut images = lock(&images);
+            images.names = names.map(str::to_owned).collect();
+            (images.said, images.asking) = (Some(Instant::now()), None);
+            drop(answered);
+        }));
     }
 }
 
