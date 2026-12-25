@@ -529,7 +529,7 @@ impl Lsp {
     }
 
     /// What the server was told, or the one of the editor the user is in.
-    fn current_indentation(&self) -> Indentation {
+    pub(crate) fn current_indentation(&self) -> Indentation {
         if let Some(told) = &self.state().told {
             return told.indentation;
         }
