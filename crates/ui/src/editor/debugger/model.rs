@@ -11,6 +11,8 @@ use crate::editor::bookmarks::model::moved;
 
 /// How many breakpoints a project has at most.
 pub const LIMIT: usize = 2000;
+/// How many of the ones that were taken away can come back.
+const REMEMBERED: usize = 100;
 /// How many characters an expression has at most.
 pub const LENGTH: usize = 4000;
 
@@ -103,6 +105,8 @@ pub struct Breakpoints {
     next_id: u64,
     /// All of them are off for now, each keeps its own state (RN-45).
     is_muted: bool,
+    /// The ones that were taken away, the last one at the end.
+    removed: Vec<Breakpoint>,
     /// The expressions that are worked out at every stop (R21): they are kept with the breakpoints and follow the same
     /// edits.
     pub watches: Watches,
@@ -186,17 +190,31 @@ impl Breakpoints {
     }
 
     pub fn remove(&mut self, id: u64) {
+        self.take_away(|breakpoint| breakpoint.id == id);
+    }
+
+    fn take_away(&mut self, is_one: impl Fn(&Breakpoint) -> bool) {
         let before = self.all.len();
-        self.all.retain(|breakpoint| breakpoint.id != id);
+        self.removed
+            .extend(self.all.extract_if(.., |it| is_one(it)));
         self.version += u64::from(self.all.len() != before);
+        let too_many = self.removed.len().saturating_sub(REMEMBERED);
+        self.removed.drain(..too_many);
+    }
+
+    /// The one that was taken away last is there again, with all it had (RN-45); a line that has another one by now keeps
+    /// it.
+    pub fn restore(&mut self) {
+        while let Some(breakpoint) = self.removed.pop() {
+            if self.add(breakpoint).is_some() {
+                return;
+            }
+        }
     }
 
     /// All of them, or the ones of a file.
     pub fn clear(&mut self, path: Option<&str>) {
-        let before = self.all.len();
-        self.all
-            .retain(|breakpoint| path.is_some_and(|path| breakpoint.path != path));
-        self.version += u64::from(self.all.len() != before);
+        self.take_away(|breakpoint| path.is_none_or(|path| breakpoint.path == path));
     }
 
     fn change(&mut self, id: u64, change: impl FnOnce(&mut Breakpoint)) {
@@ -353,6 +371,32 @@ mod tests {
         assert_eq!(lines(&breakpoints), [("lib/a.ts", 1), ("b.ts", 1)]);
         breakpoints.deleted(|path| path.starts_with("lib/"));
         assert_eq!(lines(&breakpoints), [("b.ts", 1)]);
+    }
+
+    /// R22, RN-45: the last one that was taken away comes back with all it had, then the one before it.
+    #[test]
+    fn r22_rn45_a_breakpoint_comes_back() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("a.ts", 1);
+        breakpoints.toggle("a.ts", 2);
+        breakpoints.set_condition(2, "x");
+        breakpoints.toggle("a.ts", 2);
+        breakpoints.clear(None);
+        breakpoints.restore();
+        assert_eq!(lines(&breakpoints), [("a.ts", 1)]);
+        breakpoints.toggle("a.ts", 2);
+        breakpoints.restore();
+        assert_eq!(
+            lines(&breakpoints),
+            [("a.ts", 1), ("a.ts", 2)],
+            "the line has one"
+        );
+        breakpoints.remove(4);
+        breakpoints.remove(3);
+        breakpoints.restore();
+        breakpoints.restore();
+        breakpoints.restore();
+        assert_eq!(breakpoints.all().len(), 2);
     }
 
     /// R8, RN-37: moved to another line it is there with all it has, copied it is on both.

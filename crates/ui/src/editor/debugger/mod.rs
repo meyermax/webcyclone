@@ -13,6 +13,7 @@
 //! - [`watches`]: the expressions that every stop works out (R21).
 //! - [`console`]: what the programs write to their console, and the code that they run for the person (R21).
 //! - [`opened`]: a value that opens where it stands.
+//! - [`list`]: the window of all the breakpoints (R22).
 //! - [`smart`]: the calls of a statement that a step may go into (R22).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
@@ -24,6 +25,7 @@ pub mod expression;
 pub mod frames;
 pub mod inline;
 pub mod kept;
+pub mod list;
 pub mod margin;
 pub mod model;
 pub mod opened;
@@ -112,6 +114,8 @@ pub struct InWindow {
     /// The values after the lines of the code.
     pub inline: inline::Inline,
     pub console: console::Console,
+    /// The window of all the breakpoints, while it is open.
+    pub dialog: Option<Box<list::Dialog>>,
     /// The version of the watches that the tree has.
     watched: u64,
 }
@@ -327,6 +331,14 @@ pub fn run(
             let mut breakpoints = parts.breakpoints.lock();
             let is_muted = breakpoints.is_muted();
             breakpoints.mute(!is_muted);
+            None
+        }
+        plugin::ALL_BREAKPOINTS => {
+            list::open(s, tx);
+            None
+        }
+        plugin::RESTORE => {
+            parts.breakpoints.lock().restore();
             None
         }
         plugin::CLEAR => {
@@ -902,7 +914,8 @@ fn newer() -> ApiError {
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
     follow_the_watches(s);
-    let changed = follow(s, tx) | quick::poll(s) | inline::poll(s) | console::poll(s);
+    let of_the_program = follow(s, tx) | quick::poll(s) | inline::poll(s) | console::poll(s);
+    let changed = of_the_program | list::poll(s, tx);
     evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;

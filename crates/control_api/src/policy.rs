@@ -678,6 +678,8 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
     asks("debugger.add-conditional-breakpoint", TYPE, ASK),
     asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.restore-breakpoint", BREAKPOINTS, ASK),
     asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
     asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
     asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),

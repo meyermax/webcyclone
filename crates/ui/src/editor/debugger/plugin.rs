@@ -48,6 +48,9 @@ pub const LOGGING: &str = "debugger.add-logging-breakpoint";
 pub const MUTE: &str = "debugger.mute-breakpoints";
 pub const CLEAR: &str = "debugger.remove-all-breakpoints";
 pub const CLEAR_FILE: &str = "debugger.remove-breakpoints-in-file";
+/// The window of all of them, and the last one that was taken away (R22).
+pub const ALL_BREAKPOINTS: &str = "debugger.breakpoints";
+pub const RESTORE: &str = "debugger.restore-breakpoint";
 
 /// Runs the file in front under the debugger.
 pub const DEBUG_FILE: &str = "debugger.debug-file";
@@ -334,6 +337,13 @@ fn commands() -> Vec<(
             editor(),
             ["", ""],
         ),
+        (
+            ALL_BREAKPOINTS,
+            "editor.debugger.commands.breakpoints",
+            None,
+            ["shift-cmd-f8", "ctrl-shift-f8"],
+        ),
+        (RESTORE, "editor.debugger.commands.restore", None, ["", ""]),
         (MUTE, "editor.debugger.commands.mute", None, ["", ""]),
         (CLEAR, "editor.debugger.commands.clear", None, ["", ""]),
         (

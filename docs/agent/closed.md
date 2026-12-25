@@ -223,6 +223,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.toggle-breakpoint-enabled` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.add-conditional-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `debugger.add-logging-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.restore-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.mute-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.remove-all-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.remove-breakpoints-in-file` | changes the breakpoints of the person | ask the person to do it in WebCyclone |

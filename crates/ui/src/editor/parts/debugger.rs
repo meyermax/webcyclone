@@ -18,5 +18,6 @@ pub(super) const PART: Part = Part {
     run: debugger::run,
     key: |s, event, _| debugger::quick::key(s, event),
     poll: |s, _, tx| debugger::poll(s, tx),
+    overlay: |s, _| debugger::list::view(s).into_iter().collect(),
     ..Part::NONE
 };

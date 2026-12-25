@@ -78,6 +78,8 @@ toggle_temporary = "Toggle Temporary Line Breakpoint"
 turn = "Toggle Breakpoint Enabled"
 conditional = "Add Conditional Breakpoint…"
 logging = "Add Logging Breakpoint…"
+breakpoints = "View Breakpoints…"
+restore = "Restore Breakpoint"
 mute = "Mute Breakpoints"
 clear = "Remove All Breakpoints"
 clear_file = "Remove All Breakpoints in the File"
@@ -112,6 +114,13 @@ says_stack = "Log Stack Trace"
 expression = "Evaluate and Log…"
 once = "Remove Once Hit"
 remove = "Remove Breakpoint"
+
+# The window of all the breakpoints.
+[editor.debugger.list]
+title = "Breakpoints"
+errors = "Exceptions"
+names = "Names of the Exceptions"
+names_hint = "Every one, or some such as TypeError, HttpException"
 
 [editor.debugger.settings]
 errors = "Which exceptions stop the program that is debugged"

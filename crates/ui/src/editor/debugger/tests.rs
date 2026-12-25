@@ -15,7 +15,7 @@ use webcyclone_core::{
 use super::{
     evaluate::FIELD,
     frames::{NOTHING, button_key, frame_key, tab_key},
-    inline,
+    inline, list,
     margin::mark_key,
     model::{Breakpoint, Turned},
     opened::row_key as value_key,
@@ -1189,4 +1189,74 @@ fn r22_rn55_a_step_into_a_chosen_call() {
     wait_for("the step", || {
         (!inspector.asked("Debugger.stepInto").is_empty()).then_some(())
     });
+}
+
+/// R22, RN-44: the window of all the breakpoints: the one of the caret is chosen, the arrows go over the list, what is
+/// turned and typed works at once, Backspace takes one away and Restore Breakpoint brings it back; F4 goes to the code.
+#[test]
+fn r22_rn44_the_window_of_all_the_breakpoints() {
+    let project = project();
+    let mut rt = window(&project);
+    for (path, line) in [("a.js", 1), ("a.js", 3), ("b.js", 0)] {
+        let opened = rt.state.project.as_ref().unwrap();
+        opened.debugger.breakpoints.lock().toggle(path, line);
+    }
+    caret(&mut rt, 4);
+    press_keys(&mut rt, "shift-cmd-f8");
+    until_there(&mut rt, list::CARD);
+    let selected = |rt: &Runtime<State>| {
+        let dialog = rt.state.editor.parts.debugger.dialog.as_ref();
+        dialog.expect("the window").selected
+    };
+    assert_eq!(selected(&rt), Some(2), "the one of the line of the caret");
+    assert_eq!(words(&rt, &list::row_key(Some(2))), "a.js:4");
+    press_keys(&mut rt, "up");
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt), Some(1));
+    click(&mut rt, &list::turn_key(Turned::SaysHit));
+    click(&mut rt, list::CONDITION);
+    settle(&mut rt, 2);
+    type_text(&mut rt, "id > 5");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    let first = all(&rt).remove(0);
+    assert!(first.says_hit && first.is_on);
+    assert_eq!(first.condition, "id > 5");
+    assert_eq!(words(&rt, &list::row_key(Some(1))), "a.js:2, id > 5");
+    press_keys(&mut rt, "space");
+    assert!(!all(&rt)[0].is_on);
+    press_keys(&mut rt, "backspace");
+    settle(&mut rt, 2);
+    assert_eq!(places(&rt), ["a.js:4", "b.js:1"]);
+    assert_eq!(selected(&rt), Some(2));
+    run(&mut rt, plugin::RESTORE, &[]);
+    assert_eq!(places(&rt), ["a.js:4", "b.js:1", "a.js:2"]);
+
+    // Which errors stop the program.
+    for _ in 0..4 {
+        press_keys(&mut rt, "down");
+    }
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt), None);
+    press_keys(&mut rt, "space");
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    wait_until(&mut rt, "the setting", |_| {
+        editor::code_view::settings::choice(&settings, ERRORS) == plugin::UNCAUGHT
+    });
+    click(&mut rt, list::NAMES);
+    type_text(&mut rt, "TypeError, RangeError");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the names", |s| {
+        let project = s.project.as_ref().unwrap();
+        super::wanted(&project.debugger, &project.settings).error_names
+            == ["TypeError", "RangeError"]
+    });
+
+    click(&mut rt, &list::row_key(Some(3)));
+    press_keys(&mut rt, "f4");
+    wait_until(&mut rt, "the code", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "b.js")
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(list::CARD).is_none());
 }
