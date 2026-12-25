@@ -69,14 +69,17 @@ impl ReviewState {
 
     /// Keeps what the server said of a branch, unless it is another one by now.
     fn found(&self, branch: &Branch, found: Option<u64>) {
-        let current = &mut self.lock().current;
-        if current.asked.as_ref() == Some(branch) {
-            current.found = found;
-        }
+        // The page of it may offer Review Mode then.
+        self.change(|inner, _| {
+            let current = &mut inner.current;
+            if current.asked.as_ref() == Some(branch) {
+                current.found = found;
+            }
+        });
     }
 
     /// The number of the review of the current branch.
-    pub(super) fn of_the_branch(&self) -> Option<u64> {
+    pub fn of_the_branch(&self) -> Option<u64> {
         self.current().found
     }
 }
@@ -111,7 +114,12 @@ impl Git {
                 _ => None,
             }
         });
+        let is_the_same = self.reviews.current().asked == branch;
         if self.reviews.is_to_be_found(branch, again) {
+            match is_the_same {
+                true => self.read_the_mode_again(),
+                false => self.leave_the_mode(),
+            }
             // Without it the number is only not shown.
             let _ = self.host.background.start(TASK.into());
         }
@@ -146,9 +154,14 @@ impl Git {
         Ok(found.map(|number| (number, prefix)))
     }
 
-    fn show_the_number(&self, number: Option<String>) -> Result<(), ApiError> {
+    /// Beside the branch, with a word about Review Mode while it is on.
+    pub(super) fn show_the_number(&self, number: Option<String>) -> Result<(), ApiError> {
+        let text = match self.reviews.is_in_the_mode() {
+            true => "review.of-branch-in-mode",
+            false => "review.of-branch",
+        };
         let status = number.map(|number| Status {
-            text: Message::new("review.of-branch").with("number", number.as_str()),
+            text: Message::new(text).with("number", number.as_str()),
             tooltip: Some(Message::new("review.of-branch-tooltip").with("number", number)),
             level: StatusLevel::Normal,
             command: Some(OPEN_CURRENT.into()),
