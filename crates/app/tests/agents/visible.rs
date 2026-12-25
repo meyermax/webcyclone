@@ -9,7 +9,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 use webcyclone_core::api::commands::Argument;
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api},
     support::{Profile, Running},
 };
@@ -289,7 +289,7 @@ export default {
 "#;
 
 /// The engine and the converter compiled once for the tests of a run.
-pub use crate::support::cache;
+pub use crate::agents::support::cache;
 
 /// Writes a global plugin as an agent does.
 pub fn write(profile: &Profile, id: &str, manifest: &str, strings: &str, main: &str) {
@@ -778,7 +778,7 @@ fn ag2_ag1_ag6_the_notifications_about_a_plugin_and_their_history() {
     // A version that does not convert: WebCyclone tells the person; when the next one loads, it takes it back.
     let main = profile.plugins().join(PLUGIN).join("src/main.ts");
     std::fs::write(&main, format!("{MAIN}\nconst broken = ;\n")).unwrap();
-    let _ = crate::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
+    let _ = crate::agents::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
     settle_until(&running, "told", || !running.app.plugins.told().is_empty());
     running.settle();
     let told = api
@@ -802,7 +802,7 @@ fn ag2_ag1_ag6_the_notifications_about_a_plugin_and_their_history() {
     );
     assert_eq!(error["shown"], json!(true), "{error}");
     std::fs::write(&main, MAIN).unwrap();
-    let _ = crate::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
+    let _ = crate::agents::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
     settle_until(&running, "taken back", || {
         running
             .app

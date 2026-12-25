@@ -10,7 +10,7 @@ use webcyclone_builtin_plugins::{Action, PORT_THRESHOLD, TOGGLE};
 use webcyclone_core::{SettingsLayer, api::commands::Argument};
 use webcyclone_plugin_host::lifecycle::PluginState;
 
-use crate::{
+use crate::agents::{
     control_actions::{settle_until, wait},
     faces::Faces,
     support::{Profile, Running},

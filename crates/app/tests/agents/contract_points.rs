@@ -5,7 +5,7 @@
 use serde_json::json;
 use webcyclone_control_api::points;
 
-use crate::{control_calls::api, support::Profile};
+use crate::agents::{control_calls::api, support::Profile};
 
 #[test]
 fn ag2_ag6_ag7_the_extension_points_by_each_face() {
