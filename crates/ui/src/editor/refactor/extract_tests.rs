@@ -8,14 +8,14 @@ use webcyclone_core::api::languages::HoverText;
 
 use super::{
     choice::choice_key,
-    code::{Code, Draft, Named, Refused},
+    code::{Code, Draft, Refused},
     constant,
     expressions::{candidates, occurrences},
     extract::member_key,
     field::{self, Init},
     form_view::{CONFIRM_ID, ERROR_ID, FORM, field_key},
-    function::{self, Target},
-    in_place::word_key,
+    function::{self, Target, Written},
+    in_place::{DOCUMENTATION, WORDS, word_key},
     interface, parameter,
     server_types::Types,
     types,
@@ -48,19 +48,10 @@ fn read(text: &str) -> (Code, Range<usize>) {
     (Code::read("typescript", text.into()).unwrap(), range)
 }
 
-/// The text after the edits.
-fn made(code: &Code, named: &Named) -> String {
-    let mut text = code.text.to_string();
-    for (range, new) in named.edits.iter().rev() {
-        text.replace_range(range.clone(), new);
-    }
-    text
-}
-
 /// The text after a draft with the name `x`, which has to be one that is read without a mistake.
 fn after(code: &Code, draft: Result<Draft, Refused>) -> Result<String, Refused> {
     let named = draft?.named("x");
-    let text = made(code, &named);
+    let text = named.applied(&code.text);
     for name in &named.names {
         assert_eq!(&text[name.clone()], "x", "{text}");
     }
@@ -252,14 +243,75 @@ fn n47_nv145_a_parameter_has_the_expression_as_its_value() {
     }
 }
 
+/// N47: the parameter in the documentation of the function, among the tags that are there; one that has none gets it.
+#[test]
+fn n47_nv145_the_documentation_says_the_parameter() {
+    let parameter = |text: &str| {
+        let (code, range) = read(text);
+        let value = candidates(&code, range).unwrap()[0];
+        let plain = parameter::introduced(&code, value, &[value]).unwrap();
+        let documented = parameter::documented(&code, value, &plain, "typescript");
+        documented.map(|draft| after(&code, Ok(draft)).unwrap())
+    };
+    for (text, expected) in [
+        (
+            "a();\n\nexport function f(b: string) {\n  g(«1», b);\n}\n",
+            "a();\n\n/**\n * @param b\n * @param x\n */\nexport function f(b: string, x = 1) {\n  g(x, b);\n}\n",
+        ),
+        (
+            "class A {\n  /**\n   * Does it.\n   *\n   * @param b what\n   * @returns it\n   */\n  f(b) {\n    return g(«1», b);\n  }\n}\n",
+            "class A {\n  /**\n   * Does it.\n   *\n   * @param b what\n   * @param x\n   * @returns it\n   */\n  f(b, x = 1) {\n    return g(x, b);\n  }\n}\n",
+        ),
+        (
+            "/** Does it. */\nconst f = () => g(«1»);\n",
+            "/**\n * Does it.\n * @param x\n * @returns\n */\nconst f = (x = 1) => g(x);\n",
+        ),
+    ] {
+        assert_eq!(parameter(text).as_deref(), Some(expected), "{text}");
+    }
+    assert_eq!(parameter("a.map(b => g(b, «1»));\n"), None, "a callback");
+}
+
 /// The text after Extract Method to the target with this number; the types of the server are `S`.
 fn a_function(text: &str, target: usize) -> Result<String, Refused> {
+    written(text, target, false)
+}
+
+fn written(text: &str, target: usize, is_documented: bool) -> Result<String, Refused> {
     let (code, range) = read(text);
     let part = function::selected(&code, range)?;
     let targets = function::targets(&code, &part)?;
     let of = |_| Some("S".to_owned());
-    let draft = function::extracted(&code, &part, targets[target], "private", "  ", &of);
+    let how = Written {
+        word: "private",
+        unit: "  ",
+        is_documented,
+    };
+    let draft = function::extracted(&code, &part, targets[target], how, &of);
     after(&code, draft)
+}
+
+/// N47: the documentation has what the function is given and whether it gives something back.
+#[test]
+fn n47_nv143_the_function_may_have_a_documentation() {
+    let documented = |text: &str, target: usize| written(text, target, true).unwrap();
+    assert_eq!(
+        documented("class A {\n  b(c: string) {\n    «d(c);»\n  }\n}\n", 0),
+        "class A {\n  b(c: string) {\n    this.x(c);\n  }\n\n  /**\n   * @param c\n   */\n  private x(c: string) {\n    d(c);\n  }\n}\n"
+    );
+    assert_eq!(
+        documented("function f(a: string) {\n  g(«a + 1»);\n}\n", 1),
+        "function f(a: string) {\n  g(x(a));\n}\n\n/**\n * @param a\n * @returns\n */\nfunction x(a: string) {\n  return a + 1;\n}\n"
+    );
+    let gives = |code: &str| {
+        let text = format!("function f() {{\n  {code}\n}}\n");
+        documented(&text, 1).contains(" * @returns\n")
+    };
+    assert!(gives("«const a = b();»\n  c(a);"));
+    assert!(gives("«return b();»"));
+    assert!(!gives("«b();\n  return;»"));
+    let nothing = "function f() {\n  «g();»\n}\n";
+    assert_eq!(written(nothing, 1, true), written(nothing, 1, false));
 }
 
 /// [`a_function`] of the module, which is the last target.
@@ -360,6 +412,10 @@ fn n47_nv143_the_function_has_what_its_code_needs() {
         (
             "async function f() {\n  return («await g()»).h;\n}\n",
             "async function f() {\n  return (await x()).h;\n}\n\nasync function x() {\n  return await g();\n}\n",
+        ),
+        (
+            "async function f() {\n  return «g(await h())».i;\n}\n",
+            "async function f() {\n  return (await x()).i;\n}\n\nasync function x() {\n  return g(await h());\n}\n",
         ),
         (
             "function f<T extends B>(a: T) {\n  «g(a);»\n}\n",
@@ -503,8 +559,10 @@ export class A<T> extends B {
     let asked: Vec<usize> = asked.iter().map(|name| name.of).collect();
     assert_eq!(asked, [5], "the text says the other types");
     let types = Types::from([(5, "() => number".to_owned())]);
-    let draft = interface::extracted(&code, class, &members, "x", "  ", &types).unwrap();
-    let after = made(&code, &draft.named(""));
+    let draft = interface::extracted(&code, class, &members, "x", "  ", &types)
+        .unwrap()
+        .draft;
+    let after = draft.named("").applied(&code.text);
     let interface = "export interface x<T> {
   readonly b: T;
   d: number;
@@ -521,8 +579,10 @@ export class A<T> extends B {
     assert_eq!(after, format!("{interface}{class_after}"));
     // Without a member that says `T` the interface has no parameter.
     let one: Vec<Id> = members[1..2].to_vec();
-    let draft = interface::extracted(&code, class, &one, "x", "  ", &Types::new()).unwrap();
-    let after = made(&code, &draft.named(""));
+    let draft = interface::extracted(&code, class, &one, "x", "  ", &Types::new())
+        .unwrap()
+        .draft;
+    let after = draft.named("").applied(&code.text);
     assert!(after.starts_with("export interface x {\n  d: number;\n}\n\n// Why.\n"));
     assert!(after.contains("extends B implements x {"));
 }
@@ -591,6 +651,81 @@ fn n47_nv143_the_key_extracts_a_method() {
     assert!(
         edit.text[..edit.focus].ends_with("this.e"),
         "the person goes on at the call"
+    );
+}
+
+/// N47: the check box and its keys write the documentation while the name is typed; the caret stays in the name, and
+/// Escape takes everything back. The next function has one from the start.
+#[test]
+fn n47_the_check_box_writes_the_documentation() {
+    let before = "function f(a) {\n  g({ size: «10» }, a);\n}\n";
+    let (_project, mut rt) = with_code(before);
+    press_keys(&mut rt, "alt-cmd-p");
+    let plain =
+        |name: &str| format!("function f(a, {name} = 10) {{\n  g({{ size: {name} }}, a);\n}}\n");
+    let documented =
+        |name: &str| format!("/**\n * @param a\n * @param {name}\n */\n{}", plain(name));
+    until_text(&mut rt, &plain("size"));
+    typed(&mut rt, "b");
+    settle(&mut rt, 1);
+    let said = |rt: &Runtime<State>| element_text(rt, DOCUMENTATION).unwrap_or_default();
+    let off = said(&rt);
+    click(&mut rt, DOCUMENTATION);
+    settle(&mut rt, 1);
+    assert_ne!(said(&rt), off, "it says that it is on");
+    assert_eq!(front_text(&rt), documented("b"));
+    typed(&mut rt, "c");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), documented("bc"), "in all of its places");
+    press_keys(&mut rt, "alt-shift-o");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), plain("bc"));
+    press_keys(&mut rt, "alt-shift-o");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), documented("bc"));
+    plain_escape(&mut rt, "bc");
+    assert_eq!(front_text(&rt), marked(before).0);
+    settle(&mut rt, 1);
+    press_keys(&mut rt, "alt-cmd-p");
+    until_text(&mut rt, &documented("size"));
+}
+
+/// Escape; the first one may close the list of the completion.
+fn plain_escape(rt: &mut Runtime<State>, name: &str) {
+    plain(rt, Key::Escape);
+    if front_text(rt).contains(name) {
+        plain(rt, Key::Escape);
+    }
+}
+
+/// N47: a method has the words and the check box in one card; the word that was chosen stays with the documentation.
+#[test]
+fn n47_the_word_stays_when_the_documentation_comes() {
+    let (_project, mut rt) = with_code("class A {\n  b(c) {\n    «d(c);»\n  }\n}\n");
+    press_keys(&mut rt, "alt-cmd-m");
+    list(&mut rt);
+    plain(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the method", |s| {
+        let tab = s.editor.front().expect("a tab");
+        tab.edit.text.contains("private extracted(")
+    });
+    settle(&mut rt, 1);
+    assert!(rt.find(WORDS).is_some());
+    click(&mut rt, &word_key("public"));
+    settle(&mut rt, 1);
+    click(&mut rt, DOCUMENTATION);
+    settle(&mut rt, 2);
+    let text = front_text(&rt);
+    assert!(
+        text.contains("  /**\n   * @param c\n   */\n  public extracted(c"),
+        "{text}"
+    );
+    typed(&mut rt, "e");
+    settle(&mut rt, 1);
+    let text = front_text(&rt);
+    assert!(
+        text.contains("this.e(c);") && text.contains("public e(c"),
+        "{text}"
     );
 }
 

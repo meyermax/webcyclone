@@ -519,4 +519,9 @@ fn n45_nv134_what_is_offered_at_a_place() {
         ]
     );
     assert_eq!(titles("‸if (a b) {\n  c();\n}\n"), [""; 0]);
+    assert_eq!(
+        titles("‸if (a && b) {\n  const c = ;\n}\n"),
+        [""; 0],
+        "the mistake is inside"
+    );
 }

@@ -8,7 +8,10 @@ use super::{
     expressions::candidates,
     typed::{type_of_what, type_parameters},
 };
-use crate::editor::syntax::{Id, Kind, Role, comments, names::Declares, names::is_written};
+use crate::editor::{
+    syntax::{Id, Kind, Role, comments, names::Declares, names::is_written},
+    typing::jsdoc,
+};
 
 /// What is extracted: statements that stand one behind another, or one expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -464,15 +467,30 @@ pub fn rewritten(
     text + &code.text[at..range.end]
 }
 
-/// The edits that make a function of a part. `word` declares a method; `type_of` says the types that the text does not.
+/// How the function is written.
+#[derive(Clone, Copy)]
+pub struct Written<'a> {
+    /// What declares a method: `private`.
+    pub word: &'a str,
+    /// One more level of the indentation.
+    pub unit: &'a str,
+    /// With what its parameters are and that it returns something in a comment.
+    pub is_documented: bool,
+}
+
+/// The edits that make a function of a part; `type_of` says the types that the text does not.
 pub fn extracted(
     code: &Code,
     part: &Part,
     target: Target,
-    word: &str,
-    unit: &str,
+    written: Written,
     type_of: &dyn Fn(usize) -> Option<String>,
 ) -> Result<Draft, Refused> {
+    let Written {
+        word,
+        unit,
+        is_documented,
+    } = written;
     let (syntax, names) = (&code.syntax, &code.names);
     let flow = Flow::of(code, part)?;
     can_go(code, &flow, target)?;
@@ -528,9 +546,28 @@ pub fn extracted(
         // The selection was without the last `;`.
         body.push(';');
     }
+    let gives_a_value = |id: Id| {
+        syntax.kind(id) == Kind::Return
+            && syntax.function_of(id) == part.function(code)
+            && syntax.child(id, Role::Value).is_some()
+    };
+    let returns = part.is_a_value
+        || !(flow.made.is_empty() && changed.is_empty())
+        || last_line.is_some()
+        || part.inside(code).any(gives_a_value);
     if let Some(line) = last_line {
         body = format!("{body}\n{inner}{line}");
     }
+    let language = if code.is_typed {
+        "typescript"
+    } else {
+        "javascript"
+    };
+    let names_of_them = || given.iter().map(|of| name(*of).to_owned()).collect();
+    let documentation = is_documented
+        .then(|| jsdoc::written(names_of_them(), returns, language, indent))
+        .flatten()
+        .map_or_else(String::new, |lines| format!("{lines}\n{indent}"));
     let parameters = given.iter().map(|of| {
         let known = || type_of_what(code, names.declaration(*of));
         let of_it = code
@@ -557,8 +594,9 @@ pub fn extracted(
         _ if flow.is_async => "async function ".to_owned(),
         _ => "function ".to_owned(),
     };
-    let declared =
-        format!("{words}{DECLARED}{generics}({parameters}) {{\n{inner}{body}\n{indent}}}");
+    let declared = format!(
+        "{documentation}{words}{DECLARED}{generics}({parameters}) {{\n{inner}{body}\n{indent}}}"
+    );
     let mut draft = Draft::default();
     draft.put(
         place.at..place.at,

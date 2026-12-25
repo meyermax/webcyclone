@@ -26,7 +26,7 @@ use crate::{
             inline,
             introduce::{self, Becomes},
             server_types::Waiting,
-            signature::{changing, object},
+            signature::{changing, former::Watched, object},
             symbol::Besides,
             this, view, whole_imports,
         },
@@ -45,6 +45,8 @@ pub struct InWindow {
     pub choice: Option<Choice>,
     /// The words that the person declared names with, the last one at the end (N18).
     pub words: Vec<&'static str>,
+    /// The last function that a refactoring made got a documentation (N47).
+    pub is_documented: bool,
     /// The dialog of a refactoring of the code (N46).
     pub form: Option<Form>,
     /// What the last Rename looked for besides the code (N46).
@@ -61,6 +63,8 @@ pub struct InWindow {
 pub struct InTab {
     /// The new name that the person types (N18).
     pub naming: Option<Naming>,
+    /// The signature that the person changes in the text (N49).
+    pub watched: Watched,
 }
 
 pub(super) const PART: Part = Part {
@@ -85,6 +89,7 @@ pub(super) const PART: Part = Part {
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
             inline::INLINE => return Some(inline::inline(s)),
             changing::CHANGE_SIGNATURE => return Some(changing::ask(s)),
+            changing::UPDATE_USAGES => return Some(changing::update(s)),
             declarations::MOVE_SYMBOL => return Some(declarations::ask(s)),
             _ => {}
         }
@@ -95,9 +100,9 @@ pub(super) const PART: Part = Part {
             Ok(())
         })
     },
-    key: |s, event, _| {
+    key: |s, event, tx| {
         choice::key(s, event)
-            || in_place::key(&mut s.editor, event)
+            || in_place::key(&mut s.editor, event, tx.key_base())
             || groups::undo_key(&mut s.editor, event)
     },
     poll: |s, now, tx| {
@@ -105,6 +110,12 @@ pub(super) const PART: Part = Part {
         dragged::poll(s, now, tx)
     },
     closed: |editor, _| choice::close(editor),
+    edited: |tab, change| {
+        let (text, saved) = (&tab.snapshot, &tab.saved);
+        let replaced = change.replaced.clone();
+        let watched = &mut tab.parts.refactor.watched;
+        watched.edited(text, saved, replaced, change.inserted);
+    },
     came_to_the_front: |editor, _| choice::close(editor),
     text_changed: |editor, id, _| {
         choice::close(editor);
@@ -209,6 +220,10 @@ fn contributions() -> Vec<Contribution> {
         (
             object::CONVERT_PARAMETERS,
             "editor.refactor.commands.convert_parameters",
+        ),
+        (
+            changing::UPDATE_USAGES,
+            "editor.refactor.commands.update_usages",
         ),
     ];
     let conversions = conversions.map(|(id, title)| {
