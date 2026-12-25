@@ -493,6 +493,14 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let endpoints = editor::endpoints::plugin::plugin(
+        registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
+        registry.clone(),
+        window.clone(),
+        &runtime,
+        &services,
+    );
+    problems.extend(registry.register(endpoints, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window,

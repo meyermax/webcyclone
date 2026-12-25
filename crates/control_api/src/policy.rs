@@ -589,6 +589,23 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "look for the notes with a search in the files",
     ),
+    // The routes of the servers (R29, docs/decisions/0205).
+    asks(
+        "endpoints.filter",
+        CHOOSE,
+        "look for the routes with a search in the files",
+    ),
+    asks(
+        "endpoints.new-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    asks(
+        "endpoints.open-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    clipboard("endpoints.copy-path"),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",

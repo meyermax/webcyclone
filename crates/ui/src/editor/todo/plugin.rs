@@ -298,7 +298,7 @@ async fn look_at(parts: &Parts, patterns: &Patterns, paths: &BTreeSet<String>) -
 }
 
 /// The mask that only this file fits, or what is in this directory.
-fn as_a_mask(path: &str) -> String {
+pub(in crate::editor) fn as_a_mask(path: &str) -> String {
     let mut mask = String::with_capacity(path.len() + 1);
     // From the root of the project.
     mask.push('/');

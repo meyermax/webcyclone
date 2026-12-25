@@ -24,6 +24,39 @@ pub struct Endpoint {
 
 type Files = BTreeMap<String, FileRoutes>;
 
+/// A file `.http` with a request to a route (RN-106): the address of the server and the parts of the path that the route
+/// gives a name are variables, and what is sent with a method that has a body is an empty object.
+pub fn request_of(endpoint: &Endpoint) -> String {
+    let mut names = Vec::new();
+    let pieces = endpoint.path.split('/').skip(1).map(|piece| {
+        let Some(name) = piece.strip_prefix(':') else {
+            return piece.to_owned();
+        };
+        let name = name.trim_end_matches(|letter: char| !letter.is_alphanumeric());
+        // `:id(\d+)` of Express.
+        let name = name.split('(').next().unwrap_or(name);
+        names.push(name.to_owned());
+        format!("{{{{{name}}}}}")
+    });
+    let path = pieces.collect::<Vec<_>>().join("/");
+    let method = match endpoint.method.as_str() {
+        "ANY" => "GET",
+        method => method,
+    };
+    let mut text = "@host = http://localhost:3000\n".to_owned();
+    for name in names {
+        text.push_str(&format!("@{name} = 1\n"));
+    }
+    text.push_str(&format!(
+        "\n### {method} {}\n{method} {{{{host}}}}/{path}\n",
+        endpoint.path
+    ));
+    if ["POST", "PUT", "PATCH"].contains(&method) {
+        text.push_str("Content-Type: application/json\n\n{}\n");
+    }
+    text
+}
+
 /// Every route of the files, in the order of the files and of their text.
 pub fn endpoints(files: &Files) -> Vec<Endpoint> {
     let mut all = Vec::new();
@@ -155,6 +188,29 @@ mod tests {
         assert!(!is_it("./user") && !is_it("../users"));
         assert!(is_the_file("../b", "src/a/x.ts", "src/b.ts"));
         assert!(is_the_file("./b.routes", "x.ts", "b.routes.ts"));
+    }
+
+    /// R29, RN-106: the request to a route is one that the client reads, and only the address of the server is left to say.
+    #[test]
+    fn r29_rn106_the_request_of_a_route() {
+        let text = "@Controller('users') class A { @Put(':id/pets/:pet') a() {} }";
+        let files = Files::from([("a.ts".to_owned(), super::super::of_file("a.ts", text))]);
+        let text = request_of(&endpoints(&files)[0]);
+        let expected = "\
+@host = http://localhost:3000
+@id = 1
+@pet = 1
+
+### PUT /users/:id/pets/:pet
+PUT {{host}}/users/{{id}}/pets/{{pet}}
+Content-Type: application/json
+
+{}
+";
+        assert_eq!(text, expected);
+        let read = crate::http::parse(&text);
+        assert_eq!((read.requests.len(), read.variables.len()), (1, 3));
+        assert_eq!(read.requests[0].headers.len(), 1);
     }
 
     /// R29: a repository with two applications gives each route the prefix of its own one.

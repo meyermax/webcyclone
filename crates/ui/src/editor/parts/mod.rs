@@ -11,6 +11,7 @@ pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod endpoints;
 pub mod find;
 pub mod http;
 pub mod kinds;
@@ -121,7 +122,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 16] = [
+pub const PARTS: [Part; 17] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -138,6 +139,7 @@ pub const PARTS: [Part; 16] = [
     bookmarks::PART,
     todo::PART,
     http::PART,
+    endpoints::PART,
     autosave::PART,
 ];
 

@@ -12,7 +12,7 @@ mod scan;
 use crate::api::{positions, text::Position};
 use scan::{Kind, Token, inside};
 
-pub use project::{Endpoint, endpoints};
+pub use project::{Endpoint, endpoints, request_of};
 
 /// Who answers a route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -90,6 +90,8 @@ pub mod templates;
 // --- The part `code_view`.
 
 pub mod code_view;
+/// The routes of the servers of the project (R29).
+pub mod endpoints;
 /// The files of requests to servers (R27).
 pub mod http;
 pub mod structure;

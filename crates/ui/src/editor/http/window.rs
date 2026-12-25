@@ -139,11 +139,15 @@ pub(super) fn open_the_body(s: &mut State) {
 
 /// A file of requests outside of the project, to try something (RN-96): it stays until a person deletes it.
 pub(super) fn open_a_new_file(s: &mut State) {
+    open_a_file_with(s, "### New Request\nGET http://localhost\n".to_owned());
+}
+
+/// The same with this text.
+pub fn open_a_file_with(s: &mut State, text: String) {
     write_and_open(s, |directory| {
         let mut names = (1..).map(|number| directory.join(format!("requests-{number}.http")));
         let free = names.find(|path| !path.exists());
-        let text = "### New Request\nGET http://localhost\n";
-        (free.unwrap_or_default(), text.as_bytes().to_vec())
+        (free.unwrap_or_default(), text.into_bytes())
     });
 }
 
