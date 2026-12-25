@@ -35,6 +35,7 @@ mod labels;
 mod languages;
 mod leaving;
 pub mod line_changes;
+pub mod local_history;
 pub mod nearest;
 mod notifications;
 pub mod offers;
