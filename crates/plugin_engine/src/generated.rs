@@ -1242,6 +1242,15 @@ impl<'js> IntoJs<'js> for wit::project::DirectoryEntry {
     }
 }
 
+impl<'js> IntoJs<'js> for wit::project::EntryTime {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("name", self.name.into_js(ctx)?)?;
+        object.set("modified", cv::from_u64(ctx, self.modified)?)?;
+        Ok(object.into_value())
+    }
+}
+
 impl<'js> IntoJs<'js> for wit::project::ChangeKind {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
         let case = match self {
@@ -3987,6 +3996,20 @@ pub mod from_js {
         })
     }
 
+    /// When an entry of a directory was changed.
+    pub fn project_entry_time<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::project::EntryTime> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::project::EntryTime {
+            name: cv::field(ctx, &object, "name", |ctx, value| cv::to_string(ctx, value))?,
+            modified: cv::field(ctx, &object, "modified", |ctx, value| {
+                cv::to_u64(ctx, value)
+            })?,
+        })
+    }
+
     pub fn project_change_kind<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -5743,6 +5766,31 @@ pub fn services<'js>(
                 },
             )?
             .with_name("readDirectory")?,
+        )?;
+        object.set(
+            "readTimes",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_path =
+                        cv::arg(ctx, &args, "project.readTimes", 0, "path", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::project::read_times(a_path).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(cv::from_list(ctx, value, |ctx, value| {
+                                value.into_js(ctx)
+                            })?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("readTimes")?,
         )?;
         object.set(
             "isTrusted",

@@ -18,8 +18,6 @@ use webcyclone_core::{
         commands::Command,
         manifest::Contribution,
         menus::{Menu, TitleItem},
-        settings::Settings as _,
-        values::Value,
     },
 };
 use webcyclone_view_api::MenuLine as ViewMenuLine;
@@ -243,6 +241,7 @@ fn of_title(window: &str) -> Menu {
     Menu::ToolWindowTitle(TitleItem {
         window: window.to_owned(),
         setting: None,
+        value: None,
     })
 }
 
@@ -465,16 +464,12 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
             entry.title = title;
             entry.is_available &= does;
         }
-        let mark = entry.setting.map(|setting| project.settings.get(setting));
         Added {
             group: entry.group,
             item: Item {
                 keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
                 is_available: entry.is_available && !lacks_element,
-                is_checked: match mark {
-                    Some(Ok(Value::Boolean(is_on))) => Some(is_on),
-                    _ => None,
-                },
+                is_checked: entry.mark.and_then(|mark| mark.is_on(&project.settings)),
                 ..Item::new(entry.command, entry.title)
             },
         }
