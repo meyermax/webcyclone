@@ -49,6 +49,8 @@ pub struct Choice {
 pub struct InWindow {
     /// A file of Compose was in front: the state of its services is followed from then on.
     looks: bool,
+    /// What Docker said last when the marks were drawn.
+    version: u32,
 }
 
 /// What it keeps for the tab of a document.
@@ -83,7 +85,16 @@ pub fn poll(s: &mut State) -> bool {
         s.editor.parts.docker.looks = true;
         project.docker.look_for(&s.bell);
     }
-    false
+    if !s.editor.parts.docker.looks {
+        return false;
+    }
+    // The marks have the state of their services.
+    let version = s
+        .project
+        .as_ref()
+        .map(|project| project.docker.lock().version);
+    let version = version.unwrap_or_default();
+    std::mem::replace(&mut s.editor.parts.docker.version, version) != version
 }
 
 /// One for all the services and one for each.

@@ -46,6 +46,8 @@ pub struct Known {
     pub error: Option<String>,
     /// The lists were read once.
     pub is_read: bool,
+    /// Grows when they were read again.
+    pub version: u32,
     is_followed: bool,
     /// Wakes the window: the marks of a file of Compose show the state of its services.
     bell: Bell,
@@ -100,6 +102,7 @@ impl Parts {
         let read = self.all().await;
         let mut known = self.lock();
         known.is_read = true;
+        known.version += 1;
         match read {
             Ok(things) => (known.things, known.error) = (things, None),
             Err(reason) => (known.things, known.error) = (Things::default(), Some(reason)),
