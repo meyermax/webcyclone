@@ -6,6 +6,8 @@
 //!   active editor; with `line`, at the group there. It is the `diff-command` of the provider too: "Show
 //!   Diff" of the panel of a change on the margin.
 //! - `git.compare-files`: the tab of two files, `old` and `new`; no repository is needed.
+//! - `git.compare-text`: the tab of a text, `text`, that the person reads about as `title`, against the file `path` or
+//!   against another text, `new-text` with `new-title`.
 //! - `git.next-difference`, `git.previous-difference`, `git.toggle-diff-layout`, `git.revert-difference`:
 //!   where the focus is in a tab of a difference (`view == git.diff`);
 //! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
@@ -30,7 +32,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::DiffKey;
+use super::{DiffKey, texts::Given};
 use crate::Git;
 
 /// The key of the layout of the differences in the global store of the plugin, and its values.
@@ -56,6 +58,15 @@ const ON_A_FILE_OF_THE_PROJECT: &str =
 pub const COMPARE_FILES: &str = "git.compare-files";
 const OLD: &str = "old";
 const NEW: &str = "new";
+/// How a text that is in no file differs from a file or from another text (U48, docs/decisions/0193): what the disk has
+/// while the editor has something else, the clipboard, an earlier version.
+pub const COMPARE_TEXT: &str = "git.compare-text";
+const TEXT: &str = "text";
+const TITLE: &str = "title";
+const NEW_TEXT: &str = "new-text";
+const NEW_TITLE: &str = "new-title";
+/// The language of two texts, as `documents.wit` names it.
+const LANGUAGE: &str = "language";
 pub const NEXT_DIFFERENCE: &str = "git.next-difference";
 pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
 pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
@@ -125,6 +136,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 })
                 .into(),
             ..command(COMPARE_FILES, "commands.compare-files", None)
+        }
+        .into(),
+        Command {
+            parameters: [TEXT, TITLE]
+                .map(|name| Parameter {
+                    required: true,
+                    ..optional(name, ValueKind::Text)
+                })
+                .into_iter()
+                .chain(
+                    [PATH, NEW_TEXT, NEW_TITLE, LANGUAGE].map(|it| optional(it, ValueKind::Text)),
+                )
+                .collect(),
+            ..command(COMPARE_TEXT, "commands.compare-text", None)
         }
         .into(),
         // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
@@ -302,6 +327,31 @@ impl Git {
         self.open_diff(&DiffKey::files(old, new), true)
     }
 
+    async fn compare_text(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let given = |name| match argument(&args, name) {
+            Some(Value::Text(text)) => Some(text.as_str()),
+            _ => None,
+        };
+        let title = given(TITLE).unwrap_or_default();
+        let (key, new) = match (given(PATH), given(NEW_TEXT)) {
+            (Some(path), _) => (DiffKey::text(title, self.in_project(path).await), None),
+            (None, Some(new)) => {
+                let new_title = given(NEW_TITLE).unwrap_or_default();
+                (DiffKey::texts(title, new_title), Some(new.into()))
+            }
+            (None, None) => return Err(nothing_to_compare()),
+        };
+        let texts = Given {
+            old: given(TEXT).unwrap_or_default().into(),
+            new,
+            language: given(LANGUAGE).unwrap_or("plaintext").into(),
+        };
+        self.texts.keep(key.clone(), texts, &self.diff_tabs);
+        // A tab that is open reads the new text.
+        self.changes.file(&key.path);
+        self.open_diff(&key, true)
+    }
+
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
     async fn in_project(&self, path: &str) -> String {
@@ -333,6 +383,7 @@ impl Git {
         Some(match command {
             SHOW_DIFF => self.show_diff(args).await,
             COMPARE_FILES => self.compare_files(args).await,
+            COMPARE_TEXT => self.compare_text(args).await,
             SHOW_FILE_DIFF => {
                 // Without a row there is no file of the tree.
                 let Some(Value::Text(path)) = argument(&args, "element").cloned() else {
@@ -350,6 +401,17 @@ impl Git {
             }
             _ => return None,
         })
+    }
+}
+
+fn nothing_to_compare() -> ApiError {
+    ApiError {
+        code: "commands.invalid-arguments".into(),
+        place: format!("command {COMPARE_TEXT}"),
+        message: "nothing is given to compare the text with".into(),
+        expected: format!("`{PATH}`, a file, or `{NEW_TEXT}`, another text"),
+        fix: format!("give `{PATH}` or `{NEW_TEXT}`"),
+        source: None,
     }
 }
 

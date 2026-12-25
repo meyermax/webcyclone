@@ -126,12 +126,17 @@ impl DocumentService {
 }
 
 impl Documents for DocumentService {
+    // The plugins do not know of the documents that are opened on their own (`Calls::keep_alone`).
+
     fn open_documents(&self) -> Vec<Document> {
-        self.0.store.documents()
+        let mut open = self.0.store.documents();
+        open.retain(|document| !self.0.calls.is_alone(&document.path));
+        open
     }
 
     fn active(&self) -> Option<ActiveEditor> {
-        self.0.store.active()
+        let active = self.0.store.active()?;
+        (!self.0.calls.is_alone(&active.path)).then_some(active)
     }
 
     fn language_of(&self, path: String) -> String {
@@ -694,6 +699,26 @@ mod tests {
         assert_eq!(text.unwrap().version, 3);
         assert_eq!(fixture.service.text("b.ts".into()), None);
         assert_eq!(fixture.service.open_documents().len(), 1);
+    }
+
+    /// U23: a file opened on its own is not among the documents of the plugins, nor the active one; the editor and who
+    /// names it have its text.
+    #[test]
+    fn u23_the_plugins_do_not_see_a_file_opened_on_its_own() {
+        const ALONE: &str = "/elsewhere/b.ts";
+        let fixture = Fixture::new(ManualRuntime::new());
+        let snapshot = open(ALONE, 4, "b");
+        fixture.store.put(open("a.ts", 3, "a"));
+        fixture.store.put(snapshot.clone());
+        fixture.store.set_active(ALONE, 0..0, false, snapshot.text);
+        assert_eq!(fixture.service.open_documents().len(), 2);
+        assert!(fixture.service.active().is_some());
+        fixture.service.0.calls.keep_alone(ALONE);
+        let open = fixture.service.open_documents().into_iter();
+        let paths: Vec<String> = open.map(|document| document.path).collect();
+        assert_eq!(paths, ["a.ts"]);
+        assert_eq!(fixture.service.active(), None);
+        assert_eq!(fixture.text(ALONE), "b");
     }
 
     /// GIT-2 (step 6 of stage 3): `save` asks the editors for the open documents with changes only, each once,

@@ -194,7 +194,14 @@ const PLACES: &[(&str, &[Group])] = &[
         "system-settings",
         &[
             ("project", &["app.reopen-projects"]),
-            ("autosave", &["editor.autosave"]),
+            (
+                "autosave",
+                &[
+                    "editor.autosave",
+                    "editor.autosave-on-switch",
+                    "editor.autosave-after",
+                ],
+            ),
             ("agents", &["app.control-api"]),
         ],
     ),

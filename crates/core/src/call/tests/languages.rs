@@ -218,6 +218,33 @@ fn nav2_the_provider_has_the_language_and_the_feature() {
     assert_eq!(take(&log), ["hover b.ts a.ts 7 1:2"]);
 }
 
+/// U23: nobody is asked about a file that is opened on its own, whatever its language, and the answer says why; the
+/// other files are as before.
+#[test]
+fn u23_no_provider_is_asked_about_a_file_opened_on_its_own() {
+    let (calls, log) = providers(vec![language_provider("a.ts")], |_| ready(Ok(())));
+    let alone = Document {
+        path: "/elsewhere/a.ts".into(),
+        ..document()
+    };
+    calls.keep_alone(&alone.path);
+    let refused = [
+        calls.hover(&alone, AT).map(drop).unwrap_err(),
+        calls
+            .code_actions(&alone, Range::at(AT), None)
+            .map(drop)
+            .unwrap_err(),
+    ];
+    for error in refused {
+        assert_eq!(error.code, "languages.no-provider");
+        assert!(error.message.contains("opened on its own"), "{error:?}");
+    }
+    assert!(take(&log).is_empty());
+    let hover = calls.hover(&document(), AT).unwrap();
+    futures_lite::future::block_on(hover).unwrap();
+    assert_eq!(take(&log).len(), 1, "a file of the project");
+}
+
 #[test]
 fn nav2_the_triggers_are_the_ones_of_the_providers_of_the_language() {
     let first = LanguageProvider {
