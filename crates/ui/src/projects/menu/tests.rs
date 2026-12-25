@@ -2,7 +2,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use webcyclone_core::{
     ContextKeys, Keymap, Registry, TrustLevel,
-    api::{Handlers, Plugin, commands::Command, manifest::Manifest},
+    api::{
+        Handlers, Plugin,
+        commands::Command,
+        manifest::{Manifest, StringResource},
+    },
 };
 
 use super::*;
@@ -17,7 +21,7 @@ fn registry(scope: Scope) -> Registry {
         let command = |id: &str, condition: Option<&str>, required: bool| {
             Command {
                 id: id.into(),
-                title_key: id.into(),
+                title_key: id.replace('.', "_"),
                 condition: condition.map(str::to_owned),
                 parameters: required
                     .then(|| webcyclone_core::api::commands::Parameter {
@@ -30,6 +34,14 @@ fn registry(scope: Scope) -> Registry {
             }
             .into()
         };
+        let ids = [
+            "editor.save-all",
+            "editor.find",
+            "editor.toggle-soft-wrap",
+            "editor.reload-from-disk",
+        ];
+        let titles = ids.map(|id| format!("{} = \"{id}\"\n", id.replace('.', "_")));
+        let strings = format!("name = \"Editor\"\n{}", titles.concat());
         let manifest = Manifest {
             id: "editor".into(),
             name_key: "name".into(),
@@ -41,7 +53,10 @@ fn registry(scope: Scope) -> Registry {
                 command("editor.toggle-soft-wrap", Some("editor"), false),
                 command("editor.reload-from-disk", None, true),
             ],
-            strings: Vec::new(),
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: strings,
+            }],
             implementation: None,
             main: None,
             activation: Vec::new(),

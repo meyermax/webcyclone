@@ -355,13 +355,12 @@ const TOOLS: &[Entry] = &[
 ];
 
 const GIT: &[Entry] = &[
-    Do("git.commit-window"),
+    Named("git.toggle-commit-window", || t!("menu.commit")),
     Do("git.push"),
     Do("git.pull"),
     Do("git.fetch"),
     Line,
-    Do("git.merge"),
-    Do("git.rebase"),
+    // Merge and Rebase ask for a branch: they are in the list of the branches.
     Do("git.continue"),
     Do("git.abort"),
     Line,

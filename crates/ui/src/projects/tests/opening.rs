@@ -384,6 +384,25 @@ fn rs3_ui8_the_last_project_closed_leaves_the_window_without_a_project() {
     assert!(rows[3].starts_with("a "), "{rows:?}");
 }
 
+/// U41, UI-8: Close Other Projects leaves the window it was asked from, Close All Projects none; the program goes on with
+/// the window without a project.
+#[test]
+fn u41_ui8_all_projects_close_or_all_the_others() {
+    let person = Person::new();
+    let [a, b, c] = ["a", "b", "c"].map(Directory::new);
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    desk.open(c.root());
+    desk.choose_in_the_menu(CLOSE_OTHERS);
+    desk.settle(20);
+    assert_eq!(desk.roots(), [c.root()]);
+    desk.open(a.root());
+    desk.choose_in_the_menu(CLOSE_ALL);
+    desk.settle(20);
+    assert!(desk.roots().is_empty() && desk.has_welcome());
+    desk.quit();
+}
+
 /// UI-8: while no window is in front the menu brings the project nearest to the front there and runs the command in it;
 /// without any project Recent Projects opens the window without one.
 #[test]

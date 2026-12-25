@@ -2,8 +2,11 @@
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
-use webcyclone_core::{Binding, Source, api::commands::Command};
-use webcyclone_view_api::{ColorRole, Look, Says as _};
+use webcyclone_core::{
+    Binding, Source,
+    api::{commands::Command, themes::ColorRole},
+};
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     ASSIGN_ID, CANCEL_ID, COMMAND_ID, FIELD_ID, Open, RESET_ID, SECOND_ID, TAKE_ID, TITLE_ID,
