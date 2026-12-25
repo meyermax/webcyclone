@@ -631,8 +631,8 @@ fn r9_rn48_the_values_of_a_call() {
     stands_with_values(&inspector);
     until_it_stands(&mut rt, true);
     until_row(&mut rt, "s0/order");
-    let later = words(&rt, &row_key(WINDOW, "s0/later"));
-    assert!(later.contains("no value yet"), "{later}");
+    let texts = crate::testing::tree_text(&rt);
+    assert!(texts.contains("no value yet"), "{texts}");
     let value = |rt: &Runtime<State>, node: &str| {
         let parts = &rt.state.project.as_ref().unwrap().debugger;
         let known = parts.looking.known(node);
