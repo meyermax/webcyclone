@@ -1,5 +1,7 @@
 //! What is about the message in the window Commit (G7, G39, GT-40, GT-41, GT-43, GT-46, GT-50, docs/decisions/0196).
 
+use rune::{KeyEvent, Mods};
+
 use super::*;
 use crate::commit::{
     Said,
@@ -92,6 +94,29 @@ fn g7_gt40_the_focus_stays_in_the_message() {
     commit.toggle_the_steps();
     after(&mut window, "neither of them");
     assert!(lost.is_empty(), "the focus went with: {lost:?}");
+}
+
+/// GT-40: Cmd+Enter in the message commits, or Ctrl+Enter; Enter alone is a line of it.
+#[test]
+fn g7_gt40_enter_with_a_modifier_commits_from_the_message() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let mut window = open(&commit, TestShelf::default());
+    focus(&mut window.rt, MESSAGE);
+    let mut enter = |mods: Mods| {
+        window.rt.key(KeyEvent {
+            key: Key::Enter,
+            mods,
+        });
+        window.settle();
+        window.host.take_ran()
+    };
+    let (cmd, ctrl, shift) = (true, true, true);
+    let none = Mods::default();
+    assert!(enter(none).is_empty());
+    assert_eq!(enter(Mods { cmd, ..none }), [COMMIT]);
+    assert_eq!(enter(Mods { ctrl, ..none }), [COMMIT]);
+    assert!(enter(Mods { cmd, shift, ..none }).is_empty());
 }
 
 /// GT-40: the command brings the focus into the message, from the list and from the shelf.

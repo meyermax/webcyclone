@@ -14,8 +14,8 @@
 use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
 use rune::{
-    Color, El, Key, KeyEvent, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col,
-    el, row, text, text_input,
+    Color, El, Key, KeyEvent, KeyHandler, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx,
+    TxHandler, col, el, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -1064,6 +1064,18 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
         Some(host) => host.field(MESSAGE, input),
         None => input,
     };
+    // A field takes Enter before the keys of the window do, with Cmd too: from here it commits as from the list (G7).
+    let keys = core.clone();
+    let on_key = move |event: &KeyEvent, tx: &mut Tx| {
+        let mods = event.mods;
+        let commits = event.key == Key::Enter && (mods.cmd || mods.ctrl);
+        let commits = commits && !mods.alt && !mods.shift;
+        if commits {
+            keys.run(COMMIT, tx);
+        }
+        commits
+    };
+    let input = input.on_input_key_handler(KeyHandler::any(on_key));
     let focus = core.clone();
     let border = match core.message_focused.get() {
         true => look.color(ColorRole::FocusBorder),
