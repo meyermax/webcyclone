@@ -1,8 +1,11 @@
 //! The page of a place on the hosting of the repository, from the menus of the window (G31, U35, docs/decisions/0199).
 //! Nothing here is on a remote, so that no page opens in the browser of the machine.
 
-use webcyclone_core::api::commands::Argument;
-use webcyclone_ui::{editor::menu::open_in::HOSTING, testing::open_file};
+use webcyclone_core::api::{commands::Argument, notifications::Notifications as _};
+use webcyclone_ui::{
+    editor::menu::open_in::HOSTING,
+    testing::{open_file, settle},
+};
 
 use crate::kit::{FILE, execute, git, quit, repository, wait_for, window};
 
@@ -19,10 +22,15 @@ fn g31_u35_the_window_asks_git_for_the_page() {
     open_file(&mut rt, FILE);
     let said = format!("the commit {} is not on origin", &head[..8]);
     for arguments in [Vec::new(), vec![Argument::new("element", "src")]] {
-        rt.state.shell.cards.commands.clear();
+        let store = &rt.state.project.as_ref().unwrap().services.notifications;
+        for card in &rt.state.shell.cards.notifications {
+            store.hide(card.id.clone()).unwrap();
+        }
+        settle(&mut rt, 2);
+        assert!(rt.state.shell.cards.notifications.is_empty());
         execute(&mut rt, HOSTING, arguments);
         wait_for(&mut rt, "why there is no page", |rt| {
-            let cards = &rt.state.shell.cards.commands;
+            let cards = &rt.state.shell.cards.notifications;
             cards.iter().any(|card| card.text.contains(&said))
         });
     }

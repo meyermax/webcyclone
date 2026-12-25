@@ -755,7 +755,7 @@ impl Git {
     /// The name of a branch (`refs/heads/a`, `refs/remotes/origin/a`) to give `git`: the short one, which
     /// `git` puts into the message of a merge, when it names this branch; else the full one — a tag or another
     /// reference of the short name comes first for `git` (review A, finding 16).
-    async fn name_for_git(&self, full: &str) -> String {
+    pub(crate) async fn name_for_git(&self, full: &str) -> String {
         let short_name = short(full).to_owned();
         let Some(opened) = self.state().repository.clone() else {
             return full.to_owned();

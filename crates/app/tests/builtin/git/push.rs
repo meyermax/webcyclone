@@ -291,8 +291,8 @@ fn force(running: &Running) {
 fn question(running: &Running) -> Option<(String, Vec<Argument>)> {
     let log = running.host.take_log().into_iter();
     let asked = format!("confirm {CONFIRM} ");
-    let line = log.filter_map(|line| line.strip_prefix(&asked).map(str::to_owned));
-    let line = line.last()?;
+    let mut line = log.filter_map(|line| line.strip_prefix(&asked).map(str::to_owned));
+    let line = line.next_back()?;
     let (texts, answer) = line.split_once(" -> git.force-push-confirmed ")?;
     let answer = answer.split(' ').filter_map(|argument| {
         let (name, value) = argument.split_once('=')?;
