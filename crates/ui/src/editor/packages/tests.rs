@@ -191,7 +191,7 @@ fn r26_rn87_the_latest_version_is_a_fix() {
     let packages = &rt.state.project.as_ref().unwrap().packages;
     packages.learn_the_latest(latest.into());
     let update = "Update to the latest version, ^4.1.0";
-    let mut fixes_at = |rt: &mut Runtime<State>, place: &str| {
+    let fixes_at = |rt: &mut Runtime<State>, place: &str| {
         put_caret(rt, FILE.find(place).unwrap() + 1);
         press_keys(rt, "alt-enter");
         answered(rt);
