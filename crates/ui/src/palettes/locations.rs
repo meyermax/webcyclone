@@ -7,10 +7,7 @@
 use std::{ops::Range, rc::Rc};
 
 use rune::{Color, El, col, el, row, text};
-use webcyclone_core::{
-    api::{documents::Documents as _, icons::Icon},
-    language_of,
-};
+use webcyclone_core::api::{documents::Documents as _, icons::Icon};
 use webcyclone_view_api::{CodeKinds, Look};
 
 use super::{Decor, Row, Target};
@@ -18,6 +15,7 @@ use crate::{
     bell::Bell,
     editor::{
         code,
+        data::language_of,
         history::{places::Place, spots::Spot},
     },
     project::Project,

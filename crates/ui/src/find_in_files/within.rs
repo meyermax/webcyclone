@@ -16,7 +16,6 @@ use webcyclone_core::{
         text::{Position, Range as Places},
         vcs::FileState,
     },
-    language_of,
 };
 use webcyclone_view_api::CodeKinds;
 
@@ -25,7 +24,10 @@ use super::{
     rewrite::{Files, Read},
 };
 use crate::{
-    editor::code::{self, Part},
+    editor::{
+        code::{self, Part},
+        data::language_of,
+    },
     window::State,
 };
 

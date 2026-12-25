@@ -10,7 +10,10 @@ use super::{
     change::{Change, indentation, indentation_at, line_end, line_start, lines_of, range_of},
     pieces::{CONTROL, Shifted, levels_of, whole_lines},
 };
-use crate::editor::structure::{Context, Kind, Separated, Structure, TokenKind};
+use crate::editor::{
+    data::markup::is_markup,
+    structure::{Context, Kind, Separated, Structure, TokenKind},
+};
 
 /// What goes around a piece of the code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,10 +154,9 @@ pub fn wraps(text: &str, caret: &Caret, language: &str) -> Vec<Wrap> {
     let start = range.start + indentation(&text[range.clone()]).len();
     let is_markup = structure.context_at(start) == Context::Text;
     let is_code = is_script(structure.language_at(start));
-    let has_elements = matches!(
-        structure.language_at(start),
-        "html" | "typescriptreact" | "javascriptreact"
-    );
+    let language = structure.language_at(start);
+    let has_elements =
+        is_markup(language) || matches!(language, "typescriptreact" | "javascriptreact");
     match target {
         _ if is_markup && has_elements => vec![Wrap::Tag],
         Target::Lines(_) if is_code => STATEMENTS.to_vec(),

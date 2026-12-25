@@ -81,9 +81,18 @@ impl<T: Contributed> Table<T> {
 
     fn remove(&mut self, id: ContributionId) {
         let entry = self.entries.remove(&id);
-        if let Some(key) = entry.as_ref().and_then(|entry| entry.value.key()) {
-            self.by_key.remove(key);
+        let Some(key) = entry.as_ref().and_then(|entry| entry.value.key()) else {
+            return;
+        };
+        if self.by_key.get(key) != Some(&id) {
+            return;
         }
+        // A language of the program that gave way to this one has its name again (`check::gives_way`).
+        let mut others = self.entries.iter();
+        match others.find(|(_, other)| other.value.key() == Some(key)) {
+            Some((other, _)) => self.by_key.insert(key.to_owned(), *other),
+            None => self.by_key.remove(key),
+        };
     }
 
     pub(super) fn find(&self, key: &str) -> Option<Arc<Entry<T>>> {

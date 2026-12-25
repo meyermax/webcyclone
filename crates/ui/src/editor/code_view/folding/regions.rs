@@ -49,7 +49,9 @@ pub fn regions_of(structure: &Structure, language: &str, text: &str) -> Vec<Regi
     let mut found = match language {
         "plaintext" => return Vec::new(),
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "json" | "jsonc"
-        | "css" | "scss" | "html" => of_the_code(structure, text),
+        | "css" | "scss" | "less" | "postcss" | "html" | "vue" | "svelte" | "astro" | "xml" => {
+            of_the_code(structure, text)
+        }
         "markdown" => of_markdown(text),
         // A language of a plugin: its lines say the structure.
         _ => of_the_indentation(text),

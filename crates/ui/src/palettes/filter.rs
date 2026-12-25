@@ -5,10 +5,9 @@
 use std::collections::BTreeSet;
 
 use rune::{Color, El, Tx, TxHandler, row};
-use webcyclone_core::{LANGUAGES, api::languages::Language};
 
 use super::{Tab, extras, refresh};
-use crate::{editor::kinds::types, project::Project, window::State};
+use crate::{editor::kinds::types, window::State};
 
 /// The button.
 pub const FILTER_ID: &str = "search-everywhere-filter";
@@ -143,7 +142,8 @@ pub(super) fn view(s: &State, tab: Tab) -> Option<El> {
             extras::checkbox(key, title, filter.has(group), look, TxHandler::new(turn))
         })));
     }
-    let languages = s.project.as_ref().map(languages);
+    let languages = s.project.as_ref();
+    let languages = languages.map(|project| types::all(&project.registry));
     let languages = languages.into_iter().flatten().map(|(id, title)| {
         let is_on = !filter.languages.contains(&id);
         let key = key_of(&id);
@@ -151,19 +151,6 @@ pub(super) fn view(s: &State, tab: Tab) -> Option<El> {
         extras::checkbox(key, title, is_on, look, TxHandler::new(turn))
     });
     Some(boxes.children(languages))
-}
-
-/// Every language with its name for a person, by the names.
-fn languages(project: &Project) -> Vec<(String, String)> {
-    let built_in = LANGUAGES.map(|id| (id.to_owned(), types::title(id).to_owned()));
-    let of_plugins = project.registry.all::<Language>().into_iter();
-    let of_plugins = of_plugins.map(|entry| {
-        let id = entry.value.id.clone();
-        (id.clone(), id)
-    });
-    let mut languages: Vec<_> = built_in.into_iter().chain(of_plugins).collect();
-    languages.sort_by_key(|(_, title)| title.to_lowercase());
-    languages
 }
 
 #[cfg(test)]
