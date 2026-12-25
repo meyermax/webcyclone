@@ -15,6 +15,7 @@
 //! view whether it changed when it polls.
 
 mod completion;
+mod dropped;
 mod editor_tab;
 mod find;
 mod grid;
@@ -614,6 +615,10 @@ impl NativeView for TerminalView {
 
     fn host(&self, window: Rc<dyn ViewHost>) {
         self.guarded((), |terminal| terminal.window = Some(window));
+    }
+
+    fn take_files(&self, key: &str, files: &[PathBuf]) {
+        self.guarded((), |terminal| terminal.files_dropped(key, files));
     }
 
     fn closes(&self) {
@@ -2172,7 +2177,7 @@ impl Terminal {
                 Terminal::choose_a_session,
             )
         });
-        row()
+        let strip = row()
             .key(TABS)
             // A press on a tab or on a button leaves the keys with the screen.
             .keeps_text_selection()
@@ -2182,7 +2187,8 @@ impl Terminal {
             .w_full()
             .items_center()
             .children(tabs)
-            .child(row().px(4.).child(new_tab).children(sessions))
+            .child(row().px(4.).child(new_tab).children(sessions));
+        self.with_files(TABS, strip, look)
     }
 
     /// The screen in the scrollback of its tab: what scrolls is as high as all the lines, and the screen stays at the top
@@ -2240,13 +2246,17 @@ impl Terminal {
                     });
                 })
         });
-        col()
+        let place = col()
             .key(self.key_in("terminal-place", slot))
             .grow(1.)
             .min_h(0.)
             .w_full()
             .children(room)
-            .child(viewport)
+            .child(viewport);
+        match id {
+            Some(id) => self.with_files(&dropped::place_of(id), place, look),
+            None => place,
+        }
     }
 
     /// The screen of a terminal: Rune's grid of its rows, the cursor and the link under the pointer over it, the caret of

@@ -6,7 +6,7 @@
 //! `*_handler` forms) and keeps its own state, and the window asks it every frame whether it has to be built again
 //! ([`NativeView::poll`]).
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
 
 use rune::{El, TextEdit, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
@@ -111,6 +111,10 @@ pub trait NativeView {
 
     /// The person changed the text of a field of the view, which [`NativeView::field`] has now.
     fn typed(&self, _key: &str) {}
+
+    /// Files and directories were dropped on a place of the view (`ViewHost::takes_files`), by the key the view gave it:
+    /// their paths on the disk, in their order.
+    fn take_files(&self, _key: &str, _files: &[PathBuf]) {}
 
     /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
     /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the
