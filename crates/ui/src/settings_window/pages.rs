@@ -459,6 +459,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.paste-html-as-jsx",
                 ],
             ),
+            (
+                "tags",
+                &[
+                    "editor.close-tags",
+                    "editor.quote-attributes",
+                    "editor.rename-paired-tags",
+                ],
+            ),
         ],
     ),
     (
@@ -815,6 +823,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tabs-closing" => t!("settings_groups.tabs_closing"),
         "comments" => t!("settings_groups.comments"),
         "javascript" => t!("settings_groups.javascript"),
+        "tags" => t!("settings_groups.tags"),
         "caret" => t!("settings_groups.caret"),
         "quick-documentation" => t!("settings_groups.quick_documentation"),
         "problems" => t!("settings_groups.problems"),
