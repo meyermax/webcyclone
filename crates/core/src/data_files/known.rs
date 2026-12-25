@@ -78,6 +78,56 @@ pub fn named_in(tree: &Tree) -> Option<&str> {
         .filter(|address| !address.is_empty())
 }
 
+/// The files known by their names, each with the address of its schema: what a person chooses from.
+pub fn names() -> impl Iterator<Item = (&'static str, String)> {
+    BY_NAME.iter().map(|(patterns, address)| {
+        // `package.json`, `.eslintrc`: the first pattern says it, without its letters for a machine.
+        let name = patterns[0].trim_start_matches("**/");
+        let name = name.split(".{").next().unwrap_or(name);
+        (name, whole(address))
+    })
+}
+
+/// No schema, whatever the name of the file says.
+pub const NONE: &str = "none";
+
+/// What the person says of a file: lines such as `config/*.json = ./schemas/config.json`, the later one first. `Some`
+/// of [`NONE`]: the file has no schema.
+pub fn mapped<'a>(lines: &'a [String], path: &str) -> Option<&'a str> {
+    let pairs = lines.iter().filter_map(|line| line.split_once('='));
+    let mut pairs = pairs
+        .map(|(pattern, address)| (pattern.trim(), address.trim()))
+        .rev();
+    let found = pairs.find(|(pattern, address)| {
+        !pattern.is_empty() && !address.is_empty() && fits(pattern, path)
+    });
+    found.map(|(_, address)| address)
+}
+
+/// The lines with another schema for one file; `None`: its name says it again.
+pub fn mapped_with(lines: &[String], path: &str, address: Option<&str>) -> Vec<String> {
+    // With a slash the pattern is this very file.
+    let own = format!("/{path}");
+    let is_of_it = |line: &&String| {
+        line.split_once('=')
+            .is_some_and(|(pattern, _)| pattern.trim() == own)
+    };
+    let others = lines.iter().filter(|line| !is_of_it(line)).cloned();
+    others
+        .chain(address.map(|address| format!("{own} = {address}")))
+        .collect()
+}
+
+/// The end of an address, for a person: `package.json`.
+pub fn short(address: &str) -> &str {
+    let address = address.split(['#', '?']).next().unwrap_or(address);
+    let mut names = address.trim_end_matches('/').rsplit('/');
+    names
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(address)
+}
+
 /// The address for a file by its name, or by what is in it: a file of Kubernetes and one of OpenAPI may have any name.
 pub fn of_file(path: &str, tree: &Tree) -> Option<String> {
     let known = BY_NAME
@@ -330,5 +380,31 @@ mod tests {
         ] {
             assert_eq!(fits(pattern, path), is, "{pattern} {path}");
         }
+    }
+
+    /// LG-063: the person says which schema a file has, or that it has none.
+    #[test]
+    fn l22_lg063_the_schemas_of_the_person() {
+        let lines = [
+            "config/*.json = ./a.json",
+            "broken",
+            "config/b.json=none",
+            " = x",
+            "*.yaml = https://a/b.json",
+        ];
+        let lines = lines.map(str::to_owned);
+        assert_eq!(mapped(&lines, "config/a.json"), Some("./a.json"));
+        assert_eq!(mapped(&lines, "config/b.json"), Some(NONE));
+        assert_eq!(mapped(&lines, "x/y.yaml"), Some("https://a/b.json"));
+        assert_eq!(mapped(&lines, "a.json"), None);
+        let one = mapped_with(&[], "a.json", Some("b.json"));
+        assert_eq!(one, ["/a.json = b.json"]);
+        assert_eq!(mapped(&one, "a.json"), Some("b.json"));
+        assert_eq!(mapped(&one, "x/a.json"), None);
+        assert_eq!(mapped_with(&one, "a.json", Some(NONE)), ["/a.json = none"]);
+        assert_eq!(mapped_with(&one, "a.json", None), [""; 0]);
+        assert_eq!(short("https://a.b/c/d.json#/e"), "d.json");
+        assert!(names().any(|(name, _)| name == "package.json"));
+        assert!(names().all(|(name, _)| !name.contains(['{', '*']) || name.starts_with("*.")));
     }
 }

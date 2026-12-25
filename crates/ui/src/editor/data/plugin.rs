@@ -32,7 +32,7 @@ use webcyclone_core::{
         fixes::{self, Form},
         json, names,
         schema::Described,
-        store::{ALWAYS, ASK, NETWORK, NEVER, Schemas},
+        store::{ALWAYS, ASK, NETWORK, NEVER, SCHEMAS, Schemas},
         yaml::{self, Yaml},
     },
 };
@@ -48,6 +48,8 @@ pub const PLUGIN: &str = "data-files";
 const PROVIDER: &str = "data-files.documents";
 /// Whether `a.b.c` that is pasted into a file of YAML becomes keys in each other.
 pub const EXPAND_KEYS: &str = "data-files.expand-pasted-keys";
+/// Whether the commas, the quotes and the blanks of JSON come by themselves, and the deeper line of YAML.
+pub const SMART_TYPING: &str = "data-files.smart-typing";
 const LANGUAGES: [&str; 3] = ["json", "jsonc", YAML];
 const YAML: &str = "yaml";
 const TRIGGERS: [&str; 3] = ["\"", ":", " "];
@@ -131,6 +133,17 @@ fn contributions() -> Vec<Contribution> {
         value: value.into(),
         title_key: title.into(),
     };
+    let switch = |key: &str, description_key: &str| -> Contribution {
+        Setting {
+            key: key.into(),
+            kind: ValueKind::Boolean,
+            default: Of::Boolean(true),
+            description_key: description_key.into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into()
+    };
     vec![
         LanguageProvider {
             id: PROVIDER.into(),
@@ -154,11 +167,13 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        switch(EXPAND_KEYS, "editor.data.settings.expand_keys"),
+        switch(SMART_TYPING, "editor.data.settings.smart_typing"),
         Setting {
-            key: EXPAND_KEYS.into(),
-            kind: ValueKind::Boolean,
-            default: Of::Boolean(true),
-            description_key: "editor.data.settings.expand_keys".into(),
+            key: SCHEMAS.into(),
+            kind: ValueKind::Texts,
+            default: Of::Texts(Vec::new()),
+            description_key: "editor.data.settings.schemas".into(),
             choices: Vec::new(),
             program: false,
         }
@@ -352,8 +367,10 @@ impl ProjectHandler for Handler {
 
 impl SettingsHandler for Handler {
     fn changed(&self, key: String, _: Of) -> BoxFuture<'_, Result<(), ApiError>> {
-        if key == NETWORK {
-            self.schemas.follow_the_setting();
+        match key.as_str() {
+            NETWORK => self.schemas.follow_the_setting(),
+            SCHEMAS => publish_all(&self.host, &self.schemas),
+            _ => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }
