@@ -54,6 +54,10 @@ impl How {
     }
 }
 
+/// What the person hears of only in the window unless they choose otherwise: the bell of a program (U40), which a card
+/// would repeat beside the mark of its tab.
+const QUIET_BY_THEMSELVES: [&str; 1] = [shell::signals::RANG];
+
 /// The kinds that are no cards, by their ids.
 pub type Quiet = BTreeMap<String, How>;
 
@@ -90,24 +94,35 @@ fn lines(settings: &SettingsStore) -> Vec<String> {
 }
 
 /// What the person has chosen; a line that says nothing known changes nothing.
-pub(super) fn quiet(settings: &SettingsStore) -> Quiet {
+pub(crate) fn quiet(settings: &SettingsStore) -> Quiet {
     read(&lines(settings))
 }
 
 fn read(lines: &[String]) -> Quiet {
-    let kinds = lines.iter().filter_map(|line| {
+    let chosen = lines.iter().filter_map(|line| {
         let (id, word) = line.rsplit_once(':')?;
         let how = How::ALL.into_iter().find(|how| how.word() == word.trim())?;
         Some((id.trim().to_owned(), how))
     });
-    kinds.filter(|(_, how)| *how != How::Card).collect()
+    let by_themselves = QUIET_BY_THEMSELVES.map(|id| (id.to_owned(), by_itself(id)));
+    let mut kinds: Quiet = by_themselves.into_iter().chain(chosen).collect();
+    kinds.retain(|_, how| *how != How::Card);
+    kinds
+}
+
+/// How a kind is heard of that the person did not choose for.
+fn by_itself(id: &str) -> How {
+    match QUIET_BY_THEMSELVES.contains(&id) {
+        true => How::Window,
+        false => How::Card,
+    }
 }
 
 /// The lines of the setting with another choice for a kind; what is not understood in them stays.
 fn with(lines: Vec<String>, id: &str, how: How) -> Vec<String> {
     let is_of_it = |line: &String| line.rsplit_once(':').is_some_and(|(of, _)| of.trim() == id);
     let mut lines: Vec<String> = lines.into_iter().filter(|line| !is_of_it(line)).collect();
-    if how != How::Card {
+    if how != by_itself(id) {
         lines.push(format!("{id}: {}", how.word()));
     }
     lines
@@ -240,7 +255,12 @@ mod tests {
             "a.w: card",
         ]);
         let quiet: Vec<_> = read(&lines).into_iter().collect();
-        let expected = [("a.x", How::Window), ("a.y", How::Off)];
+        let expected = [
+            ("a.x", How::Window),
+            ("a.y", How::Off),
+            // The bell is no card by itself.
+            ("terminal.rang", How::Window),
+        ];
         assert_eq!(quiet, expected.map(|(id, how)| (id.to_owned(), how)));
 
         let lines = with(
@@ -250,6 +270,10 @@ mod tests {
         );
         assert_eq!(lines, ["no word", "a.y: off", "a.x: off"]);
         assert_eq!(with(lines, "a.y", How::Card), ["no word", "a.x: off"]);
+        let as_a_card = with(Vec::new(), "terminal.rang", How::Card);
+        assert_eq!(as_a_card, ["terminal.rang: card"]);
+        assert!(read(&as_a_card).is_empty());
+        assert!(with(as_a_card, "terminal.rang", How::Window).is_empty());
     }
 
     /// U40: a kind is called by what it says, without what differs.
