@@ -212,7 +212,11 @@ impl Package {
 
     /// The program of a framework: the one of the package, or of a directory above it up to the root of the project.
     pub fn program(&self, framework: Framework, root: &Path) -> Option<PathBuf> {
-        let name = framework.program()?;
+        self.installed(framework.program()?, root)
+    }
+
+    /// A program of `node_modules/.bin`: of the package, or of a directory above it up to the root of the project.
+    pub fn installed(&self, name: &str, root: &Path) -> Option<PathBuf> {
         let mut next = Some(self.directory.as_path());
         while let Some(directory) = next.filter(|directory| directory.starts_with(root)) {
             let program = directory.join("node_modules/.bin").join(name);
