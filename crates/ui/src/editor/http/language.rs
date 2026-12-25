@@ -2,62 +2,45 @@
 //! symbols of the file, for the list of completion, Structure and File Structure. The plugin `editor` is the provider of
 //! the language; the rules are in `webcyclone_core::http`.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
 use webcyclone_core::{
     ProjectPaths,
     api::{
         BoxFuture,
-        documents::{Document, DocumentEdits},
-        errors::ApiError,
-        language_handler::LanguageHandler,
-        languages::{
-            CodeAction, CodeActionKind, CompletionDetails, CompletionEdit, CompletionItem,
-            CompletionList, DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark,
-            Location, Place, RenameAnswer, RenameCheck, SignatureHelp, SignatureReason, SymbolKind,
-            Target,
-        },
+        languages::{DocumentSymbol, SymbolKind},
         manifest::Contribution,
-        positions,
-        text::{Range, TextEdit},
     },
     http::{self, HttpFile},
     offers::Offers,
 };
 
 use super::{LANGUAGE, LONGEST, client::environments};
-use crate::{editor::language::windows::LanguageWindows, projects};
+use crate::{
+    editor::language::{
+        simple::{Rules, range_of},
+        windows::LanguageWindows,
+    },
+    projects,
+};
 
 const PROVIDER: &str = "editor.http";
 /// A name such as `Content-Type`, an address or a variable goes on after any of them.
 const TRIGGERS: [&str; 7] = ["-", "/", "{", "@", ":", ".", " "];
 
 pub fn provider() -> Contribution {
-    LanguageProvider {
-        id: PROVIDER.into(),
-        languages: vec![LANGUAGE.into()],
-        features: vec![Feature::Completion, Feature::DocumentSymbols],
-        completion_triggers: TRIGGERS.map(str::to_owned).to_vec(),
-        signature_triggers: Vec::new(),
-    }
-    .into()
+    crate::editor::language::simple::provider(PROVIDER, LANGUAGE, &TRIGGERS)
 }
 
-/// The provider: it reads the documents that are open, and the files with the environments beside them.
+/// The rules: they read the documents that are open, and the files with the environments beside them.
 pub struct HttpLanguage {
     pub windows: LanguageWindows,
     pub paths: Arc<ProjectPaths>,
 }
 
 impl HttpLanguage {
-    /// The text of an open document; `None`: it is gone, or longer than what is read.
-    fn text_of(&self, path: &str) -> Option<String> {
-        let open = self.windows.shared()?.documents.store().get(path)?;
-        Some(open.text.text()).filter(|text| text.len() <= LONGEST)
-    }
-
     /// The names of the variables of the environments for a file. A disk that does not answer holds a thread of its own.
-    async fn variables(&self, path: &str) -> std::collections::BTreeSet<String> {
+    async fn variables(&self, path: &str) -> BTreeSet<String> {
         let root = self.paths.root().to_owned();
         let file: PathBuf = root.join(path);
         let (says, names) = async_channel::bounded(1);
@@ -71,39 +54,32 @@ impl HttpLanguage {
     }
 }
 
-/// An item of the list for each offer; the range is the same for all of them.
-fn items(text: &str, at: usize, found: Offers) -> Vec<CompletionItem> {
-    let position = |offset| positions::position(text, offset);
-    let (start, caret, end) = (position(found.start), position(at), position(found.end));
-    let items = found.offers.into_iter().enumerate();
-    let items = items.map(|(number, offer)| CompletionItem {
-        label: offer.label,
-        kind: offer.kind,
-        detail: offer.detail,
-        origin: None,
-        filter_text: Some(offer.name),
-        // The order of the rules: the methods as they are used, the names of the file before the others.
-        sort_text: Some(format!("{number:04}")),
-        edit: Some(CompletionEdit {
-            new_text: offer.text,
-            insert: Range::new(start, caret),
-            replace: Range::new(start, end.max(caret)),
-        }),
-        preselected: false,
-        deprecated: false,
-        data: String::new(),
-    });
-    items.collect()
+impl Rules for HttpLanguage {
+    fn text_of(&self, path: &str) -> Option<String> {
+        let open = self.windows.shared()?.documents.store().get(path)?;
+        Some(open.text.text()).filter(|text| text.len() <= LONGEST)
+    }
+
+    fn offers<'a>(
+        &'a self,
+        path: &'a str,
+        text: &'a str,
+        at: usize,
+    ) -> BoxFuture<'a, Option<Offers>> {
+        Box::pin(async move {
+            let variables = self.variables(path).await;
+            http::offers(text, &http::parse(text), at, &variables)
+        })
+    }
+
+    fn symbols(&self, text: &str) -> Vec<DocumentSymbol> {
+        symbols(text, &http::parse(text))
+    }
 }
 
 /// The variables and the requests of a file, in the order of the text.
 fn symbols(text: &str, file: &HttpFile) -> Vec<DocumentSymbol> {
-    let range = |range: &std::ops::Range<usize>| {
-        Range::new(
-            positions::position(text, range.start),
-            positions::position(text, range.end),
-        )
-    };
+    let range = |range: &std::ops::Range<usize>| range_of(text, range);
     let variables = file.variables.iter().map(|variable| {
         let whole = variable.name.range.start..variable.value.range.end;
         let symbol = DocumentSymbol {
@@ -138,148 +114,12 @@ fn symbols(text: &str, file: &HttpFile) -> Vec<DocumentSymbol> {
     all.into_iter().map(|(_, symbol)| symbol).collect()
 }
 
-/// The answer to a question of a feature that the provider does not have: nobody asks it.
-fn nothing<T: Default + Send + 'static>() -> BoxFuture<'static, Result<T, ApiError>> {
-    Box::pin(async { Ok(T::default()) })
-}
-
-impl LanguageHandler for HttpLanguage {
-    fn complete(
-        &self,
-        _provider: String,
-        place: Place,
-        _trigger: Option<String>,
-    ) -> BoxFuture<'_, Result<CompletionList, ApiError>> {
-        Box::pin(async move {
-            let mut list = CompletionList {
-                items: Vec::new(),
-                incomplete: false,
-            };
-            let path = &place.document.path;
-            if let Some(text) = self.text_of(path) {
-                let variables = self.variables(path).await;
-                let at = positions::offset(&text, place.position);
-                let file = http::parse(&text);
-                if let Some(found) = http::offers(&text, &file, at, &variables) {
-                    list.items = items(&text, at, found);
-                }
-            }
-            Ok(list)
-        })
-    }
-
-    fn document_symbols(
-        &self,
-        _provider: String,
-        document: Document,
-    ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
-        Box::pin(async move {
-            let text = self.text_of(&document.path);
-            let symbols = text.map(|text| symbols(&text, &http::parse(&text)));
-            Ok(symbols.unwrap_or_default())
-        })
-    }
-
-    fn resolve_completion(
-        &self,
-        _provider: String,
-        _document: Document,
-        _data: String,
-    ) -> BoxFuture<'_, Result<CompletionDetails, ApiError>> {
-        // The list says everything.
-        Box::pin(async {
-            Ok(CompletionDetails {
-                detail: None,
-                documentation: None,
-                additional_edits: Vec::new(),
-            })
-        })
-    }
-
-    fn hover(
-        &self,
-        _provider: String,
-        _place: Place,
-    ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
-        nothing()
-    }
-
-    fn signatures(
-        &self,
-        _provider: String,
-        _place: Place,
-        _reason: SignatureReason,
-    ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
-        nothing()
-    }
-
-    fn locate(
-        &self,
-        _provider: String,
-        _place: Place,
-        _target: Target,
-    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
-        nothing()
-    }
-
-    fn prepare_rename(
-        &self,
-        _provider: String,
-        _place: Place,
-    ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
-        nothing()
-    }
-
-    fn rename(
-        &self,
-        _provider: String,
-        _place: Place,
-        _new_name: String,
-    ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
-        Box::pin(async { Ok(RenameAnswer::Edits(Vec::new())) })
-    }
-
-    fn code_actions(
-        &self,
-        _provider: String,
-        _document: Document,
-        _range: Range,
-        _kind: Option<CodeActionKind>,
-    ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
-        nothing()
-    }
-
-    fn resolve_code_action(
-        &self,
-        _provider: String,
-        _document: Document,
-        _data: String,
-    ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
-        nothing()
-    }
-
-    fn format(
-        &self,
-        _provider: String,
-        _document: Document,
-        _range: Option<Range>,
-    ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
-        nothing()
-    }
-
-    fn line_marks(
-        &self,
-        _provider: String,
-        _document: Document,
-        _lines: Range,
-    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
-        nothing()
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use webcyclone_core::api::text::Range;
+
     use super::*;
+    use crate::editor::language::simple::items;
 
     /// R27, RN-96: Structure has the variables and the requests in the order of the text; one with a name says what it
     /// asks beside it, and the caret goes to the name.

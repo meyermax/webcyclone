@@ -18,6 +18,7 @@ pub mod problems;
 pub mod prose;
 pub mod sample;
 pub mod scenes;
+pub mod simple;
 #[cfg(test)]
 pub(super) mod tests;
 pub mod tools;

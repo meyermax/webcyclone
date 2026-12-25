@@ -30,7 +30,7 @@ use super::{
     files::{self, Files},
     http::language::HttpLanguage,
     kinds::{indents, picture, viewer},
-    language::{self, windows::LanguageWindows},
+    language::{self, simple::Simple, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
 };
@@ -174,7 +174,7 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
     let plugin = Plugin {
         manifest: manifest(),
         handlers: Handlers {
-            language_handler: Some(Arc::new(requests_of_files)),
+            language_handler: Some(Arc::new(Simple(requests_of_files))),
             command_handler: Some(Arc::new(handler)),
             tool_window_handler: Some(Arc::new(windows.clone())),
             document_handler: Some(Arc::new(windows.clone())),
