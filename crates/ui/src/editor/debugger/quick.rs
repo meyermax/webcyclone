@@ -78,7 +78,7 @@ struct Said {
 }
 
 enum What {
-    Value(Result<Value, String>),
+    Value(Box<Result<Value, String>>),
     Parts(String, Vec<TreeNode>),
 }
 
@@ -193,7 +193,7 @@ pub(super) fn ask_for(
             let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
         }
         if let Some(value) = value {
-            let what = What::Value(value);
+            let what = What::Value(Box::new(value));
             let _ = sender.try_send(Said { number, what });
             bell.ring();
         }
@@ -240,7 +240,7 @@ fn heard(s: &mut State, what: What) -> bool {
             }
             return true;
         }
-        What::Value(value) => value,
+        What::Value(value) => *value,
     };
     let Some(asked) = quick.asked.take() else {
         return false;

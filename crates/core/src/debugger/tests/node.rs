@@ -390,7 +390,7 @@ console.log(one + two);
 #[ignore = "needs Node.js"]
 fn r21_real_the_console() {
     use super::super::{
-        console::{Level, Piece, What},
+        console::{Piece, What},
         inspect::Manner,
     };
 

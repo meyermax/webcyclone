@@ -856,7 +856,7 @@ fn r10_rn57_a_value_over_the_code() {
     until_it_stands(&mut rt, true);
     caret(&mut rt, 2);
     press_keys(&mut rt, "alt-cmd-f8");
-    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    wait_until(&mut rt, "the value", shows_a_value);
     let id = value_key("q/id");
     let there = |rt: &mut Runtime<State>, is_there: bool| {
         for _ in 0..2_000 {
@@ -885,7 +885,7 @@ fn r10_rn57_a_value_over_the_code() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-    wait_until(&mut rt, "the value of the click", |s| shows_a_value(s));
+    wait_until(&mut rt, "the value of the click", shows_a_value);
     settle(&mut rt, 2);
     assert_eq!(words(&rt, &value_key("q")), "three = 7");
     assert!(!rt.state.editor.front().unwrap().edit.has_extra_carets());
@@ -913,7 +913,7 @@ fn r11_rn58_the_value_under_the_pointer() {
     until_it_stands(&mut rt, true);
     settle(&mut rt, 2);
     rests(&mut rt, 4);
-    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    wait_until(&mut rt, "the value", shows_a_value);
     let asked = inspector
         .asked("Debugger.evaluateOnCallFrame")
         .pop()
@@ -989,7 +989,7 @@ fn r11_rn58_the_values_in_the_code() {
     );
 
     click(&mut rt, &key(2, "order"));
-    wait_until(&mut rt, "the value", |s| shows_a_value(s));
+    wait_until(&mut rt, "the value", shows_a_value);
     press_keys(&mut rt, "escape");
     let new = [(plugin::ELEMENT, "s0/count"), (plugin::TEXT, "count + 6")];
     run(&mut rt, plugin::SET_VALUE_TO, &new);
