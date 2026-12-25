@@ -1,0 +1,82 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "navigation",
+              "children": [
+                {
+                  "states": [
+                    "selected"
+                  ],
+                  "key": "navigation-bar-2",
+                  "name": "greet.ts",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        },
+        {
+          "actions": [
+            "focus"
+          ],
+          "states": [
+            "focused"
+          ],
+          "children": [
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
+                  ],
+                  "states": [
+                    "clips"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "scroll-into-view"
+                      ],
+                      "role": "menu-item",
+                      "key": "navigation-bar-list-0",
+                      "name": "greet()"
+                    }
+                  ],
+                  "key": "navigation-bar-rows",
+                  "role": "scroll-view"
+                }
+              ],
+              "key": "navigation-bar-rows-scroll-area"
+            }
+          ],
+          "key": "navigation-bar-list",
+          "name": "Navigation bar",
+          "role": "menu"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

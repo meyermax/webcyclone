@@ -1,0 +1,77 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "focus"
+              ],
+              "states": [
+                "focused"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "expand"
+                  ],
+                  "states": [
+                    "collapsed"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "title-menu-theme-colors",
+                  "name": "Change Project Color",
+                  "role": "menu-item"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "title-menu-item-set-icon",
+                  "name": "Set Custom Project Icon…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "title-menu-item-gradient",
+                  "name": "Show Project Gradient",
+                  "role": "menu-item"
+                }
+              ],
+              "key": "title-menu",
+              "name": "The look of the project",
+              "role": "menu"
+            }
+          ],
+          "key": "shell-layers"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
