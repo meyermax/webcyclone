@@ -13,7 +13,7 @@ struct Played {
 impl Played {
     fn new(wanted: Wanted, files: Written) -> Self {
         let mut played = Self {
-            isolate: Isolate::new(wanted, false),
+            isolate: Isolate::new(wanted, false, false),
             files,
             sent: Vec::new(),
         };
@@ -92,6 +92,46 @@ impl Played {
     fn sets(&mut self, id: &str, (line, column): (u32, u32)) -> (Value, Vec<News>) {
         let at = json!({"scriptId": "1", "lineNumber": line, "columnNumber": column});
         self.answer(SET, json!({"breakpointId": id, "actualLocation": at}))
+    }
+
+    /// Answers where a step may come back to: the call at the line `call`, the next two lines, the end of the function.
+    /// The lines that got a breakpoint, whose ids are `land 0` and so on, and what the program does then.
+    fn lands(&mut self, call: At<'_>) -> (Vec<u64>, String) {
+        let (function, script, line, column) = call;
+        let place = |line: u32, column: u32, kind: Option<&str>| {
+            let mut place = json!({"scriptId": script, "lineNumber": line, "columnNumber": column});
+            if let Some(kind) = kind {
+                place["type"] = kind.into();
+            }
+            place
+        };
+        let places = json!({"locations": [
+            place(line - 1, 0, None),
+            place(line, column, Some("call")),
+            place(line, column + 40, Some("call")),
+            place(line + 1, 0, None),
+            place(line + 2, 0, Some("return")),
+        ]});
+        let (asked, _) = self.answer("Debugger.getPossibleBreakpoints", places);
+        assert_eq!(asked["restrictToFunction"], true);
+        assert_eq!(asked["start"]["functionName"], function);
+        let mut lines = Vec::new();
+        while self.sent.iter().any(|(_, method, _)| method == SET) {
+            let (params, _) = self.sets(&format!("land {}", lines.len()), (0, 0));
+            lines.push(params["location"]["lineNumber"].as_u64().unwrap());
+        }
+        let then = self.methods();
+        assert_eq!(then.len(), 1, "{then:?}");
+        (lines, then[0].clone())
+    }
+
+    /// The breakpoints that were taken away since the last look.
+    fn removed(&mut self) -> Vec<String> {
+        self.hear();
+        let sent = std::mem::take(&mut self.sent).into_iter();
+        let removed = sent.filter(|(_, method, _)| method == "Debugger.removeBreakpoint");
+        let ids = removed.map(|(.., params)| params["breakpointId"].as_str().unwrap().to_owned());
+        ids.collect()
     }
 
     /// Where the program stands: the file or the script with the line from one, and why.
@@ -410,122 +450,112 @@ fn r7_the_steps() {
     assert_eq!(played.stands(), Some((format!("{NODE}:4"), Why::Asked)));
 }
 
-/// R7, RN-56: a step out of the last line of a function that Node.js has called goes through Node.js to the next line of
-/// the person, or lets the program run when nobody of the person waits there.
+/// R7, RN-56: a step out of the last line of a function that Node.js has called ends at the next place of the person,
+/// whichever way Node.js goes back to it; or the program runs on when nobody of the person waits there.
 #[test]
 fn r7_rn56_a_step_does_not_stop_in_node() {
     let mut played = standing([]);
     played.isolate.go(Go::Over);
     played.methods();
     let own = ("start", "1", 7, 3);
+    let in_node = [("load", "9", 11, 0), ("require", "9", 1, 0), own];
+    assert_eq!(played.pauses("step", &[], &in_node), []);
+    // Neither the call itself nor another one of its line: a step over ends with the statement.
+    assert_eq!(played.lands(own), (vec![8, 9, 6], "resume".into()));
+    let again = [("start", "1", 8, 0), ("each", "9", 3, 0), own];
     assert_eq!(
-        played.pauses(
-            "step",
-            &[],
-            &[("load", "9", 11, 0), ("require", "9", 1, 0), own]
-        ),
-        []
+        played.pauses("other", &["land 0"], &again),
+        [],
+        "another call of it"
     );
-    assert_eq!(played.methods(), ["stepOut"]);
+    assert_eq!(played.methods(), ["resume"]);
     assert_eq!(
-        played.pauses("step", &[], &[("require", "9", 2, 0), own]),
-        []
+        played.pauses("other", &["land 0"], &[("start", "1", 8, 0)]),
+        [News::State]
     );
-    assert_eq!(played.methods(), ["stepOut"]);
-    assert_eq!(played.pauses("step", &[], &[own]), [News::State]);
-    assert_eq!(played.stands().unwrap().0, "/work/a.js:8:3");
+    assert_eq!(played.stands(), Some(("/work/a.js:9:0".into(), Why::Asked)));
+    assert_eq!(played.removed(), ["land 0", "land 1", "land 2"]);
 
     let mut played = standing([]);
     played.isolate.go(Go::Over);
     played.methods();
     assert_eq!(played.pauses("step", &[], &[("load", "9", 11, 0)]), []);
     assert_eq!(played.methods(), ["resume"]);
-    assert_eq!(
-        played.stands().unwrap().0,
-        "/work/a.js:3:0",
-        "until it says that it runs"
-    );
+    let before = played.stands().unwrap().0;
+    assert_eq!(before, "/work/a.js:3:0", "until it says that it runs");
     assert_eq!(played.resumes(), [News::State]);
 }
 
-/// R7, RN-56: a step into Node.js finds the function of the person that it calls; without one the step goes on after the
-/// call.
+/// R7, RN-56: a step into Node.js finds the function of the person that it calls; without one it ends after the call, at
+/// another call of the same line too.
 #[test]
 fn r7_rn56_a_step_into_node_comes_to_the_listener() {
     let main = ("main", "1", 2, 0);
-    let mut played = standing([]);
-    played.isolate.go(Go::Into);
-    assert_eq!(played.methods(), ["stepInto"]);
-    for line in 0..3 {
+    let node = ("load", "9", 10, 0);
+    let start = || {
+        let mut played = standing([]);
+        played.isolate.go(Go::Into);
+        assert_eq!(played.methods(), ["stepInto"]);
         assert_eq!(
-            played.pauses(
-                "step",
-                &[],
-                &[("emit", "9", line, 0), main, ("load", "9", 10, 0)]
-            ),
+            played.pauses("step", &[], &[("emit", "9", 0, 0), main, node]),
+            []
+        );
+        assert_eq!(played.lands(main), (vec![2, 3, 4, 1], "stepInto".into()));
+        played
+    };
+    let mut played = start();
+    for line in 1..4 {
+        assert_eq!(
+            played.pauses("step", &[], &[("emit", "9", line, 0), main, node]),
             []
         );
         assert_eq!(played.methods(), ["stepInto"]);
     }
-    let listener = [
-        ("listener", "1", 20, 4),
-        ("emit", "9", 3, 0),
-        main,
-        ("load", "9", 10, 0),
-    ];
+    let listener = [("listener", "1", 20, 4), ("emit", "9", 3, 0), main, node];
     assert_eq!(played.pauses("step", &[], &listener), [News::State]);
     assert_eq!(played.stands().unwrap().0, "/work/a.js:21:4");
+    assert_eq!(played.removed().len(), 4);
 
-    let mut played = standing([]);
-    played.isolate.go(Go::Into);
-    played.methods();
-    played.pauses(
-        "step",
-        &[],
-        &[("log", "9", 0, 0), main, ("load", "9", 10, 0)],
-    );
+    let mut played = start();
+    assert_eq!(played.pauses("step", &[], &[("main", "1", 2, 9), node]), []);
+    assert_eq!(played.methods(), ["stepInto"]);
+    let next = [("main", "1", 3, 0), node];
     assert_eq!(
-        played.pauses("step", &[], &[("main", "1", 2, 9), ("load", "9", 10, 0)]),
-        []
+        played.pauses("ambiguous", &["land 1"], &next),
+        [News::State]
     );
-    assert_eq!(played.methods(), ["stepInto", "stepInto"]);
-    played.pauses("step", &[], &[("main", "1", 3, 0), ("load", "9", 10, 0)]);
     assert_eq!(played.stands().unwrap().0, "/work/a.js:4:0");
 }
 
-/// R7: a long way in Node.js is left at once.
+/// R7: a long way in Node.js is not gone to its end: the program comes back by itself.
 #[test]
 fn r7_a_step_into_node_ends() {
     let mut played = standing([]);
     played.isolate.go(Go::Into);
-    let inside = [
-        ("log", "9", 0, 0),
-        ("main", "1", 2, 0),
-        ("load", "9", 10, 0),
-    ];
+    played.methods();
+    let main = ("main", "1", 2, 0);
+    let inside = [("log", "9", 0, 0), main, ("load", "9", 10, 0)];
+    played.pauses("step", &[], &inside);
+    let (_, mut then) = played.lands(main);
     let mut steps = 0;
-    while played.methods() == ["stepInto"] {
+    while then == "stepInto" {
         played.pauses("step", &[], &inside);
+        then = played.methods().remove(0);
         steps += 1;
         assert!(steps < 1_000);
     }
     assert!(steps > 100, "{steps}");
-    played.pauses("step", &[], &[("main", "1", 2, 9), ("load", "9", 10, 0)]);
-    assert_eq!(played.methods(), ["stepInto"]);
+    assert_eq!(then, "resume");
     played.pauses(
-        "step",
-        &[],
-        &[
-            ("next", "1", 30, 0),
-            ("main", "1", 2, 9),
-            ("load", "9", 10, 0),
-        ],
+        "other",
+        &["land 2"],
+        &[("main", "1", 4, 0), ("load", "9", 10, 0)],
     );
-    assert_eq!(played.stands().unwrap().0, "/work/a.js:31:0");
+    assert_eq!(played.stands().unwrap().0, "/work/a.js:5:0");
 }
 
-/// R7: a step over a `require` stops at the first line of the file, which sets its breakpoints; then the step is brought to
-/// its end. A step into it stays there.
+/// R7: a step over a `require` stops at the first line of the file, which sets its breakpoints, and again in the ones that
+/// it loads; then the step comes to its end. A step into it stays there.
 #[test]
 fn r7_a_step_over_a_file_that_is_loaded() {
     let main = ("main", "1", 2, 0);
@@ -545,16 +575,21 @@ fn r7_a_step_over_a_file_that_is_loaded() {
     let inside = [file, node, main, node];
     assert_eq!(played.pauses("ambiguous", &["entry"], &inside), []);
     played.sets("in b", (40, 0));
-    assert_eq!(played.methods(), ["stepOut"]);
-    assert_eq!(played.pauses("step", &[], &[node, main, node]), []);
-    assert_eq!(played.methods(), ["stepOut"]);
-    assert_eq!(played.pauses("step", &[], &[main, node]), []);
-    assert_eq!(played.methods(), ["stepOver"]);
-    assert_eq!(
-        played.pauses("step", &[], &[("main", "1", 3, 0), node]),
-        [News::State]
-    );
+    assert_eq!(played.lands(main), (vec![3, 4, 1], "resume".into()));
+    played.loads("3", "file:///work/c.js", "");
+    let deeper = [("the other", "3", 0, 0), node, file, node, main, node];
+    assert_eq!(played.pauses("other", &["entry"], &deeper), []);
+    assert_eq!(played.methods(), ["resume"], "it is held up already");
+    let next = [("main", "1", 3, 0), node];
+    assert_eq!(played.pauses("other", &["land 0"], &next), [News::State]);
     assert_eq!(played.stands().unwrap().0, "/work/a.js:4:0");
+
+    let mut played = start();
+    played.isolate.go(Go::Out);
+    played.methods();
+    assert_eq!(played.pauses("other", &["entry"], &inside), []);
+    played.sets("in b", (40, 0));
+    assert_eq!(played.methods(), ["resume"], "only Node.js has called it");
 
     let mut played = start();
     played.isolate.go(Go::Into);
@@ -603,15 +638,7 @@ fn r7_rn54_to_the_cursor() {
     played.resumes();
     played.pauses("other", &["to"], &[("late", "1", 8, 4)]);
     assert_eq!(played.stands(), Some(("/work/a.js:9:4".into(), Why::Asked)));
-    let removed = |played: &mut Played| {
-        played.hear();
-        let sent = std::mem::take(&mut played.sent).into_iter();
-        let removed = sent.filter(|(_, method, _)| method == "Debugger.removeBreakpoint");
-        removed
-            .map(|(.., params)| params["breakpointId"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(removed(&mut played), ["to", "entry"]);
+    assert_eq!(played.removed(), ["to", "entry"]);
 
     // The program stopped elsewhere before the inspector answered.
     played
@@ -620,7 +647,7 @@ fn r7_rn54_to_the_cursor() {
     played.hear();
     played.pauses("other", &[], &[("late", "1", 3, 0)]);
     played.sets("too late", (9, 0));
-    assert!(removed(&mut played).contains(&"too late".to_owned()));
+    assert!(played.removed().contains(&"too late".to_owned()));
 }
 
 /// R7: an error that stops the program, and what the person asked to be stopped at.
@@ -817,6 +844,11 @@ fn r12_rn63_a_worker_of_a_process() {
         })
         .collect();
     assert!(inside.iter().any(|message| message["method"] == ENTRY));
+    let waits = |message: &Value| message["method"] == "NodeRuntime.notifyWhenWaitingForDisconnect";
+    assert!(
+        !inside.iter().any(waits),
+        "a worker that waits for the debugger to leave never ends"
+    );
     assert_eq!(
         inside.last().unwrap()["method"],
         "Runtime.runIfWaitingForDebugger"

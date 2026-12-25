@@ -126,6 +126,8 @@ fn r7_real_a_program_in_typescript() {
     for (number, (go, expected)) in [
         (Go::Over, "b.ts:3"),
         (Go::Out, "a.ts:5"),
+        // The next turn of the loop, then the call in it.
+        (Go::Into, "a.ts:5"),
         (Go::Into, "b.ts:2"),
         (Go::To(run.root.join("a.ts"), Spot::new(5, 0)), "a.ts:6"),
     ]

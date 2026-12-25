@@ -11,7 +11,9 @@
 //!
 //! How a step does not go into the code of others (RN-56). The inspector passes over the scripts of the patterns
 //! ([`LIBRARIES`]), and stops in the function that the person gave to a library. The code of Node.js itself it does not
-//! pass over, whatever the pattern, so [`Isolate::steps_on`] goes through it.
+//! pass over, whatever the pattern, so [`Isolate::steps_on`] does. Steps out of it, one call after another, are no way:
+//! at some calls the inspector loses the step and the program runs away. So the program is let go with a breakpoint at
+//! every place of the function of the person where it may come back ([`Landing`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -182,10 +184,29 @@ enum Asked {
     Entry(String),
     /// The line that the person runs to.
     Target,
+    /// The places where a step may come back to the code of the person.
+    Places(Back),
+    /// The breakpoint at one of them.
+    Landing,
     /// Whether the condition of the breakpoints at the first line of a file is true.
     Condition(Vec<u64>),
     Reply(async_channel::Sender<Answer>),
 }
+
+/// The function that a step comes back to.
+struct Back {
+    /// The number of the frames there.
+    depth: usize,
+    /// The place of the call that the program is in.
+    call: Value,
+    /// The calls in it are places too: a step into the code goes into the next one of the line.
+    with_calls: bool,
+    /// What the program does once the breakpoints are there.
+    then: &'static str,
+}
+
+/// So many places of a function a step comes back to at most.
+const MOST_PLACES: usize = 1_000;
 
 /// A breakpoint of the person that the inspector has.
 struct There {
@@ -202,10 +223,15 @@ struct Step {
     go: Go,
     /// Where it began.
     from: Standing,
-    /// It goes back out of what its frame has called.
-    is_returning: bool,
     /// How many steps it made in the code of Node.js.
     in_node: u32,
+}
+
+/// Where a step comes back to the code of the person from the one of others: breakpoints at the places of a function.
+struct Landing {
+    /// The number of the frames there: another call of the same function is not the one.
+    depth: usize,
+    ids: Vec<String>,
 }
 
 /// The number of the frames and the function of the innermost one.
@@ -229,6 +255,7 @@ pub struct Isolate {
     /// The line that the person runs to, until the program stands anywhere.
     target: Option<Target>,
     step: Option<Step>,
+    landing: Option<Landing>,
     /// How many times a step went on by itself.
     skipped: u32,
     /// The person asked to stop at the next statement.
@@ -265,7 +292,7 @@ const ASYNC_DEPTH: u32 = 32;
 
 impl Isolate {
     /// The machine of a thread that waits for the debugger, with the first messages to send.
-    pub fn new(wanted: Wanted, stays_at_start: bool) -> Self {
+    pub fn new(wanted: Wanted, is_a_worker: bool, stays_at_start: bool) -> Self {
         let mut isolate = Self {
             wanted,
             next: 0,
@@ -277,6 +304,7 @@ impl Isolate {
             entries: Vec::new(),
             target: None,
             step: None,
+            landing: None,
             skipped: 0,
             is_pausing: false,
             at_entry: None,
@@ -292,9 +320,12 @@ impl Isolate {
         isolate.tell_the_skipped();
         isolate.tell_the_errors();
         isolate.set_entry();
-        isolate.tell("NodeWorker.enable", json!({"waitForDebuggerOnStart": true}));
-        let told = json!({"enabled": true});
-        isolate.tell("NodeRuntime.notifyWhenWaitingForDisconnect", told);
+        // The process speaks for its workers: one that waits for the debugger to leave would never end.
+        if !is_a_worker {
+            isolate.tell("NodeWorker.enable", json!({"waitForDebuggerOnStart": true}));
+            let told = json!({"enabled": true});
+            isolate.tell("NodeRuntime.notifyWhenWaitingForDisconnect", told);
+        }
         isolate.tell("Runtime.runIfWaitingForDebugger", json!({}));
         isolate
     }
@@ -356,7 +387,6 @@ impl Isolate {
             self.step = Some(Step {
                 go: go.clone(),
                 from,
-                is_returning: false,
                 in_node: 0,
             });
         }
@@ -520,6 +550,21 @@ impl Isolate {
                 let id = id.and_then(|it| text_of(&it, "breakpointId").map(str::to_owned));
                 match (&mut self.target, id) {
                     (Some(target), Some(id)) => target.ids.push(id),
+                    // The program stopped somewhere else before the answer.
+                    (None, Some(id)) => self.forget(&id),
+                    (_, None) => {}
+                }
+                Vec::new()
+            }
+            Asked::Places(back) => {
+                self.land(back, answer);
+                Vec::new()
+            }
+            Asked::Landing => {
+                let id = answer.ok();
+                let id = id.and_then(|it| text_of(&it, "breakpointId").map(str::to_owned));
+                match (&mut self.landing, id) {
+                    (Some(landing), Some(id)) => landing.ids.push(id),
                     // The program stopped somewhere else before the answer.
                     (None, Some(id)) => self.forget(&id),
                     (_, None) => {}
@@ -766,6 +811,11 @@ impl Isolate {
             };
         }
         let hit = |id: &str| hits.contains(&id);
+        let landing = self.landing.as_ref();
+        let landing = landing.filter(|landing| landing.ids.iter().any(|id| hit(id)));
+        // Another call of the function, inside of what the step passes over.
+        let is_too_deep = landing.is_some_and(|landing| ids.len() > landing.depth);
+        let is_landing = landing.is_some();
         let own: Vec<u64> = self
             .there
             .iter()
@@ -777,6 +827,11 @@ impl Isolate {
         let why = match reason {
             _ if !own.is_empty() => Why::Breakpoints(own),
             _ if is_target => Why::Asked,
+            _ if is_too_deep => {
+                self.tell("Debugger.resume", json!({}));
+                return Vec::new();
+            }
+            _ if is_landing => Why::Asked,
             "exception" | "promiseRejection" => {
                 let error = Remote::of(&params["data"]);
                 if !self.is_wanted(&error) {
@@ -794,7 +849,7 @@ impl Isolate {
             "other" | "step" | "ambiguous" | "Break on start" => Why::Asked,
             other => Why::Other(other.to_owned()),
         };
-        if why == Why::Asked && !is_target && self.steps_on(&params, &script) {
+        if why == Why::Asked && !is_target && !is_landing && self.steps_on(&params, &script) {
             return Vec::new();
         }
         self.stands(&params, why)
@@ -871,18 +926,94 @@ impl Isolate {
         Vec::new()
     }
 
-    /// Goes on from the first line of a file: with the step that it broke off, when the file was loaded by it. A file
-    /// that comes with `await import()` has another stack: the step ends there, the program runs on.
+    /// Goes on from the first line of a file: the step that it broke off, when the file was loaded by it, comes to its end
+    /// where the call returns. A file that comes with `await import()` has another stack: the step ends there, the
+    /// program runs on.
     fn goes_on(&mut self, params: &Value) {
-        if let Some(step) = &mut self.step
-            && step.from.is_under(params)
-        {
-            step.is_returning = true;
-            self.tell("Debugger.stepOut", json!({}));
-        } else {
+        let step = self.step.as_ref();
+        let is_of_the_step = step.is_some_and(|step| step.from.is_under(params));
+        if is_of_the_step && self.landing.is_none() {
+            if self.comes_back(params, "Debugger.resume") {
+                return;
+            }
             self.step = None;
-            self.tell("Debugger.resume", json!({}));
+        } else if !is_of_the_step {
+            self.step = None;
         }
+        self.tell("Debugger.resume", json!({}));
+    }
+
+    /// Asks where the program comes back to the code of the person, and goes on with `then` once it is held up there.
+    /// `false`: nobody of the person waits for the calls that the program is in.
+    fn comes_back(&mut self, params: &Value, then: &'static str) -> bool {
+        let Some(step) = &self.step else {
+            return false;
+        };
+        let frames = params["callFrames"].as_array();
+        let frames = frames.map(Vec::as_slice).unwrap_or_default();
+        let is_own = |frame: &Value| {
+            let script = frame.get("location").and_then(|at| text_of(at, "scriptId"));
+            script.is_some_and(|script| !self.is_of_others(script))
+        };
+        // A step out leaves the function where it began, the others end in it.
+        let first = match step.from.over(params) {
+            Some(over) if step.go == Go::Out => over + 1,
+            Some(over) => over,
+            None => 0,
+        };
+        let later = frames.iter().enumerate().skip(first);
+        // The innermost frame is where the program is now, not one that it comes back to.
+        let mut later = later.filter(|(at, frame)| *at > 0 && is_own(frame));
+        let Some((at, frame)) = later.next() else {
+            return false;
+        };
+        let back = Back {
+            depth: frames.len() - at,
+            call: frame["location"].clone(),
+            with_calls: step.go == Go::Into,
+            then,
+        };
+        let params = json!({"start": frame["functionLocation"], "restrictToFunction": true});
+        self.send(
+            "Debugger.getPossibleBreakpoints",
+            params,
+            Asked::Places(back),
+        );
+        true
+    }
+
+    /// Sets the breakpoints where a step comes back, and goes on.
+    fn land(&mut self, back: Back, answer: Answer) {
+        let places = answer
+            .ok()
+            .and_then(|mut answer| match answer["locations"].take() {
+                Value::Array(places) => Some(places),
+                _ => None,
+            });
+        let is_wanted = |place: &Value| {
+            let is_a_call = text_of(place, "type") == Some("call");
+            let script = text_of(place, "scriptId").and_then(|id| self.scripts.get(id));
+            let at = spot_of(place);
+            let is_added = script
+                .zip(at)
+                .is_some_and(|(script, at)| script.is_added(at));
+            at != spot_of(&back.call) && !is_added && (back.with_calls || !is_a_call)
+        };
+        let places = places.unwrap_or_default().into_iter().filter(is_wanted);
+        // The ones after the call come first, when there are too many: the program goes down more often than up.
+        let (before, after): (Vec<Value>, Vec<Value>) =
+            places.partition(|place| spot_of(place) < spot_of(&back.call));
+        self.landing = Some(Landing {
+            depth: back.depth,
+            ids: Vec::new(),
+        });
+        for place in after.into_iter().chain(before).take(MOST_PLACES) {
+            let at = spot_of(&place).unwrap_or_default();
+            let script = text_of(&place, "scriptId").unwrap_or_default();
+            let params = json!({"location": location(script, at)});
+            self.send("Debugger.setBreakpoint", params, Asked::Landing);
+        }
+        self.tell(back.then, json!({}));
     }
 
     /// Whether a step is not at its end yet, and goes on by itself.
@@ -893,36 +1024,33 @@ impl Isolate {
         let at = params.pointer("/callFrames/0/location").and_then(spot_of);
         let at = at.unwrap_or_default();
         let is_of_others = self.is_of_others(script);
-        let frames = params["callFrames"].as_array().into_iter().flatten();
-        let mut scripts = frames.filter_map(|frame| text_of(frame.get("location")?, "scriptId"));
-        let is_called_by_own = scripts.any(|script| !self.is_of_others(script));
         let is_added = self.scripts.get(script).is_some_and(|it| it.is_added(at));
+        let has_a_landing = self.landing.is_some();
         let Some(step) = &mut self.step else {
             return false;
         };
-        let is_under = step.from.is_under(params);
-        let next = if step.is_returning {
-            if is_under {
-                "Debugger.stepOut"
-            } else {
-                // The call has ended, but what the person asked for has not.
-                step.is_returning = false;
-                step.in_node = 0;
-                step.go.method()
-            }
-        } else if is_of_others {
-            if step.go == Go::Into && is_under && step.in_node < MOST_IN_NODE {
+        self.skipped += 1;
+        if is_of_others {
+            let is_under = step.from.is_under(params);
+            let next = if step.go == Go::Into && is_under && step.in_node < MOST_IN_NODE {
                 step.in_node += 1;
                 "Debugger.stepInto"
-            } else if is_called_by_own {
-                step.is_returning = step.go == Go::Into && is_under;
-                "Debugger.stepOut"
             } else {
+                "Debugger.resume"
+            };
+            if !has_a_landing && self.comes_back(params, next) {
+                return true;
+            }
+            if !has_a_landing {
                 // The code of the person has ended: Node.js waits for something.
                 self.step = None;
-                "Debugger.resume"
+                self.tell("Debugger.resume", json!({}));
+                return true;
             }
-        } else if step.in_node > 0 && step.from.is_at(params) {
+            self.tell(next, json!({}));
+            return true;
+        }
+        let next = if step.in_node > 0 && step.from.is_at(params) {
             // It came back out of Node.js without a function of the person.
             step.in_node = 0;
             "Debugger.stepInto"
@@ -934,7 +1062,6 @@ impl Isolate {
         } else {
             return false;
         };
-        self.skipped += 1;
         self.tell(next, json!({}));
         true
     }
@@ -950,6 +1077,9 @@ impl Isolate {
         self.skipped = 0;
         self.is_pausing = false;
         self.standing = Standing::of(params);
+        for id in self.landing.take().map_or_else(Vec::new, |it| it.ids) {
+            self.forget(&id);
+        }
         if let Some(target) = self.target.take() {
             for id in target.ids {
                 self.forget(&id);
