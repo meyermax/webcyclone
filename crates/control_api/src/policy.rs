@@ -287,6 +287,18 @@ pub const CLOSED: &[Closed] = &[
         "writes into the prompt of Claude Code, where a person writes",
         "documents.list says which file and lines the person is at",
     ),
+    // The other agents (L39).
+    person("agent.start-an-agent", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.start-other",
+        "starts an agent, a program, in a tab of the terminal",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "app.copy-mcp-settings",
+        "writes the clipboard of the system",
+        "docs.get with port.md says how an agent is connected",
+    ),
     // The requests of a person about the code (L35).
     person("agent.actions", CHOOSE, DO_IT_YOURSELF),
     person(

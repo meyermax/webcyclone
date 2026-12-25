@@ -45,6 +45,7 @@ use webcyclone_plugin_api::{
     notifications::{Notification, NotificationAction},
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
+    processes::Process,
     search::CommandTarget,
     settings::Setting,
     status_bar::{Side, Status, StatusItem, StatusLevel},
@@ -53,6 +54,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+mod others;
 mod reference;
 mod requests;
 mod watch;
@@ -68,6 +70,12 @@ pub const PROMPT: &str = "prompt";
 pub const OPEN: &str = "agent.open-claude-code";
 /// Writes the file in front and its selected lines into the prompt of Claude Code: `@src/auth.ts#L1-99`.
 pub const REFERENCE: &str = "agent.insert-reference";
+/// Lists the agents that are on this computer (L39); a row runs [`START_OTHER`] with the name of one.
+pub const AGENTS: &str = "agent.start-an-agent";
+pub const START_OTHER: &str = "agent.start-other";
+pub const NAME: &str = "agent";
+/// Copies the settings of MCP for an agent that takes them from its own settings: a command of the application.
+const COPY_SETTINGS: &str = "app.copy-mcp-settings";
 /// Lists what can be asked about the code at hand (L35): the requests that are there, the ones of the person, and a field for
 /// their words. A row runs [`ASK`] with the words.
 pub const ACTIONS: &str = "agent.actions";
@@ -291,6 +299,29 @@ fn contributions() -> Vec<Contribution> {
             program: false,
         }
         .into(),
+        // L39 (docs/decisions/0212).
+        command(AGENTS, "commands.agents"),
+        PickList {
+            id: AGENTS.into(),
+            title_key: "agents.title".into(),
+            placeholder_key: None,
+        }
+        .into(),
+        Command {
+            id: START_OTHER.into(),
+            title_key: "commands.start-other".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: NAME.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        Process {
+            id: others::PROCESS.into(),
+        }
+        .into(),
         // L35 (docs/decisions/0212).
         command(ACTIONS, "commands.actions"),
         PickList {
@@ -453,6 +484,54 @@ impl Agent {
         self.say(requests::fix(problem, &code)).await
     }
 
+    /// The agents of this computer, Claude Code first, and what connects any other one.
+    async fn agents(&self) -> Vec<PickItem> {
+        let row = |label: Label, command: &str, agent: Option<&str>| PickItem {
+            label,
+            detail: None,
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: command.into(),
+                arguments: agent
+                    .into_iter()
+                    .map(|agent| Argument::new(NAME, agent))
+                    .collect(),
+            },
+        };
+        let mut rows = vec![row(Label::Data(TAB.into()), START, None)];
+        let installed = others::installed(&*self.host.processes).await.into_iter();
+        rows.extend(
+            installed
+                .map(|known| row(Label::Data(known.title.into()), START_OTHER, Some(known.id))),
+        );
+        let copy = Label::Message(Message::new("agents.copy-settings"));
+        rows.push(row(copy, COPY_SETTINGS, None));
+        rows
+    }
+
+    /// Starts an agent in a tab, connected to this WebCyclone when its program takes that for one session. Its tab says how it
+    /// ends.
+    async fn start_other(&self, name: &str) -> Result<(), ApiError> {
+        let Some(known) = others::KNOWN.into_iter().find(|known| known.id == name) else {
+            return Ok(());
+        };
+        if !self.host.project.is_trusted() {
+            return self.tell(UNTRUSTED, Vec::new());
+        }
+        let plugins = &self.host.plugins;
+        let command = plugins.agent_session(known.id.into(), known.program.into(), Vec::new());
+        let command = match command.await {
+            Ok(command) => command,
+            Err(error) => return self.refused(error),
+        };
+        match self.host.terminals.run(known.title.into(), command).await {
+            Ok(_) => Ok(()),
+            Err(error) => self.refused(error),
+        }
+    }
+
     /// The rows of the list: what is there, what the person wrote, the field.
     fn actions(&self) -> Vec<PickItem> {
         let row = |label: Label, words: Option<String>| PickItem {
@@ -586,6 +665,14 @@ impl CommandHandler for Agent {
                 START => self.start(prompt).await,
                 OPEN => self.open().await,
                 REFERENCE => self.insert_reference().await,
+                AGENTS => {
+                    let lists = &self.host.pick_lists;
+                    lists.show(AGENTS.into(), None, PickAnchor::Center)
+                }
+                START_OTHER => match text(NAME) {
+                    Some(name) => self.start_other(&name).await,
+                    None => Ok(()),
+                },
                 ACTIONS => {
                     let lists = &self.host.pick_lists;
                     lists.show(ACTIONS.into(), None, PickAnchor::Center)
@@ -618,6 +705,7 @@ impl PickListHandler for Agent {
         Box::pin(async move {
             match list.as_str() {
                 ACTIONS => Ok(self.actions()),
+                AGENTS => Ok(self.agents().await),
                 _ => Err(unexpected("pick list", &list)),
             }
         })

@@ -19,6 +19,7 @@ use crate::{
         NOTHING_TO_ROLL_BACK, NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE,
         SHOW_AGENT_CHANGES, UNDO_AGENT_CHANGES,
     },
+    agent_session::{self, COPY_MCP_SETTINGS},
     launcher::{
         self, CREATE_LAUNCHER, LAUNCHER_CREATED, LAUNCHER_NOT_CREATED, LAUNCHER_NOT_IN_PATH,
     },
@@ -54,6 +55,8 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
         (DOWNLOAD_RUST_COMPILER, "commands.download_rust_compiler"),
         // The command `webcyclone` of a terminal (U20, docs/decisions/0190).
         (CREATE_LAUNCHER, "commands.create_launcher"),
+        // The server of MCP for an agent that WebCyclone does not start (L39, docs/decisions/0212).
+        (COPY_MCP_SETTINGS, "commands.copy_mcp_settings"),
     ];
     let mut contributions: Vec<Contribution> = commands
         .into_iter()
@@ -344,6 +347,7 @@ pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Res
     }
     match command {
         CREATE_LAUNCHER => launcher::run(&here, s),
+        COPY_MCP_SETTINGS => agent_session::copy_settings(&here, s),
         RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
         PORT_PLUGIN => port::run(&here, args, s),
         PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),

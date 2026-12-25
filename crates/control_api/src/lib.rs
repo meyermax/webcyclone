@@ -31,6 +31,7 @@ pub mod hook;
 pub mod mcp;
 pub mod methods;
 mod not_yet;
+pub mod other_sessions;
 pub mod pages;
 pub mod person;
 pub mod points;

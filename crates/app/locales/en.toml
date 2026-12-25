@@ -134,6 +134,7 @@ port_activate_plugin = "Turn On the Rust Version"
 
 # Puts the command `webcyclone` into a directory of `PATH` (U20, docs/decisions/0190).
 create_launcher = "Create Command-Line Launcher"
+copy_mcp_settings = "Copy the MCP Settings for an Agent"
 
 [notifications]
 # The command `webcyclone` of a terminal (U20, docs/decisions/0190).

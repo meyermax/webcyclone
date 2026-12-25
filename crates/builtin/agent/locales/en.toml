@@ -6,6 +6,8 @@ start = "Agent: Start Claude Code"
 open = "Agent: Open Claude Code"
 insert-reference = "Agent: Insert a Reference to the Code"
 actions = "AI Actions…"
+agents = "Agent: Start an Agent…"
+start-other = "Agent: Start This Agent"
 ask = "Agent: Ask About the Code…"
 fix-problem = "Agent: Fix a Problem"
 
@@ -16,6 +18,10 @@ claude-arguments = "The arguments Claude Code gets after the ones WebCyclone giv
 share-selection = "Claude Code that WebCyclone started hears with each message which file is open in front and what is selected in it. Of files with passwords and keys, such as .env, it hears nothing."
 
 requests = "What the list AI Actions has besides its own requests: a line for each, Title :: words. {code} in the words is the file and the selected lines."
+
+[agents]
+title = "Start an Agent"
+copy-settings = "Copy the MCP Settings for Another Agent"
 
 [requests]
 title = "AI Actions"
