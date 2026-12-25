@@ -490,6 +490,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to open the project with the newer WebCyclone",
     },
     OtherCode {
+        code: "debugger.cannot-start",
+        from: From::BuiltIn,
+        meaning: "the debugger has no folder for its session, so the program was not started",
+        fix: "free some room on the disk, then ask the person to debug again",
+    },
+    OtherCode {
+        code: "debugger.newer",
+        from: From::BuiltIn,
+        meaning: "a newer WebCyclone wrote the breakpoints of the project, so this one neither shows nor changes them",
+        fix: "ask the person to open the project with the newer WebCyclone",
+    },
+    OtherCode {
         code: "file-templates.unexpected-call",
         from: From::BuiltIn,
         meaning: "the templates of files were called for something they do not contribute",

@@ -130,6 +130,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `control.unknown-method`: no method with this name answers in this version. Where: the socket: `method`. Fix: list the methods with `webcyclone ctl --help` or the tools of MCP.
 - `control.usage`: the command line is not one `ctl` understands. Where: `ctl`: the command line. Fix: see `webcyclone ctl --help`.
 
+## `debugger` — The debugger of Node.js
+
+- `debugger.cannot-start`: the debugger has no folder for its session, so the program was not started. Fix: free some room on the disk, then ask the person to debug again.
+- `debugger.newer`: a newer WebCyclone wrote the breakpoints of the project, so this one neither shows nor changes them. Fix: ask the person to open the project with the newer WebCyclone.
+
 ## `decorations` — Decorations
 
 - `decorations.too-many`: the decoration source would keep decorations of more than 2000 files or more than 200000 in all. Fix: decorate only the files a person works with, and take the rest back with `decorations.set` of an empty list.
