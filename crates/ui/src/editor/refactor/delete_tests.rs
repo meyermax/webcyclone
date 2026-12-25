@@ -102,11 +102,14 @@ fn until_text(rt: &mut Runtime<State>, expected: &str) {
 }
 
 /// NV-45, UI-69: who imports a file, and who imports something of a directory; what is in the directory itself does not
-/// count, nor do comments.
+/// count, nor do comments. An alias names a file of its own directory by the whole way, which a move of the directory changes.
 #[test]
 fn n50_nv45_the_usages_of_a_file_are_in_the_window_find() {
+    let options = r#"{"compilerOptions": {"paths": {"@/*": ["./*"]}}}"#;
+    let inside = "import './b';\nimport '../in/b';\nimport '@/lib/in/b';\n";
     let project = project()
-        .file("lib/in/a.ts", "import './b';\nimport '../in/b';\n")
+        .file("tsconfig.json", options)
+        .file("lib/in/a.ts", inside)
         .file("lib/in/b.ts", "1;\n")
         .file("lib/out.ts", "export * from './in/b';\n");
     let mut rt = window(&project);
@@ -123,7 +126,7 @@ fn n50_nv45_the_usages_of_a_file_are_in_the_window_find() {
         rows.iter().any(|row| row.contains("'./in/b'"))
     });
     let rows = rt.state.tool_windows.rows(FIND_WINDOW);
-    for inside in ["'./b'", "'../in/b'"] {
+    for inside in ["'./b'", "'../in/b'", "'@/lib/in/b'"] {
         assert!(!rows.iter().any(|row| row.contains(inside)), "{rows:?}");
     }
     let missing = ran(&mut rt, FIND_FILE_USAGES, of("src/none.ts"));

@@ -185,11 +185,14 @@ const RUN_IT_YOURSELF: &str =
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
-const BREAKPOINTS: &str = "changes the breakpoints of the person";
-const DEBUGS: &str = "works with the program that the person debugs";
+const CHECKS: &str = "changes what is looked at before the commits of a person";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
+
+/// What the commands of the debugger do.
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -508,6 +511,12 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    clipboard("git.copy-selected-path"),
+    clipboard("git.copy-selected-relative-path"),
+    clipboard("git.copy-as-patch"),
+    clipboard("git.copy-patch-of-file"),
+    clipboard("git.copy-patch-of-commit"),
+    clipboard("git.apply-patch-from-clipboard"),
     // What is compared with the clipboard (U19, docs/decisions/0193).
     clipboard("git.compare-with-clipboard"),
     clipboard("git.diff-paste"),
@@ -1189,7 +1198,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.stash-drop",
-        "asks the person to confirm that a stash is dropped for good",
+        "asks the person to confirm that a stash is dropped",
         ASK,
     ),
     // The window Commit and its shelf (UI-27, docs/decisions/0153): what rewrites the files or drops an entry is asked;
@@ -1206,14 +1215,146 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "git.rollback-chosen",
+        "rolls back the files a person checked in the window Commit",
+        ASK,
+    ),
+    asks(
+        "git.delete-selected",
+        "asks the person to confirm that files go to the Trash",
+        ASK,
+    ),
+    // Add of what the repository ignores is a question (G6).
+    asks(
+        "git.add-file",
+        "adds new files to git, and asks the person about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    asks(
+        "git.add-selected",
+        "adds the files a person selected in the window Commit, and asks about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    // The message of a commit and its hooks (G7).
+    asks(
+        "git.message-history",
+        CHOOSE,
+        "git.use-message with `text`, the message",
+    ),
+    asks(
+        "git.amend-earlier",
+        CHOOSE,
+        "git.amend-this with `commit`, its id",
+    ),
+    asks(
+        "git.toggle-hooks",
+        "turns off the hooks that check the commits of a person",
+        ASK,
+    ),
+    // The checks before a commit (G40).
+    asks("git.check-imports", CHECKS, ASK),
+    asks("git.check-format", CHECKS, ASK),
+    asks("git.check-errors", CHECKS, ASK),
+    asks("git.check-notes", CHECKS, ASK),
+    asks(
+        "git.commit-anyway",
+        "commits what the checks of a person held back",
+        "put right what the window Commit says, then git.commit",
+    ),
+    asks(
+        "git.commit-prepared",
+        "is the answer of WebCyclone to its own question about the files of a commit",
+        "git.commit",
+    ),
+    asks(
         "git.drop-shelved",
-        "asks the person to confirm that shelved changes are dropped for good",
+        "asks the person to confirm that shelved changes are dropped",
         ASK,
     ),
     asks(
         "git.shelve",
         "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
         "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
+    ),
+    // The shelf and the options of the stash (G41).
+    asks(
+        "git.save-to-shelf",
+        "copies the files a person checked in the window Commit, or opens a field where a person types the name",
+        "git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line",
+    ),
+    asks(
+        "git.rename-shelved",
+        TYPE,
+        "git.rename-shelved-to with `text`, the name, and `stash`, its id",
+    ),
+    asks(
+        "git.branch-from-shelved",
+        TYPE,
+        "git.branch-from-stash with `text`, the name of the branch, and `stash`, its id",
+    ),
+    asks(
+        "git.drop-unshelved",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.clear-stashes",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.stash-with-untracked",
+        TYPE,
+        "git.stash-create with `text`, the message, and `untracked`, true",
+    ),
+    asks(
+        "git.stash-keep-index",
+        TYPE,
+        "git.stash-create with `text`, the message, and `keep-index`, true",
+    ),
+    // The changelists (G37).
+    asks(
+        "git.new-changelist",
+        TYPE,
+        "git.create-changelist with `text`, the name, and `paths`, one a line",
+    ),
+    asks(
+        "git.edit-changelist",
+        TYPE,
+        "git.rename-changelist with `text`, the name, and `list`, its number",
+    ),
+    asks(
+        "git.move-to-changelist",
+        CHOOSE,
+        "git.move-files-to-changelist with `list`, its number, and `paths`, one a line",
+    ),
+    // The patches (G42).
+    asks("git.create-patch", TYPE, "run git diff in a terminal"),
+    asks(
+        "git.create-patch-of-file",
+        TYPE,
+        "run git diff in a terminal",
+    ),
+    asks(
+        "git.create-patch-of-commit",
+        TYPE,
+        "run git format-patch in a terminal",
+    ),
+    asks(
+        "git.create-patch-as",
+        "writes a file where a person said",
+        "run git diff in a terminal",
+    ),
+    asks("git.apply-patch", TYPE, "run git apply in a terminal"),
+    asks(
+        "git.apply-patch-from",
+        CHOOSE,
+        "run git apply in a terminal",
+    ),
+    asks(
+        "git.apply-chosen-patch",
+        "applies the files of a patch that a person checked",
+        "run git apply in a terminal",
     ),
     asks(
         "git.cancel",
@@ -1537,6 +1678,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.reformat-files",
         CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.prepare-files",
+        "puts the files of a commit in order when the window Commit asks for it",
         "editor.open-file with the `path` of a file, then editor.reformat",
     ),
     asks(

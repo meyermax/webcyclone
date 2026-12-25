@@ -24,11 +24,20 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+pub mod amended;
+pub mod checks;
 pub mod choice;
+pub mod choosing;
 pub(crate) mod commands;
+pub mod form;
+pub(crate) mod ignored;
+pub mod lists;
+pub(crate) mod message;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
+pub(crate) mod selected;
+pub mod start;
 pub mod tree;
 pub(crate) mod write;
 
@@ -39,6 +48,7 @@ pub use commands::{
     SELECT_OPENED_FILE, SHELF_KEY, SHELVE, SHELVE_WITH_MESSAGE, SHOW_COMMIT_DIFF, SHOW_SHELF,
     SHOW_SHELVED_DIFF, TOGGLE_AMEND, TOGGLE_WINDOW, UNSHELVE, UNSHELVE_AND_DROP, WINDOW,
 };
+pub use ignored::{Outside, SHOW_IGNORED};
 pub use tree::{Row, RowKind, Rows, Section, Tree};
 
 use crate::{
@@ -162,6 +172,8 @@ pub enum NoAmend {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub message: String,
+    /// The same with the hints of the template, as the field has it (G39).
+    pub typed: String,
     /// Push after the commit (Commit and Push).
     pub push: bool,
     /// The commit replaces the last one (Amend, UI-27): `git commit --amend`, on this commit.
@@ -171,6 +183,30 @@ pub struct Plan {
     pub operation: Option<Operation>,
     /// Every change there is, for a commit during an operation.
     pub changes: Vec<Change>,
+    /// The earlier commit that git joins this one with (GT-47).
+    pub joins: Option<amended::Earlier>,
+    /// `--no-verify` (GT-50).
+    pub without_hooks: bool,
+    /// The paths of the last commit that its amend has as they were before it (GT-47).
+    pub without: Vec<String>,
+    /// What the core found in the files before the commit, and whether it is made whatever is found (G40).
+    pub found: Vec<checks::Finding>,
+    pub anyway: bool,
+}
+
+impl Plan {
+    /// The arguments of the commit, whose message is the input.
+    pub(crate) fn arguments(&self) -> Vec<&'static str> {
+        let mut arguments = vec!["commit", "-F", "-"];
+        // UI-27: the last commit is replaced; the hooks run as for any commit.
+        if self.amend.is_some() {
+            arguments.push("--amend");
+        }
+        if self.without_hooks {
+            arguments.push("--no-verify");
+        }
+        arguments
+    }
 }
 
 /// A chosen change, whole, or without the groups the user left out.
@@ -209,19 +245,28 @@ pub struct State {
     /// What waits in the repository, such as a merge.
     pub operation: Option<Operation>,
     pub choice: Choice,
+    /// The changelists (G37).
+    pub lists: lists::Lists,
     /// The sections and directories the user collapsed, by the ids of their rows.
     pub collapsed: BTreeSet<String>,
     /// The row the user is on.
     pub cursor: Option<String>,
     pub message: String,
-    /// Grows when the plugin changes the message, such as after a commit: the view puts it into its field.
+    /// Grows when the plugin changes the message, such as after a commit: the view puts it into its field, with the caret
+    /// at a place of it or at its end.
     pub message_version: u64,
+    pub message_caret: Option<usize>,
+    /// What the message begins with (G39).
+    pub start: start::Start,
     pub said: Option<Said>,
     /// A commit runs.
     pub busy: bool,
     /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
     /// from its store at the start and keeps it there.
     pub grouped: bool,
+    /// What git does not track beside the changes, and whether the ignored files are shown (G6).
+    pub outside: Outside,
+    pub show_ignored: bool,
     /// The tab the window shows, as its view says.
     pub tab: WindowTab,
     /// A tab a command asked for, such as Show Shelf, which the view takes when it is there.
@@ -238,8 +283,34 @@ pub struct State {
     put_by_task: Option<String>,
     /// The last commit of the branch; `None` before the first one.
     pub last_commit: Option<LastCommit>,
+    /// The tab of the shelf shows the entries that were dropped lately too (G41).
+    pub shows_deleted: bool,
     /// Grows when the stash changed: the tab of the shelf reads it again.
     pub shelf_news: u64,
+    /// A command asked for the field of the message (G7), and the message git wrote for what waits.
+    message_request: bool,
+    of_git: Option<message::OfGit>,
+    /// The files of the last commit, and the ones that an amend leaves out (G38).
+    pub last_files: Vec<Change>,
+    amend_without: BTreeSet<String>,
+    /// The earlier commit that the next one joins.
+    pub amend_of: Option<amended::Earlier>,
+    /// The files of a rollback, while the person chooses them (G38).
+    pub rollback: Option<choosing::Choosing>,
+    /// The files of a patch, while the person chooses them (G42).
+    pub patch: Option<crate::patch::applying::Applying>,
+    /// The difference of the selected file is shown as the person goes through them (GT-36).
+    pub previews: bool,
+    /// The amend is about the message alone, whatever is chosen (GT-57).
+    pub only_message: bool,
+    /// The next commits run no hook that could refuse them (GT-50).
+    pub without_hooks: bool,
+    /// What is done with the files before a commit, and whether its flags are shown (G40).
+    pub steps: BTreeSet<checks::Step>,
+    pub shows_steps: bool,
+    /// What the core was asked last, and how many times it was.
+    waiting: Option<checks::Waiting>,
+    requests: u64,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,
     /// The files Commit File… is about, until their changes are read (GT-32).
@@ -248,6 +319,11 @@ pub struct State {
 }
 
 impl State {
+    /// The person chooses files for something else: nobody means a commit then.
+    pub fn is_choosing(&self) -> bool {
+        self.rollback.is_some() || self.patch.is_some()
+    }
+
     /// An operation waits: git commits every change of the repository, the flags of its changes are locked.
     pub fn is_locked(&self) -> bool {
         self.operation.is_some()
@@ -258,7 +334,7 @@ impl State {
         if let Some(rows) = &self.rows {
             return rows.clone();
         }
-        let rows = match &self.tree {
+        let mut rows = match &self.tree {
             Some(tree) => tree.rows(
                 &self.choice,
                 self.is_locked(),
@@ -267,6 +343,11 @@ impl State {
             ),
             None => Rows::default(),
         };
+        rows.rows.extend(self.rows_of_the_last_commit());
+        if self.show_ignored {
+            let ignored = ignored::rows(&self.outside.ignored, &self.collapsed);
+            rows.rows.extend(ignored);
+        }
         let rows = Arc::new(rows);
         self.rows = Some(rows.clone());
         rows
@@ -406,7 +487,11 @@ impl Commit {
     pub fn set_all_expanded(&self, expanded: bool) {
         let mut state = self.lock();
         state.collapsed = match (expanded, &state.tree) {
-            (false, Some(tree)) => tree.collapsible().into_iter().collect(),
+            (false, Some(tree)) => {
+                let own = [Section::Amended, Section::Ignored];
+                let own = own.map(|section| section.id().to_owned());
+                tree.collapsible().into_iter().chain(own).collect()
+            }
             _ => BTreeSet::new(),
         };
         self.changed(state);
@@ -459,10 +544,8 @@ impl Commit {
                 state.amend = true;
                 let last = state.last_commit.as_ref().map(|last| last.message.clone());
                 let message = state.message.clone();
-                let is_put = |words: &Option<String>| words.as_deref() == Some(&*message);
-                let replaceable = message.trim().is_empty()
-                    || is_put(&state.put_by_amend)
-                    || is_put(&state.put_by_task);
+                let replaceable =
+                    state.is_blank() || state.put_by_amend.as_deref() == Some(&*message);
                 if let (Some(last), true) = (last, replaceable) {
                     state.before_amend = Some(message);
                     state.put_by_amend = Some(last.clone());
@@ -476,8 +559,35 @@ impl Commit {
         true
     }
 
+    /// Edit Commit Message (GT-57): an amend of the message of the last commit alone. What was typed comes back when it is
+    /// turned off. `false` when there is no commit to amend now.
+    pub fn edit_the_last_message(&self) -> bool {
+        let mut state = self.lock();
+        let Some(last) = state
+            .last_commit
+            .clone()
+            .filter(|_| state.no_amend().is_none())
+        else {
+            return false;
+        };
+        if !state.amend {
+            state.before_amend = Some(state.message.clone());
+        }
+        state.amend = true;
+        state.only_message = true;
+        state.put_by_amend = Some(last.message.clone());
+        state.message = last.message;
+        state.message_caret = None;
+        state.message_version += 1;
+        self.changed(state);
+        true
+    }
+
     fn amend_off(state: &mut State) {
         state.amend = false;
+        state.amend_of = None;
+        state.amend_without.clear();
+        state.only_message = false;
         let put = state.put_by_amend.take();
         let before = state.before_amend.take();
         if let (Some(put), Some(before)) = (put, before)
@@ -488,35 +598,15 @@ impl Commit {
         }
     }
 
-    /// The words of the task of the current branch go into the empty field, and out of it with the task (R33,
-    /// docs/decisions/0206); what the person typed stays.
-    pub fn begin_with(&self, words: Option<String>) {
+    /// The changes of a new status; whether the files of the lists are others than before (G37).
+    pub fn set_changes(&self, changes: Vec<Change>) -> bool {
         let mut state = self.lock();
-        if state.put_by_task == words {
-            return;
-        }
-        let before = std::mem::replace(&mut state.put_by_task, words.clone());
-        let is_free =
-            |message: &str| message.trim().is_empty() || before.as_deref() == Some(message);
-        let words = words.unwrap_or_default();
-        // The message of the last commit stands there while Amend is on; the words come back after it.
-        let is_amending = state.put_by_amend.is_some();
-        if is_amending && state.before_amend.as_deref().is_some_and(is_free) {
-            state.before_amend = Some(words);
-        } else if !is_amending && is_free(&state.message) {
-            state.message = words;
-            state.message_version += 1;
-        }
-        self.changed(state);
-    }
-
-    /// The changes of a new status.
-    pub fn set_changes(&self, changes: Vec<Change>) {
-        let tree = Arc::new(Tree::new(changes));
-        let mut state = self.lock();
-        state.tree = Some(tree);
+        let is_other = state.follow_the_lists(&changes);
+        state.tree = Some(Arc::new(Tree::with_lists(changes, &state.lists)));
         state.repository = Some(true);
+        state.follow_the_rollback();
         self.changed(state);
+        is_other
     }
 
     /// The project has no repository (any more).
@@ -551,6 +641,9 @@ impl Commit {
     /// Checks or unchecks a row: a file, or every file of a directory or a section — all of them when some are
     /// not chosen.
     pub fn toggle(&self, id: &str) {
+        if self.toggle_amended(id) {
+            return;
+        }
         let mut state = self.lock();
         let Some(tree) = state.tree.clone() else {
             return;
@@ -669,8 +762,9 @@ impl Commit {
         use crate::failure::Reason;
 
         let mut state = self.lock();
-        let message = state.message.clone();
-        if message.trim().is_empty() {
+        let typed = state.message.clone();
+        let message = state.message_to_commit();
+        if state.has_no_message() {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
         let tree = state.tree.clone().unwrap_or_default();
@@ -678,6 +772,7 @@ impl Commit {
         let files: Vec<Planned> = tree
             .changes()
             .iter()
+            .filter(|_| !state.only_message)
             .filter(|change| state.choice.check(change, locked) != Check::Unchecked)
             .map(|change| Planned {
                 change: change.clone(),
@@ -714,11 +809,17 @@ impl Commit {
         }
         let plan = Plan {
             message,
+            typed,
             push,
             amend,
             files,
             operation: state.operation,
             changes: tree.changes().to_vec(),
+            without_hooks: state.without_hooks,
+            without: state.left_out_of_the_amend(),
+            joins: state.amend_of.clone(),
+            found: Vec::new(),
+            anyway: false,
         };
         state.said = None;
         self.changed(state);
@@ -738,7 +839,11 @@ impl Commit {
         if state.amend {
             Self::amend_off(&mut state);
         }
-        let typed = state.message.trim();
+        // What the field begins with is not typed: a template, the number of a task (G39).
+        let typed = match state.is_blank() {
+            true => "",
+            false => state.message.trim(),
+        };
         let is_a_mark = |text: &str| {
             let is_one_line = !text.contains('\n');
             is_one_line && (text.starts_with("fixup! ") || text.starts_with("squash! "))
@@ -748,6 +853,7 @@ impl Commit {
             true => message.to_owned(),
             false => format!("{message}\n\n{typed}"),
         };
+        state.message_caret = None;
         state.message_version += 1;
         self.changed(state);
     }
@@ -758,8 +864,7 @@ impl Commit {
         if state.message != message {
             return;
         }
-        state.message.clear();
-        state.message_version += 1;
+        state.begin();
         self.changed(state);
     }
 
@@ -780,14 +885,25 @@ impl Commit {
         left: &BTreeMap<String, Vec<GroupKey>>,
     ) {
         let mut state = self.lock();
-        if state.message == plan.message {
-            // The next commit is of the same task.
-            state.message = state.put_by_task.clone().unwrap_or_default();
-            state.message_version += 1;
+        let before = match state.only_message {
+            true => state.before_amend.take(),
+            false => None,
+        };
+        if state.message == plan.typed {
+            state.begin();
+            // What was typed before the message of the last commit was changed is of the next one (G38).
+            if let Some(before) = before {
+                state.message = before;
+                state.message_caret = None;
+                state.message_version += 1;
+            }
         }
         // The reference turns Amend off after the commit: the next one is a new commit again.
-        if plan.amend.is_some() {
+        if plan.amend.is_some() || state.amend_of.is_some() {
             state.amend = false;
+            state.amend_of = None;
+            state.amend_without.clear();
+            state.only_message = false;
             state.before_amend = None;
             state.put_by_amend = None;
         }
@@ -862,7 +978,7 @@ impl Future for After<'_> {
 mod tests {
     use super::*;
 
-    fn change(path: &str, kind: Kind) -> Change {
+    pub(super) fn change(path: &str, kind: Kind) -> Change {
         Change {
             path: path.into(),
             in_project: path.into(),
@@ -1017,6 +1133,28 @@ mod tests {
         assert_eq!(commit.lock().message, "The last one");
         commit.set_amend(false);
         assert_eq!(commit.lock().message, "SHOP-2 Sum");
+    }
+
+    /// GT-203 with GT-42, GT-44 (R33, G39): the words of the task stand in the place of the number of the branch, above the
+    /// template; they are a message, the number alone is not.
+    #[test]
+    fn r33_g39_the_task_and_the_template() {
+        let commit = Commit::new();
+        commit.set_changes(vec![change("a.txt", Kind::Modified)]);
+        let start = |text: &str, caret| start::Start {
+            text: text.into(),
+            caret,
+        };
+        commit.set_start(start("SHOP-1: \n# Why", 8));
+        assert!(commit.plan(false).is_err(), "nothing is said yet");
+        commit.begin_with(Some("SHOP-1 Pay".into()));
+        assert_eq!(commit.lock().message, "SHOP-1 Pay\n# Why");
+        assert!(commit.lock().is_blank(), "the person typed nothing");
+        assert!(commit.plan(false).is_ok());
+        commit.set_start(start("# How", 0));
+        assert_eq!(commit.lock().message, "SHOP-1 Pay\n# How");
+        commit.begin_with(None);
+        assert_eq!(commit.lock().message, "# How");
     }
 
     /// UI-27: Select Opened File puts the cursor on the file and expands what it is under; Collapse All collapses every
