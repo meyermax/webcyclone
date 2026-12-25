@@ -1,0 +1,64 @@
+# The texts of the part `problems` of the editors (the window Problems, docs/decisions/0184): only the table below and the ones
+# in it.
+[editor.problems]
+# The tabs of the window; the number of the problems follows.
+file = "File"
+project = "Project Errors"
+no_fix = "There is no quick fix here"
+more_actions = "More Actions…"
+fix_all = "Fix All Such Problems in the File (%{count})"
+fixed = "Fixed %{fixed} of %{count}: the others have no such fix, or it meets another one"
+suppress_ts = "Suppress with // @ts-ignore"
+suppress_ts_file = "Suppress with // @ts-nocheck in the whole file"
+suppress_rule = "Suppress '%{rule}' for the line"
+suppress_rule_file = "Suppress '%{rule}' in the whole file"
+preview = "Preview"
+bulb = "Show context actions"
+bulb_fix = "Show fixes"
+not_checked = "The whole project is not checked: %{reason}"
+inspection = "Inspection: %{scope}"
+hidden = "View Options hide all the problems there are: %{count}"
+
+# The menu of the button View Options.
+[editor.problems.options]
+show = "Show"
+errors = "Errors"
+warnings = "Warnings"
+notes = "Weak Warnings"
+grouped = "Group by Severity"
+sort = "Sort By"
+by_place = "Position"
+by_severity = "Severity"
+by_name = "Name"
+autoscroll = "Autoscroll to Source"
+
+# The menu of Inspect Code…
+[editor.problems.inspect]
+project = "Whole Project"
+uncommitted = "Uncommitted Files"
+file = "File '%{name}'"
+directory = "Directory '%{name}'"
+nothing = "There are no uncommitted files"
+not_inspected = "Not everything is inspected: %{reason}"
+
+[editor.problems.commands]
+inspect = "Inspect Code…"
+inspect_project = "Inspect the Whole Project"
+inspect_uncommitted = "Inspect the Uncommitted Files"
+inspect_directory = "Inspect the Directory of the File"
+inspect_file = "Inspect the File"
+inspect_again = "Run Again"
+show_fixes = "Show Quick-Fixes"
+copy = "Copy Problem Description"
+apply_first = "Apply the First Quick-Fix"
+view_options = "View Options"
+
+[editor.problems.settings]
+bulb = "Whether a bulb beside the line of the caret says that something can be done there"
+preview = "Whether the list of context actions shows what the chosen one changes; F1 in the list turns it on and off"
+errors = "Whether the window Problems shows the errors"
+warnings = "Whether the window Problems shows the warnings"
+notes = "Whether the window Problems shows the weak warnings"
+by_severity = "Whether the window Problems groups the problems of a file by their severity"
+order = "The order of the problems of a file in the window Problems"
+autoscroll = "Whether the editor shows the place of a problem as soon as it is selected in the window Problems"

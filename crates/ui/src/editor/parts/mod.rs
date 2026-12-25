@@ -13,6 +13,7 @@ pub mod completion;
 pub mod find;
 pub mod kinds;
 pub mod menu;
+pub mod problems;
 pub mod refactor;
 pub mod source;
 pub mod splits;
@@ -118,7 +119,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 13] = [
+pub const PARTS: [Part; 14] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -130,6 +131,7 @@ pub const PARTS: [Part; 13] = [
     menu::PART,
     splits::PART,
     tabs::PART,
+    problems::PART,
     source::PART,
     bookmarks::PART,
     todo::PART,
@@ -145,6 +147,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub source: source::InWindow,
     pub splits: splits::InWindow,
@@ -163,6 +166,7 @@ pub struct OfTab {
     pub find: find::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,
+    pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub source: source::InTab,
     pub splits: splits::InTab,
