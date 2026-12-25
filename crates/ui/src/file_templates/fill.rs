@@ -291,5 +291,16 @@ mod tests {
         );
         assert_eq!(whole("#parse(\"None\")\n"), Err("None".into()));
         assert_eq!(whole("#parse(\"Round\")"), Err("Round".into()));
+
+        // One in another, as deep as it may be, and one more.
+        let deep = |name: &str| {
+            let at: usize = name.parse().ok()?;
+            Some(format!("#parse(\"{}\")\n", at - 1))
+                .filter(|_| at > 1)
+                .or(Some("end\n".into()))
+        };
+        let of = |depth: usize| with_includes(&format!("#parse(\"{depth}\")\n"), &deep);
+        assert_eq!(of(DEEPEST), Ok("end\n".into()));
+        assert_eq!(of(DEEPEST + 1), Err("1".into()));
     }
 }
