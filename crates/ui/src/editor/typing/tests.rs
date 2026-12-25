@@ -309,6 +309,29 @@ fn e29_fix_doc_comment_adds_what_is_missing() {
     assert_eq!(front_text(&rt), fixed, "nothing is missing");
 }
 
+/// LG-025: Fix Doc Comment takes away the tag of a parameter that is gone, with its lines; the parts of a parameter stay, and
+/// so do the names of one that is taken apart.
+#[test]
+fn l18_lg025_fix_doc_comment_takes_away_what_is_gone() {
+    let fixed = |text: &str| {
+        let (_project, mut rt) = with("a.ts", text, "");
+        run_command(&mut rt, "editor.fix-doc-comment");
+        front_text(&rt)
+    };
+    assert_eq!(
+        fixed(
+            "/**\n * @param old one\n *   more\n * @param a what\n * @param a.b in it\n */\nfunction f(a‸, c) {}"
+        ),
+        "/**\n * @param a what\n * @param c\n * @param a.b in it\n */\nfunction f(a, c) {}"
+    );
+    assert_eq!(
+        fixed("/**\n * F.\n * @param old\n */\nfunction f(‸) {}"),
+        "/**\n * F.\n */\nfunction f() {}"
+    );
+    let apart = "/**\n * @param options\n * @param a\n */\nfunction f({ a }‸) {}";
+    assert_eq!(fixed(apart), apart.replace('‸', ""));
+}
+
 /// E30: `${` typed in a string makes a template of it, `$` puts the selection into the code of one; the settings.
 #[test]
 fn e30_a_string_becomes_a_template() {

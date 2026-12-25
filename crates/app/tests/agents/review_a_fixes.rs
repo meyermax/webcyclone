@@ -995,14 +995,19 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
         [
             "agent.claude-arguments",
             "agent.claude-path",
+            // The program docker (R31, docs/decisions/0205).
+            "docker.path",
             "git.path",
             "lsp.node",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",
+            // Which TypeScript answers (L2, docs/decisions/0210).
+            "lsp.typescript-package",
             // Whether the program of the server runs at all (docs/decisions/0120).
             "lsp.typescript-server",
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
+            "lsp.typescript-version",
             // The variables of the shell of a tab (U30, docs/decisions/0190).
             "terminal.environment",
             "terminal.shell-arguments",

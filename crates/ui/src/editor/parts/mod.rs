@@ -14,9 +14,13 @@ pub mod carets;
 pub mod code_view;
 pub mod completion;
 pub mod debugger;
+pub mod docker;
+pub mod endpoints;
 pub mod find;
 pub mod grey;
+pub mod http;
 pub mod kinds;
+pub mod meaning;
 pub mod menu;
 pub mod packages;
 pub mod problems;
@@ -137,6 +141,8 @@ pub const PARTS: &[Part] = &[
     carets::PART,
     typing::PART,
     code_view::PART,
+    // The other parts paint over it.
+    meaning::PART,
     kinds::PART,
     menu::PART,
     splits::PART,
@@ -147,6 +153,9 @@ pub const PARTS: &[Part] = &[
     bookmarks::PART,
     debugger::PART,
     todo::PART,
+    http::PART,
+    endpoints::PART,
+    docker::PART,
     packages::PART,
     spelling::PART,
     autosave::PART,
@@ -167,8 +176,11 @@ pub struct OfWindow {
     pub completion: completion::InWindow,
     pub debugger: debugger::InWindow,
     pub find: find::InWindow,
+    pub docker: docker::InWindow,
+    pub http: http::InWindow,
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
+    pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
     pub problems: problems::InWindow,
@@ -195,7 +207,10 @@ pub struct OfTab {
     pub completion: completion::InTab,
     pub debugger: debugger::InTab,
     pub find: find::InTab,
+    pub docker: docker::InTab,
+    pub http: http::InTab,
     pub kinds: kinds::InTab,
+    pub meaning: meaning::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
