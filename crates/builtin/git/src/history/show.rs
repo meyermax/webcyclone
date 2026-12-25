@@ -102,6 +102,12 @@ impl Git {
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         if command == SHOW_REPOSITORY {
+            // The files are of the repository of the commit (G51).
+            let commits: Vec<String> = text(arguments, ELEMENT).into_iter().collect();
+            match self.work_with_the_one_with(&commits).await {
+                Ok(true) => {}
+                other => return Some(other.map(|_| ())),
+            }
             let named = match text(arguments, ELEMENT) {
                 Some(name) => self.commit_named(name).await,
                 None => None,
@@ -134,6 +140,11 @@ impl Git {
             return self.say("git.no-repository-branches");
         }
         let path = self.in_project(path).await;
+        // The history of a file is in the repository it is in (G51).
+        match self.work_with_the_one_of(&path) {
+            Ok(true) => {}
+            other => return other.map(|_| ()),
+        }
         let Some((opened, root)) = self.known_repository().await else {
             return Ok(());
         };

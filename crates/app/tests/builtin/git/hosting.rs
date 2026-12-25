@@ -229,3 +229,29 @@ fn g13_g31_gt201_the_issue_and_the_page_of_an_annotated_line() {
         assert_eq!(of(command, "--all"), [""; 0]);
     }
 }
+
+/// G31, G51: the issue and the page of an annotated line are looked for in the repository its file is in, whichever the
+/// window works with.
+#[test]
+fn g31_g51_the_page_of_a_line_in_a_repository_inside() {
+    let fixture = Fixture::new();
+    let (root, own) = hosted(&fixture, "around", REMOTE);
+    let (library, _) = hosted(&fixture, "around/ui", "git@github.com:owner/ui.git");
+    fixture.git(&library, &["commit", "-q", "--allow-empty", "-m", "See #7"]);
+    let inner = fixture.git(&library, &["rev-parse", "HEAD"]);
+    pushed(&fixture, &library);
+    let running = start_in(&fixture, &root, Start::default());
+    let links = vec![r"#(\d+) ;; https://github.com/owner/ui/issues/$1".to_owned()];
+    running.host.settings.set("git.issue-links", links);
+    let of = |command: &str, path: &str, revision: &str| {
+        let arguments = [("path", path), ("revision", revision)];
+        let arguments = arguments.map(|(name, value)| Argument::new(name, value));
+        done_with(&running, command, arguments.into())
+    };
+    let page = format!("open-url {PAGE}/commit/{own}");
+    assert_eq!(of(OPEN_PAGE, "src/shop.ts", &own), [page]);
+    let page = format!("open-url https://github.com/owner/ui/commit/{inner}");
+    assert_eq!(of(OPEN_PAGE, "ui/src/shop.ts", &inner), [page]);
+    let issue = "open-url https://github.com/owner/ui/issues/7";
+    assert_eq!(of(OPEN_ISSUE, "ui/src/shop.ts", &inner), [issue]);
+}

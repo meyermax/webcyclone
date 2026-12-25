@@ -209,6 +209,8 @@ pub struct Project {
     pub navigation: navigation::plugin::Parts,
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The runs of the tests: the plugin `tests` and the window share them (R13).
+    pub tests: editor::test_runs::plugin::Parts,
     /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
     pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
@@ -364,6 +366,7 @@ pub fn open(
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
     let user_path = user_path.unwrap_or_else(UserPath::of_the_user);
+    let path_of_the_tests = user_path.clone();
     let processes = SystemProcesses::new(
         registry.clone(),
         project_paths.clone(),
@@ -542,6 +545,14 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, tests) = editor::test_runs::plugin::plugin(
+        registry.host_of(&host, editor::test_runs::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+        settings.clone(),
+        path_of_the_tests,
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
         registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
         window.clone(),
@@ -659,6 +670,7 @@ pub fn open(
         language: editor.language,
         navigation,
         bookmarks,
+        tests,
         debugger,
         todo,
         docker,

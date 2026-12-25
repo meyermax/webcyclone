@@ -53,6 +53,8 @@ use crate::{
     jira::Card,
 };
 
+use crate::signatures::Signatures;
+
 /// The log as the plugin reads it, for the window and the tests.
 pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
     Arc::new(source::GitLog(git.clone()))
@@ -80,6 +82,9 @@ pub struct Filter {
     pub first_parent: bool,
     /// Merges are left out (G45).
     pub no_merges: bool,
+    /// One repository of the project, by its directory in the project (G51), empty for the one its root is in. None: all
+    /// of them, or with a path the one that the window works with.
+    pub root: Option<String>,
 }
 
 impl Filter {
@@ -91,7 +96,8 @@ impl Filter {
 
     /// No filter at all: every branch, every commit.
     pub fn is_empty(&self) -> bool {
-        self.branch.is_none() && self.has_graph() && !self.first_parent && !self.no_merges
+        let has_all = self.branch.is_none() && self.root.is_none();
+        has_all && self.has_graph() && !self.first_parent && !self.no_merges
     }
 }
 
@@ -192,8 +198,12 @@ pub struct Commit {
     pub time: i64,
     /// It has more than one parent: the row writes it muted (UI-26).
     pub merge: bool,
+    /// It has a signature; what that is worth is asked of git (G56).
+    pub signed: bool,
     /// The current branch has it (G45).
     pub is_current: bool,
+    /// The number of its repository among the ones of the project ([`References::roots`], G51).
+    pub root: u8,
 }
 
 /// What a reference is, for its label in the list.
@@ -221,11 +231,35 @@ pub struct References {
     pub labels: HashMap<ObjectId, Vec<Label>>,
     /// Every branch, remote branch and tag by its full name, with its commit.
     pub names: Vec<(String, ObjectId)>,
-    /// The commit of HEAD, when there is one.
+    /// The commit of HEAD, when there is one; of several repositories the one that the window works with.
     pub head: Option<ObjectId>,
+    /// The repositories of the project by their numbers (G51); empty when there is only one.
+    pub roots: Vec<RootOf>,
+}
+
+/// One of several repositories of the project, as the log has it (G51).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RootOf {
+    /// The name of its directory.
+    pub name: String,
+    /// The directory in the project, empty for the one the root of the project is in.
+    pub place: String,
+    /// The commit of its HEAD and its branch, short; none while the log does not have it.
+    pub head: Option<ObjectId>,
+    pub current: Option<String>,
 }
 
 impl References {
+    /// The commits of HEAD, of every repository that the log has.
+    fn heads(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        let others = self.roots.iter().filter_map(|root| root.head);
+        self.head.into_iter().chain(others)
+    }
+
+    pub fn is_head(&self, id: &ObjectId) -> bool {
+        self.heads().any(|head| head == *id)
+    }
+
     /// The commits the log of the filter Branch starts at; every reference and HEAD for none, and for a filter that only
     /// leaves branches out (G44). Sorted, without twins.
     pub fn tips(&self, branch: Option<&str>) -> Vec<ObjectId> {
@@ -243,7 +277,7 @@ impl References {
                 .names
                 .iter()
                 .map(|(_, id)| *id)
-                .chain(self.head)
+                .chain(self.heads())
                 .collect(),
         };
         tips.sort_unstable();
@@ -251,10 +285,11 @@ impl References {
         tips
     }
 
-    /// The commit of a name of the filter Branch: a full name, the row of HEAD of the tree (UI-24), or an id.
-    fn commits_of(&self, name: &str) -> Vec<ObjectId> {
+    /// The commit of a name of the filter Branch: a full name, the row of HEAD of the tree (UI-24), or an id. Several
+    /// repositories may have the name: the one the window works with is the first.
+    pub(crate) fn commits_of(&self, name: &str) -> Vec<ObjectId> {
         if name == crate::branch_tree::HEAD {
-            return self.head.into_iter().collect();
+            return self.heads().collect();
         }
         if let Ok(id) = ObjectId::from_hex(name.as_bytes()) {
             return vec![id];
@@ -308,6 +343,11 @@ pub trait LogSource: Send + Sync {
 
     /// The details of a commit.
     fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>>;
+
+    /// What the signatures of these commits are worth, which takes a start of gpg for each (G56).
+    fn signatures(&self, _commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        Box::pin(async { Signatures::new() })
+    }
 
     /// What the commands of the plugin tell the view.
     fn state(&self) -> &Arc<LogState>;
@@ -384,20 +424,29 @@ pub trait LogSource: Send + Sync {
         Box::pin(async {})
     }
 
-    /// Runs a command of [`crate::history::part::OF_FILES`] with the selected files of a commit (G43).
-    fn change_files(&self, _command: &str, _files: &[Combined]) {}
+    /// Runs a command of [`crate::history::part::OF_FILES`] with the selected files of a commit (G43): it does once it is
+    /// waited for.
+    fn change_files(&self, _command: &str, _files: &[Combined]) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 
-    /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
-    fn jump_to_source(&self, _path: &str) {}
+    /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository with this number
+    /// ([`Commit::root`]), in the editor.
+    fn jump_to_source(&self, _root: u8, _path: &str) {}
 
     /// The absolute path in the working tree of a path from the root of the repository, for Copy Path (UI-26); `None`
     /// without a repository.
-    fn absolute_path(&self, _path: &str) -> Option<String> {
+    fn absolute_path(&self, _root: u8, _path: &str) -> Option<String> {
         None
     }
 
+    /// The number of the repository that the window works with now (G51).
+    fn root(&self) -> u8 {
+        0
+    }
+
     /// The name of the folder of the working tree: the root of the files of a commit (UI-26).
-    fn root_name(&self) -> Option<String> {
+    fn root_name(&self, _root: u8) -> Option<String> {
         None
     }
 
@@ -695,7 +744,24 @@ impl LogState {
         let path = path.filter(|path| !path.is_empty());
         self.bump(|inner, generation| {
             if inner.filter.path != path {
+                // The path is one of the repository that the window works with (G51).
+                if path.is_some() {
+                    inner.filter.root = None;
+                }
                 inner.filter.path = path;
+                inner.reload = generation;
+            }
+        });
+    }
+
+    /// Shows the commits of one repository of the project, by its directory, or of all of them (G51).
+    pub fn set_root(&self, root: Option<String>) {
+        self.bump(|inner, generation| {
+            if inner.filter.root != root {
+                if root.is_some() {
+                    inner.filter.path = None;
+                }
+                inner.filter.root = root;
                 inner.reload = generation;
             }
         });
@@ -975,6 +1041,7 @@ mod tests {
         let id = |byte: u8| ObjectId::from_bytes_or_panic(&[byte; 20]);
         let refs = References {
             labels: HashMap::new(),
+            roots: Vec::new(),
             names: vec![
                 ("refs/heads/main".into(), id(1)),
                 ("refs/remotes/origin/main".into(), id(1)),

@@ -11,6 +11,7 @@
 mod support;
 
 mod checkout;
+mod clone;
 mod commit;
 mod commits;
 mod compare;
@@ -27,6 +28,7 @@ mod push;
 mod review_page;
 mod reviews;
 mod server;
+mod settings;
 mod tasks;
 mod texts;
 mod two;

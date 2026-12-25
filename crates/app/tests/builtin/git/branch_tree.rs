@@ -292,6 +292,7 @@ fn ui24_push_of_a_branch_that_is_not_the_current_one() {
     let source = push::source(&running.git);
     let plan = wait(source.plan("topic", None)).unwrap();
     source.push(push::Order {
+        repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.expect("a remote").target,
     });

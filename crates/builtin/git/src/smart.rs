@@ -538,7 +538,7 @@ impl Git {
         match again {
             Operation::CheckoutAndUpdate { .. } => {
                 let now = self.read_snapshot_now().await;
-                self.pull(operation, now.as_ref()).await
+                self.pull(operation, self.update_way(), now.as_ref()).await
             }
             _ => None,
         }
