@@ -29,6 +29,7 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
+    assign_keys,
     bell::{Bell, Inbox, forward},
     code_preview, color_schemes, editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
@@ -101,6 +102,8 @@ pub struct State {
     pub view_modes: view_modes::ViewModes,
     /// The color schemes of the code (U44).
     pub color_schemes: color_schemes::ColorSchemes,
+    /// The window that gives a command its keys (U15).
+    pub assign_keys: assign_keys::AssignKeys,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
     /// Find in Files (N9), and what the tool window Find needs of the window (N6).
@@ -183,6 +186,7 @@ impl Default for State {
             schemes: schemes::Schemes::default(),
             view_modes: view_modes::ViewModes::default(),
             color_schemes: color_schemes::ColorSchemes::default(),
+            assign_keys: assign_keys::AssignKeys::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
             beside: code_preview::beside::Beside::default(),
@@ -360,6 +364,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(settings_window::overlay(s, cx))
         .children(settings_window::exchange::overlay(s))
         .children(palettes::overlay(s, cx))
+        .children(assign_keys::overlay(s))
         .children(schemes::overlay(s, cx))
         .children(projects::overlay(s, cx))
         .children(editor::files::question::overlay(s))
@@ -403,6 +408,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= jobs::poll(s, tx);
     changed |= projects::poll(s, now, tx);
     changed |= settings_window::poll(s, now, tx);
+    changed |= assign_keys::poll(s, tx);
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
@@ -638,6 +644,7 @@ pub fn scenes() -> &'static [Scene] {
             switcher::SCENES,
             projects::SCENES,
             settings_window::SCENES,
+            assign_keys::SCENES,
             schemes::SCENES,
         ]
         .concat();

@@ -13,6 +13,7 @@ mod resolve;
 mod store;
 #[cfg(test)]
 mod tests;
+mod trial;
 
 use std::{collections::BTreeMap, fmt};
 
@@ -31,6 +32,7 @@ pub use keys::{Keys, Keystroke, Modifiers};
 pub(crate) use reserved::types_text;
 pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};
 pub use store::{KeymapChanges, KeymapStore, Reload};
+pub use trial::Trial;
 
 /// The bindings of the default keymap of the core on `platform`: their keys, their contexts and commands. The
 /// registry does not let a third-party plugin take them (docs/decisions/0084). Parsed once for each platform: the
@@ -67,9 +69,9 @@ pub fn platform_name(platform: Platform) -> &'static str {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keymap {
     bindings: Vec<Binding>,
-    /// The keys of every binding of the default keymap and of the plugins on this platform, also of the ones the
-    /// file of the user takes away.
-    occupied: Vec<Keys>,
+    /// Every binding of the default keymap and of the plugins on this platform, also the ones the file of the user
+    /// takes away.
+    below: Vec<resolve::Below>,
     conflicts: Vec<Conflict>,
     clashes: Vec<Clash>,
     problems: Vec<ApiError>,
@@ -93,7 +95,7 @@ impl Keymap {
             other.starts_with(strokes) || strokes.starts_with(other)
         };
         self.bindings.iter().any(|binding| overlaps(&binding.keys))
-            || self.occupied.iter().any(overlaps)
+            || self.below.iter().any(|below| overlaps(&below.keys))
     }
 
     /// The keys that run a command now, the ones with the highest priority first. Keys that always

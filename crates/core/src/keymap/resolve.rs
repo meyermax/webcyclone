@@ -45,6 +45,14 @@ pub(super) struct Layers<'a> {
     pub(super) user_file: &'a str,
 }
 
+/// A binding of the default keymap or of a plugin, in force or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Below {
+    pub(super) command: String,
+    pub(super) keys: Keys,
+    pub(super) context: Option<Condition>,
+}
+
 pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     let mut problems = Vec::new();
     let is_here =
@@ -61,7 +69,12 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     }
     // Keys of the default keymap and of the plugins, also the ones the file of the user takes away: a person presses
     // them for what these layers bind, and may get it back (AG-5, review A of stage 5).
-    let occupied: Vec<Keys> = lower.iter().map(|binding| binding.keys.clone()).collect();
+    let below = lower.iter().map(|binding| Below {
+        command: binding.command.clone(),
+        keys: binding.keys.clone(),
+        context: binding.context.clone(),
+    });
+    let below = below.collect();
     lower.retain(|binding| {
         !layers.user.unbind.iter().any(|unbind| {
             unbind.command == binding.command
@@ -113,7 +126,7 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     }
 
     Keymap {
-        occupied,
+        below,
         conflicts: conflicts(&bindings),
         clashes: clashes(&bindings, layers.platform),
         shortcuts: shortcuts(&bindings),
@@ -262,7 +275,7 @@ fn shortcuts(bindings: &[Binding]) -> BTreeMap<String, Vec<Keys>> {
 /// Whether there is a context, one where `also` holds, in which a binding works and no binding of
 /// higher priority takes its keys. The start of a chord is taken too: GPUI runs a binding of higher
 /// priority at once and does not wait for the rest of the chord.
-fn wins(bindings: &[Binding], index: usize, also: Option<&Condition>) -> bool {
+pub(super) fn wins(bindings: &[Binding], index: usize, also: Option<&Condition>) -> bool {
     let binding = &bindings[index];
     let mut conditions = vec![binding.when.clone(), also.cloned()];
     for higher in &bindings[index + 1..] {

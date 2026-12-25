@@ -52,7 +52,7 @@ pub(super) fn binding(keys: &str, command: &str) -> KeyBinding {
     }
 }
 
-fn binding_in(context: &str, keys: &str, command: &str) -> KeyBinding {
+pub(super) fn binding_in(context: &str, keys: &str, command: &str) -> KeyBinding {
     KeyBinding {
         context: Some(context.into()),
         ..binding(keys, command)

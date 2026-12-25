@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assign_keys;
 pub mod bell;
 pub mod code_preview;
 pub mod color_schemes;

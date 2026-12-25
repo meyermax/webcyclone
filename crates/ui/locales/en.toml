@@ -772,6 +772,23 @@ wins_over = "These keys run it where %{action} is bound to them too."
 typing = "The keys type text where the binding works."
 system = "The system takes these keys: %{what}."
 
+[assign_keys]
+title = "Keyboard shortcut"
+none = "No shortcut yet"
+yours = "Yours"
+remove = "Remove %{keys}"
+field = "Press the new shortcut"
+second = "Second keystroke"
+bound = "These keys run the command already."
+taken = "Now they run: %{commands}."
+waits = "These wait a moment for the second keystroke: %{commands}."
+take = "Take the keys from them"
+must_take = "Only you run this command, so the others give the keys up."
+not_written = "Not saved: %{reason}. %{fix}"
+reset = "Restore Defaults"
+cancel = "Cancel"
+assign = "Assign"
+
 [settings_window.system]
 hide_application = "Hide the application"
 hide_others = "Hide the other applications"

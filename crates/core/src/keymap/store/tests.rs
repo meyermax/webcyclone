@@ -12,7 +12,7 @@ use super::*;
 use crate::{
     api::keymap::KeyBinding,
     id::ContributionId,
-    keymap::tests::{bind, binding, codes, command, list, register, registry, unbind},
+    keymap::tests::{bind, binding, binding_in, codes, command, list, register, registry, unbind},
     settings::WATCH_INTERVAL,
     testing::{self, ManualRuntime},
 };
@@ -368,4 +368,152 @@ fn ui1_the_watch_waits_for_the_first_reading_and_ends_with_the_store() {
     drop(fixture);
     runtime.advance(WATCH_INTERVAL * 2);
     assert!(store.upgrade().is_none());
+}
+
+fn keys(written: &str) -> Keys {
+    Keys::parse(written).unwrap()
+}
+
+/// The commands and the keys of bindings.
+fn who(bindings: &[super::super::Binding]) -> Vec<String> {
+    let of = |binding: &super::super::Binding| format!("{} {}", binding.keys, binding.command);
+    bindings.iter().map(of).collect()
+}
+
+/// U15, UI-130: before anything is written the person sees whom the keys are taken from, who waits for the rest of a
+/// chord, what of the system takes them; a binding that never works where the command does is not in the way.
+#[test]
+fn u15_the_keys_are_tried_before_they_are_bound() {
+    let registry = registry();
+    register(
+        &registry,
+        "c",
+        vec![
+            command("c.text", Some("editor")),
+            command("c.tree", Some("tree && !editor")),
+        ],
+    );
+    for (keys, command) in [
+        ("cmd-1", "a.one"),
+        ("cmd-k cmd-2", "a.two"),
+        ("cmd-3", "c.text"),
+    ] {
+        registry.contribute("b", binding(keys, command)).unwrap();
+    }
+    let fixture = Fixture::new(registry);
+    fixture.write(&bind("cmd-1", "a.three"));
+    fixture.reload().unwrap();
+    let trial = |command: &str, written: &str| fixture.store.trial(command, &keys(written));
+
+    let free = trial("a.four", "ctrl-alt-9");
+    assert_eq!(free, Trial::default());
+    // The binding below lost its keys already: they are taken from the one that has them.
+    assert_eq!(who(&trial("a.four", "cmd-1").loses), ["cmd-1 a.three"]);
+    assert_eq!(who(&trial("a.one", "cmd-1").loses), ["cmd-1 a.three"]);
+    assert!(trial("a.three", "cmd-1").is_bound);
+    assert_eq!(who(&trial("a.three", "cmd-1").loses), [""; 0]);
+    // The start of a chord, and a chord whose start is bound.
+    assert_eq!(who(&trial("a.four", "cmd-k").loses), ["cmd-k cmd-2 a.two"]);
+    let chord = trial("a.four", "cmd-1 cmd-9");
+    assert_eq!(who(&chord.waits), ["cmd-1 a.three"]);
+    assert_eq!(who(&chord.loses), [""; 0]);
+    // Only where both work.
+    assert_eq!(who(&trial("a.four", "cmd-3").loses), ["cmd-3 c.text"]);
+    assert_eq!(who(&trial("c.tree", "cmd-3").loses), [""; 0]);
+    // The system and typing.
+    let spotlight = trial("a.four", "cmd-space").reserved;
+    assert!(matches!(spotlight[..], [super::super::Reserved::System(_)]));
+    assert_eq!(
+        trial("a.four", "x").reserved,
+        [super::super::Reserved::Typing]
+    );
+}
+
+/// U15: the keys go to the command with one write, the others give them up; keys that were taken away come back as they
+/// were; a reset leaves nothing of the command in the file.
+#[test]
+fn u15_the_keys_are_assigned_and_the_command_is_reset() {
+    let registry = registry();
+    let in_the_tree = binding_in("tree", "cmd-1", "a.one");
+    registry.contribute("b", in_the_tree).unwrap();
+    registry.contribute("b", binding("cmd-2", "a.two")).unwrap();
+    let mut fixture = Fixture::new(registry);
+    let done = |fixture: &Fixture, call: Result<Call<String>, ApiError>| {
+        let mut call = call.unwrap();
+        fixture.runtime.result(&mut call).expect("it ends").unwrap()
+    };
+    assert!(!fixture.store.is_changed("a.one"));
+
+    // The new keys work where the old ones do; Two loses its own.
+    let taken = [("a.two".to_owned(), keys("cmd-2"))];
+    let call = fixture
+        .store
+        .assign_written("a.one", &keys("cmd-2"), &taken);
+    let text = done(&fixture, call);
+    assert_eq!(
+        text,
+        "[[unbind]]\ncommand = \"a.two\"\nkeys = \"cmd-2\"\n\n\
+         [[bindings]]\ncommand = \"a.one\"\nkeys = \"cmd-2\"\ncontext = \"tree\"\n"
+    );
+    assert_eq!(fixture.changed(), 1);
+    assert!(fixture.store.keymap().shortcuts("a.two").is_empty());
+    assert!(fixture.store.is_changed("a.one") && fixture.store.is_changed("a.two"));
+
+    // Two gets its keys back from One, and the file says nothing of it any more.
+    let taken = [("a.one".to_owned(), keys("cmd-2"))];
+    let call = fixture
+        .store
+        .assign_written("a.two", &keys("cmd-2"), &taken);
+    assert_eq!(done(&fixture, call), "");
+    assert_eq!(fixture.store.keymap().shortcuts("a.two"), [keys("cmd-2")]);
+    assert!(!fixture.store.is_changed("a.two"));
+
+    // Kept by the other command too: the binding of the user is the one that wins.
+    let call = fixture.store.assign_written("a.three", &keys("cmd-2"), &[]);
+    done(&fixture, call);
+    assert_eq!(fixture.store.keymap().shortcuts("a.three"), [keys("cmd-2")]);
+    let call = fixture.store.reset_written("a.three");
+    assert_eq!(done(&fixture, call), "");
+}
+
+/// U15, AG-5: a command only a person runs has the keys of a lower layer only when their command gives them up.
+#[test]
+fn u15_ag5_a_command_only_a_person_runs_takes_the_keys_or_none() {
+    let registry = registry();
+    register(&registry, "app", vec![command("app.trust-project", None)]);
+    registry
+        .contribute("b", binding("cmd-5 cmd-6", "a.two"))
+        .unwrap();
+    let fixture = Fixture::new(registry);
+    for written in ["cmd-5", "cmd-5 cmd-6", "cmd-5 cmd-6 cmd-7"] {
+        let trial = fixture.store.trial("app.trust-project", &keys(written));
+        assert_eq!(who(&trial.loses), ["cmd-5 cmd-6 a.two"], "{written}");
+        assert!(trial.must_take && trial.waits.is_empty(), "{written}");
+    }
+    let trial = fixture.store.trial("a.one", &keys("cmd-5"));
+    assert!(!trial.must_take);
+}
+
+/// U15: the keyboard has one key for `}` and `]`: new keys are written as the bindings that have them write them.
+#[test]
+fn u15_the_keys_are_written_as_the_keymap_writes_them() {
+    let registry = registry();
+    registry
+        .contribute("b", binding("ctrl-alt-~", "a.one"))
+        .unwrap();
+    registry
+        .contribute("b", binding("ctrl-alt-shift-7", "a.two"))
+        .unwrap();
+    let fixture = Fixture::new(registry);
+    let keymap = fixture.store.keymap();
+    for (pressed, written) in [
+        ("ctrl-alt-shift-`", "ctrl-alt-~"),
+        ("ctrl-alt-&", "ctrl-alt-shift-7"),
+        ("ctrl-alt-shift-7", "ctrl-alt-shift-7"),
+        ("ctrl-alt-`", "ctrl-alt-`"),
+        ("ctrl-alt-shift-` ctrl-alt-9", "ctrl-alt-~ ctrl-alt-9"),
+        ("shift shift", "shift shift"),
+    ] {
+        assert_eq!(keymap.as_bound(&keys(pressed)), keys(written), "{pressed}");
+    }
 }

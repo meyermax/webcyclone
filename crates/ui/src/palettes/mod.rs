@@ -596,6 +596,13 @@ pub fn pressed(s: &mut State, tx: &Tx) {
     }
 }
 
+/// The setting of the double tap in the project of the window, in seconds.
+pub(crate) fn double_tap_in_seconds(s: &State) -> f64 {
+    let default = webcyclone_core::DOUBLE_TAP_INTERVAL_DEFAULT.into();
+    let default = webcyclone_core::double_tap_interval(&default).as_secs_f64();
+    s.project.as_ref().map_or(default, double_tap_interval)
+}
+
 /// The setting of the double tap, in seconds.
 fn double_tap_interval(project: &Project) -> f64 {
     let value = project
