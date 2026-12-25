@@ -13,7 +13,7 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 18] = [
+pub(super) const PARTS: [Part; 20] = [
     COMPLETION,
     FIND,
     CARETS,
