@@ -68,7 +68,7 @@ pub use panel::{COPY_ID, FILES, PANEL, file_key, panel_button_key};
 #[cfg(test)]
 use self::{
     links::commit_link,
-    panel::{BRANCHES_WITH, MORE_SELECTED, SHOW_ALL, SIGNATURE, TAGS_WITH, message_key},
+    panel::{BRANCHES_WITH, MORE_SELECTED, SHOW_ALL, SIGNATURE, TAGS_WITH, issue_key, message_key},
 };
 
 use branch_state::BranchState;
