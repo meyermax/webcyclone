@@ -78,4 +78,9 @@
 | `builtin/git/src/log/{mod,history,source}.rs`, `views/log/{list,panel,model}.rs` | G56: признак подписи у коммита и знак в строке |
 | `builtin/git/src/{repository,status,blame}.rs`, `diff/{sides,files,key}.rs`, `commit/mod.rs`, `log/commands.rs` | G51: место вложенного репозитория, статус без его файлов, выбор репозитория по файлу и по коммиту |
 | `core/src/permissions.rs`, `app/tests/{agents/review_a_fixes,policy/error_codes}.rs`, `control_api/tests/policy.rs` | Списки проверок стали срезами без длины: соседи, которые дополняли их одновременно, роняли друг другу вливание |
+| `ui/src/project.rs`, `ui/src/testing.rs` | `Startup::system`: в тестах ссылки плагинов только записываются (`TestProject::links`). Раньше окно теста получало настоящую службу системы |
 | `app/tests/builtin/git/{network,review,review_c,branching}.rs` | Проверки самой отправки зовут `git.push-now`: `git.push` теперь показывает окно |
+
+## Оговорки
+
+- 2026-12-25, примерно с 11:00 до 12:50, тест `g31_u35_the_window_asks_git_for_the_page` в моих прогонах около семи раз просил macOS открыть страницу `https://git.example.com/shop/web/…` в настоящем браузере. Адрес вымышленный, в нём номер коммита временного репозитория теста. Правило «в тестах ничего не открывать наружу» я этим нарушил. Тест исправлен, а окно в тестах больше не может открыть ссылку.
