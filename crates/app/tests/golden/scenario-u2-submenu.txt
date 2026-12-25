@@ -578,6 +578,14 @@
                   "name": "New File or Directory…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-file-templates.new-file",
+                  "name": "New File from Template…"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -787,6 +795,29 @@
                 },
                 {
                   "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘D"
+                    }
+                  ],
+                  "description": "⌘D",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-selected",
+                  "name": "Compare Files"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-editor",
+                  "name": "Compare File with Editor"
                 },
                 {
                   "actions": [

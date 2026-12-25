@@ -13,12 +13,13 @@ use std::{
 use serde_json::{Value, json};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    Calls, Limits, Registry, TrustLevel,
+    Calls, Limits, Registry, SearchRun, SearchUpdate, TrustLevel,
     api::{
         code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
         documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
         languages::{Feature, SymbolKind},
+        search::{SearchKind, SearchOptions, SearchTarget},
         text::{Position, Range},
     },
     testing::{MemoryProcess, Pool, TestHost, eventually, wait},
@@ -507,4 +508,115 @@ fn api_n14_an_action_says_its_edits_and_does_nothing() {
     assert!(played.asked("workspace/executeCommand").is_empty());
     let text = played.host.documents.text(SHAPES.into());
     assert_eq!(text.expect("it is open").text, TEXT);
+}
+
+/// Opened by the test: until then the server does not answer a search for `slow`.
+static GATE: AtomicBool = AtomicBool::new(false);
+
+/// The symbols of the project, of a package and of the language, whatever was asked.
+fn with_libraries(method: &str, params: &Value) -> Value {
+    if method != "workspace/symbol" {
+        return Value::Null;
+    }
+    let since = std::time::Instant::now();
+    while params["query"] == "slow"
+        && !GATE.load(Ordering::SeqCst)
+        && since.elapsed() < Duration::from_secs(20)
+    {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let symbol = |name: &str, uri: &str| {
+        let location = json!({"uri": uri, "range": span(0, 0, 1)});
+        json!({"name": name, "kind": 5, "location": location})
+    };
+    json!([
+        symbol("Shape", URI),
+        symbol(
+            "ShapeOfPackage",
+            "file:///project/node_modules/shapes/index.d.ts"
+        ),
+        symbol("ShapeOfLanguage", "file:///opt/typescript/lib.dom.d.ts"),
+    ])
+}
+
+/// The names and the paths that a search for symbols finds.
+fn symbols(run: SearchRun) -> Vec<(String, String)> {
+    let all = async move {
+        let mut run = run;
+        let mut found = Vec::new();
+        while let Some(update) = run.next().await {
+            match update {
+                SearchUpdate::Results { results, .. } => found.extend(results),
+                SearchUpdate::Ended { result, .. } => result.unwrap(),
+            }
+        }
+        found
+    };
+    let found = wait(all).into_iter();
+    let found = found.map(|result| match result.target {
+        SearchTarget::Location(location) => (result.label, location.path),
+        other => panic!("{other:?}"),
+    });
+    found.collect()
+}
+
+/// N34, NV-59: with the directory of the libraries in the question the server is told to look in them too, and what it
+/// gives of the project again is left out; the next search of the project has the setting back. One search waits for
+/// another: the server takes the setting when it answers.
+#[test]
+fn n34_nv59_the_symbols_of_the_libraries() {
+    let (played, _document) = Played::typescript(with_libraries);
+    let start = |text: &str, directory: Option<&str>, limit: u32| {
+        let options = SearchOptions {
+            directory: directory.map(str::to_owned),
+            match_case: false,
+            whole_word: false,
+            regular_expression: false,
+            files: Vec::new(),
+        };
+        let search = &played.host.services.search;
+        let run = search.start(SearchKind::Symbols, text, limit, &options);
+        run.unwrap()
+    };
+    // What the server was told of the libraries, one word for each time.
+    let told = || {
+        let told = played.asked("workspace/didChangeConfiguration");
+        let told = told.iter().map(|params| {
+            let of = |section: &str| {
+                params["settings"][section]["workspaceSymbols"]["excludeLibrarySymbols"].as_bool()
+            };
+            let all = ["js/ts", "typescript", "javascript"].map(of);
+            assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
+            all[0].unwrap()
+        });
+        told.collect::<Vec<bool>>()
+    };
+    let pair = |name: &str, path: &str| (name.to_owned(), path.to_owned());
+    let of_libraries = [
+        pair("ShapeOfPackage", "node_modules/shapes/index.d.ts"),
+        pair("ShapeOfLanguage", "/opt/typescript/lib.dom.d.ts"),
+    ];
+    let libraries = Some("node_modules");
+    assert_eq!(symbols(start("shape", None, 1)), [pair("Shape", SHAPES)]);
+    assert!(told().iter().all(|excludes| *excludes), "{:?}", told());
+    let before = told().len();
+    assert_eq!(symbols(start("shape", libraries, 50)), of_libraries);
+    assert_eq!(symbols(start("shape", libraries, 1)), of_libraries[..1]);
+    assert_eq!(told()[before..], [false], "once");
+    assert_eq!(symbols(start("shape", None, 50)).len(), 3);
+    assert_eq!(told()[before..], [false, true]);
+
+    // The second search asks nothing and changes nothing until the first one has its answer.
+    let slow = start("slow", None, 50);
+    eventually(|| played.asked("workspace/symbol").len() == 5);
+    let quick = start("quick", libraries, 50);
+    thread::sleep(Duration::from_millis(150));
+    let unread = played.host.processes.started().last().unwrap().read_input();
+    let unread = String::from_utf8_lossy(&unread);
+    let is_early = ["didChangeConfiguration", "workspace/symbol"].map(|of| unread.contains(of));
+    assert_eq!(is_early, [false, false], "{unread}");
+    GATE.store(true, Ordering::SeqCst);
+    assert_eq!(symbols(slow).len(), 3);
+    assert_eq!(symbols(quick), of_libraries);
+    assert_eq!(told()[before..], [false, true, false]);
 }
