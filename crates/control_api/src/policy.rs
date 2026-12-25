@@ -441,6 +441,9 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // What is compared with the clipboard (U19, docs/decisions/0193).
+    clipboard("git.compare-with-clipboard"),
+    clipboard("git.diff-paste"),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -781,6 +784,17 @@ pub const CLOSED: &[Closed] = &[
         "git.branch-diff",
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
+    ),
+    // One file of the window Project is compared with another one (U19, docs/decisions/0193).
+    asks(
+        "git.compare-selected",
+        CHOOSE,
+        "git.compare-files with `old` and `new`",
+    ),
+    asks(
+        "git.compare-with",
+        TYPE,
+        "git.compare-files with `old` and `new`",
     ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(

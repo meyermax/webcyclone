@@ -1587,3 +1587,18 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
         "only the ones at the end"
     );
 }
+
+/// U19, U48: Swap Sides is in the bar of two files or texts, never of the versions of one file; from a text that is in no
+/// file Jump to Source has nowhere to go.
+#[test]
+fn u19_the_bar_of_two_sides() {
+    let source = Fake::new("a\n", "b\n");
+    let shown = |key: &DiffKey| {
+        let (rt, ..) = open(&source, key);
+        (rt.find(SWAP_SIDES).is_some(), !is_off(&rt, JUMP_TO_SOURCE))
+    };
+    assert_eq!(shown(&DiffKey::working(PATH)), (false, true));
+    assert_eq!(shown(&DiffKey::files("b.ts", PATH)), (true, true));
+    assert_eq!(shown(&DiffKey::clipboard(PATH)), (true, true));
+    assert_eq!(shown(&DiffKey::selection(PATH)), (true, false));
+}

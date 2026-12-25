@@ -32,7 +32,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{DiffKey, texts::Given};
+use super::{DiffKey, compare, texts::Given};
 use crate::Git;
 
 /// The key of the layout of the differences in the global store of the plugin, and its values.
@@ -342,19 +342,16 @@ impl Git {
             (None, None) => return Err(nothing_to_compare()),
         };
         let texts = Given {
-            old: given(TEXT).unwrap_or_default().into(),
+            old: Some(given(TEXT).unwrap_or_default().into()),
             new,
             language: given(LANGUAGE).unwrap_or("plaintext").into(),
         };
-        self.texts.keep(key.clone(), texts, &self.diff_tabs);
-        // A tab that is open reads the new text.
-        self.changes.file(&key.path);
-        self.open_diff(&key, true)
+        self.show_given(key, texts)
     }
 
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
-    async fn in_project(&self, path: &str) -> String {
+    pub(super) async fn in_project(&self, path: &str) -> String {
         if !path.starts_with('/') {
             return path.to_owned();
         }
@@ -366,7 +363,7 @@ impl Git {
     }
 }
 
-fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
+pub(super) fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
     let mut args = args.iter();
     args.find(|argument| argument.name == name)
         .map(|argument| &argument.value)
@@ -392,14 +389,20 @@ impl Git {
                 self.show_diff(vec![Argument::new(PATH, path)]).await
             }
             // What a tab does, when another plugin runs it: the window of the tab does it.
-            NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
-            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED => {
-                match &self.main_thread {
-                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
-                    None => Err(no_views(command)),
-                }
-            }
-            _ => return None,
+            NEXT_DIFFERENCE
+            | PREVIOUS_DIFFERENCE
+            | TOGGLE_DIFF_LAYOUT
+            | REVERT_DIFFERENCE
+            | JUMP_TO_SOURCE
+            | PREVIOUS_FILE
+            | NEXT_FILE
+            | COLLAPSE_UNCHANGED
+            | compare::SWAP_SIDES
+            | compare::PASTE => match &self.main_thread {
+                Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                None => Err(no_views(command)),
+            },
+            _ => return self.compare_command(command, &args).await,
         })
     }
 }

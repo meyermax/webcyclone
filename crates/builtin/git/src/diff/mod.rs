@@ -17,6 +17,7 @@ use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
 
 pub mod changes;
 pub mod commands;
+pub mod compare;
 pub(crate) mod files;
 pub mod key;
 mod patch;
@@ -189,6 +190,17 @@ pub trait DiffSource: Send + Sync + 'static {
     /// for a new side that is a revision, at the line of the working file that is there now
     /// ([`Difference::line_on_new`]).
     fn jump(&self, _key: &DiffKey, _line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Swap Sides (U19): the key of the same comparison with its sides in the places of each other, whose texts are kept
+    /// for it. `None`: nothing to swap.
+    fn swap(&self, _key: &DiffKey) -> Option<DiffKey> {
+        None
+    }
+
+    /// Puts the text of the clipboard into a side of a tab of pasted texts (U19).
+    fn paste(&self, _key: &DiffKey, _old: bool) -> BoxFuture<'static, Result<(), ApiError>> {
         Box::pin(std::future::ready(Ok(())))
     }
 
