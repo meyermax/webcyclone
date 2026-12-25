@@ -412,7 +412,7 @@ fn g27_what_stands_in_the_place_of_the_list() {
     window.source.is_held.store(true, Ordering::SeqCst);
     window.source.state.reload();
     settle(&mut window.rt, 3);
-    window.source.gate.changed();
+    window.source.gate.repository_changed();
     settle(&mut window.rt, 3);
     assert_eq!(window.rows().len(), 1);
 
@@ -422,7 +422,7 @@ fn g27_what_stands_in_the_place_of_the_list() {
     settle(&mut window.rt, 3);
     assert_eq!(window.status(), "Loading…");
     assert_eq!(window.rows().len(), 1, "the old ones stay while it reads");
-    window.source.gate.changed();
+    window.source.gate.repository_changed();
     settle(&mut window.rt, 3);
     assert_eq!((window.rows().len(), window.status()), (1, refused.into()));
 
