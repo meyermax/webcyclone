@@ -27,6 +27,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use rune::Tx;
+use rust_i18n::t;
 use webcyclone_core::{
     Paths, Registry, Runtime,
     api::errors::ApiError,
@@ -656,7 +657,7 @@ impl Program {
             there,
             gone,
             mut untold,
-            opens,
+            opens: file_to_open,
         } = found;
 
         let mut saved = Saved::default();
@@ -723,7 +724,7 @@ impl Program {
             windows.push(self.new_welcome());
         }
         self.tell_untold();
-        if let Some(file) = opens {
+        if let Some(file) = file_to_open {
             self.open_single(file);
         }
         windows
