@@ -24,6 +24,8 @@ pub struct Breakpoint {
     pub path: String,
     /// From zero.
     pub line: u32,
+    /// The first statement of a function inside of the line (RN-40), in UTF-16; `None`: the whole line.
+    pub column: Option<u32>,
     /// It counts; one that is off stays for later.
     pub is_on: bool,
     /// The program stops at it. One that does not only writes.
@@ -71,7 +73,7 @@ impl Breakpoint {
         debugger::Breakpoint {
             id: self.id,
             file: root.join(&self.path),
-            at: Spot::new(self.line, 0),
+            at: Spot::new(self.line, self.column.unwrap_or_default()),
             is_on: self.is_on,
             condition: text(&self.condition),
             log: self.writes().then(|| debugger::Log {
@@ -86,6 +88,21 @@ impl Breakpoint {
 
 pub(super) fn short(text: &str) -> String {
     text.trim().chars().take(LENGTH).collect()
+}
+
+/// Where a place of a line is after an edit that ends before it in the line.
+fn moved_in_its_line(line: u32, column: u32, edit: &TextEdit) -> u32 {
+    let (start, end) = (edit.range.start, edit.range.end);
+    if end.line != line || end.character > column {
+        return column;
+    }
+    let last = edit.new_text.rsplit('\n').next().unwrap_or_default();
+    let before = match edit.new_text.contains('\n') {
+        true => 0,
+        false => start.character,
+    };
+    let typed = u32::try_from(last.encode_utf16().count()).unwrap_or_default();
+    before + typed + (column - end.character)
 }
 
 /// What a person changes of a breakpoint by itself.
@@ -156,9 +173,17 @@ impl Breakpoints {
         self.all.iter().find(|breakpoint| breakpoint.id == id)
     }
 
+    /// The one of a line, or the first one inside of it.
     pub fn at(&self, path: &str, line: u32) -> Option<&Breakpoint> {
+        let there = self.in_file(path);
+        let there = there.filter(|breakpoint| breakpoint.line == line);
+        there.min_by_key(|breakpoint| breakpoint.column)
+    }
+
+    /// The one that is exactly there.
+    pub fn exactly(&self, path: &str, line: u32, column: Option<u32>) -> Option<&Breakpoint> {
         let mut there = self.in_file(path);
-        there.find(|breakpoint| breakpoint.line == line)
+        there.find(|breakpoint| (breakpoint.line, breakpoint.column) == (line, column))
     }
 
     pub fn in_file(&self, path: &str) -> impl Iterator<Item = &Breakpoint> {
@@ -168,7 +193,10 @@ impl Breakpoints {
 
     /// A new breakpoint; `None`: the line has one, or there are too many.
     pub fn add(&mut self, breakpoint: Breakpoint) -> Option<u64> {
-        let is_taken = self.at(&breakpoint.path, breakpoint.line).is_some();
+        let Breakpoint {
+            path, line, column, ..
+        } = &breakpoint;
+        let is_taken = self.exactly(path, *line, *column).is_some();
         if is_taken || self.all.len() >= LIMIT {
             return None;
         }
@@ -259,7 +287,12 @@ impl Breakpoints {
         if !is_copy {
             self.remove(id);
         }
-        self.add(Breakpoint { line, ..breakpoint });
+        // The function inside of the old line is not there.
+        self.add(Breakpoint {
+            line,
+            column: None,
+            ..breakpoint
+        });
     }
 
     // The files.
@@ -278,13 +311,18 @@ impl Breakpoints {
                 return true;
             }
             for edit in edits {
+                let column = breakpoint.column.as_mut();
+                if let Some(column) = column {
+                    *column = moved_in_its_line(breakpoint.line, *column, edit);
+                }
                 match moved(breakpoint.line, edit) {
                     Some(line) => breakpoint.line = line,
                     None => return false,
                 }
             }
-            let is_new = !taken.contains(&breakpoint.line);
-            taken.push(breakpoint.line);
+            let place = (breakpoint.line, breakpoint.column);
+            let is_new = !taken.contains(&place);
+            taken.push(place);
             is_new
         });
         self.version += u64::from(self.all != before);
@@ -371,6 +409,46 @@ mod tests {
         assert_eq!(lines(&breakpoints), [("lib/a.ts", 1), ("b.ts", 1)]);
         breakpoints.deleted(|path| path.starts_with("lib/"));
         assert_eq!(lines(&breakpoints), [("b.ts", 1)]);
+    }
+
+    /// R22, RN-40: a line has one breakpoint of its own and one in each function inside of it, which go with what is typed
+    /// before them.
+    #[test]
+    fn r22_rn40_a_breakpoint_inside_of_a_line() {
+        let mut breakpoints = Breakpoints::default();
+        let inside = |column: u32| Breakpoint {
+            column: Some(column),
+            ..Breakpoint::new("a.ts", 3)
+        };
+        assert!(breakpoints.add(inside(20)).is_some());
+        assert_eq!(breakpoints.add(inside(20)), None);
+        breakpoints.add(inside(9));
+        assert_eq!(breakpoints.at("a.ts", 3).unwrap().column, Some(9));
+        breakpoints.add(Breakpoint::new("a.ts", 3));
+        assert_eq!(
+            breakpoints.at("a.ts", 3).unwrap().column,
+            None,
+            "the line first"
+        );
+        let edit = |start: (u32, u32), end: (u32, u32), text: &str| {
+            let range = Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1));
+            TextEdit::new(range, text)
+        };
+        let places = |breakpoints: &Breakpoints| -> Vec<(u32, Option<u32>)> {
+            let all = breakpoints.all().iter();
+            all.map(|it| (it.line, it.column)).collect()
+        };
+        breakpoints.edited("a.ts", &[edit((3, 10), (3, 12), "яяя")]);
+        assert_eq!(
+            places(&breakpoints),
+            [(3, Some(21)), (3, Some(9)), (3, None)]
+        );
+        breakpoints.edited("a.ts", &[edit((3, 4), (3, 4), "\n  ")]);
+        assert_eq!(places(&breakpoints)[..2], [(4, Some(19)), (4, Some(7))]);
+        breakpoints.edited("a.ts", &[edit((2, 5), (4, 0), "")]);
+        assert_eq!(places(&breakpoints)[0], (2, Some(24)));
+        let of_the_program = breakpoints.all()[0].for_the_program(std::path::Path::new("/w"));
+        assert_eq!(of_the_program.at, Spot::new(2, 24));
     }
 
     /// R22, RN-45: the last one that was taken away comes back with all it had, then the one before it.

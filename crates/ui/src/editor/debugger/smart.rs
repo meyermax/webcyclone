@@ -63,6 +63,24 @@ pub fn goals(language: &str, text: &str, at: Position) -> Vec<Goal> {
     goals.into_iter().map(|(_, goal)| goal).collect()
 }
 
+/// The functions inside of a line whose first statement is in it too: a breakpoint of the line is not one of theirs (RN-40).
+pub fn functions(language: &str, text: &str, line: u32) -> Vec<Goal> {
+    let Some(syntax) = Syntax::of(language, text) else {
+        return Vec::new();
+    };
+    let start = offset(text, Position::new(line, 0));
+    let end = text[start..]
+        .find('\n')
+        .map_or(text.len(), |end| start + end);
+    let nodes = syntax.inside(syntax.root());
+    let nodes = nodes.filter(|id| (start..end).contains(&syntax.range(*id).start));
+    let goals = nodes.filter_map(|id| goal(&syntax, text, id));
+    let goals = goals.map(|(_, goal)| goal);
+    goals
+        .filter(|goal| goal.end.is_none() && goal.at.line == line)
+        .collect()
+}
+
 fn goal(syntax: &Syntax, text: &str, id: Id) -> Option<(usize, Goal)> {
     let range = syntax.range(id);
     let title = |code: &str| {
@@ -154,6 +172,20 @@ mod tests {
         assert_eq!(said("|a.b;\nf();"), [""; 0]);
         assert_eq!(said("return_(|);"), ["return_(…) at retu"]);
         assert_eq!(said("function f() {\n|  g();\n}"), ["g(…) at g();"]);
+    }
+
+    /// R22, RN-40: the functions that begin and are worked out within the line.
+    #[test]
+    fn r22_rn40_the_functions_of_a_line() {
+        let code = "a.map((x) => x + 1).filter(y => { return y; });\nb.each((z) => {\n  z();\n});";
+        let said = |line: u32| -> Vec<(String, u32)> {
+            let all = functions("typescript", code, line).into_iter();
+            all.map(|goal| (goal.title, goal.at.character)).collect()
+        };
+        let first = [("(x) => …".to_owned(), 13), ("y => …".to_owned(), 34)];
+        assert_eq!(said(0), first);
+        assert_eq!(said(1), [], "its lines have breakpoints of their own");
+        assert_eq!(said(2), []);
     }
 
     /// The head of a loop is a line of its own, and so is the function that a library calls.

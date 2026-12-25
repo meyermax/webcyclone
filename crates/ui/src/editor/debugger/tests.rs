@@ -16,7 +16,7 @@ use super::{
     evaluate::FIELD,
     frames::{NOTHING, button_key, frame_key, tab_key},
     inline, list,
-    margin::mark_key,
+    margin::{inside_key, mark_key},
     model::{Breakpoint, Turned},
     opened::row_key as value_key,
     plugin::{self, ERRORS, WINDOW},
@@ -1289,4 +1289,41 @@ fn r22_rn59_the_settings_of_the_debugger() {
     let runs = opened.debugger.runs.clone();
     runs.end(runs.all()[0].id);
     wait_until(&mut rt, "the window is hidden", |s| !is_shown(s));
+}
+
+/// R22, RN-40: the menu of a line offers a breakpoint in each function inside of it; it stands in the text before the function
+/// and goes with a click.
+#[test]
+fn r22_rn40_a_breakpoint_in_a_function_of_a_line() {
+    let project = TestProject::new().file("a.js", "one\nlist.map((x) => x + 1);\n");
+    let mut rt = window(&project);
+    let opens = |rt: &mut Runtime<State>| {
+        let (x, y) = number(rt, 2);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 2);
+    };
+    opens(&mut rt);
+    choose(&mut rt, "Add Breakpoint in (x) => …");
+    let there = all(&rt).remove(0);
+    assert_eq!((there.line, there.column), (1, Some(16)));
+    let mark = rect(&rt, &inside_key(1));
+    let (x, y) = letter(&rt, 2, 16);
+    assert!(mark[0] < x && x - mark[0] < 20., "{mark:?} {x}");
+    assert!(mark[1] < y && y - mark[1] < 20., "{mark:?} {y}");
+    let project = rt.state.project.as_ref().unwrap();
+    let wanted = super::wanted(&project.debugger, &project.settings);
+    assert_eq!(wanted.breakpoints[0].at.column, 16);
+    opens(&mut rt);
+    let titles: Vec<String> = menu(&rt).into_iter().map(|(title, _)| title).collect();
+    assert!(
+        !titles
+            .iter()
+            .any(|title| title.starts_with("Add Breakpoint in")),
+        "{titles:?}"
+    );
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    click(&mut rt, &inside_key(1));
+    assert_eq!(places(&rt), [""; 0]);
 }

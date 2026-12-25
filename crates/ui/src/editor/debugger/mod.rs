@@ -179,6 +179,8 @@ pub enum Button {
     Add(String, u32),
     AddConditional(String, u32),
     AddLogging(String, u32),
+    /// Into a function inside of the line: the file, the line and the first statement of the function.
+    AddInside(String, u32, u32),
     Toggle(String, u32),
     RunTo(String, u32),
     /// Into a call of the statement, or into a function that it gives to somebody ([`smart`]).
@@ -223,6 +225,13 @@ pub fn press(s: &mut State, button: Button) {
     let asked = match button {
         Button::Add(path, line) => {
             breakpoints.add(Breakpoint::new(&path, line));
+            None
+        }
+        Button::AddInside(path, line, column) => {
+            breakpoints.add(Breakpoint {
+                column: Some(column),
+                ..Breakpoint::new(&path, line)
+            });
             None
         }
         Button::Toggle(path, line) => {

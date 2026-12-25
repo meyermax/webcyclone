@@ -85,7 +85,10 @@ fn listed(s: &State) -> Vec<Breakpoint> {
         return Vec::new();
     };
     let mut all = project.debugger.breakpoints.lock().all().to_vec();
-    all.sort_by(|one, other| (&one.path, one.line).cmp(&(&other.path, other.line)));
+    all.sort_by(|one, other| {
+        let place = |it: &Breakpoint| (it.line, it.column);
+        (&one.path, place(one)).cmp(&(&other.path, place(other)))
+    });
     all
 }
 
@@ -146,7 +149,7 @@ fn select(s: &mut State, id: Option<u64>) {
         }
     }
     let place = breakpoint.map(|breakpoint| {
-        let at = Position::new(breakpoint.line, 0);
+        let at = Position::new(breakpoint.line, breakpoint.column.unwrap_or_default());
         Location {
             path: breakpoint.path,
             range: Range::new(at, at),
@@ -228,7 +231,8 @@ fn go(s: &mut State) {
         return;
     };
     close(s);
-    let place = Spotted::new(breakpoint.path, Position::new(breakpoint.line, 0));
+    let at = Position::new(breakpoint.line, breakpoint.column.unwrap_or_default());
+    let place = Spotted::new(breakpoint.path, at);
     if let Err(error) = history::go_to(&mut s.editor, &place) {
         crate::shell::said(s, error);
     }
@@ -329,7 +333,9 @@ fn list(s: &State, dialog: &Dialog, look: &Look) -> El {
             file = Some(breakpoint.path.clone());
         }
         let name = breakpoint.path.rsplit('/').next().unwrap_or_default();
-        let title = format!("{name}:{}", breakpoint.line + 1);
+        let column = breakpoint.column.map(|column| format!(":{}", column + 1));
+        let line = breakpoint.line + 1;
+        let title = format!("{name}:{line}{}", column.unwrap_or_default());
         let detail = match (
             breakpoint.condition.as_str(),
             breakpoint.expression.as_str(),
@@ -341,7 +347,7 @@ fn list(s: &State, dialog: &Dialog, look: &Look) -> El {
         let id = breakpoint.id;
         let is_on = breakpoint.is_on;
         let is_selected = dialog.selected == Some(id);
-        rows.push(line(Some(id), title, detail, is_on, is_selected, look));
+        rows.push(row_of(Some(id), title, detail, is_on, is_selected, look));
     }
     rows.push(group(t!("editor.debugger.list.errors").into_owned(), look));
     let settings = s.project.as_ref().map(|project| &project.settings);
@@ -353,7 +359,7 @@ fn list(s: &State, dialog: &Dialog, look: &Look) -> El {
     let is_on = now.is_some_and(|now| now != NONE);
     let is_selected = dialog.selected.is_none();
     let title = title.into_owned();
-    rows.push(line(None, title, String::new(), is_on, is_selected, look));
+    rows.push(row_of(None, title, String::new(), is_on, is_selected, look));
     let list = col()
         .key(LIST)
         .role("listbox")
@@ -373,7 +379,7 @@ fn list(s: &State, dialog: &Dialog, look: &Look) -> El {
         .child(scroll_bars::down(list, look))
 }
 
-fn line(
+fn row_of(
     id: Option<u64>,
     title: String,
     detail: String,

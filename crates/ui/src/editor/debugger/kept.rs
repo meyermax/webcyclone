@@ -83,7 +83,9 @@ fn breakpoint(table: &Table) -> Option<Breakpoint> {
     };
     let is = |key: &str| table.get(key).and_then(Value::as_bool) == Some(true);
     let (path, line) = place(table)?;
+    let column = table.get("column").and_then(Value::as_integer);
     Some(Breakpoint {
+        column: column.and_then(|column| u32::try_from(column).ok()),
         is_on: !is("off"),
         suspends: !is("goes-on"),
         condition: text("condition"),
@@ -102,6 +104,9 @@ pub fn written(breakpoints: &Breakpoints) -> String {
         let mut table = Table::new();
         table.insert("path".into(), Value::String(breakpoint.path.clone()));
         table.insert("line".into(), Value::Integer(breakpoint.line.into()));
+        if let Some(column) = breakpoint.column {
+            table.insert("column".into(), Value::Integer(column.into()));
+        }
         for (key, is_so) in [
             ("off", !breakpoint.is_on),
             ("goes-on", !breakpoint.suspends),
@@ -144,6 +149,7 @@ mod tests {
             says_hit: true,
             says_stack: true,
             is_once: true,
+            column: Some(12),
             ..Breakpoint::logging("src/a.ts", 3, "cart")
         };
         let plain = Breakpoint::new("b.ts", 0);

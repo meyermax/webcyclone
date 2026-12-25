@@ -6,22 +6,30 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use rune::{Cursor, DragPayload, El, Mods, PointerEvent, PointerPress, TextStyle, Tx, el, text};
 use rust_i18n::t;
-use webcyclone_core::{api::themes::ColorRole, debugger::Set};
+use webcyclone_core::{
+    api::{text::Position, themes::ColorRole},
+    debugger::Set,
+};
 use webcyclone_view_api::Look;
 
-use super::{Button, model::Breakpoint, model::Turned, plugin};
+use super::{
+    Button,
+    model::{Breakpoint, Turned},
+    plugin, smart,
+};
 use crate::{
     editor::{
         Tab,
         bookmarks::margin::ByLine,
         code_view::{
             margin::open_menu,
-            menu::{Act, Item, Line},
+            menu::{Act, Item, Line, Menu, Place},
             rows::Rows,
             settings::is_on,
         },
         splits::view::enter_tab,
-        view::PAD_Y,
+        text::offset_near,
+        view::{PAD_X, PAD_Y},
         words,
     },
     window::State,
@@ -30,12 +38,16 @@ use crate::{
 /// The size of a mark and of the circle in it.
 pub const SIZE: f32 = 16.;
 const CIRCLE: f32 = 12.;
+/// The mark of a breakpoint inside of a line.
+const DOT: f32 = 6.;
 const SIGN: TextStyle = TextStyle::new(9., 700.);
 
 /// The breakpoints of a tab by their lines, and whether all of them are off for now.
 #[derive(Clone, Default)]
 pub struct Shown {
     pub by_line: Rc<BTreeMap<usize, Breakpoint>>,
+    /// The ones inside of the lines, which stand in the text too.
+    inside: Rc<Vec<Breakpoint>>,
     is_muted: bool,
     /// Where the running programs have them.
     set: Rc<BTreeMap<u64, Set>>,
@@ -71,10 +83,16 @@ pub(crate) fn of(s: &State, tab: &Tab) -> Shown {
     let own = &s.editor.parts.debugger;
     let breakpoints = project.debugger.breakpoints.lock();
     let there = breakpoints.in_file(&tab.name);
-    let there = there.map(|breakpoint| (breakpoint.line as usize, breakpoint.clone()));
+    // The file may have become shorter while nobody looked.
+    let there = there.filter(|breakpoint| (breakpoint.line as usize) < tab.lines);
+    let mut there: Vec<Breakpoint> = there.cloned().collect();
+    // The number of a line has its own one, which comes after the ones inside of it.
+    there.sort_by_key(|breakpoint| std::cmp::Reverse(breakpoint.column));
+    let by_line = there.iter();
+    let by_line = by_line.map(|breakpoint| (breakpoint.line as usize, breakpoint.clone()));
     Shown {
-        // The file may have become shorter while nobody looked.
-        by_line: Rc::new(there.filter(|(line, _)| *line < tab.lines).collect()),
+        by_line: Rc::new(by_line.collect()),
+        inside: Rc::new(there.into_iter().filter(|it| it.column.is_some()).collect()),
         is_muted: breakpoints.is_muted(),
         set: own.set.clone(),
         is_debugged: own.is_debugged,
@@ -255,18 +273,77 @@ pub(crate) fn view(
     marks.collect()
 }
 
+pub fn inside_key(id: u64) -> String {
+    format!("breakpoint-inside-{id}")
+}
+
+/// The marks of the breakpoints inside of the lines, at the first letter of their functions: `left` is where the field of
+/// the text begins.
+pub(crate) fn inside(
+    shown: &Shown,
+    tab: &Tab,
+    rows: &Rows,
+    look: &Look,
+    style: TextStyle,
+    left: f32,
+) -> Vec<El> {
+    let marks = shown.inside.iter().filter_map(|breakpoint| {
+        let line = breakpoint.line as usize;
+        if rows.is_hidden(line) {
+            return None;
+        }
+        let at = Position::new(breakpoint.line, breakpoint.column?);
+        let at = offset_near(&tab.snapshot, at, tab.anchor);
+        let (part, from_left) = tab.in_its_row(line, at, style);
+        let top = PAD_Y + (rows.of(line) + part) as f32 * style.line_px();
+        let (id, name) = (breakpoint.id, shown.tooltip_of(breakpoint));
+        let color = look.color(ColorRole::Error);
+        let color = match shown.kind_of(breakpoint) {
+            Kind::Off | Kind::Nowhere => color.alpha(0.4),
+            _ => color,
+        };
+        let dot = el().size(DOT, DOT).radius(DOT / 2.).fill(color);
+        Some(
+            el().key(inside_key(id))
+                .pin(Some(left + PAD_X + from_left - DOT), Some(top), None, None)
+                .size(DOT + 4., DOT + 4.)
+                .center()
+                .role("button")
+                .label(name.clone())
+                .help(name)
+                .cursor(Cursor::Pointer)
+                .preserve_focus_on_press(true)
+                .on_press(move |s: &mut State, _: &mut Tx| super::press(s, Button::Remove(id)))
+                .on_press_with(Mods::ALT, move |s: &mut State, _: &mut Tx| {
+                    super::press(s, Button::Turn(id, Turned::On));
+                })
+                .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+                    let lines = s.project.as_ref().and_then(|project| {
+                        let breakpoints = project.debugger.breakpoints.lock();
+                        breakpoints.get(id).map(lines_of)
+                    });
+                    let menu = lines.map(|lines| Menu::new(Place::At(at.x, at.y), lines));
+                    s.editor.parts.code_view.menu = menu;
+                })
+                .child(dot.a11y_hidden()),
+        )
+    });
+    marks.collect()
+}
+
+fn item(title: std::borrow::Cow<'_, str>, is_checked: bool, button: Button) -> Line {
+    Line::Item(Item {
+        title: title.into_owned(),
+        is_checked,
+        act: Act::Debugger(button),
+    })
+}
+
 /// The first lines of the menu of the right button on the number of a line: a new breakpoint, or what the one of the line
 /// does.
 pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
     let Some((project, tab)) = s.project.as_ref().zip(s.editor.front()) else {
         return Vec::new();
-    };
-    let item = |title: std::borrow::Cow<'_, str>, is_checked: bool, button: Button| {
-        Line::Item(Item {
-            title: title.into_owned(),
-            is_checked,
-            act: Act::Debugger(button),
-        })
     };
     let breakpoints = project.debugger.breakpoints.lock();
     let place = (tab.name.clone(), line as u32);
@@ -276,6 +353,18 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
         lines.push(item(t!("editor.debugger.menu.run_to_line"), false, to));
         lines.push(Line::Separator);
     }
+    // The functions inside of the line that have none yet.
+    let functions = smart::functions(&tab.language, &tab.snapshot, place.1).into_iter();
+    let functions = functions.filter(|function| {
+        let column = Some(function.at.character);
+        breakpoints.exactly(&place.0, place.1, column).is_none()
+    });
+    let functions = functions.map(|function| {
+        let title = t!("editor.debugger.menu.add_inside", function = function.title);
+        let add = Button::AddInside(place.0.clone(), place.1, function.at.character);
+        item(title, false, add)
+    });
+    let functions: Vec<Line> = functions.collect();
     let Some(breakpoint) = breakpoints.at(&place.0, place.1) else {
         let add = |title, button: fn(String, u32) -> Button| {
             item(title, false, button(place.0.clone(), place.1))
@@ -287,13 +376,24 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
                 Button::AddConditional,
             ),
             add(t!("editor.debugger.menu.add_logging"), Button::AddLogging),
-            Line::Separator,
         ]);
+        lines.extend(functions);
+        lines.push(Line::Separator);
         return lines;
     };
+    lines.extend(lines_of(breakpoint));
+    if !functions.is_empty() {
+        lines.extend(functions);
+        lines.push(Line::Separator);
+    }
+    lines
+}
+
+/// What a breakpoint does, and what can be done with it.
+fn lines_of(breakpoint: &Breakpoint) -> Vec<Line> {
     let id = breakpoint.id;
     let turn = |title, is_on: bool, what: Turned| item(title, is_on, Button::Turn(id, what));
-    lines.extend([
+    vec![
         turn(
             t!("editor.debugger.menu.enabled"),
             breakpoint.is_on,
@@ -333,6 +433,5 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
         ),
         item(t!("editor.debugger.menu.remove"), false, Button::Remove(id)),
         Line::Separator,
-    ]);
-    lines
+    ]
 }
