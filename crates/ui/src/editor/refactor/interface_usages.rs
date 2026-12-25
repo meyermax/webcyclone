@@ -515,14 +515,14 @@ mod tests {
         let code = Code::read("typescript", text.into()).unwrap();
         let module = module.map(|module| {
             let start = text.find(module).expect("the module");
-            [start..start + module.len()]
+            start..start + module.len()
         });
         let instead = Instead {
             name: "I",
             members: &["b".to_owned(), "c".to_owned()],
             is_generic,
         };
-        let module = module.as_ref().map(<[_; 1]>::as_slice);
+        let module = module.as_ref().map(std::slice::from_ref);
         let mut draft = Draft::default();
         for (range, new) in replaced(&code, &said(text), module, &instead) {
             draft.put(range, new);
