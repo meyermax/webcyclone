@@ -469,3 +469,44 @@ const timer = setInterval(() => {}, 1000);
     assert_eq!(code("done()"), Ok("undefined".into()));
     drop(run.ends());
 }
+
+/// R22, RN-55: a step into the outer one of two calls, into a call that is not made, and the forced steps.
+#[test]
+#[ignore = "needs Node.js"]
+fn r22_real_the_chosen_and_the_forced_steps() {
+    let main = "'use strict';
+function add(a, b) { return a + b; }
+const o = { f(x) { debugger; return x; } };
+function run(no) {
+  debugger;
+  const r = add(add(1, 2), o.f(3)) + (no && add(4, 5));
+  const next = o.f(r);
+  return next;
+}
+console.log(run(0));
+";
+    let mut run = Run::new(&[("main.js", main)], &[]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let session = run.session.clone();
+    let file = || run.root.join("main.js");
+    session.go(&thread, Go::Over);
+    assert_eq!(run.stands(2).1, "main.js:6");
+    let line = main.lines().nth(5).unwrap();
+    let at = |text: &str, from: usize| {
+        let column = line[from..].find(text).unwrap() + from;
+        Spot::new(5, column as u32)
+    };
+    let end = at(" + (no", 0);
+    session.go(&thread, Go::IntoCall(file(), at("add(add", 0), end));
+    // `debugger;` in `o.f` is on the way.
+    assert_eq!(run.stands(3).1, "main.js:3");
+    session.go(&thread, Go::Out);
+    assert_eq!(run.stands(4).1, "main.js:6");
+    session.go(&thread, Go::IntoCall(file(), at("add(4", 0), at(";", 0)));
+    assert_eq!(run.stands(5).1, "main.js:7", "the call was not made");
+    session.go(&thread, Go::ForceOver);
+    assert_eq!(run.stands(6).1, "main.js:8", "past `debugger;`");
+    session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "6\n");
+}

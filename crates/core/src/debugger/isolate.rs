@@ -78,6 +78,12 @@ pub enum Go {
     To(PathBuf, Spot),
     /// The same past every breakpoint on the way (RN-54).
     OnlyTo(PathBuf, Spot),
+    /// Into one of the calls of the statement (RN-55): the name that is called and the end of the call, in a file.
+    IntoCall(PathBuf, Spot, Spot),
+    /// Into the code of a library and of Node.js too.
+    ForceInto,
+    /// Past every breakpoint in what the line calls.
+    ForceOver,
 }
 
 /// Why the program stands.
@@ -189,6 +195,8 @@ enum Asked {
     Target(String),
     /// Whether an error stops the program: the condition for the ones that do.
     Error,
+    /// The places of the call that the person chose to step into.
+    Call,
     /// The places where a step may come back to the code of the person.
     Places(Back),
     /// The breakpoint at one of them.
@@ -226,11 +234,28 @@ struct There {
 /// A step that is not at its end yet: a stop at the first line of a file breaks it off, or it is in the code of others.
 struct Step {
     go: Go,
+    /// The breakpoints in what it passes over do not count.
+    is_forced: bool,
     /// Where it began.
     from: Standing,
     /// How many steps it made in the code of Node.js.
     in_node: u32,
 }
+
+/// The call of a statement that a step goes into (RN-55). The inspector goes into the first call it comes to, and the
+/// arguments of a call have calls of their own: out of each other one the step goes, and into the next one. So it never
+/// leaves the statement, also when the call is not made.
+struct Chosen {
+    /// How deep the program stands at the statement, and the lines of the script that it may be at.
+    depth: usize,
+    lines: (u32, u32),
+    /// Where the call is, as the inspector says it.
+    call: Value,
+    turns: u32,
+}
+
+/// So many other calls a step goes into and out of at most.
+const MOST_TURNS: u32 = 60;
 
 /// Where a step comes back to the code of the person from the one of others: breakpoints at the places of a function.
 struct Landing {
@@ -244,6 +269,9 @@ struct Landing {
 struct Standing {
     depth: usize,
     function: Value,
+    /// Where the program is in it.
+    script: String,
+    at: Spot,
 }
 
 pub struct Isolate {
@@ -260,6 +288,9 @@ pub struct Isolate {
     /// The line that the person runs to, until the program stands anywhere.
     target: Option<Target>,
     step: Option<Step>,
+    chosen: Option<Chosen>,
+    /// The inspector passes over nobody's code until the program stands.
+    is_open: bool,
     landing: Option<Landing>,
     /// How many times a step went on by itself.
     skipped: u32,
@@ -315,6 +346,8 @@ impl Isolate {
             entries: Vec::new(),
             target: None,
             step: None,
+            chosen: None,
+            is_open: false,
             landing: None,
             skipped: 0,
             is_pausing: false,
@@ -396,17 +429,30 @@ impl Isolate {
             return;
         };
         self.skipped = 0;
-        if matches!(go, Go::Over | Go::Into | Go::Out) {
-            self.step = Some(Step {
-                go: go.clone(),
-                from,
-                in_node: 0,
-            });
-        }
+        let is_forced = go == Go::ForceOver;
+        let step = match go {
+            Go::Over | Go::ForceOver => Some(Go::Over),
+            Go::Into | Go::Out => Some(go.clone()),
+            _ => None,
+        };
+        self.step = step.map(|go| Step {
+            go,
+            is_forced,
+            from: from.clone(),
+            in_node: 0,
+        });
         let method = go.method();
         match go {
             Go::To(file, at) => self.run_to(file, at, false),
             Go::OnlyTo(file, at) => self.run_to(file, at, true),
+            Go::IntoCall(file, at, end) => {
+                self.choose(&from, &file, at, end);
+                return;
+            }
+            Go::ForceInto => {
+                self.is_open = true;
+                self.tell_the_skipped();
+            }
             _ => {}
         }
         self.tell(method, json!({}));
@@ -471,7 +517,8 @@ impl Isolate {
 
     fn tell_the_skipped(&mut self) {
         let own = self.wanted.skipped.iter().map(String::as_str);
-        let patterns: Vec<&str> = LIBRARIES.into_iter().chain(own).collect();
+        let all = LIBRARIES.into_iter().chain(own);
+        let patterns: Vec<&str> = all.filter(|_| !self.is_open).collect();
         let params = json!({"patterns": patterns});
         self.tell("Debugger.setBlackboxPatterns", params);
     }
@@ -601,6 +648,24 @@ impl Isolate {
             }
             Asked::Places(back) => {
                 self.land(back, answer);
+                Vec::new()
+            }
+            Asked::Call => {
+                let places = answer.ok().map(|mut answer| answer["locations"].take());
+                let places = places.as_ref().and_then(Value::as_array);
+                let mut places = places.into_iter().flatten();
+                let call = places.find(|place| text_of(place, "type") == Some("call"));
+                match (&mut self.chosen, call) {
+                    (Some(chosen), Some(call)) => {
+                        chosen.call = call.clone();
+                        // As the place of a frame is written, without what kind of a place it is.
+                        if let Some(call) = chosen.call.as_object_mut() {
+                            call.remove("type");
+                        }
+                    }
+                    _ => self.chosen = None,
+                }
+                self.tell("Debugger.stepInto", json!({}));
                 Vec::new()
             }
             Asked::Landing => {
@@ -883,6 +948,17 @@ impl Isolate {
         let target = self.target.as_ref();
         let is_target = target.is_some_and(|target| target.set.iter().any(|(id, ..)| hit(id)));
         let is_only = target.is_some_and(|target| target.is_only);
+        let is_a_statement = reason == "other" && hits.is_empty() && !self.is_pausing;
+        let is_passed = self.step.as_ref().is_some_and(|step| {
+            step.is_forced && step.from.is_under(&params) && (!own.is_empty() || is_a_statement)
+        });
+        if is_passed && !is_target {
+            match is_landing {
+                true => self.tell("Debugger.resume", json!({})),
+                false => self.goes_on(&params),
+            }
+            return Vec::new();
+        }
         let why = match reason {
             _ if is_only && !is_target && !own.is_empty() => {
                 self.tell("Debugger.resume", json!({}));
@@ -914,14 +990,78 @@ impl Isolate {
                 Why::Error(error.text)
             }
             // `debugger;` has no reason of its own, nor has a pause.
-            "other" if hits.is_empty() && !self.is_pausing => Why::Statement,
+            "other" if is_a_statement => Why::Statement,
             "other" | "step" | "ambiguous" | "Break on start" => Why::Asked,
             other => Why::Other(other.to_owned()),
         };
+        if why == Why::Asked && self.goes_into_the_chosen(&params) {
+            return Vec::new();
+        }
         if why == Why::Asked && !is_target && !is_landing && self.steps_on(&params, &script) {
             return Vec::new();
         }
         self.stands(&params, why)
+    }
+
+    /// Asks where a call of the statement is for the inspector; the step begins with the answer.
+    fn choose(&mut self, from: &Standing, file: &Path, at: Spot, end: Spot) {
+        let script = self.scripts.get(&from.script);
+        let place = script.and_then(|script| script.place_for(file, at));
+        let last = script.and_then(|script| script.place_for(file, end));
+        let Some(at) = place else {
+            // The code has no such place: an ordinary step.
+            return self.tell("Debugger.stepInto", json!({}));
+        };
+        let last = last.map_or(at.line, |last| last.line.max(at.line));
+        self.chosen = Some(Chosen {
+            depth: from.depth,
+            lines: (from.at.line.min(at.line), last),
+            call: Value::Null,
+            turns: 0,
+        });
+        let params = json!({
+            "start": location(&from.script, at), "end": location(&from.script, Spot::new(last + 1, 0)),
+        });
+        self.send("Debugger.getPossibleBreakpoints", params, Asked::Call);
+    }
+
+    /// Whether the program is on its way into the call that the person chose, and goes on by itself.
+    fn goes_into_the_chosen(&mut self, params: &Value) -> bool {
+        let Some(chosen) = &mut self.chosen else {
+            return false;
+        };
+        let frames = params["callFrames"].as_array();
+        let frames = frames.map(Vec::as_slice).unwrap_or_default();
+        let at = |frame: usize| frames.get(frame).map(|frame| &frame["location"]);
+        chosen.turns += 1;
+        let is_there = frames.len() == chosen.depth + 1 && at(1) == Some(&chosen.call);
+        if is_there || frames.len() < chosen.depth || chosen.turns > MOST_TURNS {
+            return false;
+        }
+        let is_in_another = frames.len() > chosen.depth;
+        let line = at(0).and_then(spot_of).map_or(0, |at| at.line);
+        let (first, last) = chosen.lines;
+        // The statement is over: the call was not made, or it cannot be gone into.
+        if !is_in_another && !(first..=last).contains(&line) {
+            return false;
+        }
+        let step = match is_in_another {
+            true => "Debugger.stepOut",
+            false => "Debugger.stepInto",
+        };
+        self.tell(step, json!({}));
+        true
+    }
+
+    /// The line that the person ran to is a place like others again.
+    fn leave_the_target(&mut self) {
+        let Some(target) = self.target.take() else {
+            return;
+        };
+        for (id, ..) in target.set {
+            self.forget(&id);
+        }
+        self.set_entry();
     }
 
     /// An error that does not stop the program does not end a step either.
@@ -1167,11 +1307,10 @@ impl Isolate {
         for id in self.landing.take().map_or_else(Vec::new, |it| it.ids) {
             self.forget(&id);
         }
-        if let Some(target) = self.target.take() {
-            for (id, ..) in target.set {
-                self.forget(&id);
-            }
-            self.set_entry();
+        self.leave_the_target();
+        self.chosen = None;
+        if std::mem::take(&mut self.is_open) {
+            self.tell_the_skipped();
         }
         self.stops += 1;
         let frames = params["callFrames"].as_array().into_iter().flatten();
@@ -1299,9 +1438,10 @@ impl Script {
 impl Go {
     fn method(&self) -> &'static str {
         match self {
-            Self::Over => "Debugger.stepOver",
-            Self::Into => "Debugger.stepInto",
+            Self::Over | Self::ForceOver => "Debugger.stepOver",
+            Self::Into | Self::ForceInto => "Debugger.stepInto",
             Self::Out => "Debugger.stepOut",
+            Self::IntoCall(..) => "Debugger.stepInto",
             Self::Resume | Self::Pause | Self::To(..) | Self::OnlyTo(..) => "Debugger.resume",
         }
     }
@@ -1310,9 +1450,13 @@ impl Go {
 impl Standing {
     fn of(params: &Value) -> Option<Self> {
         let frames = params["callFrames"].as_array()?;
+        let frame = frames.first()?;
+        let place = frame.get("location")?;
         Some(Self {
             depth: frames.len(),
-            function: frames.first()?.get("functionLocation")?.clone(),
+            function: frame.get("functionLocation")?.clone(),
+            script: text_of(place, "scriptId")?.to_owned(),
+            at: spot_of(place)?,
         })
     }
 

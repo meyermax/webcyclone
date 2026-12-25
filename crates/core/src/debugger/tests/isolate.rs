@@ -964,3 +964,94 @@ fn r21_rn50_a_message_has_its_line() {
     let node = frame("9", "node:internal/console/constructor", 5);
     assert_eq!(says("log", json!([node])), []);
 }
+
+/// R22, RN-55: a step into the call that the person chose: out of the ones of its arguments and into the next one, until the
+/// call that the program is in is the one of the place.
+#[test]
+fn r22_rn55_a_step_into_the_chosen_call() {
+    // `add(add(1, 2), f(3))` at line 3: the calls are at 2, 6 and 17.
+    let chooses = |column: u32| {
+        let mut played = standing([]);
+        let end = Spot::new(2, 21);
+        let go = Go::IntoCall("/work/a.js".into(), Spot::new(2, column), end);
+        played.isolate.go(go);
+        let place = |column: u32, kind: &str| json!({"scriptId": "1", "lineNumber": 2, "columnNumber": column, "type": kind});
+        let places = json!({"locations": [place(column, "call"), place(column + 9, "call")]});
+        let (asked, _) = played.answer("Debugger.getPossibleBreakpoints", places);
+        assert_eq!(asked["start"]["columnNumber"], column);
+        assert_eq!(asked["end"]["lineNumber"], 3);
+        assert_eq!(played.methods(), ["stepInto"]);
+        played
+    };
+    let main = |column: u32| ("main", "1", 2, column);
+    let load = ("load", "9", 10, 0);
+    let mut played = chooses(2);
+    let inside = [("add", "1", 0, 21), main(6), load];
+    assert_eq!(played.pauses("step", &[], &inside), []);
+    assert_eq!(played.methods(), ["stepOut"]);
+    assert_eq!(played.pauses("step", &[], &[main(17), load]), []);
+    assert_eq!(played.methods(), ["stepInto"]);
+    let inside = [("add", "1", 0, 21), main(2), load];
+    assert_eq!(played.pauses("step", &[], &inside), [News::State]);
+    assert_eq!(
+        played.stands(),
+        Some(("/work/a.js:1:21".into(), Why::Asked))
+    );
+
+    // The call was not made, as the one of `a && f()`: the program stands at the next statement.
+    let mut played = chooses(6);
+    let news = played.pauses("step", &[], &[("main", "1", 3, 0), load]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+
+    // `debugger;` on the way stops the program, and the step is over.
+    let mut played = chooses(2);
+    let news = played.pauses("other", &[], &[("add", "1", 0, 0), main(6), load]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(
+        played.stands(),
+        Some(("/work/a.js:1:0".into(), Why::Statement))
+    );
+
+    let mut played = standing([]);
+    let elsewhere = Go::IntoCall("/work/b.js".into(), Spot::new(0, 0), Spot::new(0, 1));
+    played.isolate.go(elsewhere);
+    assert_eq!(
+        played.methods(),
+        ["stepInto"],
+        "a place that the script has not"
+    );
+}
+
+/// R22, RN-55: a forced step goes into the code of the libraries and of Node.js, and the patterns are back at its end; the one
+/// over a line passes the breakpoints and `debugger;` in what the line calls.
+#[test]
+fn r22_rn55_the_forced_steps() {
+    let mut played = standing([]);
+    played.isolate.go(Go::ForceInto);
+    let (asked, _) = played.answer("Debugger.setBlackboxPatterns", json!({}));
+    assert_eq!(asked["patterns"], json!([]));
+    assert_eq!(played.methods(), ["stepInto"]);
+    let in_node = [("load", "9", 11, 0), ("main", "1", 2, 0)];
+    assert_eq!(played.pauses("step", &[], &in_node), [News::State]);
+    assert_eq!(played.stands(), Some((format!("{NODE}:12"), Why::Asked)));
+    let (asked, _) = played.answer("Debugger.setBlackboxPatterns", json!({}));
+    assert_ne!(asked["patterns"], json!([]));
+
+    let mut played = standing([breakpoint(1, "/work/a.js", 7)]);
+    let of_node = ("load", "9", 10, 0);
+    played.isolate.go(Go::ForceOver);
+    assert_eq!(played.methods(), ["stepOver"]);
+    let called = [("f", "1", 7, 0), ("main", "1", 2, 4), of_node];
+    assert_eq!(played.pauses("other", &[], &called), [], "`debugger;`");
+    let (back, then) = played.lands(("main", "1", 2, 4));
+    assert!(!back.is_empty());
+    assert_eq!(then, "resume");
+    let news = played.pauses("other", &["land 0"], &[("main", "1", 3, 0), of_node]);
+    assert_eq!(news, [News::State]);
+    assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+    // Without the force it stops there.
+    let mut played = standing([]);
+    played.isolate.go(Go::Over);
+    assert_eq!(played.pauses("other", &[], &called), [News::State]);
+}
