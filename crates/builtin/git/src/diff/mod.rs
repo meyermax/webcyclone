@@ -340,10 +340,13 @@ impl Difference {
             new_lines,
         };
         if ignore != Ignore::Nothing && !made.exact.is_empty() {
-            let (old, new) = (made.line_count(true), made.line_count(false));
-            let (old, new) = (made.texts(true, 0..old), made.texts(false, 0..new));
-            let (old, new) = (strs(&old), strs(&new));
-            made.told = Told::new(&made.exact, &Rule::new(ignore, (&old, &new), language));
+            let told = {
+                let (old, new) = (made.line_count(true), made.line_count(false));
+                let (old, new) = (made.texts(true, 0..old), made.texts(false, 0..new));
+                let (old, new) = (strs(&old), strs(&new));
+                Told::new(&made.exact, &Rule::new(ignore, (&old, &new), language))
+            };
+            made.told = told;
         }
         made
     }

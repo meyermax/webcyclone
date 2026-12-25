@@ -178,7 +178,7 @@ impl Core {
     }
 
     /// Shows who changed the lines, or hides it; the tabs that open next do the same in this run.
-    pub(super) fn toggle_authors(self: &Rc<Self>) {
+    pub(super) fn toggle_authors(&self) {
         let is_on = !self.inner.borrow().is_annotated;
         self.source.set_annotated(is_on);
         {

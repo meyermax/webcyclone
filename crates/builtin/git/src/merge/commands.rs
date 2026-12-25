@@ -185,10 +185,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
     ];
-    let of_the_window = OF_THE_WINDOW.iter();
-    contributions.extend(of_the_window.map(|(id, title)| command(id, title, Some(IN_THE_WINDOW))));
-    let of_a_merge = OF_A_MERGE.iter().chain(&COMPARES);
-    contributions.extend(of_a_merge.map(|(id, title)| command(id, title, Some(IN_A_MERGE))));
+    for &(id, title) in &OF_THE_WINDOW {
+        contributions.push(command(id, title, Some(IN_THE_WINDOW)));
+    }
+    for &(id, title) in OF_A_MERGE.iter().chain(&COMPARES) {
+        contributions.push(command(id, title, Some(IN_A_MERGE)));
+    }
     contributions
 }
 

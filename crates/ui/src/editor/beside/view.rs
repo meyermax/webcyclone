@@ -242,14 +242,15 @@ fn with_grounds(spans: Vec<Span>, words: &[Range<usize>], ground: Color) -> Vec<
         .iter()
         .flat_map(|word| [word.start, word.end])
         .collect();
-    edges.extend(spans.iter().flat_map(|span| [span.start, span.end]));
+    let of = |span: &Span| span.start as usize..span.end as usize;
+    edges.extend(spans.iter().flat_map(|span| [of(span).start, of(span).end]));
     edges.sort_unstable();
     edges.dedup();
     let pieces = edges.windows(2).filter_map(|edge| {
         let (start, end) = (edge[0], edge[1]);
         let color = spans
             .iter()
-            .find(|span| span.start <= start && end <= span.end);
+            .find(|span| of(span).start <= start && end <= of(span).end);
         let color = color.and_then(|span| span.color);
         let is_word = words
             .iter()

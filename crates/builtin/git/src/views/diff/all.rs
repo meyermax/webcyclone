@@ -89,9 +89,15 @@ struct File {
     is_chosen: bool,
     problem: Option<Problem>,
     is_read: bool,
+    /// The version of what it shows when nobody had pressed in it yet: a press on an arrow or on a fold makes another one.
+    seen: u64,
 }
 
 impl File {
+    fn version(&self) -> u64 {
+        self.core.inner.borrow().version
+    }
+
     /// How many rows it has under its name.
     fn rows(&self) -> usize {
         match (self.is_folded, self.has_rows()) {
@@ -222,6 +228,7 @@ impl All {
         let mut inner = self.inner.borrow_mut();
         let mut known = std::mem::take(&mut inner.files);
         let given = inner.given.clone();
+        let (split, is_collapsed) = (inner.split, inner.is_collapsed);
         let files = list.iter().map(|key| {
             let before = known
                 .iter()
@@ -239,7 +246,7 @@ impl All {
                 let mut of_the_file = core.inner.borrow_mut();
                 of_the_file.given = given.clone();
                 of_the_file.is_annotated = false;
-                (of_the_file.split, of_the_file.collapsed) = (inner.split, inner.is_collapsed);
+                (of_the_file.split, of_the_file.collapsed) = (split, is_collapsed);
             }
             File {
                 core: Rc::new(core),
@@ -247,6 +254,7 @@ impl All {
                 is_chosen: false,
                 problem: None,
                 is_read: false,
+                seen: 0,
             }
         });
         inner.files = files.collect();
@@ -274,6 +282,7 @@ impl All {
             }
             Err(problem) => file.problem = Some(problem),
         }
+        file.seen = file.version();
     }
 
     /// The place of a row: its file, and its row under the name of the file.
@@ -327,6 +336,7 @@ impl All {
             of.current = (at == file).then_some(group);
             of.version += 1;
         }
+        inner.files.iter_mut().for_each(|of| of.seen = of.version());
         let starts = inner.starts();
         let row = inner.files[file].core.inner.borrow().rows.of_group(group);
         let row = starts[file] + 1 + row.unwrap_or_default();
@@ -361,25 +371,35 @@ impl All {
         }
     }
 
-    /// The file a command is about: the one whose difference was pressed last, or the one at the top.
+    /// The file a command is about: the one whose arrow was pressed last, the one that Next Difference went to, or the one
+    /// at the top.
     fn of_the_command(&self) -> Option<Rc<Core>> {
         let top = self.on_top();
-        let inner = self.inner.borrow();
+        let mut inner = self.inner.borrow_mut();
         let pressed = inner.files.iter().position(|file| {
-            let of = file.core.inner.borrow();
-            of.current.is_some() && inner.current.is_none_or(|(at, _)| at != top)
+            let is_other = file.version() != file.seen;
+            is_other && file.core.inner.borrow().current.is_some()
         });
-        let at = pressed
-            .or(inner.current.map(|(file, _)| file))
-            .unwrap_or(top);
+        if let Some(at) = pressed {
+            let group = inner.files[at].core.inner.borrow().current;
+            inner.current = group.map(|group| (at, group));
+        }
+        let at = inner.current.map_or(top, |(file, _)| file);
+        for (index, file) in inner.files.iter_mut().enumerate() {
+            if index != at {
+                file.core.inner.borrow_mut().current = None;
+            }
+            file.seen = file.version();
+        }
         inner.files.get(at).map(|file| file.core.clone())
     }
 
     fn of_each(&self, change: impl Fn(&Core)) {
-        for file in &self.inner.borrow().files {
+        for file in &mut self.inner.borrow_mut().files {
             change(&file.core);
             // The place of the tab is kept by itself, not by each file.
             file.core.inner.borrow_mut().go = None;
+            file.seen = file.version();
         }
     }
 
