@@ -40,6 +40,7 @@ use crate::{
 };
 
 mod across;
+pub mod all;
 pub mod authors;
 mod cells;
 mod draw;
@@ -191,59 +192,7 @@ impl DiffView {
             Some(tabs) => tabs.start(&tab, key),
             None => key,
         };
-        let shared = Shared::new(Data {
-            key: key.clone(),
-            epoch: 0,
-            read: None,
-            dress: None,
-            files: None,
-            wanted: None,
-            failed: None,
-            pictures: Vec::new(),
-            authors: None,
-            is_reading: true,
-            readings: 0,
-        });
-        let inner = Inner {
-            key,
-            shown: Shown::Loading,
-            dress: Rc::default(),
-            rows: Rc::default(),
-            split: source.split(),
-            collapsed: source.collapsed(),
-            options: source.options(),
-            columns: 0,
-            authors: Rc::default(),
-            is_annotated: source.annotated(),
-            annotated: None,
-            opened: Opened::new(),
-            current: None,
-            note: None,
-            keys: Vec::new(),
-            files: None,
-            last_at: None,
-            armed: None,
-            pending: None,
-            go: None,
-            seen: 0,
-            version: 0,
-            applied: 0,
-            given: Given::default(),
-        };
-        let core = Core {
-            tab,
-            source,
-            shared,
-            inner: RefCell::new(inner),
-            offset: Cell::new(0.),
-            viewport: Cell::new(0.),
-            line: Cell::new(0.),
-            across: Live::new([0., 0.]),
-            across_most: Cell::new(0.),
-            bars: Default::default(),
-            lists: Default::default(),
-            pictures: Default::default(),
-        };
+        let core = Core::of(tab, key, source, Live::new([0., 0.]));
         Self {
             core: Rc::new(core),
             heard,
@@ -411,6 +360,63 @@ impl Inner {
 }
 
 impl Core {
+    /// What the view of a difference keeps, before anything is read. `across` says how far the code is moved to the left.
+    fn of(tab: String, key: DiffKey, source: Arc<dyn DiffSource>, across: Live<[f32; 2]>) -> Self {
+        let shared = Shared::new(Data {
+            key: key.clone(),
+            epoch: 0,
+            read: None,
+            dress: None,
+            files: None,
+            wanted: None,
+            failed: None,
+            pictures: Vec::new(),
+            authors: None,
+            is_reading: true,
+            readings: 0,
+        });
+        let inner = Inner {
+            key,
+            shown: Shown::Loading,
+            dress: Rc::default(),
+            rows: Rc::default(),
+            split: source.split(),
+            collapsed: source.collapsed(),
+            options: source.options(),
+            columns: 0,
+            authors: Rc::default(),
+            is_annotated: source.annotated(),
+            annotated: None,
+            opened: Opened::new(),
+            current: None,
+            note: None,
+            keys: Vec::new(),
+            files: None,
+            last_at: None,
+            armed: None,
+            pending: None,
+            go: None,
+            seen: 0,
+            version: 0,
+            applied: 0,
+            given: Given::default(),
+        };
+        Self {
+            tab,
+            source,
+            shared,
+            inner: RefCell::new(inner),
+            offset: Cell::new(0.),
+            viewport: Cell::new(0.),
+            line: Cell::new(0.),
+            across,
+            across_most: Cell::new(0.),
+            bars: Default::default(),
+            lists: Default::default(),
+            pictures: Default::default(),
+        }
+    }
+
     /// The commit, in a tab of a commit.
     fn commit(&self) -> Option<Arc<Commit>> {
         let commit = self.source.commit()?;

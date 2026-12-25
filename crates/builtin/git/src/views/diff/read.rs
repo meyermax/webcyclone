@@ -112,7 +112,7 @@ pub struct Dress {
 }
 
 impl Dress {
-    fn of(compared: &Compared, colors: Option<CodeColors>) -> Self {
+    pub(super) fn of(compared: &Compared, colors: Option<CodeColors>) -> Self {
         let kinds = |text: &Text| match colors {
             Some(colors) if text.text.len() <= LARGEST_COLORED => {
                 (colors.kinds)(&compared.sides.language, &text.text)

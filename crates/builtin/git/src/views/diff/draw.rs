@@ -20,7 +20,7 @@ use super::{
     Core, Inner, Shown, across,
     authors::{self, Authors},
     cells, line_of, lists, pictures,
-    read::{Dress, LONGEST_DRAWN, Text},
+    read::{Compared, Dress, LONGEST_DRAWN, Text},
     rows::{PART, Row, Rows, Shows},
 };
 use crate::{
@@ -477,21 +477,23 @@ fn message(inner: &Inner, message: Message, look: &Look) -> El {
     )
 }
 
+/// Why there is no difference to show.
+pub(super) fn said_of(problem: &Problem) -> Message {
+    match problem {
+        Problem::NoRepository => Message::new("diff.problem.no-repository"),
+        Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
+        Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+        Problem::GoneText => Message::new("diff.problem.gone-text"),
+        Problem::Unreadable(reason) => {
+            Message::new("diff.problem.unreadable").with("reason", reason.as_str())
+        }
+    }
+}
+
 fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let compared = match &inner.shown {
         Shown::Loading => return message(inner, Message::new("diff.loading"), look),
-        Shown::Problem(problem) => {
-            let words = match problem {
-                Problem::NoRepository => Message::new("diff.problem.no-repository"),
-                Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
-                Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
-                Problem::GoneText => Message::new("diff.problem.gone-text"),
-                Problem::Unreadable(reason) => {
-                    Message::new("diff.problem.unreadable").with("reason", reason.as_str())
-                }
-            };
-            return message(inner, words, look);
-        }
+        Shown::Problem(problem) => return message(inner, said_of(problem), look),
         Shown::Difference(compared) => compared,
     };
     if pictures::are_pictures(compared) {
@@ -508,54 +510,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         };
         return message(inner, Message::new(words), look);
     }
-    let chosen = core.chosen_groups();
-    let style = TextStyle::new(look.code_size, 400.)
-        .mono()
-        .lh(look.code_line);
-    let digit = rune::text::advance("0", style);
-    let lines = compared.old.longest.max(compared.new.longest);
-    let difference = &compared.difference;
-    let most = difference
-        .line_count(true)
-        .max(difference.line_count(false));
-    let digits = most.max(1).ilog10() as usize + 1;
-    let drawing = Rc::new(Drawing {
-        core: core.clone(),
-        rows: inner.rows.clone(),
-        old: compared.old.clone(),
-        new: compared.new.clone(),
-        difference: difference.clone(),
-        dress: inner.dress.clone(),
-        given: inner.given.clone(),
-        look: look.clone(),
-        palette: match &inner.given.host {
-            Some(host) => (host.code_colors().palette)(look),
-            None => Vec::new(),
-        },
-        style,
-        split: inner.split,
-        current: inner.current,
-        chosen,
-        can_choose: core.can_choose(),
-        // A tab of a commit reverts too, as the reference does it.
-        can_revert: inner.key.is_working(),
-        number_width: match inner.options.numbers {
-            true => look.code_size * DIGIT * digits as f32 + NUMBER_ROOM,
-            false => 0.,
-        },
-        // Lines that go on below themselves are as wide as their side.
-        code_width: match inner.options.wraps {
-            true => 0.,
-            false => (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
-        },
-        digit,
-        columns: Some(inner.columns).filter(|columns| inner.options.wraps && *columns > 0),
-        has_ground: inner.options.highlighting != Highlighting::Nothing,
-        has_numbers: inner.options.numbers,
-        has_blanks: inner.options.whitespace,
-        version: inner.version,
-        authors: inner.authors.clone(),
-    });
+    let drawing = drawing_of(core, inner, compared, look, 1);
     let authors = |old: bool| inner.is_annotated.then(|| authors_column(&drawing, old));
     let columns = match inner.split {
         true => vec![
@@ -596,6 +551,64 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .child(across::bars(core, inner.split, widths, look))
 }
 
+/// What the rows of a difference are drawn with, their numbers with room for `digits` at least.
+pub(super) fn drawing_of(
+    core: &Rc<Core>,
+    inner: &Inner,
+    compared: &Compared,
+    look: &Look,
+    digits: usize,
+) -> Rc<Drawing> {
+    let chosen = core.chosen_groups();
+    let style = TextStyle::new(look.code_size, 400.)
+        .mono()
+        .lh(look.code_line);
+    let digit = rune::text::advance("0", style);
+    let lines = compared.old.longest.max(compared.new.longest);
+    let difference = &compared.difference;
+    let most = difference
+        .line_count(true)
+        .max(difference.line_count(false));
+    let digits = (most.max(1).ilog10() as usize + 1).max(digits);
+    Rc::new(Drawing {
+        core: core.clone(),
+        rows: inner.rows.clone(),
+        old: compared.old.clone(),
+        new: compared.new.clone(),
+        difference: difference.clone(),
+        dress: inner.dress.clone(),
+        given: inner.given.clone(),
+        look: look.clone(),
+        palette: match &inner.given.host {
+            Some(host) => (host.code_colors().palette)(look),
+            None => Vec::new(),
+        },
+        style,
+        split: inner.split,
+        current: inner.current,
+        chosen,
+        can_choose: core.can_choose(),
+        // A tab of a commit reverts too, as the reference does it.
+        can_revert: inner.key.is_working(),
+        number_width: match inner.options.numbers {
+            true => look.code_size * DIGIT * digits as f32 + NUMBER_ROOM,
+            false => 0.,
+        },
+        // Lines that go on below themselves are as wide as their side.
+        code_width: match inner.options.wraps {
+            true => 0.,
+            false => (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
+        },
+        digit,
+        columns: Some(inner.columns).filter(|columns| inner.options.wraps && *columns > 0),
+        has_ground: inner.options.highlighting != Highlighting::Nothing,
+        has_numbers: inner.options.numbers,
+        has_blanks: inner.options.whitespace,
+        version: inner.version,
+        authors: inner.authors.clone(),
+    })
+}
+
 /// What a column of the code shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Column {
@@ -606,7 +619,7 @@ enum Column {
 }
 
 /// What the rows are drawn with: the same for all of them.
-struct Drawing {
+pub(super) struct Drawing {
     core: Rc<Core>,
     rows: Rc<Rows>,
     old: Arc<Text>,
@@ -725,6 +738,11 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
 }
 
 impl Drawing {
+    /// How wide the code of the longest line is.
+    pub(super) fn width_of_the_code(&self) -> f32 {
+        self.code_width
+    }
+
     /// How much more room the code of the old side has.
     fn wider(&self) -> f32 {
         (LANE * self.look.code_line - EDGE - BORDER).max(0.)
@@ -881,52 +899,57 @@ fn row_of_a_sign() -> El {
 
 /// The signs of the old side, at its edge: they stay when the code moves to a side.
 fn signs_column(drawing: &Rc<Drawing>) -> El {
-    rows_of(drawing, "signs", |drawing, index, row_| {
-        if let Row::Fold { count, .. } = row_ {
-            return fold(drawing, index, Some(count));
-        }
-        let place = row().pl(EDGE).child(drawing.sign(index, row_, true));
-        match drawing.ground(row_, true) {
-            Some(ground) => place.fill(ground),
-            None => place,
-        }
-    })
-    .w(EDGE + SIGN)
-    .paint_order(OVER_THE_CODE)
+    rows_of(drawing, "signs", signs_cell)
+        .w(EDGE + SIGN)
+        .paint_order(OVER_THE_CODE)
+}
+
+fn signs_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
+    if let Row::Fold { count, .. } = row_ {
+        return fold(drawing, index, Some(count));
+    }
+    let place = row().pl(EDGE).child(drawing.sign(index, row_, true));
+    match drawing.ground(row_, true) {
+        Some(ground) => place.fill(ground),
+        None => place,
+    }
 }
 
 /// Who last changed the lines of a side; in one column, of the side a line is of.
 fn authors_column(drawing: &Rc<Drawing>, old: bool) -> El {
     let name = if old { "authors-old" } else { "authors-new" };
-    let is_split = drawing.split;
-    let side = move |row: Row| match row {
-        Row::Changed { old: Some(_), .. } if !is_split => true,
-        _ => old,
-    };
     rows_of(drawing, name, move |drawing, index, row_| {
-        if matches!(row_, Row::Fold { .. }) {
-            return fold(drawing, index, None);
-        }
-        let old = side(row_);
-        // The rows of the same side only: in one column the lines that go are above the ones that come.
-        let above = index
-            .checked_sub(1)
-            .and_then(|above| drawing.rows.get(above));
-        let above = above.filter(|above| side(*above) == old);
-        let column = authors::Column {
-            authors: &drawing.authors,
-            given: &drawing.given,
-            look: &drawing.look,
-            style: drawing.style,
-        };
-        let cell = authors::cell(&drawing.core, &column, (index, row_), above, old);
-        match drawing.ground(row_, old) {
-            Some(ground) => cell.fill(ground),
-            None => cell,
-        }
+        authors_cell(drawing, index, row_, old)
     })
     .w(authors::width(drawing.style))
     .shrink_by(0.)
+}
+
+fn authors_cell(drawing: &Rc<Drawing>, index: usize, row_: Row, old: bool) -> El {
+    if matches!(row_, Row::Fold { .. }) {
+        return fold(drawing, index, None);
+    }
+    let side = |row: Row| match row {
+        Row::Changed { old: Some(_), .. } if !drawing.split => true,
+        _ => old,
+    };
+    let old = side(row_);
+    // The rows of the same side only: in one column the lines that go are above the ones that come.
+    let above = index
+        .checked_sub(1)
+        .and_then(|above| drawing.rows.get(above));
+    let above = above.filter(|above| side(*above) == old);
+    let column = authors::Column {
+        authors: &drawing.authors,
+        given: &drawing.given,
+        look: &drawing.look,
+        style: drawing.style,
+    };
+    let cell = authors::cell(&drawing.core, &column, (index, row_), above, old);
+    match drawing.ground(row_, old) {
+        Some(ground) => cell.fill(ground),
+        None => cell,
+    }
 }
 
 /// A line of the code, or the band of a fold.
@@ -1112,69 +1135,106 @@ fn fold(drawing: &Rc<Drawing>, index: usize, count: Option<usize>) -> El {
 /// The numbers of both sides. Side by side: the old one at the end of its side, the line between the sides, the lane of
 /// the flags and the arrows, the new one and its sign. In one column: both numbers, the lane, the sign.
 fn numbers_column(drawing: &Rc<Drawing>) -> El {
-    let lane = LANE * drawing.look.code_line;
-    let width = drawing.numbers_width();
-    let (is_first, order) = match drawing.split {
-        true => (false, 0),
-        false => (true, OVER_THE_CODE),
+    let order = match drawing.split {
+        true => 0,
+        false => OVER_THE_CODE,
     };
-    rows_of(drawing, "numbers", move |drawing, index, row_| {
-        if let Row::Fold { count, .. } = row_ {
-            return fold(drawing, index, is_first.then_some(count));
+    rows_of(drawing, "numbers", numbers_cell)
+        .w(drawing.numbers_width())
+        .paint_order(order)
+}
+
+fn numbers_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
+    if let Row::Fold { count, .. } = row_ {
+        return fold(drawing, index, (!drawing.split).then_some(count));
+    }
+    let number = |old: bool| {
+        // In one column a changed line has the number of its side only.
+        let mut place = row()
+            .w(drawing.number_width)
+            .h_full()
+            .pr(AFTER_NUMBER)
+            .justify_end();
+        let is_numbered = drawing.has_numbers && !drawing.goes_on(index);
+        if let Some((line, _)) = line_of(row_, old, drawing.groups()).filter(|_| is_numbered) {
+            let words = text((line + 1).to_string())
+                .font(drawing.style)
+                .color(drawing.look.muted());
+            place = place.child(words);
         }
-        let number = |old: bool| {
-            // In one column a changed line has the number of its side only.
-            let mut place = row()
-                .w(drawing.number_width)
-                .h_full()
-                .pr(AFTER_NUMBER)
-                .justify_end();
-            let is_numbered = drawing.has_numbers && !drawing.goes_on(index);
-            if let Some((line, _)) = line_of(row_, old, drawing.groups()).filter(|_| is_numbered) {
-                let words = text((line + 1).to_string())
-                    .font(drawing.style)
-                    .color(drawing.look.muted());
-                place = place.child(words);
-            }
-            place.a11y_hidden()
-        };
-        let group = match row_ {
-            Row::Changed { group, .. } if drawing.rows.of_group(group) == Some(index) => {
-                Some(group)
-            }
-            _ => None,
-        };
-        let mut middle = row().w(lane).h_full();
-        if let Some(group) = group {
-            middle = middle.children(marks(drawing, group));
+        place.a11y_hidden()
+    };
+    let group = match row_ {
+        Row::Changed { group, .. } if drawing.rows.of_group(group) == Some(index) => Some(group),
+        _ => None,
+    };
+    let mut middle = row().w(LANE * drawing.look.code_line).h_full();
+    if let Some(group) = group {
+        middle = middle.children(marks(drawing, group));
+    }
+    let on = |side: El, old: bool| match drawing.ground(row_, old) {
+        Some(ground) => side.fill(ground),
+        None => side,
+    };
+    match drawing.split {
+        true => row()
+            .child(on(row().h_full().child(number(true)).pr(EDGE), true))
+            .child(el().w(BORDER).h_full().fill(drawing.look.border()))
+            .child(on(
+                row()
+                    .h_full()
+                    .pl(EDGE)
+                    .child(middle)
+                    .child(number(false))
+                    .child(drawing.sign(index, row_, false)),
+                false,
+            )),
+        false => {
+            let is_old = matches!(row_, Row::Changed { old: Some(_), .. });
+            let line = row().pl(EDGE).child(number(true)).child(number(false));
+            let line = line.child(middle).child(drawing.sign(index, row_, is_old));
+            on(line, is_old)
         }
-        let on = |side: El, old: bool| match drawing.ground(row_, old) {
-            Some(ground) => side.fill(ground),
-            None => side,
+    }
+}
+
+/// A row of a difference with all its columns, for a list where the rows of several stand one after another (G49): what
+/// [`body`] puts into columns is here cell by cell.
+pub(super) fn whole_row(drawing: &Rc<Drawing>, index: usize) -> El {
+    let Some(row_) = drawing.rows.get(index) else {
+        return row();
+    };
+    let line = drawing.look.code_line;
+    let cell = |shown: El, width: f32| shown.w(width).h(line).shrink_by(0.);
+    let code = |side: Column| {
+        let wider = match side {
+            Column::Old => drawing.wider(),
+            Column::New | Column::Both => 0.,
         };
-        match drawing.split {
-            true => row()
-                .child(on(row().h_full().child(number(true)).pr(EDGE), true))
-                .child(el().w(BORDER).h_full().fill(drawing.look.border()))
-                .child(on(
-                    row()
-                        .h_full()
-                        .pl(EDGE)
-                        .child(middle)
-                        .child(number(false))
-                        .child(drawing.sign(index, row_, false)),
-                    false,
-                )),
-            false => {
-                let is_old = matches!(row_, Row::Changed { old: Some(_), .. });
-                let line = row().pl(EDGE).child(number(true)).child(number(false));
-                let line = line.child(middle).child(drawing.sign(index, row_, is_old));
-                on(line, is_old)
-            }
-        }
-    })
-    .w(width)
-    .paint_order(order)
+        let shown = code_row(drawing, index, row_, side)
+            .w(drawing.code_width)
+            .min_w_frac(1.)
+            .h(line)
+            .live_offset(&drawing.core.across);
+        row()
+            .grow(1.)
+            .flex_basis(wider)
+            .min_w(0.)
+            .h(line)
+            .clip_x()
+            .child(shown)
+    };
+    let numbers = cell(numbers_cell(drawing, index, row_), drawing.numbers_width());
+    match drawing.split {
+        true => row()
+            .child(cell(signs_cell(drawing, index, row_), EDGE + SIGN).paint_order(OVER_THE_CODE))
+            .child(code(Column::Old))
+            .child(numbers)
+            .child(code(Column::New)),
+        false => row()
+            .child(numbers.paint_order(OVER_THE_CODE))
+            .child(code(Column::Both)),
+    }
 }
 
 /// What the lane has at the first line of a group (UI-28): the flag of the commit, in a tab of a commit, and the arrow
