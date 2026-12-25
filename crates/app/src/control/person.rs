@@ -74,6 +74,8 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             place: place_of(&it),
             path: it.path.into(),
             against: it.against.map(Into::into),
+            middle: it.middle.map(Into::into),
+            is_in_conflict: it.is_in_conflict,
             near: input.near.clone().map(Into::into),
             visit: visit.clone(),
             is_single: false,

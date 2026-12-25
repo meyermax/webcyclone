@@ -163,7 +163,7 @@ fn ag6_ag1_rel1_review_a_a_number_written_any_way_is_refused_or_read_as_written(
         }
     }
     assert_eq!(
-        ranges, 10,
+        ranges, 18,
         "the ranges of the table now: read each in `read`"
     );
 }

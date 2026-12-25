@@ -329,6 +329,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.skip-commit` | asks the person to confirm that a commit is left out of a rebase | ask the person to do it in WebCyclone |
 | `git.resolve-conflicts` | opens a tab where a person resolves the conflicts | resolve the conflicts in the files yourself |
 | `git.conflicts-merge` | opens a tab where a person merges a file | resolve the conflicts in the file yourself |
+| `git.merge-of-path` | opens a tab where a person merges a file | resolve the conflicts in the file yourself |
 | `git.merge-compare` | opens a list where a person chooses | compare the files yourself |
 | `git.merge-edit` | opens a field where a person types | resolve the conflicts in the file yourself |
 | `git.diff-ignore-differences` | opens a list where a person chooses | set the setting git.diff-ignore |

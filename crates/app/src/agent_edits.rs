@@ -151,12 +151,17 @@ fn ask(project: &projects::Application, root: &Path) {
 /// The difference, in a tab of its own.
 fn show(project: &projects::Application, edit: &Edit) {
     let name = edit.path.rsplit('/').next().unwrap_or(&edit.path);
-    let of = |key: &str| rust_i18n::t!(key, name = name).into_owned();
     let language = project.host.documents.language_of(edit.path.clone());
     let arguments = vec![
-        Argument::new("title", of("agent_edits.now")),
+        Argument::new(
+            "title",
+            rust_i18n::t!("agent_edits.now", name = name).into_owned(),
+        ),
         Argument::new("text", edit.old.clone()),
-        Argument::new("new-title", of("agent_edits.proposed")),
+        Argument::new(
+            "new-title",
+            rust_i18n::t!("agent_edits.proposed", name = name).into_owned(),
+        ),
         Argument::new("new-text", edit.new.clone()),
         Argument::new("language", language),
     ];

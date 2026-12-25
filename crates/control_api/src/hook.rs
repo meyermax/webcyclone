@@ -185,12 +185,14 @@ fn edited(input: &[u8], root: &Path) -> Option<Edited> {
 fn edit(data_dir: &Path, target: &Target, input: &[u8]) -> Option<String> {
     let caller = ctl::caller(Face::Ctl, target.agent.as_ref(), None);
     let chosen = client::connect_chosen(data_dir, &target.choice, &caller).ok()?;
-    let root = Path::new(chosen.project.as_deref()?).canonicalize().ok()?;
+    // The program knows the project by the name it was opened with, Claude Code names the real file.
+    let project = chosen.project?;
+    let root = Path::new(&project).canonicalize().ok()?;
     let mut client = chosen.client;
     let settings = ctl::with_project(
         "settings.list",
         json!({ "prefix": REVIEW_EDITS }),
-        chosen.project.as_deref(),
+        Some(&project),
     );
     let settings = client.call("settings.list", wire::with_meta(settings, &caller));
     if !is_on(settings.ok()?, REVIEW_EDITS) {
@@ -198,7 +200,7 @@ fn edit(data_dir: &Path, target: &Target, input: &[u8]) -> Option<String> {
     }
     let Edited { path, old, new } = edited(input, &root)?;
     let input = ProposeEditInput {
-        project: root.to_str()?.to_owned(),
+        project,
         path,
         old,
         new,

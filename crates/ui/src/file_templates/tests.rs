@@ -201,7 +201,12 @@ fn u32_ui57_the_project_has_templates_of_its_own() {
         project.root().join(".webcyclone/file-templates/Link.txt"),
     )
     .unwrap();
-    let templates = Store::new(Some(&project.paths()), project.root()).all();
+    let store = Store::new(Some(&project.paths()), project.root());
+    assert_eq!(store.include("Header.md").as_deref(), Some(""));
+    for not_an_include in ["../Note.md", "../../../secret.txt", "", "."] {
+        assert_eq!(store.include(not_an_include), None, "{not_an_include}");
+    }
+    let templates = store.all();
     let names: Vec<_> = templates
         .iter()
         .map(|template| (template.name.as_str(), template.is_of_the_project))
