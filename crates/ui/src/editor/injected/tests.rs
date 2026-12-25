@@ -30,7 +30,8 @@ fn found(text: &str, rules: &[&str]) -> Vec<Injection> {
         .map(|rule| Rule::read(rule).unwrap_or_else(|| panic!("{rule}")))
         .collect();
     let structure = Structure::of("typescript", text);
-    injections(&structure, text, &[0..text.len()], &rules)
+    let whole = 0..text.len();
+    injections(&structure, text, std::slice::from_ref(&whole), &rules)
 }
 
 fn said(text: &str, rules: &[&str]) -> Vec<String> {

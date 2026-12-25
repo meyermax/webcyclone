@@ -481,6 +481,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
 | `editor.check-regexp` | opens a field where a person types | try the regular expression yourself |
 | `editor.explain-regexp` | opens a field where a person types | try the regular expression yourself |
+| `editor.inject-language` | opens a list where a person chooses | write the comment `/* language=SQL */` before the string yourself |
+| `editor.edit-fragment` | opens a field where a person types | edit the file yourself |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
