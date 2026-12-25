@@ -1,7 +1,12 @@
 //! The tests of the project in the window (R13, R14, R23, R25, docs/decisions/0204), with a program that plays Jest: it says
 //! through the file of the reporter what a test gives it, and keeps the arguments it got.
 
-use std::{fs, os::unix::fs::PermissionsExt as _, path::Path};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use rune::Runtime;
 use webcyclone_core::{
@@ -431,7 +436,8 @@ fn r25_rn82_the_coverage_of_mocha() {
 fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
     const ID: &str = "played-terminal";
 
-    struct Terminal(Host);
+    /// With the number of the process that runs.
+    struct Terminal(Host, Mutex<Option<u32>>);
 
     impl TerminalHandler for Terminal {
         fn run(
@@ -453,15 +459,23 @@ fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
                 };
             }
             let terminals = self.0.terminals.clone();
+            let mut started = program.spawn().expect("the program");
+            *self.1.lock().unwrap() = Some(started.id());
             std::thread::spawn(move || {
-                let code = program.status().ok().and_then(|status| status.code());
+                let code = started.wait().ok().and_then(|status| status.code());
                 let _ = terminals.ended(provider, run, code);
             });
             Box::pin(async { Ok(()) })
         }
 
         fn stop(&self, _: String, _: u32) -> BoxFuture<'_, Result<(), ApiError>> {
-            Box::pin(async { Ok(()) })
+            Box::pin(async move {
+                let running = self.1.lock().unwrap();
+                let id = running.expect("a program").to_string();
+                let killed = std::process::Command::new("/bin/kill").arg(id).status();
+                assert!(killed.is_ok_and(|status| status.success()));
+                Ok(())
+            })
         }
     }
 
@@ -487,7 +501,10 @@ fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
             permissions: None,
         },
         handlers: Handlers {
-            terminal_handler: Some(std::sync::Arc::new(Terminal(registry.host_of(host, ID)))),
+            terminal_handler: Some(Arc::new(Terminal(
+                registry.host_of(host, ID),
+                Mutex::default(),
+            ))),
             ..Handlers::default()
         },
     };
@@ -534,8 +551,18 @@ fn r14_rn74_a_test_is_debugged() {
         "{last}"
     );
     run(&mut rt, plugin::RUN_FILE);
-    until_over(&mut rt, failed.id);
+    let usual = until_over(&mut rt, failed.id);
     assert!(!asked(&project).pop().unwrap().contains("--runInBand"));
+
+    // Stop of the window ends a debugged program too.
+    jest(project.root(), &EVENTS[..2], "exec sleep 60\n");
+    run(&mut rt, crate::editor::debugger::plugin::DEBUG_FILE);
+    wait_until(&mut rt, "a test of the run", move |s| {
+        shown(s).is_some_and(|run| run.id > usual.id && run.results.counts(None).passed == 1)
+    });
+    run(&mut rt, plugin::STOP);
+    let stopped = until_over(&mut rt, usual.id);
+    assert!(stopped.is_stopped);
 }
 
 /// R13: a file and a directory of the window Project; the setting takes the arrows away.

@@ -287,12 +287,13 @@ impl Runs {
     }
 }
 
-/// Ends a program; nobody waits for it.
-pub fn end(parts: &Parts, program: Program) {
+/// Ends a program; nobody waits for it. The core lets only the plugin that started a program end it, and a debugged one is
+/// started by the debugger.
+pub fn end(parts: &Parts, debugger: &debugger::plugin::Parts, program: Program) {
     // One that has ended already is what was wanted.
     let _ = match program {
         Program::Process(process) => parts.host.processes.kill(process),
-        Program::Debugged(terminal) => parts.host.terminals.stop(terminal),
+        Program::Debugged(terminal) => debugger.host.terminals.stop(terminal),
     };
 }
 
@@ -411,7 +412,7 @@ pub async fn start(
     let (id, before) = parts.runs.lock().begin(title.clone(), what, is_quiet);
     bell.ring();
     if let Some(program) = before {
-        end(&parts, program);
+        end(&parts, &debugging.parts, program);
     }
     let is_debugged = asked.how == How::Debug;
     let started = match is_debugged {
@@ -444,7 +445,7 @@ pub async fn start(
     });
     // Its tab was closed, or it was stopped, before it began.
     if !is_wanted {
-        end(&parts, program);
+        end(&parts, &debugging.parts, program);
     }
     let measured = (asked.how == How::Cover).then(|| asked.package.directory.clone());
     let ended = follow_events(&parts, &bell, id, folder, measured);
@@ -452,7 +453,7 @@ pub async fn start(
         let code = match program {
             Program::Process(process) => follow_output(&parts, &bell, id, process).await,
             Program::Debugged(terminal) => {
-                let ended = parts.host.terminals.wait(terminal).await;
+                let ended = debugging.parts.host.terminals.wait(terminal).await;
                 ended.ok().flatten()
             }
         };

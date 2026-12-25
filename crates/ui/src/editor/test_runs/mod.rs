@@ -443,15 +443,11 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
         }
         plugin::STOP => {
             drop(list);
-            if let Some(program) = parts.runs.stop(id) {
-                runs::end(parts, program);
-            }
+            end(s, parts, parts.runs.stop(id));
         }
         plugin::CLOSE_TAB => {
             drop(list);
-            if let Some(program) = parts.runs.close(id) {
-                runs::end(parts, program);
-            }
+            end(s, parts, parts.runs.close(id));
         }
         plugin::REPEAT => {
             drop(list);
@@ -540,6 +536,13 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// Ends the program of a run, if there is one.
+fn end(s: &State, parts: &Parts, program: Option<runs::Program>) {
+    if let (Some(program), Some(project)) = (program, &s.project) {
+        runs::end(parts, &project.debugger, program);
     }
 }
 
