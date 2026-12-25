@@ -111,6 +111,8 @@ pub enum Operation {
     UpdateAndPush(Box<crate::push::rejected::Update>),
     /// The branch of a merge request is fetched, then checked out or shown in the log (G28, `crate::review::branch`).
     Review(Box<crate::review::branch::ReviewBranch>),
+    /// A new merge request: the branch is pushed, then the server is asked to create it (G30, `crate::review::create`).
+    CreateReview(Box<crate::review::create::Creation>),
     /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
     /// `crate::commit::rollback`).
     Rollback {
@@ -140,6 +142,7 @@ impl Operation {
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
                 | Self::Review(_)
+                | Self::CreateReview(_)
                 | Self::UpdateBranch { .. }
         )
     }
@@ -157,6 +160,7 @@ impl Operation {
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
                 | Self::Review(_)
+                | Self::CreateReview(_)
                 | Self::Pull
         )
     }
@@ -185,6 +189,7 @@ impl Operation {
             | Self::PushAmended
             | Self::PushTo(_)
             | Self::ForcePush(_)
+            | Self::CreateReview(_)
             | Self::UpdateBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
@@ -208,6 +213,9 @@ impl Operation {
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
             Self::Review(branch) => with_branch("progress.review-branch", &branch.local()),
+            Self::CreateReview(creation) => {
+                with_branch("progress.create-review", &creation.new.source)
+            }
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
@@ -501,8 +509,14 @@ impl Git {
         self.finishing(None);
         self.queue.set_doing(None);
         self.hide_progress();
-        if let Operation::Commit(_) = operation {
-            self.commit.set_busy(false);
+        match operation {
+            Operation::Commit(_) => self.commit.set_busy(false),
+            // Without an answer it was stopped.
+            Operation::CreateReview(creation) => {
+                let stopped = Err(crate::review::server::Trouble::Stopped);
+                self.reviews.was_created(creation.id, stopped);
+            }
+            _ => {}
         }
     }
 
@@ -751,6 +765,7 @@ impl Git {
                     .await
             }
             Operation::Review(branch) => self.take_the_branch(operation, branch).await,
+            Operation::CreateReview(new) => self.create_the_review(operation, new).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,

@@ -52,6 +52,10 @@ pub enum Trouble {
     Unreadable,
     /// The address that the person wrote is not the one of the server of the project: the token was not sent there.
     AnotherServer,
+    /// The branch of a new review did not get to the server; a notification says why (G30).
+    NotPushed,
+    /// The person stopped it.
+    Stopped,
 }
 
 impl From<NoAnswer> for Trouble {

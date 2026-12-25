@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+pub(super) mod new;
 pub(super) mod page;
 pub(super) mod talk;
 

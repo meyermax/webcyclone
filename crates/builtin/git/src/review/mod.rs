@@ -14,6 +14,7 @@
 pub mod accounts;
 pub mod branch;
 pub mod commands;
+pub mod create;
 pub mod current;
 pub mod detail;
 mod gitlab;
@@ -33,6 +34,7 @@ use std::{
 use webcyclone_plugin_api::{BoxFuture, hosting::Kind, texts::Message};
 
 use accounts::Account;
+use create::{Beginning, NewReview};
 use detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions};
 use model::{Filter, Mine, Page, Person, Review, Stage, Time};
 use server::Trouble;
@@ -122,6 +124,30 @@ pub trait ReviewSource: Send + Sync {
     /// The people of the project, for `@`.
     fn people(&self, project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>>;
 
+    // A new one (G30).
+
+    /// What it begins with: of the current branch and into the main one unless others are given.
+    fn beginning(
+        &self,
+        project: &Project,
+        source: Option<String>,
+        target: Option<String>,
+    ) -> BoxFuture<'static, Result<Beginning, Trouble>>;
+
+    /// The text of a template of the description.
+    fn template(
+        &self,
+        project: &Project,
+        name: &str,
+    ) -> BoxFuture<'static, Result<String, Trouble>>;
+
+    /// Sends the branch and creates it: its number.
+    fn create(
+        &self,
+        project: &Project,
+        new: NewReview,
+    ) -> BoxFuture<'static, Result<u64, Trouble>>;
+
     /// Gives a file of the person to the project on the server: the Markdown that shows it.
     fn upload(&self, project: &Project, file: &str) -> BoxFuture<'static, Result<String, Trouble>>;
 
@@ -164,6 +190,8 @@ pub fn said(trouble: &Trouble) -> Message {
             .with("reason", words.as_str()),
         Trouble::Unreadable => Message::new("reviews.unreadable"),
         Trouble::AnotherServer => Message::new("reviews.another-server"),
+        Trouble::NotPushed => Message::new("reviews.not-pushed"),
+        Trouble::Stopped => Message::new("reviews.stopped"),
     }
 }
 
@@ -193,6 +221,8 @@ struct Inner {
     offered: Offered,
     /// The review of the current branch.
     current: current::Current,
+    /// The number of the last creation, and the answers that no page took yet.
+    creations: (u64, Vec<(u64, Result<u64, Trouble>)>),
     wakers: Vec<Waker>,
 }
 
@@ -202,6 +232,8 @@ pub struct Offered {
     pub commits: Vec<ReviewCommit>,
     /// Who is asked to review it already.
     pub reviewers: Vec<Person>,
+    /// The page of a new one: what is chosen.
+    pub new: NewReview,
 }
 
 /// Two commits that a difference of a review is between.
@@ -358,6 +390,29 @@ impl ReviewState {
 
     pub(crate) fn take_the_page(&self) -> Option<String> {
         self.lock().link.take()
+    }
+
+    /// A creation goes into the queue: its number.
+    pub(crate) fn begins_to_create(&self) -> u64 {
+        let creations = &mut self.lock().creations;
+        creations.0 += 1;
+        creations.0
+    }
+
+    /// How a creation ended; the first answer counts.
+    pub(crate) fn was_created(&self, id: u64, answer: Result<u64, Trouble>) {
+        self.change(|inner, _| {
+            let answers = &mut inner.creations.1;
+            if answers.iter().all(|(known, _)| *known != id) {
+                answers.push((id, answer));
+            }
+        });
+    }
+
+    fn take_created(&self, id: u64) -> Option<Result<u64, Trouble>> {
+        let answers = &mut self.lock().creations.1;
+        let at = answers.iter().position(|(known, _)| *known == id)?;
+        Some(answers.remove(at).1)
     }
 
     /// The view says what the person chooses from.

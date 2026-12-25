@@ -12,6 +12,7 @@ use webcyclone_plugin_api::{
 use super::{
     Place, Project, ReviewSource, ReviewState,
     accounts::{self, Account},
+    create::{Beginning, Creation, NewReview},
     detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
     gitlab::{self, page as of_gitlab},
     model::{Filter, Page, Person, Time},
@@ -19,7 +20,7 @@ use super::{
     server::{Server, Token, Trouble},
     viewed::Viewed,
 };
-use crate::{Git, diff::DiffKey, hosting::remote_of, worker};
+use crate::{Git, diff::DiffKey, hosting::remote_of, operations::Operation, worker};
 
 /// The source of the window of the plugin.
 pub(crate) struct GitReviews(pub(crate) Arc<Git>);
@@ -105,7 +106,7 @@ impl Git {
     }
 
     /// A server with the token of an account. Without the token the person logs in again.
-    async fn server_of(&self, account: &Account) -> Result<Server, Trouble> {
+    pub(super) async fn server_of(&self, account: &Account) -> Result<Server, Trouble> {
         match self.accounts.server(account).await {
             Ok(Some(server)) => Ok(server),
             Ok(None) => Err(Trouble::WrongToken),
@@ -274,6 +275,53 @@ impl ReviewSource for GitReviews {
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
             gitlab::people(&server, &project.path).await
+        })
+    }
+
+    fn beginning(
+        &self,
+        project: &Project,
+        source: Option<String>,
+        target: Option<String>,
+    ) -> BoxFuture<'static, Result<Beginning, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move { git.beginning(&project, source, target).await })
+    }
+
+    fn template(
+        &self,
+        project: &Project,
+        name: &str,
+    ) -> BoxFuture<'static, Result<String, Trouble>> {
+        let (git, project, name) = (self.0.clone(), project.clone(), name.to_owned());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            gitlab::new::template(&server, &project.path, &name).await
+        })
+    }
+
+    fn create(
+        &self,
+        project: &Project,
+        new: NewReview,
+    ) -> BoxFuture<'static, Result<u64, Trouble>> {
+        let state = self.0.reviews.clone();
+        let id = state.begins_to_create();
+        let creation = Creation {
+            id,
+            project: project.clone(),
+            new,
+        };
+        let queued = self.0.enqueue(Operation::CreateReview(Box::new(creation)));
+        Box::pin(async move {
+            queued.map_err(|error| Trouble::NoProgram(error.message))?;
+            loop {
+                let seen = state.seen();
+                if let Some(answer) = state.take_created(id) {
+                    return answer;
+                }
+                state.after(seen).await;
+            }
         })
     }
 
