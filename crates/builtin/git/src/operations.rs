@@ -1334,6 +1334,7 @@ mod tests {
             }),
             Operation::Rollback {
                 paths: vec!["a".into()],
+                deletes_added: false,
             },
             Operation::Stash(StashOperation::Apply { id: "0".into() }),
             Operation::Stash(StashOperation::Pop { id: "0".into() }),
