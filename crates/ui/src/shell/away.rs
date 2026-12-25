@@ -175,6 +175,13 @@ fn is_in_front(s: &State) -> bool {
     s.has_focus || s.shell.away.front.is_some()
 }
 
+/// The notifications of the system are for a person who is in another program (`super::signals`).
+fn tell_the_signals(s: &State) {
+    if let Some(project) = &s.project {
+        project.signals.set_in_front(is_in_front(s));
+    }
+}
+
 /// Gives the focus to the element `key` of the tool window `id`, in the window of the system the tool window is in.
 pub(crate) fn focus(s: &mut State, id: &str, key: String, tx: &mut Tx) {
     let there = s.shell.places.is_away(id).then(|| id.to_owned());
@@ -269,6 +276,7 @@ fn take_asked(s: &mut State, window: Option<&str>, tx: &mut Tx) -> bool {
 
 /// The window of the project came to the front, or left it.
 pub(crate) fn main_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
+    tell_the_signals(s);
     if !has_focus {
         return;
     }
@@ -496,6 +504,7 @@ fn own_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
     };
     if !has_focus {
         s.shell.away.front.take_if(|front| *front == id);
+        tell_the_signals(s);
         return;
     }
     s.shell.places.focus_moved(Focus::ToolWindow(id.clone()));
@@ -504,6 +513,7 @@ fn own_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
         tx.focus(tool_windows::content_key(&id), false);
     }
     s.shell.away.front = Some(id);
+    tell_the_signals(s);
 }
 
 fn placed(s: &mut State, placement: WindowPlacement, tx: &mut Tx) -> bool {

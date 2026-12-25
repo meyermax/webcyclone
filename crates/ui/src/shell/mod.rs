@@ -36,6 +36,7 @@ pub mod moving;
 pub mod options;
 pub mod places;
 pub mod recent;
+pub mod signals;
 pub mod status_bar;
 pub mod status_widgets;
 pub mod stripes;

@@ -188,7 +188,10 @@ const PLACES: &[(&str, &[Group])] = &[
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
             ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
-            ("notifications", &["ui.quiet-notifications"]),
+            (
+                "notifications",
+                &["ui.system-notifications", "ui.quiet-notifications"],
+            ),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
             (
