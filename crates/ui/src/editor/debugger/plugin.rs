@@ -57,6 +57,10 @@ pub const PAUSE: &str = "debugger.pause";
 pub const OVER: &str = "debugger.step-over";
 pub const INTO: &str = "debugger.step-into";
 pub const OUT: &str = "debugger.step-out";
+/// Into one of the calls of the line, into the code of others too, past the breakpoints in what the line calls (R22).
+pub const SMART_INTO: &str = "debugger.smart-step-into";
+pub const FORCE_INTO: &str = "debugger.force-step-into";
+pub const FORCE_OVER: &str = "debugger.force-step-over";
 pub const TO_CURSOR: &str = "debugger.run-to-cursor";
 /// The same past every breakpoint on the way.
 pub const ONLY_TO_CURSOR: &str = "debugger.force-run-to-cursor";
@@ -381,6 +385,24 @@ fn commands() -> Vec<(
             ["shift-f8", "shift-f8"],
         ),
         (
+            SMART_INTO,
+            "editor.debugger.commands.smart_into",
+            stands(),
+            ["shift-f7", "shift-f7"],
+        ),
+        (
+            FORCE_INTO,
+            "editor.debugger.commands.force_into",
+            stands(),
+            ["alt-shift-f7", "alt-shift-f7"],
+        ),
+        (
+            FORCE_OVER,
+            "editor.debugger.commands.force_over",
+            stands(),
+            ["alt-shift-f8", "alt-shift-f8"],
+        ),
+        (
             TO_CURSOR,
             "editor.debugger.commands.to_cursor",
             Some(format!(
@@ -533,7 +555,7 @@ fn contributions() -> Vec<Contribution> {
             }
             // In the tab of a difference and of a merge F7 goes to the next change, a stopped program or not.
             let context = match id {
-                INTO => condition
+                INTO | SMART_INTO => condition
                     .as_ref()
                     .map(|condition| format!("{condition} && !view")),
                 _ => condition.clone(),

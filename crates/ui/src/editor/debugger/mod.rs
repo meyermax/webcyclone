@@ -13,6 +13,7 @@
 //! - [`watches`]: the expressions that every stop works out (R21).
 //! - [`console`]: what the programs write to their console, and the code that they run for the person (R21).
 //! - [`opened`]: a value that opens where it stands.
+//! - [`smart`]: the calls of a statement that a step may go into (R22).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
@@ -29,6 +30,7 @@ pub mod opened;
 pub mod plugin;
 pub mod quick;
 pub mod runs;
+pub mod smart;
 pub mod variables;
 pub mod watches;
 
@@ -41,6 +43,7 @@ use std::{
 };
 
 use rune::{El, Tx, el};
+use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, SettingsStore,
     api::{
@@ -59,7 +62,7 @@ use crate::{
         Editor, Tab,
         bookmarks::plugin::text_of,
         caret_of,
-        code_view::{rows::Rows, settings::choice},
+        code_view::{menu, rows::Rows, settings::choice},
         follow_the_front,
         history::{self, places::Place as Spotted},
         view::PAD_Y,
@@ -169,6 +172,8 @@ pub enum Button {
     AddLogging(String, u32),
     Toggle(String, u32),
     RunTo(String, u32),
+    /// Into a call of the statement, or into a function that it gives to somebody ([`smart`]).
+    Into(String, smart::Goal),
     Turn(u64, Turned),
     Condition(u64),
     Expression(u64),
@@ -232,6 +237,19 @@ pub fn press(s: &mut State, button: Button) {
             run_to(s, &path, line, Go::To);
             return;
         }
+        Button::Into(path, goal) => {
+            drop(breakpoints);
+            let file = parts.root().join(path);
+            let spot = |at: Position| Spot::new(at.line, at.character);
+            go(
+                s,
+                match goal.end {
+                    Some(end) => Go::IntoCall(file, spot(goal.at), spot(end)),
+                    None => Go::OnlyTo(file, spot(goal.at)),
+                },
+            );
+            return;
+        }
     };
     let Some((field, of)) = asked else {
         return;
@@ -262,7 +280,12 @@ fn here(editor: &mut Editor) -> Option<(String, u32)> {
 }
 
 /// Does a command of the plugin; `None`: it is not one of them.
-pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(), ApiError>> {
+pub fn run(
+    s: &mut State,
+    command: &str,
+    args: &[Argument],
+    tx: &mut Tx,
+) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
         return None;
     }
@@ -352,6 +375,18 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         }
         plugin::OUT => {
             go(s, Go::Out);
+            None
+        }
+        plugin::SMART_INTO => {
+            go_into_a_chosen_call(s, tx);
+            None
+        }
+        plugin::FORCE_INTO => {
+            go(s, Go::ForceInto);
+            None
+        }
+        plugin::FORCE_OVER => {
+            go(s, Go::ForceOver);
             None
         }
         plugin::LIBRARIES => {
@@ -467,6 +502,45 @@ fn go(s: &mut State, go: Go) {
     if let Some((run, thread)) = run {
         run.session.go(&thread, go);
     }
+}
+
+/// Smart Step Into: the person chooses among the calls of the statement where the program stands; the only one needs no
+/// choice, and without one it is an ordinary step.
+fn go_into_a_chosen_call(s: &mut State, tx: &mut Tx) {
+    let own = &s.editor.parts.debugger;
+    // A step goes from where the program is, whichever call the person looks at.
+    let frame = own.standing.as_ref().and_then(|it| it.stop.frames.first());
+    let place = frame.and_then(|frame| named(s.project.as_ref()?, &frame.place));
+    let tab = place.as_ref().and_then(|place| {
+        let mut tabs = s.editor.tabs.iter();
+        tabs.find(|tab| tab.name == place.path)
+    });
+    let Some((place, tab)) = place.as_ref().zip(tab) else {
+        return go(s, Go::Into);
+    };
+    let mut goals = smart::goals(&tab.language, &tab.snapshot, place.position);
+    let (path, id) = (place.path.clone(), tab.id);
+    if goals.len() < 2 {
+        return match goals.pop() {
+            Some(goal) => press(s, Button::Into(path, goal)),
+            None => go(s, Go::Into),
+        };
+    }
+    let title = t!("editor.debugger.menu.step_into").into_owned();
+    let items = goals.into_iter().map(|goal| {
+        menu::Line::Item(menu::Item {
+            title: goal.title.clone(),
+            is_checked: false,
+            act: menu::Act::Debugger(Button::Into(path.clone(), goal)),
+        })
+    });
+    let lines = std::iter::once(menu::Line::Title(title)).chain(items);
+    let mut menu = menu::Menu::new(menu::Place::Under(step_key(id)), lines.collect());
+    menu.highlighted = Some(0);
+    if let Err(error) = show_the_point(s) {
+        crate::shell::said(s, error);
+    }
+    menu::open_over_the_window(s, menu, tx);
 }
 
 fn run_to(s: &mut State, path: &str, line: u32, how: fn(PathBuf, Spot) -> Go) {
@@ -1042,9 +1116,21 @@ pub fn point_key(id: u64) -> String {
     format!("editor-execution-point-{id}")
 }
 
+/// What the list of the calls hangs under.
+fn step_key(id: u64) -> String {
+    format!("editor-execution-step-{id}")
+}
+
 /// The line of a text where the program stands, behind the text: the innermost frame stronger than one that waits for a
 /// call.
-pub(crate) fn point(s: &State, tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El> {
+pub(crate) fn point(
+    s: &State,
+    tab: &Tab,
+    rows: &Rows,
+    look: &Look,
+    line: f32,
+    left: f32,
+) -> Option<El> {
     let standing = s.editor.parts.debugger.standing.as_ref()?;
     let place = named(s.project.as_ref()?, &standing.frame()?.place)?;
     let at = place.position.line as usize;
@@ -1058,6 +1144,7 @@ pub(crate) fn point(s: &State, tab: &Tab, rows: &Rows, look: &Look, line: f32) -
             .pin(Some(0.), Some(PAD_Y + row as f32 * line), Some(0.), None)
             .h(rows.height_of(at) as f32 * line)
             .fill(look.accent().alpha(strength))
+            .child(el().key(step_key(tab.id)).absolute(left, 0.).w(1.).h(line))
             .a11y_hidden(),
     )
 }

@@ -250,6 +250,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.step-out` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.smart-step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.force-step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.force-step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.force-run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |

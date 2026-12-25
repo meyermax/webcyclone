@@ -459,7 +459,14 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
-                .children(debugger::point(s, tab, rows, look, line))
+                .children(debugger::point(
+                    s,
+                    tab,
+                    rows,
+                    look,
+                    line,
+                    gutter_width + PAD_X,
+                ))
                 .children(beside::view::grounds(tab, rows, look, line))
                 .children(flash)
                 .children(place)

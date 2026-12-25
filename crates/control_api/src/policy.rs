@@ -707,6 +707,9 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.step-over", DEBUGS, ASK),
     asks("debugger.step-into", DEBUGS, ASK),
     asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.smart-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-over", DEBUGS, ASK),
     asks("debugger.run-to-cursor", DEBUGS, ASK),
     asks("debugger.force-run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).

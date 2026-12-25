@@ -1157,3 +1157,39 @@ fn r21_rn50_the_console() {
     settle(&mut rt, 2);
     assert_eq!(lines(&rt.state), [""; 0]);
 }
+
+/// R22, RN-55: Shift+F7 lists the calls of the statement where the program stands, Enter goes into the chosen one.
+#[test]
+fn r22_rn55_a_step_into_a_chosen_call() {
+    let code =
+        "function outer(o) {\n  let a;\n  a = add(o.first(1), o.second(2));\n  return a;\n}\n";
+    let project = TestProject::new().file("a.js", TEXT).file("b.js", code);
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    wait_until(&mut rt, "the file", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "b.js")
+    });
+    press_keys(&mut rt, "shift-f7");
+    settle(&mut rt, 2);
+    let titles: Vec<String> = menu(&rt).into_iter().map(|(title, _)| title).collect();
+    assert_eq!(titles, ["add(…)", "o.first(…)", "o.second(…)"]);
+    press_keys(&mut rt, "down");
+    press_keys(&mut rt, "enter");
+    wait_for("the question", || {
+        settle(&mut rt, 1);
+        inspector.asked("Debugger.getPossibleBreakpoints").pop()
+    });
+    let asked = inspector
+        .asked("Debugger.getPossibleBreakpoints")
+        .pop()
+        .unwrap();
+    assert!(
+        asked.contains(r#""start":{"columnNumber":12,"lineNumber":2"#),
+        "{asked}"
+    );
+    wait_for("the step", || {
+        (!inspector.asked("Debugger.stepInto").is_empty()).then_some(())
+    });
+}
