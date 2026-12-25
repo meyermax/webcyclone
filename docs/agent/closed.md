@@ -163,6 +163,18 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.open-issue-of-revision` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-revision-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
+| `tests.run-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-file` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-all` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.cover-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.cover-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.toggle-auto-test` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.stop` | stops the tests that the person runs | ask the person to do it in WebCyclone |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
@@ -258,6 +270,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `app.clone-repository` | opens a field where a person types | run `git clone` yourself, then ask the person to open the directory |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
@@ -342,6 +355,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
 | `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
+| `git.log-choose-root` | opens a list where a person chooses | git.log-root with `root`: / and the directory of the repository in the project, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
 | `git.log-choose-paths` | opens a list where a person chooses | git.log-path with `path`, from the root of the repository, or empty for all |
@@ -401,6 +415,24 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
+| `git.manage-remotes` | opens a list where a person chooses | run `git remote -v` in the directory of the project |
+| `git.remote-actions` | opens a list where a person chooses | run `git remote -v` in the directory of the project |
+| `git.remote-add` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-add-name` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-add-address` | changes where the commits of the person go | ask the person to do it in WebCyclone |
+| `git.remote-edit` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-set-address` | changes where the commits of the person go | ask the person to do it in WebCyclone |
+| `git.remote-rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-remove` | asks the person to confirm that a remote is removed | ask the person to do it in WebCyclone |
+| `git.configure-gpg-key` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.gpg-key-chosen` | changes who the commits of the person are signed by | ask the person to do it in WebCyclone |
+| `git.files-made` | says what the person did in the window | run `git add` or `git rm --cached` in the directory of the project |
+| `git.files-deleted` | says what the person did in the window | run `git add` or `git rm --cached` in the directory of the project |
+| `git.add-new-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
+| `git.remove-deleted-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
+| `git.update-by` | answers a question that WebCyclone asked the person | git.pull |
+| `git.choose-repository` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.work-with-repository` | changes which repository the person works with | run `git` in the directory of the repository |
 | `git.reviews-choose-state` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
 | `git.reviews-choose-author` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
 | `git.reviews-choose-assignee` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
@@ -443,6 +475,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-new-template` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
 | `git.review-comment` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-comment-line` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-comment-here` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-send-drafts` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
 | `git.review-ask-for-changes` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.review-attach` | opens a field where a person types | ask the person to do it in WebCyclone |

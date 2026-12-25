@@ -267,7 +267,7 @@ fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) 
     };
     if let Some((path, count)) = &line.folder {
         if path.is_empty() {
-            drawn.label = log.source.root_name().unwrap_or_default();
+            drawn.label = log.source.root_name(model.root()).unwrap_or_default();
         } else if line.depth == 0 {
             // The files of a merge against one of its parents (G43).
             let parent = ObjectId::from_hex(line.name.as_bytes()).ok();

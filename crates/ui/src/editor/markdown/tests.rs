@@ -80,7 +80,7 @@ fn l5_lg077_ed143_the_buttons_say_what_is_in_sight() {
         (text[2] - preview[2]).abs() < 8.,
         "halves: {text:?} {preview:?}"
     );
-    let has_the_focus = |rt: &Runtime<State>| element(rt, &text_key(front(rt))).focused;
+    let has_the_focus = |rt: &Runtime<State>| rt.state.editor.front().unwrap().edit.focused;
     assert!(has_the_focus(&rt));
 
     click(&mut rt, &button_key(Layout::Text, id));

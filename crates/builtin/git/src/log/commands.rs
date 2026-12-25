@@ -43,6 +43,13 @@ pub const SHOW_COMMIT: &str = "git.show-commit";
 /// The commands of the lists of the filters, with what was chosen; an empty text is "all".
 pub const FILTER_BRANCH: &str = "git.log-branch";
 pub const FILTER_AUTHOR: &str = "git.log-author";
+/// The filter of the repositories (G51): `root` is `/` and the directory in the project, `/` alone for the one its root
+/// is in, or empty for all of them.
+pub const FILTER_ROOT: &str = "git.log-root";
+pub const CHOOSE_ROOT: &str = "git.log-choose-root";
+pub const RESET_ROOT: &str = "git.log-reset-root";
+pub const LOG_ROOTS: &str = "git.log-roots";
+pub const ROOT_CHOSEN: &str = "git-log-root";
 /// The lists of the filters.
 pub const LOG_BRANCHES: &str = "git.log-branches";
 pub const LOG_AUTHORS: &str = "git.log-authors";
@@ -207,6 +214,15 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(SHOW_COMMIT, "commands.show-commit", &["path", "revision"]),
         command(FILTER_BRANCH, "commands.log-branch", &["branch"]),
         command(FILTER_AUTHOR, "commands.log-author", &["author"]),
+        command(FILTER_ROOT, "commands.log-root", &["root"]),
+        action(CHOOSE_ROOT, "commands.log-choose-root", None),
+        action(RESET_ROOT, "commands.log-reset-root", Some(ROOT_CHOSEN)),
+        PickList {
+            id: LOG_ROOTS.into(),
+            title_key: "log.filter.root-title".into(),
+            placeholder_key: Some("log.filter.root-placeholder".into()),
+        }
+        .into(),
         PickList {
             id: LOG_BRANCHES.into(),
             title_key: "log.filter.branch-title".into(),
@@ -430,7 +446,15 @@ impl Git {
                 self.log.reload();
                 windows.show(WINDOW.into(), false)
             }
-            SHOW_COMMIT => self.show_in_the_log(&text(arguments, "revision").unwrap_or_default()),
+            SHOW_COMMIT => {
+                // The commit of an annotation is one of the repository of the file (G51).
+                match self.work_with_the_one_of(&text(arguments, "path").unwrap_or_default()) {
+                    Ok(true) => {}
+                    Ok(false) => return Some(Ok(())),
+                    Err(error) => return Some(Err(error)),
+                }
+                self.show_in_the_log(&text(arguments, "revision").unwrap_or_default())
+            }
             FILTER_BRANCH => {
                 let branch = text(arguments, "branch").filter(|branch| !branch.is_empty());
                 self.log.set_branch(branch);
@@ -439,6 +463,17 @@ impl Git {
             FILTER_AUTHOR => {
                 let author = text(arguments, "author").filter(|author| !author.is_empty());
                 self.log.set_author(author);
+                Ok(())
+            }
+            FILTER_ROOT => {
+                let root = text(arguments, "root").unwrap_or_default();
+                self.log.set_root(root.strip_prefix('/').map(str::to_owned));
+                Ok(())
+            }
+            CHOOSE_ROOT if self.locations().len() < 2 => self.say("git.one-repository"),
+            CHOOSE_ROOT => self.show_log_list(LOG_ROOTS),
+            RESET_ROOT => {
+                self.log.set_root(None);
                 Ok(())
             }
             // The bar of the filters (UI-26).
@@ -733,6 +768,27 @@ impl Git {
                 };
                 let shown = of(shown, "log.look.shown");
                 shown.chain(of(hidden, "log.look.hidden")).collect()
+            }
+            LOG_ROOTS => {
+                let mut items = vec![all("log.filter.all-roots", FILTER_ROOT, "root")];
+                items.extend(self.locations().iter().map(|location| {
+                    let name = crate::roots::name(location);
+                    let label = match filter.root.as_ref() == Some(&location.inside) {
+                        true => {
+                            Label::Message(Message::new("log.filter.chosen").with("name", name))
+                        }
+                        false => Label::Data(name),
+                    };
+                    PickItem {
+                        detail: Some(location.inside.clone()).filter(|it| !it.is_empty()),
+                        ..item(
+                            label,
+                            FILTER_ROOT,
+                            ("root", format!("/{}", location.inside)),
+                        )
+                    }
+                }));
+                items
             }
             LOG_AUTHORS => {
                 let mut items = vec![

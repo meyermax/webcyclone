@@ -43,10 +43,10 @@ use crate::{
     history::{Step, pick::Pick},
     log::ObjectId,
     progress::Progress,
-    push::Order,
+    push::{Order, rejected::How},
     report::{self, Pushed},
     repository::{Head, Operation as InProgress, Read},
-    run::{Access, GitRun, Output},
+    run::{Access, GitRun, Output, Target},
     worker,
 };
 
@@ -117,7 +117,8 @@ pub enum Operation {
     },
     Fetch,
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
-    Pull,
+    /// Update Project; with no answer the configuration of the branch says how (G56, `crate::update`).
+    Pull(Option<How>),
     Push,
     /// The push of Commit and Push after an amend (UI-27): a push as any, which the remote refuses where it has the
     /// commit before the amend — said in its own words, with Force Push beside them (G25).
@@ -151,6 +152,15 @@ pub enum Operation {
     /// The entries of the stash as the tab Shelf has them (G41, docs/decisions/0196).
     Shelf(crate::shelf::commands::ShelfOperation),
     Conflict(crate::conflicts::Step),
+    /// The remotes, a new repository, the rest of a short history (G50, `crate::remotes`).
+    Remote(crate::remotes::Step),
+    /// The commits are signed with this key from now on, or are not signed (G56, `crate::signatures`).
+    Sign(Option<String>),
+    /// New files go into the index, deleted ones out of it: the paths of the repository (G56, `crate::new_files`).
+    Index {
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
     /// The changes that kept git from an operation go away for it (G2, docs/decisions/0195).
     Changes(Box<crate::smart::Step>),
     /// A side of whole files with a conflict, and the result of the merge of one (G20, G21, `crate::merge`).
@@ -175,13 +185,14 @@ impl Operation {
     fn is_cancellable(&self) -> bool {
         match self {
             Self::Fetch
-            | Self::Pull
+            | Self::Pull(_)
             | Self::Push
             | Self::PushAmended
             | Self::UpdateBranch { .. }
             | Self::PushTo(_)
             | Self::ForcePush(_)
             | Self::UpdateAndPush(_)
+            | Self::Remote(crate::remotes::Step::Unshallow)
             | Self::Review(_)
             | Self::CreateReview(_) => true,
             Self::History(step) => step.is_of_the_network(),
@@ -202,7 +213,8 @@ impl Operation {
             | Self::UpdateAndPush(_)
             | Self::Review(_)
             | Self::CreateReview(_)
-            | Self::Pull => false,
+            | Self::Pull(_)
+            | Self::Remote(crate::remotes::Step::Unshallow) => false,
             Self::History(step) => !step.is_of_the_network(),
             _ => true,
         }
@@ -218,7 +230,7 @@ impl Operation {
             | Self::Rebase { .. }
             | Self::CheckoutAndRebase { .. }
             | Self::CheckoutAndUpdate { .. }
-            | Self::Pull
+            | Self::Pull(_)
             | Self::UpdateAndPush(_)
             | Self::Rollback { .. }
             // Git takes what the disk has.
@@ -248,6 +260,9 @@ impl Operation {
             | Self::UpdateBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
+            | Self::Remote(_)
+            | Self::Sign(_)
+            | Self::Index { .. }
             | Self::RepairIndex => false,
         }
     }
@@ -280,7 +295,7 @@ impl Operation {
                 with_branch("progress.create-review", &creation.new.source)
             }
             Self::Fetch => Message::new("progress.fetch"),
-            Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
+            Self::Pull(_) | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
             Self::PushTo(order) => with_branch("progress.push-branch", &order.branch),
             Self::ForcePush(force) => with_branch("progress.force-push", &force.order.branch),
@@ -291,6 +306,9 @@ impl Operation {
             Self::Shelf(what) => what.message(),
             Self::Patch(what) => what.message(),
             Self::Conflict(step) => step.message(),
+            Self::Remote(step) => step.message(),
+            Self::Sign(_) => Message::new("progress.sign"),
+            Self::Index { .. } => Message::new("progress.index"),
             Self::Changes(step) => match step.operation() {
                 Some(operation) => operation.message(),
                 None => Message::new("progress.stash"),
@@ -304,8 +322,11 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch | Self::UpdateBranch { .. } | Self::Review(_) => "progress.fetch-phase",
-            Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
+            Self::Fetch
+            | Self::UpdateBranch { .. }
+            | Self::Review(_)
+            | Self::Remote(crate::remotes::Step::Unshallow) => "progress.fetch-phase",
+            Self::Pull(_) | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
             Self::Push
@@ -327,6 +348,18 @@ impl Operation {
                 .with("phase", progress.phase.clone())
                 .with("done", done),
         )
+    }
+}
+
+impl Operation {
+    /// The push that the person saw before they asked for it.
+    fn ordered(&self) -> Option<&Order> {
+        match self {
+            Self::PushTo(order) => Some(order),
+            Self::ForcePush(force) => Some(&force.order),
+            Self::UpdateAndPush(update) => Some(&update.order),
+            _ => None,
+        }
     }
 }
 
@@ -667,6 +700,10 @@ impl Git {
     }
 
     pub(crate) fn tell(&self, told: Told) {
+        if told.is_a_push() {
+            // The server has other commits of the review of the branch.
+            self.read_the_mode_again();
+        }
         let _ = self
             .host
             .notifications
@@ -698,6 +735,20 @@ impl Git {
             });
         };
         let is_a_write = run.access != Access::Read;
+        let ran = self.run_git_in(&target, operation, run).await;
+        if is_a_write {
+            self.look_at_the_autostash(&ran).await;
+        }
+        ran
+    }
+
+    /// The same in another repository of the project (G51).
+    pub(crate) async fn run_git_in(
+        &self,
+        target: &Target,
+        operation: &Operation,
+        run: GitRun,
+    ) -> Result<Output, Failure> {
         let mut shown: Option<(String, Option<u8>)> = None;
         let mut progress = |record: Progress| {
             let now = (record.phase.clone(), record.percent);
@@ -711,14 +762,9 @@ impl Git {
             // The indicator of operations: the phase `git` prints and how far it is in it (UI-10).
             self.report(operation, Some(&record));
         };
-        let ran = self
-            .queue
-            .run_with_progress(&target, run, &mut progress)
-            .await;
-        if is_a_write {
-            self.look_at_the_autostash(&ran).await;
-        }
-        ran
+        self.queue
+            .run_with_progress(target, run, &mut progress)
+            .await
     }
 
     async fn operate(&self, operation: &Operation) -> Option<Told> {
@@ -729,6 +775,14 @@ impl Git {
         // SEC-2: before anything else, as the queue would say it at the first run.
         if !self.host.project.is_trusted() {
             return Some(self.failed(&Failure::untrusted(), operation));
+        }
+        // What the person saw in the window Push is of the repository they saw it in (G51).
+        if let Some(order) = operation.ordered()
+            && order.repository.is_some()
+            && order.repository != self.location().map(|location| location.workdir)
+        {
+            let told = Told::new("git.push-another-repository");
+            return Some(told.with("branch", order.branch.as_str()));
         }
         if operation.changes_the_work_tree()
             && let Err(told) = self.save_open_documents().await
@@ -776,7 +830,8 @@ impl Git {
                     return Some(self.failed(&failure, operation));
                 }
                 let now = self.read_snapshot_now().await;
-                self.pull(operation, now.as_ref()).await
+                let how = self.update_way();
+                self.pull(operation, how, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
             Operation::CreateOnly { name, from } => {
@@ -815,8 +870,12 @@ impl Git {
                     Err(failure) => Some(self.failed(&failure, operation)),
                 }
             }
-            Operation::Fetch => self.fetch(operation).await,
-            Operation::Pull => self.pull(operation, before.as_ref()).await,
+            Operation::Fetch => {
+                let told = self.fetch(operation).await;
+                self.fetch_the_others(operation).await;
+                told
+            }
+            Operation::Pull(how) => self.update_every(operation, *how, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
             // What the person saw and confirmed.
             Operation::PushTo(order) => self.send(operation, order, None).await,
@@ -837,6 +896,9 @@ impl Git {
             Operation::Shelf(what) => self.shelf_operate(operation, what).await,
             Operation::Patch(what) => self.patch_operate(operation, what).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+            Operation::Remote(step) => self.remote_operate(operation, step).await,
+            Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
+            Operation::Index { add, remove } => self.index_files(operation, add, remove).await,
             Operation::Changes(step) => self.smart_operate(operation, step).await,
             Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
             Operation::ApplyMerge { path, text } => self.apply_a_merge(operation, path, text).await,
@@ -979,6 +1041,7 @@ impl Git {
     pub(crate) async fn pull(
         &self,
         operation: &Operation,
+        how: Option<How>,
         before: Option<&crate::repository::Snapshot>,
     ) -> Option<Told> {
         let Some(before) = before else {
@@ -1009,7 +1072,13 @@ impl Git {
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
-                let arguments = match self.rebase_mode(&branch).await {
+                let configured = self.rebase_mode(&branch).await;
+                let mode = match how {
+                    None => configured,
+                    Some(How::Merge) => None,
+                    Some(How::Rebase) => Some(configured.unwrap_or(RebaseMode::Rebase)),
+                };
+                let arguments = match mode {
                     // What `git pull --rebase` runs: onto the upstream, from the fork point that the journal of the
                     // tracking branch knows, so that the commits the upstream dropped by a force push stay out
                     // (review C of stage 3, finding 4). `git pull . <tracking>` does not look for it, and
@@ -1019,9 +1088,13 @@ impl Git {
                         self.rebase_onto(operation, mode, &tracking, head).await
                     }
                     // A merge, a fast-forward or the refusal of diverged branches, as `git pull` decides.
-                    None => ["pull", "--no-edit", "--progress", ".", tracking.as_str()]
-                        .map(str::to_owned)
-                        .to_vec(),
+                    None => {
+                        let mut arguments = vec!["pull", "--no-edit", "--progress"];
+                        // Diverged branches that nothing is configured for are merged when the person said so.
+                        arguments.extend(how.map(|_| "--no-rebase"));
+                        arguments.extend([".", tracking.as_str()]);
+                        arguments.into_iter().map(str::to_owned).collect()
+                    }
                 };
                 self.run_with_changes(operation, GitRun::new(Access::Write, arguments))
                     .await
@@ -1030,7 +1103,12 @@ impl Git {
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
-                let run = GitRun::new(Access::Network, ["pull", "--no-edit", "--progress"]);
+                let mut arguments = vec!["pull", "--no-edit", "--progress"];
+                arguments.extend(how.map(|how| match how {
+                    How::Merge => "--no-rebase",
+                    How::Rebase => "--rebase",
+                }));
+                let run = GitRun::new(Access::Network, arguments);
                 self.run_with_changes(operation, run).await
             }
         };
@@ -1174,7 +1252,12 @@ impl Git {
                 return Some(self.failed(&unreadable("reading panicked".into()), operation));
             }
         };
-        self.send(operation, &Order { branch, target }, None).await
+        let order = Order {
+            repository: None,
+            branch,
+            target,
+        };
+        self.send(operation, &order, None).await
     }
 
     /// Runs the push of an order. With a lease it replaces what the server has, if that is this commit still (G25).
@@ -1184,7 +1267,7 @@ impl Git {
         order: &Order,
         lease: Option<ObjectId>,
     ) -> Option<Told> {
-        let Order { branch, target } = order.clone();
+        let Order { branch, target, .. } = order.clone();
         let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
         if let Some(there) = lease {
             arguments.push(format!("--force-with-lease={}:{there}", target.branch));
@@ -1517,7 +1600,7 @@ mod tests {
             Operation::Checkout { branch: branch() },
             Operation::Merge { branch: branch() },
             Operation::Rebase { branch: branch() },
-            Operation::Pull,
+            Operation::Pull(None),
             Operation::Create {
                 name: "b".into(),
                 from: Some(branch()),

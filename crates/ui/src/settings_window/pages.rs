@@ -21,6 +21,8 @@ impl Page {
     pub const KEYMAP: Self = Self::Own("keymap");
     /// The page that changes the color schemes (U44).
     pub const COLOR_SCHEME: Self = Self::Own("color-scheme");
+    /// The page with the program git and what the plugin does with it (G56).
+    pub const GIT: Self = Self::Own("git");
     /// The page of what the person trusts (U51): it has no settings.
     pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page that writes the settings into a file and takes them from one (U59): it has no settings.
@@ -98,6 +100,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
+    ("confirmation", Some("version-control")),
     ("git", Some("version-control")),
     ("directories", None),
     ("languages", None),
@@ -151,6 +154,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
+        "confirmation" => t!("settings_pages.confirmation"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
         "languages" => t!("settings_pages.languages"),
@@ -582,18 +586,40 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
     (
+        "confirmation",
+        &[(
+            "",
+            &[
+                "git.new-files",
+                "git.new-files-from-outside",
+                "git.deleted-files",
+            ],
+        )],
+    ),
+    (
         "git",
         &[
             (
                 "",
                 &[
                     "git.path",
+                    "git.repositories-inside",
                     "git.cherry-pick-suffix",
                     "git.cherry-pick-empty",
                     "git.issue-links",
                     "git.log-branch-click",
                 ],
             ),
+            (
+                "git-push",
+                &[
+                    "git.push-window-after-commit",
+                    "git.push-window-only-for-protected",
+                    "git.protected-branches",
+                    "git.push-rejected-update",
+                ],
+            ),
+            ("git-update", &["git.update-method"]),
             (
                 "changed-lines",
                 &[
@@ -783,6 +809,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),
         "file-structure" => t!("settings_groups.file_structure"),
+        "git-push" => t!("settings_groups.git_push"),
+        "git-update" => t!("settings_groups.git_update"),
         "hierarchy-window" => t!("settings_groups.hierarchy_window"),
         "font" => t!("settings_pages.font"),
         _ => return None,

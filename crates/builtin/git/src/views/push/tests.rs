@@ -34,6 +34,7 @@ fn plan() -> Plan {
         author: "Анна".into(),
     };
     Plan {
+        repository: Some("/project".into()),
         branch: "main".into(),
         tip: id(2),
         goes: Some(goes("origin", "main")),
@@ -260,6 +261,7 @@ fn g24_gt164_push_sends_what_is_shown() {
     assert_eq!(window.pushed(), [], "a button runs its command");
     run(&mut window.rt, PUSH_COMMITS);
     let order = Order {
+        repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
     };
@@ -305,7 +307,14 @@ fn g24_gt164_the_target_is_changed_in_place() {
         ..goes("origin", "topic").target
     };
     let branch = "main".to_owned();
-    assert_eq!(window.pushed(), [Order { branch, target }]);
+    assert_eq!(
+        window.pushed(),
+        [Order {
+            repository: Some("/project".into()),
+            branch,
+            target
+        }]
+    );
 }
 
 /// GT-164: Push while the name is typed takes the name first, and nothing is sent until its commits are read.
@@ -483,6 +492,7 @@ fn g25_gt165_force_push_is_behind_the_arrow() {
     assert_eq!(window.host.take_ran(), [FORCE], "the keyboard has no menu");
     run(&mut window.rt, FORCE);
     let order = Order {
+        repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
     };

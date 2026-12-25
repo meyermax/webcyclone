@@ -1,8 +1,8 @@
 //! The window without a project (UI-8, docs/decisions/0038): what the program shows when it starts without a directory and
-//! when the last project closes. At its left there is Open Project… with its keys; at its right the recent projects with
-//! their paths, one click away, and a field that looks for one (U21, docs/decisions/0191): the list of the button of a
-//! project (`crate::switcher`), as a part of this window. The messages of the start and of an opening that did not work
-//! are its cards.
+//! when the last project closes. At its left there are Open Project… and Clone Repository… (G50) with their keys; at its
+//! right the recent projects with their paths, one click away, and a field that looks for one (U21, docs/decisions/0191):
+//! the list of the button of a project (`crate::switcher`), as a part of this window. The messages of the start and of an
+//! opening that did not work are its cards.
 
 use rune::{El, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
@@ -19,14 +19,15 @@ use crate::{
 
 /// The content of the window: its label says that no project is open.
 pub const WELCOME_ID: &str = "welcome";
-/// The button of its action.
+/// The buttons of its actions.
 pub const WELCOME_OPEN_ID: &str = "welcome-open-project";
+pub const WELCOME_CLONE_ID: &str = "welcome-clone-repository";
 
 /// The size of the window.
 pub const SIZE: (f32, f32) = (860., 540.);
 
-/// Where the action begins and how wide its part is: at the left, so that the cards of the messages at the right do not
-/// cover it (docs/decisions/0044).
+/// Where the actions begin and how wide their part is: at the left, so that the cards of the messages at the right do not
+/// cover them (docs/decisions/0044).
 const LEFT: f32 = 40.;
 const WIDTH: f32 = 320.;
 
@@ -71,19 +72,35 @@ fn actions(s: &State, title: String) -> El {
                         .a11y_hidden(),
                 ),
         )
-        .child(open(s))
+        .child(
+            col()
+                .gap(12.)
+                .child(action(
+                    s,
+                    WELCOME_OPEN_ID,
+                    plugin::OPEN_PROJECT,
+                    t!("commands.open_project").into_owned(),
+                    true,
+                ))
+                .child(action(
+                    s,
+                    WELCOME_CLONE_ID,
+                    plugin::CLONE,
+                    t!("commands.clone_repository").into_owned(),
+                    false,
+                )),
+        )
 }
 
-/// Open Project… with its keys beside it.
-fn open(s: &State) -> El {
-    let command = plugin::OPEN_PROJECT;
+/// A button of a command with its keys beside it.
+fn action(s: &State, key: &str, command: &'static str, label: String, is_main: bool) -> El {
     let keymap = s.projects.process().map(|process| process.keymap.keymap());
     let shortcut = keymap.and_then(|keymap| keymap.shortcuts(command).first().map(keys::label));
     let mut line = row().center_y().gap(12.).child(button(
         &s.look,
-        WELCOME_OPEN_ID,
-        t!("commands.open_project").into_owned(),
-        true,
+        key,
+        label,
+        is_main,
         move |s: &mut State, tx: &mut Tx| {
             here::run_bound(s, command, &ContextKeys::default(), tx);
         },
