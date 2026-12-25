@@ -394,7 +394,11 @@ fn n42_a_promise_that_nobody_waits_for() {
     });
     let pick = rt.state.editor.language.tools.pick().expect("the list");
     let titles: Vec<_> = pick.rows.iter().map(|(title, _)| title.as_str()).collect();
-    assert_eq!(titles, ["Add 'await'", "Ignore the promise with 'void'"]);
+    // The requests to an agent come after them, in a build with its plugin (L35).
+    assert_eq!(
+        titles[..2],
+        ["Add 'await'", "Ignore the promise with 'void'"]
+    );
     press_keys(&mut rt, "enter");
     let waits = text.replace("save", "await save");
     wait_until(&mut rt, "the text", |s| {
