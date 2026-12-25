@@ -514,7 +514,9 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "editor.inlay-hints",
                     "editor.inlay-hints-types",
+                    "editor.inlay-hints-values",
                     "editor.inlay-hints-parameters",
+                    "editor.inlay-hints-every-parameter",
                     "editor.inlay-hints-except",
                 ],
             ),
