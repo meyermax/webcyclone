@@ -2,6 +2,7 @@
 //! (`crate::testing`) and the plugins of `plugin`. The names keep the requirement of `main` the test carries over
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
+mod moving;
 mod plugin;
 mod widgets;
 
@@ -361,14 +362,19 @@ fn ru3_ui14_the_stripes_have_square_buttons_with_big_icons_apart() {
 /// top group, "…" stays; the line costs its height and a gap.
 #[test]
 fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
-    assert_eq!(stripes::fitting(None, (3, 3), (2, 2), true), (3, 2));
+    let (alike, one) = ([0; 3], [0; 1]);
+    let fitting = |height, top: &[u8], bottom: &[u8]| stripes::fitting(height, top, bottom, true);
+    assert_eq!(fitting(None, &alike, &[0, 0]), (3, 2));
     // 3 gaps, 4 squares (3 and "…") with 3 gaps, 1 with none: 12 + 128 + 12 + 32.
-    assert_eq!(stripes::fitting(Some(184.), (3, 3), (1, 1), true), (3, 1));
-    assert_eq!(stripes::fitting(Some(183.), (3, 3), (1, 1), true), (3, 0));
-    assert_eq!(stripes::fitting(Some(189.), (3, 2), (1, 1), true), (3, 1));
-    assert_eq!(stripes::fitting(Some(188.), (3, 2), (1, 1), true), (3, 0));
-    assert_eq!(stripes::fitting(Some(48.), (1, 1), (0, 0), true), (0, 0));
-    assert_eq!(stripes::fitting(Some(84.), (1, 1), (0, 0), true), (1, 0));
+    assert_eq!(fitting(Some(184.), &alike, &one), (3, 1));
+    assert_eq!(fitting(Some(183.), &alike, &one), (3, 0));
+    assert_eq!(fitting(Some(189.), &[0, 0, 1], &one), (3, 1));
+    assert_eq!(fitting(Some(188.), &[0, 0, 1], &one), (3, 0));
+    // U2: a line more, between the halves of the side.
+    assert_eq!(fitting(Some(194.), &[0, 1, 2], &one), (3, 1));
+    assert_eq!(fitting(Some(193.), &[0, 1, 2], &one), (3, 0));
+    assert_eq!(fitting(Some(48.), &one, &[]), (0, 0));
+    assert_eq!(fitting(Some(84.), &one, &[]), (1, 0));
     let project = with_t();
     let rt = opened(&project);
     assert_eq!(stripes::hidden(&rt.state, 1000.), Vec::<String>::new());

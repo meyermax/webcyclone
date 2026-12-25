@@ -1,15 +1,22 @@
 //! Where a tool window stands is the person's (U1, UI-22, UI-28, docs/decisions/0188): Move To in the menu of its button,
 //! in the menu "⋮" of its title and in Find Action, with the six places of WebStorm. The commands move the window that has
 //! the focus, or had it last; the menu of a button moves the window of the button, hidden or not.
+//!
+//! The button and the title of a window are dragged too (UI-23): onto a stripe, between its buttons, or to an edge of the
+//! room between the stripes, where there may be no stripe yet. A line shows the gap between the buttons, a tint the place.
 
-use rune::{PointerPress, Tx};
+use rune::{DragPayload, El, PayloadHover, PointerEvent, PointerPress, Tx, el};
 use rust_i18n::t;
 use webcyclone_core::api::{commands::Command, manifest::Contribution, tool_windows::Dock};
 
-use super::places::{Half, SLOTS, Slot};
+use super::{
+    Room,
+    places::{Half, SLOTS, Slot},
+    stripes::Drawn,
+};
 use crate::{
     editor::code_view::menu::{self, Act, Item, Line, Menu, Place},
-    key_contexts,
+    key_contexts, look,
     window::State,
 };
 
@@ -137,6 +144,171 @@ pub(crate) fn press(s: &mut State, press: Press, tx: &mut Tx) {
             s.shell.sync_shown();
             super::move_focus(s, focus, tx);
             tx.animated();
+        }
+    }
+}
+
+/// What is dragged: the numbers of the windows of the program are their own, so another one does not take it.
+struct Dragged {
+    program_window: String,
+    window: String,
+}
+
+/// Where the window that is dragged goes when the button is let go.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    pub slot: Slot,
+    /// The window it goes before; `None`: after the last one.
+    before: Option<String>,
+    /// The gap in a stripe: at which side, and how far from its top.
+    gap: Option<(Dock, f32)>,
+}
+
+/// The keys of the marks of the target.
+pub const GAP_KEY: &str = "tool-window-drop-gap";
+pub const PLACE_KEY: &str = "tool-window-drop-place";
+
+const GAP_HEIGHT: f32 = 2.;
+const TINT: f32 = 0.12;
+/// How much of the room between the stripes is of the sides at its edges, and of the bottom.
+const EDGE: f32 = 0.25;
+const LOW: f32 = 0.3;
+
+/// The element moves the tool window when it is dragged.
+pub(crate) fn source(s: &State, window: &str, view: El) -> El {
+    view.drag_payload(Dragged {
+        program_window: s.projects.key.clone(),
+        window: window.to_owned(),
+    })
+}
+
+/// The tool window that is dragged, when it is one of this window and is still there.
+fn dragged(s: &State, payload: &DragPayload) -> Option<String> {
+    let dragged = payload.downcast_ref::<Dragged>()?;
+    let is_here = dragged.program_window == s.projects.key;
+    let is_known = s.shell.places.window(&dragged.window).is_some();
+    (is_here && is_known).then(|| dragged.window.clone())
+}
+
+/// `view` takes the tool windows that are dropped on it where `target` says.
+fn takes(view: El, target: impl Fn(&State, PointerEvent) -> Option<Target> + 'static) -> El {
+    let target = std::rc::Rc::new(target);
+    let hovered = target.clone();
+    view.accepts_payload(|s: &State, payload| dragged(s, payload).is_some())
+        .on_payload_hover(move |s: &mut State, hover: &PayloadHover, tx: &mut Tx| {
+            let aimed = hover.point().and_then(|at| hovered(s, at));
+            let is_same = s.shell.target == aimed;
+            s.shell.target = aimed;
+            if is_same && !hover.entered() && !hover.left() {
+                tx.live_only();
+            }
+        })
+        .on_payload_drop(
+            move |s: &mut State, payload: &DragPayload, at: PointerEvent, tx: &mut Tx| {
+                s.shell.target = None;
+                let window = dragged(s, payload);
+                if let (Some(window), Some(target)) = (window, target(s, at)) {
+                    move_window(s, &window, target.slot, target.before.as_deref(), tx);
+                }
+            },
+        )
+}
+
+/// A column of buttons takes a window between them.
+pub(super) fn over_a_stripe(s: &State, side: Dock, drawn: Drawn, column: El) -> El {
+    let column = takes(column, move |_, at| {
+        let gap = drawn.gap_at(at.y);
+        Some(Target {
+            slot: gap.slot,
+            before: gap.before,
+            gap: Some((side, gap.mark)),
+        })
+    });
+    let gap = s.shell.target.as_ref().and_then(|target| target.gap);
+    let Some((_, mark)) = gap.filter(|(at, _)| *at == side) else {
+        return column;
+    };
+    column.child(
+        el().key(GAP_KEY)
+            .pin(
+                Some(look::STRIPE_GAP),
+                Some(mark - GAP_HEIGHT / 2.),
+                None,
+                None,
+            )
+            .size(look::STRIPE_BUTTON, GAP_HEIGHT)
+            .fill(s.look.accent())
+            .a11y_hidden(),
+    )
+}
+
+/// The place at a point of the room between the stripes, as shares of its width and its height: an edge of it. Nothing in
+/// the middle, where the editors are.
+fn place_at(x: f32, y: f32) -> Option<Slot> {
+    let half = |is_first| if is_first { Half::First } else { Half::Second };
+    if y >= 1. - LOW {
+        return Some(Slot::new(Dock::Bottom, half(x < 0.5)));
+    }
+    let half = half(y < (1. - LOW) / 2.);
+    match x {
+        x if x < EDGE => Some(Slot::new(Dock::Left, half)),
+        x if x >= 1. - EDGE => Some(Slot::new(Dock::Right, half)),
+        _ => None,
+    }
+}
+
+/// The part of the room a place has while a window is dragged, as shares: the left, the top, the width, the height.
+fn part_of(slot: Slot) -> [f32; 4] {
+    let is_second = f32::from(u8::from(slot.half == Half::Second));
+    let high = (1. - LOW) / 2.;
+    match slot.dock {
+        Dock::Left => [0., is_second * high, EDGE, high],
+        Dock::Right => [1. - EDGE, is_second * high, EDGE, high],
+        Dock::Bottom => [is_second * 0.5, 1. - LOW, 0.5, LOW],
+    }
+}
+
+/// The room between the stripes takes a window at its edges, and shows the place a window goes to.
+pub(super) fn over_the_room(s: &State, room: Room, cards: El) -> El {
+    let cards = takes(cards, |_, at| {
+        let slot = place_at(at.x / at.w.max(1.), at.y / at.h.max(1.))?;
+        Some(Target {
+            slot,
+            before: None,
+            gap: None,
+        })
+    });
+    let Some(target) = &s.shell.target else {
+        return cards;
+    };
+    let [left, top, width, height] = part_of(target.slot);
+    let margin = look::ISLAND_MARGIN;
+    let (left, top) = (margin + left * room.width, margin + top * room.height);
+    cards.child(
+        el().key(PLACE_KEY)
+            .pin(Some(left), Some(top), None, None)
+            .size(width * room.width, height * room.height)
+            .radius(look::ISLAND_RADIUS)
+            .fill(s.look.accent().alpha(TINT))
+            .paint_order(2)
+            .a11y_hidden(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// U1, UI-23: the edges of the room are the places, its middle is none, and what is tinted is where the pointer is.
+    #[test]
+    fn u1_the_edges_of_the_room_are_the_places() {
+        assert_eq!(place_at(0.5, 0.3), None);
+        for slot in SLOTS {
+            let [left, top, width, height] = part_of(slot);
+            for (x, y) in [(0.02, 0.02), (0.5, 0.5), (0.98, 0.98)] {
+                let at = (left + x * width, top + y * height);
+                assert_eq!(place_at(at.0, at.1), Some(slot), "{slot:?} {at:?}");
+            }
         }
     }
 }

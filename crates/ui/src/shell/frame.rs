@@ -17,7 +17,7 @@ use webcyclone_core::api::tool_windows::Dock;
 use crate::{look, project::Project, tool_windows, window::State};
 
 use super::{
-    Focus, Room,
+    Focus, Room, moving,
     places::{self, Half, Slot},
     status_bar, stripes, title_bar,
 };
@@ -112,7 +112,7 @@ pub fn room(size: (f32, f32), right_stripe: bool) -> Room {
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
     let has_stripes = !s.view_modes.is_quiet();
-    let right_stripe = has_stripes && places.has_windows(Dock::Right);
+    let right_stripe = has_stripes && stripes::has_right(places);
     let size = cx.window_size();
     // What the tabs of the system take of the window is not the room of the islands.
     let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
@@ -163,7 +163,7 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
             .child(edge(s, Dock::Bottom))
             .child(side(s, cx, Dock::Bottom, room));
     }
-    cards
+    moving::over_the_room(s, room, cards)
 }
 
 /// How long a side is, along the line of the stripe, in `room`: what its two halves share.
@@ -189,6 +189,8 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
         Dock::Left | Dock::Right => col().w(size).h_full(),
     }
     .key(side_key(dock))
+    // Over the card of the editors, which is still on its way out of the place: the place takes the pointer at once.
+    .paint_order(1)
     .transition(Transition::none());
     if let Some(id) = first {
         let card = place(s, cx, Slot::first(dock), id);
@@ -217,11 +219,9 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
 fn place(s: &State, cx: &mut Cx<State>, slot: Slot, id: &str) -> El {
     let content = tool_windows::content(s, cx, id);
     let focus = Focus::ToolWindow(id.to_owned());
-    // Over the card of the editors, which is still on its way out of the place: the place takes the pointer at once.
     island(slot_key(slot), s.look.tool_card(), focus, content)
         .min_w(0.)
         .min_h(0.)
-        .paint_order(1)
 }
 
 /// A card: clipped to its rounded corners by Rune, and the focus of the shell following Rune's: a press in the card

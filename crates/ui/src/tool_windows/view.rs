@@ -250,7 +250,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
-    bar.child(minimize(s, id))
+    crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
 }
 
 /// The tabs of the content in the title (UI-25): a tab list with a tab for each, the shown one selected. A click shows

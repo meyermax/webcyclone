@@ -69,6 +69,8 @@ pub struct Shell {
     pub dragging: Option<webcyclone_core::api::tool_windows::Dock>,
     /// The side whose line between the halves a person drags now.
     pub dragging_line: Option<webcyclone_core::api::tool_windows::Dock>,
+    /// Where the tool window a person drags goes when the button is let go.
+    pub target: Option<moving::Target>,
     /// The messages of the core the window got, the newest last, at most [`MESSAGES_KEPT`]: the seam R0 gave (its
     /// tests read it); the cards show them.
     pub messages: Vec<Message>,
