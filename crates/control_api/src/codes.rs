@@ -496,6 +496,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "docker.refused",
+        from: From::BuiltIn,
+        meaning: "docker did not do what it was asked, or is not running; the message is its own",
+        fix: "start Docker, or read what it says",
+    },
+    OtherCode {
         code: "bookmarks.newer",
         from: From::BuiltIn,
         meaning: "a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them",
