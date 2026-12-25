@@ -512,11 +512,17 @@ fn u9_new_makes_a_file_of_a_kind() {
     settle(&mut window.rt, 2);
     click(
         &mut window.rt,
-        &menu_item_key(TREE, "project-tree.new-typescript"),
+        &menu_item_key(TREE, "project-tree.new-stylesheet"),
     );
-    // The directory of the selected file.
-    window.answer("dark.d.ts");
-    window.until_selected("lib/themes/dark.d.ts");
+    // The directory of the selected file, which has a file of this name with the extension of the kind.
+    window.answer("dark");
+    wait_until(&mut window.rt, "the field says why", |s| {
+        let open = s.palettes.open.as_ref();
+        let note = open.and_then(|palette| palette.note.as_deref());
+        note == Some("The project has a file or a directory with this name")
+    });
+    window.answer("dark.scss");
+    window.until_selected("lib/themes/dark.scss");
     assert_eq!(window.cards(), [""; 0]);
 }
 
@@ -886,7 +892,9 @@ fn u33_files_of_another_program_are_pasted() {
     click(&mut window.rt, DELETE_ID);
     window.until_gone("lib/letter.txt");
     window.until_gone("lib/pictures");
-    assert_eq!(trashed.trashed().len(), 3);
+    window.until("the three are in the trash", |_| {
+        trashed.trashed().len() == 3
+    });
     assert_eq!(window.cards(), [""; 0]);
 }
 
@@ -1374,7 +1382,8 @@ fn u7_the_menu_of_the_title_orders_the_rows() {
     assert_eq!(
         shown_in_menu(&lines.expect("the menu is open")),
         [
-            "Appearance ▸ Folders Always on Top, Sort by Type, —, Show Tree Indent Guides, Use Smaller Indents in Trees",
+            "Appearance ▸ Folders Always on Top, Sort by Type, —, Excluded Files, —, Show Tree Indent Guides, \
+             Use Smaller Indents in Trees",
             "—",
             "Behavior ▸ Enable Preview Tab, Open Files with Single Click, Open Folders with Single Click, —, \
              Always Select Opened File",
@@ -1544,6 +1553,45 @@ fn u36_directories_are_marked() {
         kind(window, "src/a").is_none() && kind(window, "lib").is_none()
     });
     assert_eq!(lines(&window, "editor.test-directories"), [""; 0]);
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U7, UI-49: without Excluded Files in the menu "⋮" the tree has no excluded directories, no files with an excluded name
+/// and nothing of what is excluded while they are hidden; they come back with the same item, as they were expanded.
+#[test]
+fn u7_ui49_the_excluded_files_are_hidden() {
+    const TOGGLE: &str = "editor.toggle-tree-excluded";
+    let mut window = window_of(support::project().file("lib/old.log", "o\n"));
+    let until_rows = |window: &mut Window, expected: &str| {
+        window.until(expected, |window| {
+            let rows = window.rt.state.tool_windows.rows(TREE);
+            let names = rows.iter().skip(1).map(|row| row.trim());
+            // The settings of the project have the marks.
+            let names: Vec<&str> = names.filter(|name| *name != ".webcyclone").collect();
+            names.join(" ") == expected
+        });
+    };
+    let whole = "lib old.log util.ts src a deep.ts notes.txt";
+    until_rows(&mut window, whole);
+    window.choose("src/a", "editor.mark-directory-as-excluded");
+    let settings = window.project.root().join(".webcyclone/settings.toml");
+    let marks = || std::fs::read_to_string(&settings).unwrap_or_default();
+    window.until("src/a is excluded", |window| {
+        marks().contains("\"/src/a/\"")
+            && (window.rt.state.tool_windows.marks()).is_excluded("src/a", true)
+    });
+    settle(&mut window.rt, 20);
+    until_rows(&mut window, whole);
+
+    window.turn(TOGGLE);
+    until_rows(&mut window, "lib old.log util.ts src notes.txt");
+    let and_logs = marks().replace("\"/src/a/\"", "\"/src/a/\", \"*.log\"");
+    std::fs::write(&settings, and_logs).unwrap();
+    until_rows(&mut window, "lib util.ts src notes.txt");
+    window.choose("lib", "editor.mark-directory-as-excluded");
+    until_rows(&mut window, "src notes.txt");
+    window.turn(TOGGLE);
+    until_rows(&mut window, whole);
     assert_eq!(window.cards(), [""; 0]);
 }
 

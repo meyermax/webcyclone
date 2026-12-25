@@ -9,12 +9,18 @@ use webcyclone_core::api::{
     commands::Command,
     manifest::Contribution,
     settings::{Setting, Settings as _},
+    tool_windows::TreeNode,
     values::{Value, ValueKind},
 };
 use webcyclone_view_api::Measures;
 
+use super::elements::is_directory;
 use crate::{
-    editor::code_view::settings, look::INDENT, project::Project, settings_window, window::State,
+    editor::{code_view::settings, menu::marks::Marks},
+    look::INDENT,
+    project::Project,
+    settings_window,
+    window::State,
 };
 
 /// The window Project of the plugin of the tree.
@@ -24,6 +30,8 @@ const IN_PROJECT: &str = "tool-window == project-tree.project";
 /// A press on a file opens it, and one on a directory expands it: no double click is needed.
 pub const FILES_ON_CLICK: &str = "project-tree.open-files-on-click";
 pub const DIRECTORIES_ON_CLICK: &str = "project-tree.open-directories-on-click";
+/// The excluded directories and files are among the rows (UI-49).
+const EXCLUDED: &str = "project-tree.excluded-files";
 /// Lines from a directory down to what is in it, in every tree.
 pub const GUIDES: &str = "editor.tree-guides";
 /// The levels of every tree stand closer to each other.
@@ -36,7 +44,7 @@ const FILE_NESTING: &str = "editor.file-nesting";
 const COMPACT_INDENT: f32 = 10.;
 
 /// The commands, the keys of their titles and the settings they turn.
-const TOGGLES: [(&str, &str, &str); 7] = [
+const TOGGLES: [(&str, &str, &str); 8] = [
     (
         "editor.toggle-tree-folders-first",
         "editor.menu.commands.tree_folders_first",
@@ -46,6 +54,11 @@ const TOGGLES: [(&str, &str, &str); 7] = [
         "editor.toggle-tree-sort-by-type",
         "editor.menu.commands.tree_sort_by_type",
         "project-tree.sort-by-type",
+    ),
+    (
+        "editor.toggle-tree-excluded",
+        "editor.menu.commands.tree_excluded",
+        EXCLUDED,
     ),
     (
         "editor.toggle-tree-guides",
@@ -130,6 +143,24 @@ pub(super) fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
 fn is_on(project: &Project, setting: &str) -> bool {
     let value = project.settings.get(setting.to_owned());
     matches!(value, Ok(Value::Boolean(true)))
+}
+
+/// Whether the window Project is without what is excluded (U7). A build without its plugin hides nothing.
+pub(super) fn hides_excluded(project: &Project) -> bool {
+    let value = project.settings.get(EXCLUDED.to_owned());
+    matches!(value, Ok(Value::Boolean(false)))
+}
+
+/// The nodes without the excluded ones, whose marks are given when they are hidden. The root of the project stays.
+pub(super) fn without_excluded(marks: Option<&Marks>, mut nodes: Vec<TreeNode>) -> Vec<TreeNode> {
+    if let Some(marks) = marks {
+        nodes.retain(|node| {
+            let path = node.path.as_deref().filter(|path| !path.is_empty());
+            let is_directory = is_directory(node.expandable, node.icon.as_ref());
+            path.is_none_or(|path| !marks.is_excluded(path, is_directory))
+        });
+    }
+    nodes
 }
 
 /// Whether one press opens a row of the window: a file, or a directory.
