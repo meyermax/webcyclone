@@ -29,12 +29,13 @@ use async_channel::{Receiver, Sender};
 use rune::Tx;
 use webcyclone_core::{
     Paths, Registry, Runtime,
-    api::{errors::ApiError, text::Position},
+    api::errors::ApiError,
     writes::{Failure, Patience},
 };
 
 use crate::{
     bell::Bell,
+    editor::visits::Visit,
     jobs::{self, Jobs, MainThread},
     program::{Program as Behind, Starting},
     project::{Project, Shared, Startup},
@@ -61,6 +62,7 @@ pub(crate) mod welcome;
 mod tests;
 
 pub use directory::Directory;
+pub use files::Outside;
 pub use here::{
     Here, before_closing, closed, focused, on_key, open_from_outside, opened_by_the_system,
     overlay, placed, poll, put_together_behind, run, run_bound, without_project,
@@ -263,11 +265,14 @@ enum News {
     Looked {
         path: PathBuf,
         found: Result<(Directory, Vec<PathBuf>), ApiError>,
+        /// Who waits until the project closes (U49).
+        visit: Option<Visit>,
     },
-    /// A file to open, with the place of the caret (U20).
+    /// A file to open, as it came from outside the windows (U20), and the directory of the terminal.
     File {
         file: files::File,
-        place: Option<Position>,
+        near: Option<files::File>,
+        outside: Outside,
     },
     /// The directory of a project that waits and is in front now.
     Reached {
@@ -304,8 +309,10 @@ pub(crate) enum Mail {
     NotUsed(Vec<ApiError>),
     /// Tabs of the same project that waited in another window under another name.
     Tabs(file::TabPlaces),
-    /// A file from outside the windows, with the place of the caret (U20).
-    Open(PathBuf, Option<Position>),
+    /// A file from outside the windows (U20).
+    Open(Outside),
+    /// Somebody waits until the project closes (U49).
+    Visit(Visit),
     /// The person chose this in the menu while no window was in front.
     Run(String),
     /// The program does not quit after all: somebody answered Cancel.
@@ -798,23 +805,42 @@ impl Program {
         let roots = self.built_roots();
         self.find_out(move || {
             let found = directory::look(&path).map(|found| (found, gone_of(&roots)));
-            News::Looked { path, found }
+            News::Looked {
+                path,
+                found,
+                visit: None,
+            }
         });
     }
 
     /// Opens what came from outside the windows ([`files`]), one after another: a directory as a project, a file in the
     /// project that has it, with the caret at its place. The window of the last one is in front.
-    pub fn open_from_outside(&self, paths: Vec<(PathBuf, Option<Position>)>) {
+    pub fn open_from_outside(&self, all: Vec<Outside>) {
         let roots = self.built_roots();
         self.find_out(move || {
             let home = std::env::home_dir().map(|home| directory::real_path(&home));
-            let found = paths.into_iter().map(|(path, place)| {
-                let found = match files::look(&path, home.as_deref()) {
-                    Ok(files::Found::File(file)) => return News::File { file, place },
+            let home = home.as_deref();
+            let found = all.into_iter().map(|outside| {
+                let found = match files::look(outside.looked_at(), home) {
+                    Ok(files::Found::File(file)) => {
+                        let near = outside.near.as_deref();
+                        return News::File {
+                            file,
+                            near: near.and_then(|near| files::near(near, home)),
+                            outside,
+                        };
+                    }
                     Ok(files::Found::Directory(directory)) => Ok((directory, gone_of(&roots))),
-                    Err(error) => Err(error),
+                    Err(error) => {
+                        outside.failed(&error);
+                        Err(error)
+                    }
                 };
-                News::Looked { path, found }
+                News::Looked {
+                    path: outside.path,
+                    found,
+                    visit: outside.visit,
+                }
             });
             News::Many(found.collect())
         });
@@ -827,20 +853,29 @@ impl Program {
         built.map(|open| open.root.clone()).collect()
     }
 
-    fn open_file(&self, file: files::File, place: Option<Position>) {
+    fn open_file(&self, file: files::File, near: Option<files::File>, outside: Outside) {
         let known = {
             let set = self.0.set.borrow();
             if set.is_quitting {
                 return;
             }
-            let open = set.open.iter();
-            let projects = open.map(|open| (open.root.as_path(), open.directory.real.as_path()));
-            match file.place_in(projects) {
+            let projects = || {
+                let open = set.open.iter();
+                open.map(|open| (open.root.as_path(), open.directory.real.as_path()))
+            };
+            let near = || near.as_ref()?.place_in(projects());
+            match file.place_in(projects()) {
                 Some((at, path)) => Some((set.open[at].key.clone(), path)),
-                None => set.front().map(|it| (it.key.clone(), file.real.clone())),
+                None => near()
+                    .map(|(at, _)| set.open[at].key.clone())
+                    .or_else(|| set.front().map(|it| it.key.clone()))
+                    .map(|key| (key, file.real.clone())),
             }
         };
-        let (key, path) = match (known, file.project) {
+        // git compares copies in the directory for temporary files, which is no project.
+        let compared = near.filter(|_| outside.against.is_some());
+        let project = compared.and_then(|near| near.project).or(file.project);
+        let (key, path) = match (known, project) {
             (Some((key, path)), _) => {
                 self.go_to(&key);
                 (key, path)
@@ -854,10 +889,16 @@ impl Program {
                 (key, file.real)
             }
             (None, None) => {
-                return self.tell(Mail::Refused(files::no_project_for(&file.real)));
+                let error = files::no_project_for(&file.real);
+                outside.failed(&error);
+                return self.tell(Mail::Refused(error));
             }
         };
-        self.post(&key, Mail::Open(path, place));
+        let path = match outside.is_nothing() {
+            true => outside.path,
+            false => path,
+        };
+        self.post(&key, Mail::Open(Outside { path, ..outside }));
     }
 
     fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) {
@@ -1376,11 +1417,20 @@ impl Program {
 
     fn hears(&self, news: News) {
         match news {
-            News::Looked { path, found } => match found {
-                Ok((directory, gone)) => self.open_looked(path, directory, &gone),
+            News::Looked { path, found, visit } => match found {
+                Ok((directory, gone)) => {
+                    self.open_looked(path, directory, &gone);
+                    if let (Some(visit), Some(key)) = (visit, self.front()) {
+                        self.post(&key, Mail::Visit(visit));
+                    }
+                }
                 Err(error) => self.tell(Mail::Refused(error)),
             },
-            News::File { file, place } => self.open_file(file, place),
+            News::File {
+                file,
+                near,
+                outside,
+            } => self.open_file(file, near, outside),
             News::Reached { key, found } => self.reached(key, found),
             News::Written { number, failed } => self.wrote(number, failed),
             News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
