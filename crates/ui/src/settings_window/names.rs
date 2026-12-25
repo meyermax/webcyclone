@@ -196,6 +196,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "editor.paste-escapes-in-strings" => t!("settings_names.editor_paste_escapes_in_strings"),
         "editor.paste-html-as-jsx" => t!("settings_names.editor_paste_html_as_jsx"),
+        "editor.close-tags" => t!("settings_names.editor_close_tags"),
+        "editor.quote-attributes" => t!("settings_names.editor_quote_attributes"),
+        "editor.rename-paired-tags" => t!("settings_names.editor_rename_paired_tags"),
         "editor.sticky-lines" => t!("settings_names.editor_sticky_lines"),
         "editor.sticky-lines-limit" => t!("settings_names.editor_sticky_lines_limit"),
         "editor.sticky-lines-except" => t!("settings_names.editor_sticky_lines_except"),
