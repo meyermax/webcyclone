@@ -874,6 +874,8 @@ async fn parse(
                 parser.stop_sync(&mut *term);
             }
             lock(&shared.blocks).advance(&mut parser, &mut *term, &bytes, &marks);
+            // With the model in hand: whoever sees the prompt on the screen may ask the shell already.
+            hear_the_shell(shared, &marks);
             if let Some(search) = lock(&shared.search).as_mut() {
                 search.outdate();
             }
@@ -884,7 +886,6 @@ async fn parse(
         let Some(row) = parsed else {
             continue;
         };
-        hear_the_shell(shared, &marks);
         remember_place(shared, process, row);
         // A program that is in the middle of a synchronized update is drawn when it ends.
         if parser.sync_bytes_count() < bytes.len() {
