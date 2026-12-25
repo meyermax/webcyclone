@@ -170,6 +170,10 @@ fn r33_rn116_one_task_after_another() {
         has(rt, MESSAGE) && message(rt) == sum
     });
     execute(&mut rt, SWITCH, Vec::new());
+    // The list is there before its rows are read.
+    wait_for(&mut rt, "the tasks", |rt| {
+        webcyclone_ui::palettes::labels(&rt.state).len() >= 3
+    });
     let labels = dialog(&mut rt, Kind::PickList, "Switch Task");
     assert_eq!(labels[..3], [sum, pay, "Open Task…"]);
     answer(&mut rt, pay);

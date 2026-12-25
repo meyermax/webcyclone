@@ -31,7 +31,7 @@ pub(crate) const OPEN_FILE: &str = "editor.open-file";
 
 /// The files of the window Commit in the order it shows them with every folder open: the changes of the repository,
 /// then the files git does not track; in the list by their names, grouped by directory under their directories, as the
-/// window shows them now (UI-27, docs/decisions/0153). A directory of untracked files has no difference of its own.
+/// window shows them now (UI-27, docs/decisions/0153); then the ones of the other repositories (G51). A directory of untracked files has no difference of its own.
 pub(crate) fn commit_window_files(commit: &Commit) -> Vec<DiffKey> {
     let state = commit.lock();
     let Some(tree) = state.tree.clone() else {
@@ -50,6 +50,7 @@ pub(crate) fn commit_window_files(commit: &Commit) -> Vec<DiffKey> {
             RowKind::File { change } => changes.get(change),
             _ => None,
         })
+        .chain(state.elsewhere().iter().flat_map(|other| &other.changes))
         .filter(|change| !change.in_project.ends_with('/'))
         .map(|change| DiffKey::for_commit(change.in_project.clone()))
         .collect()

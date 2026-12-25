@@ -149,7 +149,7 @@ fn run(s: &mut State) {
 }
 
 /// The selection of the main caret of a tab.
-fn selection_of(editor: &Editor, id: u64) -> Option<std::ops::Range<usize>> {
+pub(super) fn selection_of(editor: &Editor, id: u64) -> Option<std::ops::Range<usize>> {
     let edit = &editor.tab(id)?.edit;
     let (start, end) = edit.range();
     (start < end).then_some(start..end)

@@ -3,7 +3,11 @@
 
 use std::ops::Range;
 
-use webcyclone_core::run_configurations::{Configuration, Kind};
+use rust_i18n::t;
+use webcyclone_core::{
+    run_configurations::{Configuration, Kind, Tests},
+    test_runs::frameworks::is_named_as_tests,
+};
 
 use crate::editor::{Tab, caret_of, packages::list::fields, test_runs};
 
@@ -71,6 +75,39 @@ pub fn of_a_file(path: &str) -> Option<Configuration> {
     Some(Configuration::new(name, kind))
 }
 
+/// The package and the name of the script that a run is; `None`: it is something else.
+pub fn script_of(kind: &Kind) -> Option<(&str, &str)> {
+    match kind {
+        Kind::Npm {
+            package, script, ..
+        } => Some((package, script)),
+        _ => None,
+    }
+}
+
+/// The run of a row of the window Project: the tests of a directory or of a file that is named as tests, else the file.
+/// `is_directory`: `None`, when nobody knows, goes by the name.
+pub fn of_a_row(path: &str, is_directory: Option<bool>) -> Option<Configuration> {
+    let name = last(path);
+    let tests = |name: String| {
+        let tests = Tests {
+            path: path.to_owned(),
+            ..Tests::default()
+        };
+        Some(Configuration::new(name, Kind::Tests(tests)))
+    };
+    if path.is_empty() {
+        return tests(t!("editor.runs.all_tests").into_owned());
+    }
+    if is_directory.unwrap_or(!name.contains('.')) {
+        return tests(t!("editor.runs.tests_in", name = name).into_owned());
+    }
+    match is_named_as_tests(path) {
+        true => tests(name.to_owned()),
+        false => of_a_file(path),
+    }
+}
+
 /// The run of the text at a line, from zero: its test, its script, else the whole file. `is_whole`: the line does not matter.
 pub fn at_a_line(tab: &Tab, line: usize, is_whole: bool) -> Option<Configuration> {
     let path = tab.name.as_str();
@@ -124,6 +161,31 @@ mod tests {
         for path in ["src/a.d.ts", "App.tsx", "README.md", "Makefile"] {
             assert_eq!(kind(path), None, "{path}");
         }
+    }
+
+    /// RN-05: a row of the window Project: tests by the name of the file, a directory, the root; the others run by themselves.
+    #[test]
+    fn r2_rn05_the_run_of_a_row() {
+        let tests = |path: &str, is_directory| {
+            of_a_row(path, is_directory).map(|run| match run.kind {
+                Kind::Tests(tests) => (run.name, Some(tests.path)),
+                _ => (run.name, None),
+            })
+        };
+        let of = |name: &str, path: Option<&str>| Some((name.into(), path.map(str::to_owned)));
+        assert_eq!(tests("", Some(true)), of("All Tests", Some("")));
+        assert_eq!(
+            tests("src/a.b", Some(true)),
+            of("Tests in a.b", Some("src/a.b"))
+        );
+        assert_eq!(tests("src", None), of("Tests in src", Some("src")));
+        assert_eq!(
+            tests("src/a.spec.ts", Some(false)),
+            of("a.spec.ts", Some("src/a.spec.ts"))
+        );
+        assert_eq!(tests("src/a.ts", None), of("a.ts", None));
+        assert_eq!(tests("notes.txt", Some(false)), None);
+        assert_eq!(tests("Makefile", Some(false)), None);
     }
 
     /// RN-25: the scripts of a `package.json` with their places; other objects have none.

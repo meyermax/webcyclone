@@ -13,6 +13,7 @@ pub mod generate;
 pub mod go_to_test;
 pub mod imports;
 pub mod prepared;
+pub mod prettier;
 pub mod reformat_file;
 pub mod saving;
 pub mod tidy;

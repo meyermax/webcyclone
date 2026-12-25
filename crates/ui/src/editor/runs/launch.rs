@@ -11,9 +11,15 @@ use std::{
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Runtime,
-    api::{BoxFuture, errors::ApiError, processes::ProcessCommand},
-    run_configurations::{Around, Configuration, Kind, List, Step, Wrong, program_of},
+    api::{
+        BoxFuture,
+        errors::ApiError,
+        processes::{EnvironmentVariable, ProcessCommand},
+    },
+    run_configurations::{Around, Configuration, Kind, List, PROMPT, Step, Wrong, program_of},
 };
+
+use webcyclone_view_api::OF_A_RUN;
 
 use super::plugin::{MANAGER, NODE, Parts};
 use crate::{
@@ -27,6 +33,7 @@ use crate::{
             runs::{Debugging, How},
         },
     },
+    external_tools::Filling,
     messages::Messages,
 };
 
@@ -61,6 +68,8 @@ pub struct Launch {
     pub id: u64,
     /// The name of the run.
     pub name: String,
+    /// The run as it was then: the file in front is in no list.
+    pub run: Arc<Configuration>,
     pub how: How,
     pub phase: Phase,
     pub program: Option<Program>,
@@ -97,6 +106,17 @@ impl Started {
         self.all.iter().rev().filter(|launch| !launch.is_over())
     }
 
+    /// The start whose program has this number in the terminal; `None`: the last one of all.
+    pub fn in_the_terminal(&self, number: Option<u32>) -> Option<&Launch> {
+        let Some(number) = number else {
+            return self.all.last();
+        };
+        self.all.iter().rev().find(|launch| {
+            let own = [Program::Terminal(number), Program::Debugged(number)];
+            launch.program.is_some_and(|program| own.contains(&program))
+        })
+    }
+
     /// The last start of a run.
     pub fn of(&self, name: &str) -> Option<&Launch> {
         self.all.iter().rev().find(|launch| launch.name == name)
@@ -109,12 +129,13 @@ impl Started {
         }
     }
 
-    fn begin(&mut self, name: &str, how: How) -> u64 {
+    fn begin(&mut self, run: &Configuration, how: How) -> u64 {
         self.last += 1;
         self.version += 1;
         self.all.push(Launch {
             id: self.last,
-            name: name.to_owned(),
+            name: run.name.clone(),
+            run: Arc::new(run.clone()),
             how,
             phase: Phase::Starting,
             program: None,
@@ -139,7 +160,7 @@ impl Launches {
         self.lock().change(id, change);
     }
 
-    fn get(&self, id: u64) -> Option<Launch> {
+    pub(super) fn get(&self, id: u64) -> Option<Launch> {
         self.lock().all.iter().find(|it| it.id == id).cloned()
     }
 }
@@ -153,6 +174,8 @@ pub struct Desk {
     pub runtime: Arc<dyn Runtime>,
     pub bell: Bell,
     pub messages: Messages,
+    /// What the person typed for `$Prompt$` (RN-19).
+    pub prompt: String,
 }
 
 /// Why a run did not start, for the person.
@@ -177,7 +200,7 @@ fn told(name: &str, wrong: &Wrong) -> ApiError {
 }
 
 /// Whether a program that ended did what it was started for.
-fn is_good(code: Option<i32>) -> bool {
+pub(super) fn is_good(code: Option<i32>) -> bool {
     code == Some(0)
 }
 
@@ -206,7 +229,8 @@ impl Desk {
     /// Starts a run that is none of the list, such as the file in front (RN-04).
     pub async fn start_unlisted(&self, run: &Configuration, how: How) -> Result<u64, ApiError> {
         let list = self.parts.runs.lock().list.clone();
-        self.start_one(&list, run, how, 0).await
+        let run = list.from_the_template(run.clone());
+        self.start_one(&list, &run, how, 0).await
     }
 
     /// `depth`: how many runs wait for this one. A circle of steps cannot be made in the window, but a file may have one.
@@ -220,7 +244,7 @@ impl Desk {
         if !run.may_repeat {
             self.end_the_one_before(&run.name).await;
         }
-        let id = self.parts.launches.lock().begin(&run.name, how);
+        let id = self.parts.launches.lock().begin(run, how);
         self.bell.ring();
         let started = match self.steps(list, run, depth).await {
             Ok(()) => self.program(run, how).await,
@@ -304,8 +328,23 @@ impl Desk {
             );
             return started.await.map(Program::Tests);
         }
-        let command = self.command_of(run)?;
+        let command = self.command_of(&self.filled(run).await)?;
         self.start_program(run.name.clone(), command, how).await
+    }
+
+    /// The run with its macros put in: the file in front, the root of the project, what the person typed.
+    async fn filled(&self, run: &Configuration) -> Configuration {
+        let mut run = run.clone();
+        let mut texts = run.texts_mut();
+        if texts.iter().any(|text| text.contains('$')) {
+            let filling = Filling::of(&self.parts.host).await;
+            for text in &mut texts {
+                // What the person typed is not looked through.
+                let parts = text.split(PROMPT).map(|part| filling.put_into(part));
+                **text = parts.collect::<Vec<_>>().join(&self.prompt);
+            }
+        }
+        run
     }
 
     /// Reads the disk.
@@ -324,10 +363,15 @@ impl Desk {
             node: &node,
             manager: &manager_of,
         };
-        program_of(run, &around).map_err(|wrong| told(&run.name, &wrong))
+        let mut command = program_of(run, &around).map_err(|wrong| told(&run.name, &wrong))?;
+        // It has a tab in the window Run (R5).
+        command
+            .environment
+            .push(EnvironmentVariable::set(OF_A_RUN, "1"));
+        Ok(command)
     }
 
-    fn debugging(&self) -> Debugging {
+    pub(super) fn debugging(&self) -> Debugging {
         Debugging {
             parts: self.debugger.clone(),
             wanted: debugger::wanted(&self.debugger, &self.parts.settings),
@@ -394,7 +438,7 @@ impl Desk {
         ended.ok().flatten()
     }
 
-    async fn end_of_the_tests(&self, run: u64) -> Option<i32> {
+    pub(super) async fn end_of_the_tests(&self, run: u64) -> Option<i32> {
         loop {
             {
                 let list = self.tests.runs.lock();

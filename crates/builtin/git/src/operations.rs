@@ -128,6 +128,8 @@ pub enum Operation {
     PushAmended,
     /// The push that the person confirmed in the window Push Commits (G24, docs/decisions/0199, `crate::push`).
     PushTo(Box<crate::push::Order>),
+    /// The pushes of several repositories of the project, one after another (G51, `crate::others`).
+    PushEach(Vec<crate::push::Order>),
     /// Force Push: what the server has now, the question, the push that replaces it (G25, `crate::push::force`).
     ForcePush(Box<crate::push::force::Force>),
     /// The commits of the server come into the current branch after a refused push, and the push again (G25,
@@ -195,6 +197,7 @@ impl Operation {
             | Self::PushAmended
             | Self::UpdateBranch { .. }
             | Self::PushTo(_)
+            | Self::PushEach(_)
             | Self::ForcePush(_)
             | Self::UpdateAndPush(_)
             | Self::Remote(crate::remotes::Step::Unshallow)
@@ -216,6 +219,7 @@ impl Operation {
             | Self::Push
             | Self::PushAmended
             | Self::PushTo(_)
+            | Self::PushEach(_)
             | Self::ForcePush(_)
             | Self::UpdateAndPush(_)
             | Self::Review(_)
@@ -265,6 +269,7 @@ impl Operation {
             | Self::Push
             | Self::PushAmended
             | Self::PushTo(_)
+            | Self::PushEach(_)
             | Self::ForcePush(_)
             | Self::CreateReview(_)
             | Self::UpdateBranch { .. }
@@ -308,7 +313,7 @@ impl Operation {
             }
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull(_) | Self::UpdateAndPush(_) => Message::new("progress.pull"),
-            Self::Push | Self::PushAmended => Message::new("progress.push"),
+            Self::Push | Self::PushAmended | Self::PushEach(_) => Message::new("progress.push"),
             Self::PushTo(order) => with_branch("progress.push-branch", &order.branch),
             Self::ForcePush(force) => with_branch("progress.force-push", &force.order.branch),
             Self::Rollback { .. } => Message::new("progress.rollback"),
@@ -344,6 +349,7 @@ impl Operation {
             Self::Push
             | Self::PushAmended
             | Self::PushTo(_)
+            | Self::PushEach(_)
             | Self::ForcePush(_)
             | Self::CreateReview(_) => "progress.push-phase",
             Self::Changes(step) => return step.operation()?.with_progress(progress),
@@ -374,6 +380,23 @@ impl Operation {
             _ => None,
         }
     }
+}
+
+/// The arguments of the push of an order; with a lease it replaces what the server has, if that is this commit still.
+pub(crate) fn push_arguments(order: &Order, lease: Option<ObjectId>) -> Vec<String> {
+    let Order { branch, target, .. } = order;
+    let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
+    if let Some(there) = lease {
+        arguments.push(format!("--force-with-lease={}:{there}", target.branch));
+    }
+    if !target.as_configured {
+        if target.set_upstream {
+            arguments.push("-u".into());
+        }
+        arguments.push(target.remote.clone());
+        arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
+    }
+    arguments
 }
 
 /// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`, `v1` of `refs/tags/v1`.
@@ -894,6 +917,7 @@ impl Git {
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
             // What the person saw and confirmed.
             Operation::PushTo(order) => self.send(operation, order, None).await,
+            Operation::PushEach(orders) => self.push_each(operation, orders).await,
             Operation::ForcePush(force) => self.force_push(operation, force).await,
             Operation::UpdateAndPush(update) => {
                 self.update_and_push(operation, update, before.as_ref())
@@ -1289,17 +1313,7 @@ impl Git {
         lease: Option<ObjectId>,
     ) -> Option<Told> {
         let Order { branch, target, .. } = order.clone();
-        let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
-        if let Some(there) = lease {
-            arguments.push(format!("--force-with-lease={}:{there}", target.branch));
-        }
-        if !target.as_configured {
-            if target.set_upstream {
-                arguments.push("-u".into());
-            }
-            arguments.push(target.remote.clone());
-            arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
-        }
+        let arguments = push_arguments(order, lease);
         let output = match self.run_git(operation, Access::Network, arguments).await {
             Ok(output) => output,
             Err(failure) if lease.is_some() && failure.reason == Reason::FetchFirst => {
