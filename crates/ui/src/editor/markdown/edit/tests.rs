@@ -254,8 +254,10 @@ fn l27_lg079_ed147_the_menu_has_insert() {
     let has_items = |rt: &Runtime<State>| {
         let items = context_menu::items(&rt.state).into_iter();
         let commands: Vec<String> = items.map(|item| item.command).collect();
-        let has = |command: &&str| commands.iter().any(|it| it == command);
-        commands::INSERTS.iter().filter(has).count()
+        let inserts = commands::INSERTS.into_iter();
+        inserts
+            .filter(|command| commands.iter().any(|it| it == command))
+            .count()
     };
     assert_eq!(has_items(&rt), 4);
     let (_project, rt) = with("a.ts", "‸a\n", "");
@@ -348,7 +350,8 @@ fn l27_lg080_a_link_leads_to_a_heading() {
         front.is_some_and(|tab| tab.name == "docs/my-notes.md" && tab.caret_line == 2)
     });
     open(&mut rt, "docs/a.md");
-    put_caret(&mut rt, front_text(&rt).find("here)").unwrap() + 1);
+    let own = front_text(&rt).find("here)").unwrap();
+    put_caret(&mut rt, own + 1);
     run(&rt, GO_TO_DECLARATION, Vec::new());
     wait_until(&mut rt, "the heading", |s| {
         let front = s.editor.front();
