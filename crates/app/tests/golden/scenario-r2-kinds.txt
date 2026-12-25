@@ -5,6 +5,9 @@
       "role": "group",
       "children": [
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
@@ -19,6 +22,22 @@
               "key": "project-button",
               "name": "Project sample: open projects and recent ones",
               "role": "button"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-search",
+              "name": "Search Everywhere"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-settings",
+              "name": "Settings and more"
             }
           ],
           "key": "title-bar"
@@ -34,7 +53,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -45,7 +65,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -56,7 +77,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -67,7 +89,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -78,7 +101,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -89,7 +113,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -114,7 +139,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -125,7 +151,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -136,7 +163,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -147,7 +175,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -158,7 +187,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -169,7 +199,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -180,7 +211,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -191,7 +223,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -216,360 +249,380 @@
                       "role": "group",
                       "children": [
                         {
-                          "actions": [
-                            "focus"
-                          ],
                           "role": "group",
                           "children": [
                             {
                               "actions": [
                                 "focus"
                               ],
-                              "role": "region",
+                              "role": "group",
                               "children": [
                                 {
-                                  "role": "group",
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "role": "region",
                                   "children": [
                                     {
-                                      "role": "heading",
-                                      "key": "tool-window-name-tw.tree",
-                                      "name": "Tree"
-                                    },
-                                    {
-                                      "role": "toolbar",
+                                      "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "click"
+                                          "role": "heading",
+                                          "key": "tool-window-name-tw.tree",
+                                          "name": "Tree"
+                                        },
+                                        {
+                                          "role": "toolbar",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-tw.tree-tw.refresh",
+                                              "name": "Refresh"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-tw.tree-tw.open",
+                                              "name": "Open"
+                                            }
                                           ],
-                                          "role": "button",
-                                          "key": "tool-window-action-tw.tree-tw.refresh",
-                                          "name": "Refresh"
+                                          "key": "tool-window-actions-tw.tree",
+                                          "name": "Tree"
                                         },
                                         {
                                           "actions": [
                                             "click"
                                           ],
                                           "role": "button",
-                                          "key": "tool-window-action-tw.tree-tw.open",
-                                          "name": "Open"
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-tw.tree",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-tw.tree",
+                                          "name": "Hide"
                                         }
                                       ],
-                                      "key": "tool-window-actions-tw.tree",
-                                      "name": "Tree"
+                                      "key": "tool-window-title-tw.tree"
                                     },
                                     {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "key": "tool-window-hide-tw.tree",
-                                      "name": "Hide"
-                                    }
-                                  ],
-                                  "key": "tool-window-title-tw.tree"
-                                },
-                                {
-                                  "role": "group",
-                                  "children": [
-                                    {
-                                      "actions": [
-                                        "context-menu",
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
-                                      ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "role": "group",
                                       "children": [
                                         {
                                           "actions": [
-                                            "scroll-into-view"
+                                            "context-menu",
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
                                           ],
-                                          "setSize": 5,
+                                          "states": [
+                                            "clips"
+                                          ],
                                           "children": [
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
                                                 "scroll-into-view"
                                               ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
+                                              "setSize": 5,
                                               "children": [
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "collapse",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-0/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-0/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-0/label",
-                                                      "name": "dir-0"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-0/detail",
-                                                      "name": "first"
-                                                    }
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
                                                   ],
-                                                  "key": "tool-window-row-tw.tree-dir-0/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-tw.tree-dir-0",
-                                              "level": 1,
-                                              "name": "dir-0",
-                                              "position": 1,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-0/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-0/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-0/label",
+                                                          "name": "dir-0"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-0/detail",
+                                                          "name": "first"
+                                                        }
                                                       ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/label",
-                                                      "name": "file-0.ts"
+                                                      "key": "tool-window-row-tw.tree-dir-0/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts",
-                                              "level": 2,
-                                              "name": "file-0.ts",
-                                              "position": 2,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "selected"
-                                              ],
-                                              "children": [
+                                                  "key": "tool-window-row-tw.tree-dir-0",
+                                                  "level": 1,
+                                                  "name": "dir-0",
+                                                  "position": 1,
+                                                  "role": "tree-item"
+                                                },
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/label",
+                                                          "name": "file-0.ts"
+                                                        }
                                                       ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/label",
-                                                      "name": "file-1.ts"
+                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts",
-                                              "level": 2,
-                                              "name": "file-1.ts",
-                                              "position": 3,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "expand",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "collapsed",
-                                                "unselected"
-                                              ],
-                                              "children": [
+                                                  "key": "tool-window-row-tw.tree-dir-0%2Ffile-0.ts",
+                                                  "level": 2,
+                                                  "name": "file-0.ts",
+                                                  "position": 2,
+                                                  "role": "tree-item"
+                                                },
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
+                                                  "states": [
+                                                    "selected"
+                                                  ],
                                                   "children": [
                                                     {
                                                       "actions": [
-                                                        "click",
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-1/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/label",
+                                                          "name": "file-1.ts"
+                                                        }
                                                       ],
-                                                      "states": [
-                                                        "live-polite"
-                                                      ],
-                                                      "key": "tool-window-row-tw.tree-dir-1/busy",
-                                                      "name": "In progress",
-                                                      "role": "status"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-1/label",
-                                                      "name": "dir-1"
+                                                      "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-tw.tree-dir-1/plate"
-                                                }
-                                              ],
-                                              "description": "In progress",
-                                              "key": "tool-window-row-tw.tree-dir-1",
-                                              "level": 1,
-                                              "name": "dir-1",
-                                              "position": 4,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "expand",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "collapsed",
-                                                "unselected"
-                                              ],
-                                              "children": [
+                                                  "key": "tool-window-row-tw.tree-dir-0%2Ffile-1.ts",
+                                                  "level": 2,
+                                                  "name": "file-1.ts",
+                                                  "position": 3,
+                                                  "role": "tree-item"
+                                                },
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "expand",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
+                                                  "states": [
+                                                    "collapsed",
+                                                    "unselected"
+                                                  ],
                                                   "children": [
                                                     {
                                                       "actions": [
-                                                        "click",
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-2/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-1/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "live-polite"
+                                                          ],
+                                                          "key": "tool-window-row-tw.tree-dir-1/busy",
+                                                          "name": "In progress",
+                                                          "role": "status"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-1/label",
+                                                          "name": "dir-1"
+                                                        }
                                                       ],
-                                                      "states": [
-                                                        "unchecked"
-                                                      ],
-                                                      "key": "tool-window-row-tw.tree-dir-2/check",
-                                                      "name": "dir-2",
-                                                      "role": "check-box"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-tw.tree-dir-2/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-tw.tree-dir-2/label",
-                                                      "name": "dir-2"
+                                                      "key": "tool-window-row-tw.tree-dir-1/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-tw.tree-dir-2/plate"
+                                                  "description": "In progress",
+                                                  "key": "tool-window-row-tw.tree-dir-1",
+                                                  "level": 1,
+                                                  "name": "dir-1",
+                                                  "position": 4,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "expand",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "collapsed",
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-2/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "unchecked"
+                                                          ],
+                                                          "key": "tool-window-row-tw.tree-dir-2/check",
+                                                          "name": "dir-2",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-tw.tree-dir-2/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-tw.tree-dir-2/label",
+                                                          "name": "dir-2"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-tw.tree-dir-2/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-tw.tree-dir-2",
+                                                  "level": 1,
+                                                  "name": "dir-2",
+                                                  "position": 5,
+                                                  "role": "tree-item"
                                                 }
                                               ],
-                                              "key": "tool-window-row-tw.tree-dir-2",
-                                              "level": 1,
-                                              "name": "dir-2",
-                                              "position": 5,
-                                              "role": "tree-item"
+                                              "key": "tool-window-rows-tw.tree-list",
+                                              "name": "Tree",
+                                              "role": "tree"
                                             }
                                           ],
-                                          "key": "tool-window-rows-tw.tree-list",
-                                          "name": "Tree",
-                                          "role": "tree"
+                                          "key": "tool-window-rows-tw.tree",
+                                          "role": "scroll-view"
                                         }
                                       ],
-                                      "key": "tool-window-rows-tw.tree",
-                                      "role": "scroll-view"
+                                      "key": "tool-window-rows-tw.tree-scroll-area"
                                     }
                                   ],
-                                  "key": "tool-window-rows-tw.tree-scroll-area"
+                                  "key": "tool-window-tw.tree",
+                                  "name": "Tree"
                                 }
                               ],
-                              "key": "tool-window-tw.tree",
-                              "name": "Tree"
+                              "key": "place-left"
                             }
                           ],
-                          "key": "place-left"
+                          "key": "place-left-island"
                         }
                       ],
-                      "key": "place-left-island"
+                      "key": "side-left"
                     },
                     {
                       "role": "splitter",
@@ -605,6 +658,287 @@
                       "role": "group",
                       "children": [
                         {
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "focus"
+                              ],
+                              "role": "group",
+                              "children": [
+                                {
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "states": [
+                                    "focused"
+                                  ],
+                                  "children": [
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "heading",
+                                          "key": "tool-window-name-tw.form",
+                                          "name": "Form"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-tw.form",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-tw.form",
+                                          "name": "Hide"
+                                        }
+                                      ],
+                                      "key": "tool-window-title-tw.form"
+                                    },
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
+                                          ],
+                                          "states": [
+                                            "clips"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "Name"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "Required"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "focus",
+                                                    "set-value",
+                                                    "replace-selected-text",
+                                                    "set-text-selection",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "value": "",
+                                                  "key": "tool-window-input-tw.form-name",
+                                                  "name": "Name",
+                                                  "role": "text-input"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "What to make"
+                                                }
+                                              ],
+                                              "description": "What to make",
+                                              "key": "tool-window-field-tw.form-name",
+                                              "name": "Name"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "Count"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "focus",
+                                                    "set-value",
+                                                    "replace-selected-text",
+                                                    "set-text-selection",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "value": "1",
+                                                  "key": "tool-window-input-tw.form-count",
+                                                  "name": "Count",
+                                                  "role": "text-input"
+                                                }
+                                              ],
+                                              "key": "tool-window-field-tw.form-count",
+                                              "name": "Count"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "button",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "name": "Force",
+                                                      "role": "check-box"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "Force"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-input-tw.form-force",
+                                                  "name": "Force"
+                                                }
+                                              ],
+                                              "key": "tool-window-field-tw.form-force",
+                                              "name": "Force"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "label",
+                                                  "name": "Kind"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "expand",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "value": "File",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "File"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "▾"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-input-tw.form-kind",
+                                                  "name": "Kind",
+                                                  "role": "combo-box",
+                                                  "states": [
+                                                    "collapsed"
+                                                  ]
+                                                }
+                                              ],
+                                              "key": "tool-window-field-tw.form-kind",
+                                              "name": "Kind"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "disabled"
+                                              ],
+                                              "key": "tool-window-submit-tw.form",
+                                              "name": "Make",
+                                              "role": "button"
+                                            }
+                                          ],
+                                          "key": "tool-window-form-tw.form",
+                                          "name": "Form",
+                                          "role": "form"
+                                        }
+                                      ],
+                                      "key": "tool-window-form-tw.form-scroll-area"
+                                    }
+                                  ],
+                                  "key": "tool-window-tw.form",
+                                  "name": "Form",
+                                  "role": "region"
+                                }
+                              ],
+                              "key": "place-right"
+                            }
+                          ],
+                          "key": "place-right-island"
+                        }
+                      ],
+                      "key": "side-right"
+                    }
+                  ],
+                  "key": "islands-middle"
+                },
+                {
+                  "role": "splitter",
+                  "key": "edge-bottom",
+                  "name": "The edge of the place: drag it to change its size"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
                           "actions": [
                             "focus"
                           ],
@@ -614,28 +948,103 @@
                               "actions": [
                                 "focus"
                               ],
-                              "states": [
-                                "focused"
-                              ],
+                              "role": "region",
                               "children": [
                                 {
                                   "role": "group",
                                   "children": [
                                     {
                                       "role": "heading",
-                                      "key": "tool-window-name-tw.form",
-                                      "name": "Form"
+                                      "key": "tool-window-name-tw.table",
+                                      "name": "Table"
                                     },
                                     {
                                       "actions": [
                                         "click"
                                       ],
                                       "role": "button",
-                                      "key": "tool-window-hide-tw.form",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "⋮"
+                                        }
+                                      ],
+                                      "key": "tool-window-options-tw.table",
+                                      "name": "Options"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "key": "tool-window-hide-tw.table",
                                       "name": "Hide"
                                     }
                                   ],
-                                  "key": "tool-window-title-tw.form"
+                                  "key": "tool-window-title-tw.table"
+                                },
+                                {
+                                  "role": "row",
+                                  "children": [
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "column-header",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "Name"
+                                        },
+                                        {
+                                          "role": "label",
+                                          "name": "▼"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "key": "tool-window-column-tw.table-name/resize"
+                                        }
+                                      ],
+                                      "description": "Sorted in descending order",
+                                      "key": "tool-window-column-tw.table-name",
+                                      "name": "Name"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "column-header",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "Size"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "key": "tool-window-column-tw.table-size/resize"
+                                        }
+                                      ],
+                                      "key": "tool-window-column-tw.table-size",
+                                      "name": "Size"
+                                    },
+                                    {
+                                      "role": "column-header",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "Done"
+                                        },
+                                        {
+                                          "role": "group",
+                                          "key": "tool-window-column-tw.table-done/resize"
+                                        }
+                                      ],
+                                      "key": "tool-window-column-tw.table-done",
+                                      "name": "Done"
+                                    }
+                                  ],
+                                  "key": "tool-window-table-header-tw.table",
+                                  "name": "Name Size Done"
                                 },
                                 {
                                   "role": "group",
@@ -654,1152 +1063,836 @@
                                           "actions": [
                                             "scroll-into-view"
                                           ],
-                                          "role": "group",
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "label",
-                                              "name": "Name"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "label",
-                                              "name": "Required"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "focus",
-                                                "set-value",
-                                                "replace-selected-text",
-                                                "set-text-selection",
-                                                "scroll-into-view"
-                                              ],
-                                              "value": "",
-                                              "key": "tool-window-input-tw.form-name",
-                                              "name": "Name",
-                                              "role": "text-input"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "label",
-                                              "name": "What to make"
-                                            }
-                                          ],
-                                          "description": "What to make",
-                                          "key": "tool-window-field-tw.form-name",
-                                          "name": "Name"
-                                        },
-                                        {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "role": "group",
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "label",
-                                              "name": "Count"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "focus",
-                                                "set-value",
-                                                "replace-selected-text",
-                                                "set-text-selection",
-                                                "scroll-into-view"
-                                              ],
-                                              "value": "1",
-                                              "key": "tool-window-input-tw.form-count",
-                                              "name": "Count",
-                                              "role": "text-input"
-                                            }
-                                          ],
-                                          "key": "tool-window-field-tw.form-count",
-                                          "name": "Count"
-                                        },
-                                        {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "role": "group",
+                                          "rowCount": 250,
                                           "children": [
                                             {
                                               "actions": [
                                                 "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "button",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "✓"
-                                                    }
-                                                  ],
-                                                  "name": "Force",
-                                                  "role": "check-box"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "Force"
-                                                }
-                                              ],
-                                              "key": "tool-window-input-tw.form-force",
-                                              "name": "Force"
-                                            }
-                                          ],
-                                          "key": "tool-window-field-tw.form-force",
-                                          "name": "Force"
-                                        },
-                                        {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "role": "group",
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "label",
-                                              "name": "Kind"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "expand",
-                                                "scroll-into-view"
-                                              ],
-                                              "value": "File",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "File"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "▾"
-                                                }
-                                              ],
-                                              "key": "tool-window-input-tw.form-kind",
-                                              "name": "Kind",
-                                              "role": "combo-box",
                                               "states": [
-                                                "collapsed"
-                                              ]
-                                            }
-                                          ],
-                                          "key": "tool-window-field-tw.form-kind",
-                                          "name": "Kind"
-                                        },
-                                        {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "disabled"
-                                          ],
-                                          "key": "tool-window-submit-tw.form",
-                                          "name": "Make",
-                                          "role": "button"
-                                        }
-                                      ],
-                                      "key": "tool-window-form-tw.form",
-                                      "name": "Form",
-                                      "role": "form"
-                                    }
-                                  ],
-                                  "key": "tool-window-form-tw.form-scroll-area"
-                                }
-                              ],
-                              "key": "tool-window-tw.form",
-                              "name": "Form",
-                              "role": "region"
-                            }
-                          ],
-                          "key": "place-right"
-                        }
-                      ],
-                      "key": "place-right-island"
-                    }
-                  ],
-                  "key": "islands-middle"
-                },
-                {
-                  "role": "splitter",
-                  "key": "edge-bottom",
-                  "name": "The edge of the place: drag it to change its size"
-                },
-                {
-                  "role": "group",
-                  "children": [
-                    {
-                      "actions": [
-                        "focus"
-                      ],
-                      "role": "group",
-                      "children": [
-                        {
-                          "actions": [
-                            "focus"
-                          ],
-                          "role": "region",
-                          "children": [
-                            {
-                              "role": "group",
-                              "children": [
-                                {
-                                  "role": "heading",
-                                  "key": "tool-window-name-tw.table",
-                                  "name": "Table"
-                                },
-                                {
-                                  "actions": [
-                                    "click"
-                                  ],
-                                  "role": "button",
-                                  "key": "tool-window-hide-tw.table",
-                                  "name": "Hide"
-                                }
-                              ],
-                              "key": "tool-window-title-tw.table"
-                            },
-                            {
-                              "role": "row",
-                              "children": [
-                                {
-                                  "actions": [
-                                    "click"
-                                  ],
-                                  "role": "column-header",
-                                  "children": [
-                                    {
-                                      "role": "label",
-                                      "name": "Name"
-                                    },
-                                    {
-                                      "role": "label",
-                                      "name": "▼"
-                                    },
-                                    {
-                                      "role": "group",
-                                      "key": "tool-window-column-tw.table-name/resize"
-                                    }
-                                  ],
-                                  "description": "Sorted in descending order",
-                                  "key": "tool-window-column-tw.table-name",
-                                  "name": "Name"
-                                },
-                                {
-                                  "actions": [
-                                    "click"
-                                  ],
-                                  "role": "column-header",
-                                  "children": [
-                                    {
-                                      "role": "label",
-                                      "name": "Size"
-                                    },
-                                    {
-                                      "role": "group",
-                                      "key": "tool-window-column-tw.table-size/resize"
-                                    }
-                                  ],
-                                  "key": "tool-window-column-tw.table-size",
-                                  "name": "Size"
-                                },
-                                {
-                                  "role": "column-header",
-                                  "children": [
-                                    {
-                                      "role": "label",
-                                      "name": "Done"
-                                    },
-                                    {
-                                      "role": "group",
-                                      "key": "tool-window-column-tw.table-done/resize"
-                                    }
-                                  ],
-                                  "key": "tool-window-column-tw.table-done",
-                                  "name": "Done"
-                                }
-                              ],
-                              "key": "tool-window-table-header-tw.table",
-                              "name": "Name Size Done"
-                            },
-                            {
-                              "role": "group",
-                              "children": [
-                                {
-                                  "actions": [
-                                    "scroll-up",
-                                    "scroll-down",
-                                    "set-scroll-offset"
-                                  ],
-                                  "states": [
-                                    "clips"
-                                  ],
-                                  "children": [
-                                    {
-                                      "actions": [
-                                        "scroll-into-view"
-                                      ],
-                                      "rowCount": 250,
-                                      "children": [
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
+                                                "unselected"
                                               ],
-                                              "role": "grid-cell",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000249"
+                                                    }
+                                                  ],
                                                   "name": "row 000249"
-                                                }
-                                              ],
-                                              "name": "row 000249"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "249,124.5"
+                                                    }
+                                                  ],
                                                   "name": "249,124.5"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-0/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "249,124.5"
+                                              "key": "tool-window-table-row-tw.table-0",
+                                              "name": "row 000249, 249,124.5",
+                                              "role": "row",
+                                              "rowIndex": 1
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unchecked"
-                                                  ],
-                                                  "key": "tool-window-table-row-tw.table-0/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
+                                              "states": [
+                                                "unselected"
                                               ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-0",
-                                          "name": "row 000249, 249,124.5",
-                                          "role": "row",
-                                          "rowIndex": 1
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000248"
+                                                    }
+                                                  ],
                                                   "name": "row 000248"
-                                                }
-                                              ],
-                                              "name": "row 000248"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "248,124"
+                                                    }
+                                                  ],
                                                   "name": "248,124"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-1/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "248,124"
+                                              "key": "tool-window-table-row-tw.table-1",
+                                              "name": "row 000248, 248,124",
+                                              "role": "row",
+                                              "rowIndex": 2
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
+                                              "states": [
+                                                "unselected"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
+                                                  "role": "grid-cell",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "label",
-                                                      "name": "✓"
+                                                      "name": "row 000247"
                                                     }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-1/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
-                                              ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-1",
-                                          "name": "row 000248, 248,124",
-                                          "role": "row",
-                                          "rowIndex": 2
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
                                                   "name": "row 000247"
-                                                }
-                                              ],
-                                              "name": "row 000247"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "247,123.5"
+                                                    }
+                                                  ],
                                                   "name": "247,123.5"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-2/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "247,123.5"
+                                              "key": "tool-window-table-row-tw.table-2",
+                                              "name": "row 000247, 247,123.5",
+                                              "role": "row",
+                                              "rowIndex": 3
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unchecked"
-                                                  ],
-                                                  "key": "tool-window-table-row-tw.table-2/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
+                                              "states": [
+                                                "unselected"
                                               ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-2",
-                                          "name": "row 000247, 247,123.5",
-                                          "role": "row",
-                                          "rowIndex": 3
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000246"
+                                                    }
+                                                  ],
                                                   "name": "row 000246"
-                                                }
-                                              ],
-                                              "name": "row 000246"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "246,123"
+                                                    }
+                                                  ],
                                                   "name": "246,123"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-3/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "246,123"
+                                              "key": "tool-window-table-row-tw.table-3",
+                                              "name": "row 000246, 246,123",
+                                              "role": "row",
+                                              "rowIndex": 4
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
+                                              "states": [
+                                                "unselected"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
+                                                  "role": "grid-cell",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "label",
-                                                      "name": "✓"
+                                                      "name": "row 000245"
                                                     }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-3/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
-                                              ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-3",
-                                          "name": "row 000246, 246,123",
-                                          "role": "row",
-                                          "rowIndex": 4
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
                                                   "name": "row 000245"
-                                                }
-                                              ],
-                                              "name": "row 000245"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "245,122.5"
+                                                    }
+                                                  ],
                                                   "name": "245,122.5"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-4/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "245,122.5"
+                                              "key": "tool-window-table-row-tw.table-4",
+                                              "name": "row 000245, 245,122.5",
+                                              "role": "row",
+                                              "rowIndex": 5
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unchecked"
-                                                  ],
-                                                  "key": "tool-window-table-row-tw.table-4/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
+                                              "states": [
+                                                "unselected"
                                               ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-4",
-                                          "name": "row 000245, 245,122.5",
-                                          "role": "row",
-                                          "rowIndex": 5
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000244"
+                                                    }
+                                                  ],
                                                   "name": "row 000244"
-                                                }
-                                              ],
-                                              "name": "row 000244"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "244,122"
+                                                    }
+                                                  ],
                                                   "name": "244,122"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-5/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "244,122"
+                                              "key": "tool-window-table-row-tw.table-5",
+                                              "name": "row 000244, 244,122",
+                                              "role": "row",
+                                              "rowIndex": 6
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
+                                              "states": [
+                                                "unselected"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
+                                                  "role": "grid-cell",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "label",
-                                                      "name": "✓"
+                                                      "name": "row 000243"
                                                     }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-5/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
-                                              ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-5",
-                                          "name": "row 000244, 244,122",
-                                          "role": "row",
-                                          "rowIndex": 6
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
                                                   "name": "row 000243"
-                                                }
-                                              ],
-                                              "name": "row 000243"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "243,121.5"
+                                                    }
+                                                  ],
                                                   "name": "243,121.5"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-6/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "243,121.5"
+                                              "key": "tool-window-table-row-tw.table-6",
+                                              "name": "row 000243, 243,121.5",
+                                              "role": "row",
+                                              "rowIndex": 7
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unchecked"
-                                                  ],
-                                                  "key": "tool-window-table-row-tw.table-6/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
+                                              "states": [
+                                                "unselected"
                                               ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-6",
-                                          "name": "row 000243, 243,121.5",
-                                          "role": "row",
-                                          "rowIndex": 7
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000242"
+                                                    }
+                                                  ],
                                                   "name": "row 000242"
-                                                }
-                                              ],
-                                              "name": "row 000242"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "242,121"
+                                                    }
+                                                  ],
                                                   "name": "242,121"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-7/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "242,121"
+                                              "key": "tool-window-table-row-tw.table-7",
+                                              "name": "row 000242, 242,121",
+                                              "role": "row",
+                                              "rowIndex": 8
                                             },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
+                                              "states": [
+                                                "unselected"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
+                                                  "role": "grid-cell",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "label",
-                                                      "name": "✓"
+                                                      "name": "row 000241"
                                                     }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-7/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
-                                              ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-7",
-                                          "name": "row 000242, 242,121",
-                                          "role": "row",
-                                          "rowIndex": 8
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
                                                   "name": "row 000241"
-                                                }
-                                              ],
-                                              "name": "row 000241"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
-                                                  "name": "241,120.5"
-                                                }
-                                              ],
-                                              "name": "241,120.5"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unchecked"
-                                                  ],
-                                                  "key": "tool-window-table-row-tw.table-8/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
-                                                }
-                                              ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-8",
-                                          "name": "row 000241, 241,120.5",
-                                          "role": "row",
-                                          "rowIndex": 9
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "row 000240"
-                                                }
-                                              ],
-                                              "name": "row 000240"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "label",
-                                                  "name": "240,120"
-                                                }
-                                              ],
-                                              "name": "240,120"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "checked"
-                                                  ],
+                                                  "role": "grid-cell",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "label",
-                                                      "name": "✓"
+                                                      "name": "241,120.5"
                                                     }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-9/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
+                                                  "name": "241,120.5"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-8/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "Done"
-                                            }
-                                          ],
-                                          "key": "tool-window-table-row-tw.table-9",
-                                          "name": "row 000240, 240,120",
-                                          "role": "row",
-                                          "rowIndex": 10
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "context-menu",
-                                            "scroll-into-view"
-                                          ],
-                                          "states": [
-                                            "unselected"
-                                          ],
-                                          "children": [
+                                              "key": "tool-window-table-row-tw.table-8",
+                                              "name": "row 000241, 241,120.5",
+                                              "role": "row",
+                                              "rowIndex": 9
+                                            },
                                             {
                                               "actions": [
+                                                "click",
+                                                "context-menu",
                                                 "scroll-into-view"
                                               ],
-                                              "role": "grid-cell",
+                                              "states": [
+                                                "unselected"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000240"
+                                                    }
+                                                  ],
+                                                  "name": "row 000240"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "240,120"
+                                                    }
+                                                  ],
+                                                  "name": "240,120"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "checked"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "✓"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-9/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
+                                                  ],
+                                                  "name": "Done"
+                                                }
+                                              ],
+                                              "key": "tool-window-table-row-tw.table-9",
+                                              "name": "row 000240, 240,120",
+                                              "role": "row",
+                                              "rowIndex": 10
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "context-menu",
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "row 000239"
+                                                    }
+                                                  ],
                                                   "name": "row 000239"
-                                                }
-                                              ],
-                                              "name": "row 000239"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "239,119.5"
+                                                    }
+                                                  ],
                                                   "name": "239,119.5"
-                                                }
-                                              ],
-                                              "name": "239,119.5"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "grid-cell",
-                                              "children": [
+                                                },
                                                 {
                                                   "actions": [
-                                                    "click",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "unchecked"
+                                                  "role": "grid-cell",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unchecked"
+                                                      ],
+                                                      "key": "tool-window-table-row-tw.table-10/check-2",
+                                                      "name": "Done",
+                                                      "role": "check-box"
+                                                    }
                                                   ],
-                                                  "key": "tool-window-table-row-tw.table-10/check-2",
-                                                  "name": "Done",
-                                                  "role": "check-box"
+                                                  "name": "Done"
                                                 }
                                               ],
-                                              "name": "Done"
+                                              "key": "tool-window-table-row-tw.table-10",
+                                              "name": "row 000239, 239,119.5",
+                                              "role": "row",
+                                              "rowIndex": 11
                                             }
                                           ],
-                                          "key": "tool-window-table-row-tw.table-10",
-                                          "name": "row 000239, 239,119.5",
-                                          "role": "row",
-                                          "rowIndex": 11
+                                          "key": "tool-window-rows-tw.table-list",
+                                          "name": "Table",
+                                          "role": "grid"
                                         }
                                       ],
-                                      "key": "tool-window-rows-tw.table-list",
-                                      "name": "Table",
-                                      "role": "grid"
+                                      "key": "tool-window-rows-tw.table",
+                                      "role": "scroll-view"
                                     }
                                   ],
-                                  "key": "tool-window-rows-tw.table",
-                                  "role": "scroll-view"
+                                  "key": "tool-window-rows-tw.table-scroll-area"
                                 }
                               ],
-                              "key": "tool-window-rows-tw.table-scroll-area"
+                              "key": "tool-window-tw.table",
+                              "name": "Table"
                             }
                           ],
-                          "key": "tool-window-tw.table",
-                          "name": "Table"
+                          "key": "place-bottom"
                         }
                       ],
-                      "key": "place-bottom"
+                      "key": "place-bottom-island"
                     }
                   ],
-                  "key": "place-bottom-island"
+                  "key": "side-bottom"
                 }
               ],
               "key": "islands"
@@ -1812,7 +1905,20 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -1823,7 +1929,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -1847,6 +1954,25 @@
           ],
           "role": "group",
           "children": [
+            {
+              "role": "navigation",
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-0",
+                  "name": "sample",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            },
             {
               "role": "group",
               "key": "status-left"

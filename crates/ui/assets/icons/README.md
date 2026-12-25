@@ -14,6 +14,7 @@ or file format is used.
 | `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `clock.svg`, `funnel.svg` | In Find in Files (stage E, `docs/decisions/0182`): the list of what a field had before, and what of a text counts; masks |
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |
+| `bell.svg`, `bell@20x20.svg` | The window Notifications (stage U, `docs/decisions/0188`): the contract has no such picture; masks |
 | `eye.svg` | In the corner of an editor: the text is not analyzed yet (stage E, `docs/decisions/0180`); a mask |
 
 The types of files are drawn in their own colors, 16 by 16 units, the letters in lines of 1 unit with round ends; the

@@ -185,6 +185,7 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.toggle-presentation-mode"),
     Do("ui.toggle-distraction-free-mode"),
     Do("ui.toggle-zen-mode"),
+    Do("ui.toggle-compact-mode"),
     OfWindow(Act::FullScreen),
     Line,
     Named("ui.toggle-status-bar", || t!("menu.status_bar")),
@@ -415,6 +416,7 @@ const WINDOW: &[Entry] = &[
     Line,
     Under(|| t!("menu.active_tool_window"), ACTIVE_TOOL_WINDOW),
     Under(|| t!("menu.editor_tabs"), EDITOR_TABS),
+    Under(|| t!("menu.layouts"), LAYOUTS),
     Named("ui.show-background-operations", || t!("menu.processes")),
     Line,
     Do("app.next-project"),
@@ -422,6 +424,16 @@ const WINDOW: &[Entry] = &[
     Line,
     OfWindow(Act::TabBar),
     OfWindow(Act::MergeAll),
+];
+
+const LAYOUTS: &[Entry] = &[
+    Do("ui.layouts"),
+    Do("ui.restore-layout"),
+    Line,
+    Do("ui.save-layout"),
+    Do("ui.save-layout-as"),
+    Do("ui.rename-layout"),
+    Do("ui.delete-layout"),
 ];
 
 const ACTIVE_TOOL_WINDOW: &[Entry] = &[
@@ -432,6 +444,7 @@ const ACTIVE_TOOL_WINDOW: &[Entry] = &[
     Line,
     Do("ui.stretch-tool-window"),
     Do("ui.shrink-tool-window"),
+    Do("ui.maximize-tool-window"),
     Line,
     Do("ui.next-tool-window-tab"),
     Do("ui.previous-tool-window-tab"),

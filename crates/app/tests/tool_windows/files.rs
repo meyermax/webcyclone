@@ -1416,6 +1416,12 @@ fn u7_the_menu_of_the_title_orders_the_rows() {
              Always Select Opened File",
             "—",
             "File Nesting…",
+            // What the menu of every tool window ends with (U1, U3).
+            "—",
+            "Move To ▸ Left Top, Left Bottom, Bottom Left, Bottom Right, Right Top, Right Bottom",
+            "Resize ▸ Stretch Tool Window, Shrink Tool Window, —, Maximize Tool Window",
+            "—",
+            "Hide",
         ]
     );
     press_keys(&mut window.rt, "escape");

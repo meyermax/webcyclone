@@ -14,7 +14,7 @@ use crate::{
         language::{documentation, hierarchy},
     },
     icons,
-    shell::frame::EDITORS_KEY,
+    shell::{frame::EDITORS_KEY, moving},
     tool_windows::{content_key, shown_keys},
     window::State,
 };
@@ -46,6 +46,8 @@ pub enum Act {
     Hierarchy(hierarchy::Button),
     /// What an item of the column of the authors does (G16).
     Blame(blame::column::Button),
+    /// What an item of the menu of the button of a tool window does.
+    ToolWindow(moving::Press),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,6 +189,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
         Some(Act::Blame(button)) => blame::column::press(s, button, tx),
+        Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}
     }
 }

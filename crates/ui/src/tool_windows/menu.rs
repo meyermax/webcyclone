@@ -41,6 +41,8 @@ use crate::{
         model::{Added, Press, Theme, arranged},
         view::{self, Names, Whose},
     },
+    plugin::{HIDE_ACTIVE_TOOL_WINDOW, SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW},
+    shell::moving::MAXIMIZE,
     window::State,
 };
 
@@ -139,6 +141,9 @@ static THEMES: [Theme; 7] = [
     },
 ];
 
+/// The submenu Move To of the title.
+pub const MOVE_TO: &str = "move-to";
+
 /// What the line of a submenu says.
 fn title_of(theme: &Theme) -> String {
     let title = match theme.name {
@@ -233,11 +238,6 @@ fn of_title(window: &str) -> Menu {
         window: window.to_owned(),
         setting: None,
     })
-}
-
-/// Whether the title has the button "⋮": its menu has an item.
-pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> bool {
-    !lines(s, &of_title(window), context).is_empty()
 }
 
 /// The button "⋮" of the title was pressed.
@@ -463,7 +463,55 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
             },
         }
     });
-    arranged(added.collect(), &THEMES, title_of)
+    let mut lines = arranged(added.collect(), &THEMES, title_of);
+    if let Menu::ToolWindowTitle(TitleItem { window, .. }) = menu {
+        if !lines.is_empty() {
+            lines.push(Line::Separator);
+        }
+        lines.extend(about_the_place(s, window, &keymap));
+    }
+    lines
+}
+
+/// What every tool window has in the menu of its title (U1, UI-28, docs/decisions/0188): where it stands, how big it is, and
+/// Hide.
+fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
+    let item = |command: &str, title: String, is_checked| {
+        Line::Item(Item {
+            keys: keymap.shortcuts(command).first().map(shown_keys),
+            is_checked,
+            ..Item::new(command, title)
+        })
+    };
+    let places = crate::shell::moving::places_of(s, window).into_iter();
+    let places = places.map(|(command, title, is_there)| item(command, title, Some(is_there)));
+    let stretch = t!("commands.stretch_tool_window").into_owned();
+    let shrink = t!("commands.shrink_tool_window").into_owned();
+    let maximize = t!("commands.maximize_tool_window").into_owned();
+    let is_maximized = s.shell.places.maximized() == Some(window);
+    [
+        Line::Submenu {
+            name: MOVE_TO.into(),
+            title: t!("move_tool_window.title").into_owned(),
+            lines: places.collect(),
+        },
+        Line::Submenu {
+            name: "resize".into(),
+            title: t!("move_tool_window.resize").into_owned(),
+            lines: vec![
+                item(STRETCH_TOOL_WINDOW, stretch, None),
+                item(SHRINK_TOOL_WINDOW, shrink, None),
+                Line::Separator,
+                item(MAXIMIZE, maximize, Some(is_maximized)),
+            ],
+        },
+        Line::Separator,
+        item(
+            HIDE_ACTIVE_TOOL_WINDOW,
+            t!("tool_windows.hide").into_owned(),
+            None,
+        ),
+    ]
 }
 
 /// The keys as Find Action shows them on macOS, one keystroke after another: `⌘C`, `⇧F6`.

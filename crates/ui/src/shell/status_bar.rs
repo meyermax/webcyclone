@@ -35,7 +35,7 @@ use crate::{
         plugin::GO_TO_LINE,
         status::{indents, line_breaks},
     },
-    icons, look,
+    icons,
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
     theme::Look,
@@ -432,7 +432,7 @@ pub fn view(s: &State) -> El {
     }
     let height = match hidden.is_bar {
         true => 0.,
-        false => look::STATUS_BAR_HEIGHT,
+        false => look.measures().status_bar,
     };
     row()
         .key(status_widgets::BAR)

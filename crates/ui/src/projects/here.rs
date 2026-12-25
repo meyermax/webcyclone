@@ -214,6 +214,7 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     let Some(project) = s.project.clone() else {
         return;
     };
+    s.shell.places.arrange(&left.arrangement);
     let _ = s.shell.places.restore(&left.places, &left.windows);
     s.shell.sync_shown();
     for state in session::of_built_in(&project.registry, left.trees) {

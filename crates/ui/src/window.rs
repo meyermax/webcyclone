@@ -238,7 +238,7 @@ impl State {
             pick_lists,
             clipboard,
             application,
-            native_views,
+            mut native_views,
             view_tabs,
         } = requests;
         self.inboxes = Some(Inboxes {
@@ -275,6 +275,7 @@ impl State {
         self.font_to_put = true;
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
+        native_views.push(shell::history::views(&self.shell.history));
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
         self.editor = editor::Editor::of(&project, view_tabs, &bell);
         self.navigation = navigation::Navigation::of(&project, &bell);
