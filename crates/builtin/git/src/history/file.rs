@@ -101,6 +101,7 @@ impl Git {
             file,
             oldest,
             newest,
+            ..
         } = combined;
         if !can_run(command, &file) {
             return;

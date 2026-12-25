@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::{ChangeKind, ChangedFile, Details, ObjectId};
+use crate::diff::DiffKey;
 
 /// A file that the selected commits changed: what became of it between the first parent of `oldest` and `newest`. Of one
 /// commit both are this commit.
@@ -12,6 +13,30 @@ pub struct Combined {
     pub file: ChangedFile,
     pub oldest: ObjectId,
     pub newest: ObjectId,
+    /// The parent of a merge that the file is compared with (G43); `None`: the first one of `oldest`.
+    pub parent: Option<ObjectId>,
+}
+
+impl Combined {
+    /// The file of one commit against a parent of it.
+    pub fn of_one(commit: ObjectId, file: ChangedFile, parent: Option<ObjectId>) -> Self {
+        Self {
+            file,
+            oldest: commit,
+            newest: commit,
+            parent,
+        }
+    }
+
+    /// Its difference.
+    pub fn key(&self) -> DiffKey {
+        let (path, old_path) = (self.file.path.as_str(), self.file.old_path.clone());
+        let newest = self.newest.to_string();
+        match self.parent {
+            Some(parent) => DiffKey::of_versions(&parent.to_string(), &newest, path, old_path),
+            None => DiffKey::of_several(&self.oldest.to_string(), &newest, path, old_path),
+        }
+    }
 }
 
 /// The files of `commits`, which come the newest first, sorted by path. What one of them added and a later one deleted is
@@ -37,15 +62,12 @@ pub fn combined(commits: &[Details]) -> Vec<Combined> {
             .collect();
         for (file, before) in changes {
             let now = match before {
-                None => Some(Combined {
-                    file: file.clone(),
-                    oldest: commit.id,
-                    newest: commit.id,
-                }),
+                None => Some(Combined::of_one(commit.id, file.clone(), None)),
                 Some(before) => changed_again(before.file, file).map(|file| Combined {
                     file,
                     oldest: before.oldest,
                     newest: commit.id,
+                    parent: None,
                 }),
             };
             if let Some(now) = now {
@@ -121,6 +143,7 @@ mod tests {
             message: String::new(),
             hashes: Vec::new(),
             is_signed: false,
+            against_parents: Vec::new(),
             files: files.iter().map(|text| file(text)).collect(),
         });
         let mut commits: Vec<Details> = commits.collect();
@@ -137,6 +160,7 @@ mod tests {
                  file,
                  oldest,
                  newest,
+                 ..
              }| {
                 let kind = match file.kind {
                     ChangeKind::Added => "A",

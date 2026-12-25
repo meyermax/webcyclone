@@ -31,14 +31,15 @@ use crate::{
     branch_tree::HEAD,
     diff::DiffKey,
     history::{
-        file,
+        file, part,
         show::{ALL_BRANCHES, ALL_FILES},
     },
     log::{
         AskedFile, LogSource, News, Zone,
         commands::{
             BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
-            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, USER_CHOSEN,
+            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, TO_PARENTS,
+            USER_CHOSEN,
         },
     },
 };
@@ -268,16 +269,7 @@ impl Log {
     /// What became of the file in the selected commits; `None` until they are read.
     pub(super) fn difference(&self) -> Option<DiffKey> {
         let model = self.model.borrow();
-        let combined = model.selected_combined()?;
-        let (oldest, newest) = (combined.oldest.to_string(), combined.newest.to_string());
-        let file = &combined.file;
-        let old_path = file.old_path.clone();
-        Some(DiffKey::of_several(
-            &oldest,
-            &newest,
-            file.path.as_str(),
-            old_path,
-        ))
+        Some(model.selected_combined()?.key())
     }
 
     pub(super) fn shows_every_branch(&self) -> bool {
@@ -522,6 +514,11 @@ impl Log {
                 if let Some(id) = self.model.borrow().selected_commit() {
                     self.source.show_commit(id.to_string());
                 }
+            }
+            TO_PARENTS => self.model.borrow_mut().toggle_parents(),
+            command if part::OF_FILES.contains(&command) => {
+                let files = self.model.borrow().selected_files();
+                self.source.change_files(command, &files);
             }
             command if file::OF_A_FILE.contains(&command) => {
                 self.model.borrow_mut().run_on_file(command);

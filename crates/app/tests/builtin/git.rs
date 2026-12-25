@@ -20,6 +20,7 @@ mod log;
 mod log_filters;
 mod look_c;
 mod network;
+mod part;
 mod repository;
 mod review;
 mod review_c;

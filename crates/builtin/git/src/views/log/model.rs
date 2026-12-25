@@ -24,7 +24,7 @@ use super::{
     super::{alarm::Alarm, rows::Place},
     COMMIT_ROW, FILE_ROW,
     about::About,
-    tree::{TreeRow, tree_of, visible_rows},
+    tree::{TreeRow, tree_of, trees_of, visible_rows},
 };
 use crate::log::{
     ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
@@ -33,6 +33,8 @@ use crate::log::{
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
 const PARTS: usize = 4;
+/// The key of the store of the plugin: there when the files of a merge are against each of its parents.
+const TO_PARENTS_KEY: &str = "log.changes-to-parents";
 /// How many signs of an id the words about a commit that is not there have.
 const SHORT_ID: usize = 8;
 /// How many of the selected commits the panel shows at most, the newest ones: each is read and compared with its parent.
@@ -130,10 +132,42 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    fn new(commits: Vec<Details>) -> Self {
-        let files = combined(&commits);
-        let paths = files.iter().map(|combined| combined.file.path.as_str());
-        let tree = tree_of(&paths.collect::<Vec<_>>());
+    /// The files of the commits as one list. Of a merge alone what it has of its own, or with `to_parents` its files
+    /// against each parent, one tree under the other (G43).
+    fn new(commits: Vec<Details>, to_parents: bool) -> Self {
+        let merge = match commits.as_slice() {
+            [merge] if !merge.against_parents.is_empty() => Some(merge),
+            _ => None,
+        };
+        let (files, tree) = match merge {
+            Some(merge) if to_parents => {
+                let lists = merge.parents.iter().zip(&merge.against_parents);
+                let paths = lists.clone().map(|(parent, files)| {
+                    let paths = files.iter().map(|file| file.path.as_str());
+                    (parent.to_string(), paths.collect::<Vec<_>>())
+                });
+                let tree = trees_of(&paths.collect::<Vec<_>>());
+                let files = lists.flat_map(|(parent, files)| {
+                    let files = files.iter().cloned();
+                    files.map(move |file| Combined::of_one(merge.id, file, Some(*parent)))
+                });
+                (files.collect(), tree)
+            }
+            _ => {
+                let files: Vec<Combined> = match merge {
+                    Some(merge) => {
+                        let own = merge.own_of_the_merge().into_iter();
+                        own.map(|file| Combined::of_one(merge.id, file, None))
+                            .collect()
+                    }
+                    None => combined(&commits),
+                };
+                let paths: Vec<String> = files.iter().map(|it| it.file.path.clone()).collect();
+                let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+                let tree = tree_of(&paths);
+                (files, tree)
+            }
+        };
         let visible = (0..tree.len()).collect();
         Self {
             commits,
@@ -179,6 +213,8 @@ pub(super) struct Model {
     not_found: Option<String>,
     problem: Option<Problem>,
     pub(super) panel: Panel,
+    /// The files of a merge are against each of its parents (G43): kept for the next start.
+    pub(super) to_parents: bool,
     /// What is looked up of the only commit of the panel (G13).
     pub(super) about: About,
     /// What the plugin does for the person: an address on its way to the browser, a command of a file.
@@ -199,6 +235,7 @@ impl Model {
     pub(super) fn new(source: Arc<dyn LogSource>, alarm: Arc<Alarm>) -> Self {
         let mut model = Self {
             rows: Rows::new(source.state().filter()),
+            to_parents: source.remembered(TO_PARENTS_KEY).is_some(),
             source,
             alarm,
             incoming: None,
@@ -232,6 +269,12 @@ impl Model {
     pub(super) fn selected_commit(&self) -> Option<ObjectId> {
         let commit = self.rows.commits.get(self.selected?)?;
         Some(commit.id)
+    }
+
+    /// The subject of a commit that was read.
+    pub(super) fn subject_of(&self, id: &ObjectId) -> Option<&str> {
+        let row = self.rows.find(id)?;
+        Some(&self.rows.commits[row].subject)
     }
 
     /// The commit of a branch, a tag or HEAD by its full name.
@@ -711,7 +754,7 @@ impl Model {
             Ok(details) => {
                 // Every folder open for a new commit, the first file selected, not a folder above it.
                 self.collapsed.clear();
-                let shown = Shown::new(details);
+                let shown = Shown::new(details, self.to_parents);
                 let mut rows = shown.tree.iter();
                 self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
                 self.files.scroll_to(0, 0.);
@@ -743,10 +786,53 @@ impl Model {
         shown.files.get(shown.row(self.file)?.file?)
     }
 
-    /// The folder of the selected row, and whether it is open.
-    fn selected_folder(&self) -> Option<(&str, bool)> {
-        let (path, _) = self.shown()?.row(self.file)?.folder.as_ref()?;
-        Some((path, !self.collapsed.contains(path)))
+    /// The selected file, or every file in the selected folder (G43).
+    pub(super) fn selected_files(&self) -> Vec<Combined> {
+        let Some((shown, &at)) = self
+            .shown()
+            .and_then(|shown| Some((shown, shown.visible.get(self.file)?)))
+        else {
+            return Vec::new();
+        };
+        let depth = shown.tree[at].depth;
+        let below = shown.tree[at + 1..].iter();
+        let rows = shown.tree[at..=at]
+            .iter()
+            .chain(below.take_while(|row| row.depth > depth));
+        rows.filter_map(|row| shown.files.get(row.file?).cloned())
+            .collect()
+    }
+
+    /// The panel has a merge and no other commit.
+    pub(super) fn is_a_merge(&self) -> bool {
+        let commits = self.shown().map(|shown| shown.commits.as_slice());
+        matches!(commits, Some([merge]) if !merge.against_parents.is_empty())
+    }
+
+    /// The files of a merge against each of its parents, or what it has of its own (G43).
+    pub(super) fn toggle_parents(&mut self) {
+        self.to_parents = !self.to_parents;
+        let kept = self.to_parents.then(|| "true".to_owned());
+        self.source.remember(TO_PARENTS_KEY, kept);
+        if !self.is_a_merge() {
+            return;
+        }
+        if let Panel::Loaded(shown) = &mut self.panel {
+            let commits = std::mem::take(&mut shown.commits);
+            **shown = Shown::new(commits, self.to_parents);
+            let mut rows = shown.tree.iter();
+            self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
+            self.collapsed.clear();
+            self.files.scroll_to(0, 0.);
+            self.files_version += 1;
+        }
+    }
+
+    /// The folder of the selected row, whether it is open, and whether it is a root.
+    fn selected_folder(&self) -> Option<(bool, bool)> {
+        let row = self.shown()?.row(self.file)?;
+        let (path, _) = row.folder.as_ref()?;
+        Some((!self.collapsed.contains(path), row.depth == 0))
     }
 
     /// Moves in the rows of the files in sight, folders too.
@@ -810,7 +896,7 @@ impl Model {
 
     /// Right on a closed folder opens it; `false` elsewhere.
     pub(super) fn expand_selected(&mut self) -> bool {
-        let closed = matches!(self.selected_folder(), Some((_, false)));
+        let closed = matches!(self.selected_folder(), Some((false, _)));
         if closed {
             self.toggle_folder(self.file);
         }
@@ -819,7 +905,7 @@ impl Model {
 
     /// Left on an open folder closes it; `false` elsewhere, and on the root: Left goes back to the log then.
     pub(super) fn collapse_selected(&mut self) -> bool {
-        let open = matches!(self.selected_folder(), Some((path, true)) if !path.is_empty());
+        let open = self.selected_folder() == Some((true, false));
         if open {
             self.toggle_folder(self.file);
         }
@@ -836,9 +922,9 @@ impl Model {
         let Some(shown) = self.shown() else {
             return;
         };
-        let folders = shown.tree.iter().filter_map(|row| row.folder.as_ref());
-        let folders = folders.map(|(path, _)| path.clone());
-        self.collapsed = folders.filter(|path| !path.is_empty()).collect();
+        let folders = shown.tree.iter().filter(|row| row.depth > 0);
+        let folders = folders.filter_map(|row| row.folder.as_ref());
+        self.collapsed = folders.map(|(path, _)| path.clone()).collect();
         self.show_folders();
     }
 

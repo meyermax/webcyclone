@@ -3,7 +3,7 @@
 //! test gives the parts of a reading itself, so it sees what the view does while the rest is not read yet (AR-4).
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ops::Range,
     sync::{
         Mutex, OnceLock,
@@ -135,6 +135,10 @@ struct Fake {
     history: Mutex<Option<Arc<Fake>>>,
     /// The commits that the history of a file shows in the log.
     shown_in_log: Mutex<Vec<String>>,
+    /// The files of a merge against each of its parents, the same ones when nothing is given (G43).
+    against_parents: Mutex<Vec<Vec<ChangedFile>>>,
+    /// The files that a command was run with: `git.log-files-revert 1: a.ts b.ts`.
+    changed: Mutex<Vec<String>>,
     /// A press on a branch goes to its commit (G44).
     goes_to_branches: AtomicBool,
 }
@@ -170,6 +174,8 @@ impl Fake {
             file: OnceLock::new(),
             history: Mutex::default(),
             shown_in_log: Mutex::default(),
+            against_parents: Mutex::default(),
+            changed: Mutex::default(),
             goes_to_branches: AtomicBool::new(false),
         })
     }
@@ -280,6 +286,12 @@ impl LogSource for Fake {
         self.read.lock().unwrap().push(number(&commit));
         let hashes = self.hashes.lock().unwrap().get(&number(&commit)).cloned();
         let is_signed = self.signature.lock().unwrap().is_some();
+        let of_a_merge = self.against_parents.lock().unwrap().clone();
+        let against_parents = match parents {
+            0 | 1 => Vec::new(),
+            _ if of_a_merge.is_empty() => vec![files.clone(); parents],
+            _ => of_a_merge,
+        };
         Box::pin(async move {
             Ok(Details {
                 id: commit,
@@ -292,6 +304,7 @@ impl LogSource for Fake {
                 hashes: hashes.unwrap_or_default(),
                 is_signed,
                 files,
+                against_parents,
             })
         })
     }
@@ -303,6 +316,17 @@ impl LogSource for Fake {
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
         Box::pin(async {})
+    }
+
+    fn change_files(&self, command: &str, files: &[Combined]) {
+        let commits: BTreeSet<u32> = files.iter().map(|file| number(&file.newest)).collect();
+        let paths = files.iter().map(|file| match &file.parent {
+            Some(parent) => format!("{}@{}", file.file.path, number(parent)),
+            None => file.file.path.clone(),
+        });
+        let paths: Vec<String> = paths.collect();
+        let ran = format!("{command} {commits:?}: {}", paths.join(" "));
+        self.changed.lock().unwrap().push(ran);
     }
 
     fn goes_to_branches(&self) -> bool {
@@ -356,6 +380,7 @@ impl LogSource for Fake {
             file,
             oldest,
             newest,
+            ..
         } = &files[at];
         let mut opened = format!("{} {}", newest.to_hex_with_len(6), file.path);
         if oldest != newest {
@@ -1180,7 +1205,7 @@ fn rs5_ui26_a_merge_is_muted() {
     assert_eq!(color(0), Some(look.muted()));
     assert_eq!(color(1), Some(look.text()));
     let panel = words_of(&window.rt, &element(&window.rt, PANEL));
-    let merge = "A merge of 2 parents: the files are against the first one";
+    let merge = "A merge of 2 parents: the files are the ones that no parent has so";
     assert!(panel.iter().any(|words| words == merge), "{panel:?}");
 }
 
@@ -1306,6 +1331,8 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
             file::COMPARE_BEFORE,
             JUMP_TO_SOURCE,
             file::OPEN_REVISION,
+            part::REVERT_FILES,
+            part::TAKE_FILES,
             file::GET,
             file::HISTORY,
             COPY_PATH,
@@ -1313,7 +1340,11 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     );
     assert!(is_selected(&window.rt, &file_key(4)));
     assert_eq!(window.focused().as_deref(), Some(FILES));
-    assert_eq!(menu(&mut window, &file_key(1)), []);
+    // Of a folder the changes of the files in it (G43).
+    assert_eq!(
+        menu(&mut window, &file_key(1)),
+        on(&[part::REVERT_FILES, part::TAKE_FILES])
+    );
     let of_a_commit = [
         COPY_REVISION,
         history::pick::CHERRY_PICK,
@@ -2519,4 +2550,133 @@ fn g44_the_bar_and_the_tree_with_several_values() {
     let expected = ["Branch: main, -v1", "User: Анна, Boris", "Paths: docs, src"];
     assert_eq!(labels, expected);
     assert!(is_selected(&window.rt, &branch_key(MAIN)));
+}
+
+/// G43, GT-114: the changes of the selected file, or of every file in the selected folder, are taken or reverted; with
+/// several commits the items are off.
+#[test]
+fn g43_gt114_the_changes_of_the_selected_files() {
+    let mut window = open_with(20, (1200., 700.), false);
+    window.click(&commit_key(3));
+    let ran = |window: &mut Opened, row: usize, command: &str| {
+        window.click(&file_key(row));
+        run(&mut window.rt, command);
+        let ran = std::mem::take(&mut *window.source.changed.lock().unwrap());
+        ran.join(", ")
+    };
+    // src/a.ts, src, and the root.
+    let one = ran(&mut window, 4, part::REVERT_FILES);
+    assert_eq!(one, "git.log-files-revert {3}: src/a.ts");
+    let folder = ran(&mut window, 1, part::TAKE_FILES);
+    let expected = "git.log-files-cherry-pick {3}: src/views/b.ts src/a.ts";
+    assert_eq!(folder, expected);
+    let root = ran(&mut window, 0, part::REVERT_FILES);
+    assert_eq!(root.split(' ').count(), 5, "all three: {root}");
+    window.press_with(also(), 5);
+    right_click(&mut window.rt, &file_key(4));
+    window.settle();
+    let items: HashMap<String, bool> = window.host.take_menu().into_iter().collect();
+    let of_the_files = part::OF_FILES.map(|command| items.get(command).copied());
+    assert_eq!(of_the_files, [Some(false); 2]);
+}
+
+/// G43, GT-110: of a merge the panel has the files that no parent has so, and with the button the files against each parent,
+/// one tree under the other; the choice stays for the next merge and for the next start. A commit that is no merge has no
+/// button.
+#[test]
+fn g43_gt110_the_files_of_a_merge() {
+    let source = Fake::new();
+    *source.parents.lock().unwrap() = 2;
+    let file = |kind, path: &str| ChangedFile {
+        kind,
+        path: path.into(),
+        old_path: None,
+    };
+    use ChangeKind::{Added, Modified};
+    let first = vec![file(Added, "docs/x.md"), file(Modified, "src/a.ts")];
+    let second = vec![file(Modified, "src/a.ts"), file(Modified, "src/b.ts")];
+    *source.against_parents.lock().unwrap() = vec![first, second];
+    let mut window = open(&source);
+    source.give_all(0, 6);
+    window.settle();
+    let button = panel_button_key(commands::TO_PARENTS);
+    assert!(!is_checked(&window.rt, &button));
+    let own = ["v work 1 file", "  v src 1 file", "    a.ts"];
+    assert_eq!(window.tree(FILES), own);
+    run(&mut window.rt, SHOW_DIFF);
+    window.host.take_ran();
+    window.click(&button);
+    assert_eq!(window.host.take_ran(), [commands::TO_PARENTS]);
+    run(&mut window.rt, commands::TO_PARENTS);
+    window.settle();
+    let short = |commit: u32| id(commit).to_hex_with_len(8).to_string();
+    let to = |commit: u32| format!("v Changes to {} commit {commit} 2 files", short(commit));
+    let folder = |line: &str| line.to_owned();
+    let to_parents = [
+        to(0),
+        folder("  v docs 1 file"),
+        folder("    x.md"),
+        folder("  v src 1 file"),
+        folder("    a.ts"),
+        to(1),
+        folder("  v src 2 files"),
+        folder("    a.ts"),
+        folder("    b.ts"),
+    ];
+    assert_eq!(window.tree(FILES), to_parents);
+    assert!(is_checked(&window.rt, &button));
+    // A folder of one of them closes alone, and its files are against this parent.
+    window.click(&file_key(6));
+    run(&mut window.rt, part::TAKE_FILES);
+    let changed = std::mem::take(&mut *source.changed.lock().unwrap());
+    let expected = "git.log-files-cherry-pick {0}: src/a.ts@1 src/b.ts@1";
+    assert_eq!(changed, [expected]);
+    window.press(&[Key::Left]);
+    assert_eq!(window.tree(FILES).len(), 7);
+    run(&mut window.rt, COLLAPSE_ALL);
+    window.settle();
+    let closed = [
+        to(0),
+        folder("  > docs 1 file"),
+        folder("  > src 1 file"),
+        to(1),
+    ];
+    assert_eq!(window.tree(FILES)[..4], closed);
+    window.click(&commit_key(2));
+    assert_eq!(window.tree(FILES).len(), 9, "the next merge");
+    assert_eq!(
+        source.kept("log.changes-to-parents").as_deref(),
+        Some("true")
+    );
+
+    *source.parents.lock().unwrap() = 1;
+    window.click(&commit_key(3));
+    assert!(found(&window.rt, &button).is_none());
+    let mut again = open(&source);
+    source.give_all(0, 6);
+    again.settle();
+    assert!(found(&again.rt, &button).is_none());
+    *source.parents.lock().unwrap() = 2;
+    again.click(&commit_key(4));
+    assert!(is_checked(&again.rt, &button), "kept");
+}
+
+/// G43, GT-110: a merge that put nothing together by itself says so.
+#[test]
+fn g43_gt110_a_merge_without_changes_of_its_own() {
+    let source = Fake::new();
+    *source.parents.lock().unwrap() = 2;
+    let of_one = vec![ChangedFile {
+        kind: ChangeKind::Added,
+        path: "x.md".into(),
+        old_path: None,
+    }];
+    *source.against_parents.lock().unwrap() = vec![of_one, Vec::new()];
+    let mut window = open(&source);
+    source.give_all(0, 3);
+    window.settle();
+    assert_eq!(window.tree(FILES), ["v work 0 files"]);
+    let words = words_of(&window.rt, &element(&window.rt, PANEL));
+    let expected = "A merge of 2 parents: every file is as one of them has it";
+    assert!(words.iter().any(|words| words == expected), "{words:?}");
 }

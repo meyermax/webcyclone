@@ -14,12 +14,14 @@
 //! - [`compare`]: Compare Versions and Compare with Local;
 //! - [`file`]: a file of a commit against the working one, as it was then, and back into the working tree;
 //! - [`pick`]: Cherry-Pick and Revert Commit;
+//! - [`part`]: the same with some of the files of a commit;
 //! - [`show`]: Show History of a file and of a folder;
 //! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
 pub mod compare;
 pub mod file;
 pub mod menu;
+pub mod part;
 pub mod pick;
 pub mod reset;
 pub mod show;
@@ -36,6 +38,7 @@ use webcyclone_plugin_api::{
 };
 
 use self::{
+    part::Part,
     pick::{CHERRY_PICK, Pick, REVERT},
     reset::{RESET_TO_HERE, UNDO_COMMIT, Way},
 };
@@ -128,6 +131,11 @@ pub enum Step {
     Undo {
         commit: String,
     },
+    /// What a commit did to some files is done in the working tree, or taken back.
+    PickFiles {
+        pick: Pick,
+        part: Part,
+    },
     /// The working file becomes the one of the commit; its path in the repository.
     Get {
         commit: String,
@@ -159,6 +167,7 @@ impl Step {
             Self::Checkout { .. }
             | Self::RebaseOnto { .. }
             | Self::Pick { .. }
+            | Self::PickFiles { .. }
             | Self::Get { .. } => true,
             Self::Reset { way, .. } | Self::GoBack(Rewritten { way, .. }) => {
                 way.changes_the_work_tree()
@@ -188,6 +197,7 @@ impl Step {
             Self::Undo { commit } => {
                 Message::new("progress.undo-commit").with(COMMIT, shown(commit))
             }
+            Self::PickFiles { pick, .. } => part::progress(*pick),
             Self::Get { path, .. } => file::progress(path),
             Self::GoBack(rewritten) => {
                 let branch = rewritten.branch.as_deref().unwrap_or(HEAD);
@@ -303,6 +313,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     ];
     contributions.extend(compare::contributions());
     contributions.extend(file::contributions());
+    contributions.extend(part::contributions());
     contributions.extend(show::contributions());
     contributions.extend(pick::contributions());
     contributions.extend(reset::contributions());
@@ -336,6 +347,7 @@ fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity
         .chain(reset::NOTIFICATIONS)
         .chain(compare::NOTIFICATIONS)
         .chain(file::NOTIFICATIONS)
+        .chain(part::NOTIFICATIONS)
         .chain(show::NOTIFICATIONS)
 }
 
@@ -753,6 +765,7 @@ impl Git {
             Step::Pick { pick, commits } => self.pick(operation, *pick, commits).await,
             Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
             Step::Undo { commit } => self.undo(operation, commit).await,
+            Step::PickFiles { pick, part } => self.pick_files(operation, *pick, part).await,
             Step::Get { commit, path } => self.get_file(operation, commit, path).await,
             Step::GoBack(rewritten) => self.go_back(operation, rewritten).await,
         };

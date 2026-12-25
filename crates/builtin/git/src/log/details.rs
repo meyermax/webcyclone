@@ -25,8 +25,23 @@ pub struct Details {
     pub hashes: Vec<(Range<usize>, ObjectId)>,
     /// The commit has a signature (G13): what it is worth, `git` says.
     pub is_signed: bool,
-    /// Sorted by path.
+    /// Against the first parent, sorted by path.
     pub files: Vec<ChangedFile>,
+    /// Of a merge the files against each of its parents (G43); empty for another commit.
+    pub against_parents: Vec<Vec<ChangedFile>>,
+}
+
+impl Details {
+    /// The files of a merge that are as no parent has them: what was put together, or changed, in the merge itself.
+    pub fn own_of_the_merge(&self) -> Vec<ChangedFile> {
+        let Some((first, others)) = self.against_parents.split_first() else {
+            return self.files.clone();
+        };
+        let has = |files: &[ChangedFile], path: &str| files.iter().any(|file| file.path == path);
+        let own = first.iter();
+        let own = own.filter(|file| others.iter().all(|other| has(other, &file.path)));
+        own.cloned().collect()
+    }
 }
 
 /// A word that may be a hash: git writes seven signs of it at least.
@@ -68,6 +83,18 @@ pub fn details(repository: &gix::Repository, id: ObjectId) -> Read<Details> {
         .then_some(committer_name);
     let parents: Vec<ObjectId> = commit.parent_ids().map(|parent| parent.detach()).collect();
     let files = changed_files(repository, &commit, parents.first().copied())?;
+    let against_parents = match parents.as_slice() {
+        [_, others @ ..] if !others.is_empty() => {
+            let others = others.iter();
+            let others = others.map(|parent| changed_files(repository, &commit, Some(*parent)));
+            let mut all = vec![files.clone()];
+            for other in others {
+                all.push(other?);
+            }
+            all
+        }
+        _ => Vec::new(),
+    };
     let message = decoded.message.to_str_lossy().trim_end().to_owned();
     // `gpgsig`, or `gpgsig-sha256`: a signature of GPG, of SSH or of X.509.
     let mut headers = decoded.extra_headers.iter();
@@ -83,6 +110,7 @@ pub fn details(repository: &gix::Repository, id: ObjectId) -> Read<Details> {
         message,
         is_signed,
         files,
+        against_parents,
     })
 }
 

@@ -75,6 +75,7 @@ impl LogSource for OfAFile {
             let mut details = details.await?;
             let name = name.as_deref().unwrap_or_default();
             details.files = the_only(details.files, name).into_iter().collect();
+            details.against_parents.clear();
             Ok(details)
         })
     }

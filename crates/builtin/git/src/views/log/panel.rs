@@ -20,21 +20,21 @@ use webcyclone_view_api::{Glyph, Look, MenuLine};
 
 use super::{
     super::{
-        parts::{Given, SMALL_TEXT, small},
+        parts::{Given, SMALL_TEXT, Tool, small},
         rows::{Arrow, Form, List, Row},
     },
     BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon, links,
-    model::{Panel, Shown},
+    model::{Model, Panel, Shown},
     write_date,
 };
 use crate::{
-    history::{file, show::ALL_FILES},
+    history::{file, part, show::ALL_FILES},
     log::{
-        ChangeKind, Details, Zone,
+        ChangeKind, Details, ObjectId, Zone,
         about::{Containing, Signature, Verdict},
         commands::{
             COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
-            JUMP_TO_SOURCE, SHOW_DIFF,
+            JUMP_TO_SOURCE, SHOW_DIFF, TO_PARENTS,
         },
         issues::Issues,
     },
@@ -151,7 +151,8 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         .gap(2.)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border())
-        .children(bar);
+        .children(bar)
+        .children(model.is_a_merge().then(|| to_parents(log, given, look)));
     let panel = col()
         .key(PANEL)
         .role("region")
@@ -159,6 +160,22 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         .child(bar)
         .child(body);
     log.side(PANEL_EDGE, panel)
+}
+
+/// The switch of the files of a merge (G43).
+fn to_parents(log: &Rc<Log>, given: &Given, look: &Look) -> El {
+    let title = given.text("commands.log-changes-to-parents");
+    let tool = Tool {
+        key: &panel_button_key(TO_PARENTS),
+        command: TO_PARENTS,
+        title: &title,
+        picture: icon(ActionIcon::Branch),
+        enabled: true,
+        on: Some(log.model.borrow().to_parents),
+    };
+    let press = log.command(TO_PARENTS, Some(Spot::Files));
+    let button = tool.in_low_bar(given, look, press);
+    button.shrink_by(0.).preserve_focus_on_press(true)
 }
 
 /// Words in the place of the files.
@@ -244,6 +261,14 @@ fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) 
     if let Some((path, count)) = &line.folder {
         if path.is_empty() {
             drawn.label = log.source.root_name().unwrap_or_default();
+        } else if line.depth == 0 {
+            // The files of a merge against one of its parents (G43).
+            let parent = ObjectId::from_hex(line.name.as_bytes()).ok();
+            let subject = parent.and_then(|parent| model.subject_of(&parent));
+            let label = Message::new("log.changes-to")
+                .with("commit", crate::history::shown(&line.name))
+                .with("subject", subject.unwrap_or_default());
+            drawn.label = given.message(&label).trim_end().to_owned();
         }
         let count = count_of_files(given, *count);
         let spoken = Message::new("log.change.folder")
@@ -299,32 +324,53 @@ fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) 
         }))
 }
 
-/// The menu of the selected file; a folder has none.
+/// The menu of the selected file, or of the files in the selected folder.
 fn menu(log: &Log) -> Vec<MenuLine> {
     let given = log.given.borrow();
     let model = log.model.borrow();
-    let Some(file) = model.selected_file() else {
-        return Vec::new();
-    };
     let item = |command: &str, title: &str, available: bool| MenuLine::Item {
         command: command.to_owned(),
         title: given.text(title),
         available,
     };
+    // What is done with the changes of the files is about one commit, and a folder has it too (G43).
+    let is_one = model.count_selected() == 1;
+    let of_the_files = [
+        item(part::REVERT_FILES, "log.menu.revert-files", is_one),
+        item(part::TAKE_FILES, "log.menu.cherry-pick-files", is_one),
+    ];
+    let Some(file) = model.selected_file() else {
+        return of_the_files.into();
+    };
     let is_there = file.kind != ChangeKind::Deleted;
     let of_the_file = |command, title| item(command, title, file::can_run(command, file));
-    vec![
+    let mut lines = vec![
         item(SHOW_DIFF, "log.menu.show-diff", true),
         of_the_file(file::COMPARE_WITH_LOCAL, "log.menu.compare-with-local"),
         of_the_file(file::COMPARE_BEFORE, "log.menu.compare-before-with-local"),
         item(JUMP_TO_SOURCE, "log.menu.jump-to-source", is_there),
         of_the_file(file::OPEN_REVISION, "log.menu.open-revision"),
         MenuLine::Separator,
+    ];
+    lines.extend(of_the_files);
+    lines.extend([
         of_the_file(file::GET, "log.menu.get"),
         MenuLine::Separator,
         of_the_file(file::HISTORY, "log.menu.history"),
         item(COPY_PATH, "log.menu.copy-path", true),
-    ]
+    ]);
+    lines
+}
+
+/// The key of the words that say what the files of a merge are.
+fn files_of_a_merge(model: &Model, shown: &Shown) -> &'static str {
+    match (model.is_a_merge(), model.to_parents) {
+        // The history of a file has it against the first parent.
+        (false, _) => "log.merge",
+        (true, true) => "log.merge-to-parents",
+        (true, false) if shown.files.is_empty() => "log.merge-without-changes",
+        (true, false) => "log.merge-own",
+    }
 }
 
 /// The menu of the selected commits of the history of a file (G15): what is done with the file in them.
@@ -363,6 +409,7 @@ pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
 fn about(
     log: &Rc<Log>,
     (index, details): (usize, &Details),
+    merge: &str,
     zone: Option<&Zone>,
     issues: &Issues,
     given: &Given,
@@ -379,7 +426,7 @@ fn about(
     }
     if details.parents.len() > 1 {
         let parents = details.parents.len().to_string();
-        lines.push(given.message(&Message::new("log.merge").with("count", parents)));
+        lines.push(given.message(&Message::new(merge).with("count", parents)));
     }
     let message = text(details.message.clone())
         .key(message_key(index))
@@ -515,14 +562,23 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
     let (zone, issues) = (model.zone.as_ref(), log.source.issues());
     let words = match shown.commits.as_slice() {
         [details] => words
-            .children(about(log, (0, details), zone, &issues, given, look))
+            .children(about(
+                log,
+                (0, details),
+                files_of_a_merge(&model, shown),
+                zone,
+                &issues,
+                given,
+                look,
+            ))
             .child(id_with_copy(log, given, details, look))
             .children(looked_up(log, given, look)),
         several => {
             let commits = several.iter().enumerate().flat_map(|(index, details)| {
                 let line =
                     (index > 0).then(|| el().w_full().h(1.).shrink_by(0.).fill(look.border()));
-                let words = about(log, (index, details), zone, &issues, given, look);
+                let merge = "log.merge";
+                let words = about(log, (index, details), merge, zone, &issues, given, look);
                 line.into_iter().chain(words).chain([id_of(details, look)])
             });
             let count = model.count_selected();

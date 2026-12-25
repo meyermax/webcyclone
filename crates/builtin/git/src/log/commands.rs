@@ -29,7 +29,7 @@ use crate::{
     Git,
     branch_tree::{HEAD, TAG},
     branches::{LOCAL, REMOTE},
-    history::{file::OF_A_FILE, show::OF_THE_TAB},
+    history::{file::OF_A_FILE, part::OF_FILES, show::OF_THE_TAB},
     run::{Access, GitRun},
 };
 
@@ -112,8 +112,11 @@ pub const COLLAPSE_ALL: &str = "git.log-collapse-all";
 pub const JUMP_TO_SOURCE: &str = "git.log-jump-to-source";
 pub const COPY_PATH: &str = "git.log-copy-path";
 pub const COPY_REVISION: &str = "git.log-copy-revision";
+/// Show Changes to Parents of a merge (G43): the files against each of them, or only what the merge itself has.
+pub const TO_PARENTS: &str = "git.log-changes-to-parents";
 /// The commands the view does: they go to it on the main thread.
-pub const OF_THE_VIEW: [&str; 7] = [
+pub const OF_THE_VIEW: [&str; 8] = [
+    TO_PARENTS,
     FOCUS_SEARCH,
     SHOW_DIFF,
     EXPAND_ALL,
@@ -232,6 +235,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         on_a_file(SHOW_DIFF, "commands.log-show-diff"),
         action(EXPAND_ALL, "commands.log-expand-all", Some(FILES_KEY)),
         action(COLLAPSE_ALL, "commands.log-collapse-all", Some(FILES_KEY)),
+        action(TO_PARENTS, "commands.log-changes-to-parents", None),
         on_a_file(JUMP_TO_SOURCE, "commands.log-jump-to-source"),
         on_a_file(COPY_PATH, "commands.log-copy-path"),
         anywhere(COPY_REVISION, "commands.log-copy-revision", ON_COMMITS),
@@ -374,7 +378,10 @@ fn full_name(repository: &gix::Repository, name: &str) -> Option<String> {
 
 /// The commands the window does, the ones of a file of a commit and of the history of a file among them.
 fn is_of_the_view(command: &str) -> bool {
-    OF_THE_VIEW.contains(&command) || OF_A_FILE.contains(&command) || OF_THE_TAB.contains(&command)
+    let of_the_view = [&OF_THE_VIEW[..], &OF_A_FILE, &OF_FILES, &OF_THE_TAB];
+    of_the_view
+        .iter()
+        .any(|commands| commands.contains(&command))
 }
 
 impl Git {

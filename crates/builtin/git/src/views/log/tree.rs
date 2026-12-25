@@ -15,6 +15,27 @@ pub(super) struct TreeRow {
     pub(super) folder: Option<(String, usize)>,
 }
 
+/// The rows of the trees of several lists of files, one under the other (G43): each under a root of its own, whose path is
+/// its name, which no folder has. The files are numbered through all of them.
+pub(super) fn trees_of(lists: &[(String, Vec<&str>)]) -> Vec<TreeRow> {
+    let mut rows = Vec::new();
+    let mut before = 0;
+    for (root, paths) in lists {
+        for mut row in tree_of(paths) {
+            row.file = row.file.map(|file| before + file);
+            if let Some((path, _)) = &mut row.folder {
+                *path = format!("{root}:{path}");
+            }
+            if row.depth == 0 {
+                row.name.clone_from(root);
+            }
+            rows.push(row);
+        }
+        before += paths.len();
+    }
+    rows
+}
+
 /// The rows of the tree of the files with these `paths`: the root with every file, then in each folder its folders first, then its files,
 /// each by name; a folder that has one folder and no file in it is one row with it (`docs/a/b`).
 pub(super) fn tree_of(paths: &[&str]) -> Vec<TreeRow> {
@@ -117,6 +138,36 @@ mod tests {
                 format!("{}{}{mark}", "  ".repeat(row.depth), row.name)
             })
             .collect()
+    }
+
+    /// G43: the trees of several lists stand under one another, each folder with a path of its own, the files numbered
+    /// through all of them.
+    #[test]
+    fn g43_the_trees_of_several_lists() {
+        let lists = [
+            ("one".to_owned(), vec!["src/b", "a"]),
+            ("two".to_owned(), vec!["src/b"]),
+        ];
+        let rows = trees_of(&lists);
+        let rows = rows.iter().map(|row| {
+            let folder = row
+                .folder
+                .as_ref()
+                .map(|(path, count)| format!("{path} {count}"));
+            let file = row.file.map(|file| file.to_string());
+            let what = folder.or(file).unwrap_or_default();
+            format!("{} {} [{what}]", row.depth, row.name)
+        });
+        let expected = [
+            "0 one [one: 2]",
+            "1 src [one:src 1]",
+            "2 b [0]",
+            "1 a [1]",
+            "0 two [two: 1]",
+            "1 src [two:src 1]",
+            "2 b [2]",
+        ];
+        assert_eq!(rows.collect::<Vec<_>>(), expected);
     }
 
     /// GIT-6, UI-26: the files of a commit as a tree under its root: a folder with one folder and no file in it is one

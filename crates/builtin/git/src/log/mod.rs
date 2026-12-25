@@ -352,6 +352,9 @@ pub trait LogSource: Send + Sync {
         Box::pin(async {})
     }
 
+    /// Runs a command of [`crate::history::part::OF_FILES`] with the selected files of a commit (G43).
+    fn change_files(&self, _command: &str, _files: &[Combined]) {}
+
     /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
     fn jump_to_source(&self, _path: &str) {}
 

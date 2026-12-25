@@ -15,12 +15,7 @@ use super::{
     history::{self, FileHistory},
     issues::{Issues, NOT_OPENED},
 };
-use crate::{
-    Git,
-    diff::{DiffKey, DiffSource},
-    operations::Told,
-    worker,
-};
+use crate::{Git, diff::DiffSource, operations::Told, worker};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -163,6 +158,10 @@ impl LogSource for GitLog {
         Some(crate::diff::source(&self.0))
     }
 
+    fn change_files(&self, command: &str, files: &[Combined]) {
+        self.0.change_files(command, files);
+    }
+
     fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
         let git = self.0.clone();
         Box::pin(async move { git.containing(commit).await })
@@ -174,22 +173,14 @@ impl LogSource for GitLog {
     }
 
     fn open_diff(&self, files: &[Combined], at: usize) {
-        let key = |combined: &Combined| {
-            let file = &combined.file;
-            let (oldest, newest) = (combined.oldest.to_string(), combined.newest.to_string());
-            DiffKey::of_several(&oldest, &newest, &file.path, file.old_path.clone())
-        };
         let Some(file) = files.get(at) else {
             return;
         };
-        // The list of the files of one commit is found by the commit.
-        let first = &files[0];
-        let is_one = |file: &Combined| (file.oldest, file.newest) == (first.newest, first.newest);
-        self.0.log.set_compared(match files.iter().all(is_one) {
-            true => Vec::new(),
-            false => files.iter().map(key).collect(),
-        });
-        let _ = self.0.open_diff(&key(file), true);
+        // The difference goes through the files as the window has them: of a merge not all of them (G43).
+        self.0
+            .log
+            .set_compared(files.iter().map(Combined::key).collect());
+        let _ = self.0.open_diff(&file.key(), true);
     }
 
     fn branches(&self) -> BoxFuture<'static, Option<Result<crate::branch_tree::Listing, String>>> {

@@ -559,6 +559,8 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
         "Jump to Source F4",
         "Open Repository Version",
         "—",
+        "Revert Selected Changes",
+        "Cherry-Pick Selected Changes",
         "Get from Revision",
         "—",
         "History Up to Here",

@@ -185,6 +185,10 @@ log-file-get = "Get Commit File from Revision"
 get-file-confirmed = "Get Commit File from Revision, Confirmed"
 # The history of a file (G15).
 log-file-history = "Show History of Commit File up to Here"
+# Some files of a commit, and the files of a merge (G43).
+log-files-cherry-pick = "Cherry-Pick Selected Changes"
+log-files-revert = "Revert Selected Changes"
+log-changes-to-parents = "Show Changes to Parents"
 show-history = "Show History"
 history-all-branches = "Show Commits of All Branches"
 history-close = "Close File History"
@@ -313,6 +317,8 @@ revert = "Reverting…"
 reset = "Resetting to %{commit}…"
 undo-commit = "Undoing the commit %{commit}…"
 get-file = "Getting %{name}…"
+take-changes = "Applying the changes…"
+revert-changes = "Reverting the changes…"
 
 # What came of an operation.
 [outcomes]
@@ -379,6 +385,12 @@ versions-are-same = "The files of the two commits are the same"
 # A file of a commit (G14).
 got-file = "%{path} is as it was in %{commit}"
 file-outside = "%{path} is outside of the project"
+# Some files of a commit (G43).
+changes-taken = "The changes of %{commit} are in the working tree. Files: %{count}"
+changes-reverted = "The changes of %{commit} are taken back in the working tree. Files: %{count}"
+no-changes-to-apply = "%{commit} changed nothing in these files"
+changes-do-not-apply = "The changes of %{commit} do not fit the files as they are now, so nothing was changed: %{reason}"
+changes-of-one-commit = "Select one commit to take or to revert the changes of its files"
 # Show History (G15).
 no-file-for-history = "Open a file to see its history"
 no-history = "%{path} is not in the last commit: it has no history yet"
@@ -803,6 +815,11 @@ commit-failed = "The commit could not be read: %{reason}"
 author = "%{author} <%{email}>, %{date}"
 committer = "Committed by %{committer}"
 merge = "A merge of %{count} parents: the files are against the first one"
+# What the files of a merge are (G43).
+merge-own = "A merge of %{count} parents: the files are the ones that no parent has so"
+merge-without-changes = "A merge of %{count} parents: every file is as one of them has it"
+merge-to-parents = "A merge of %{count} parents: the files are against each of them"
+changes-to = "Changes to %{commit} %{subject}"
 # Several selected commits (G10).
 more-selected = "The last %{shown} of %{count} selected commits are here"
 copy-id = "Copy"
@@ -862,6 +879,8 @@ compare-with-local = "Compare with Local"
 compare-before-with-local = "Compare Before with Local"
 jump-to-source = "Jump to Source"
 open-revision = "Open Repository Version"
+revert-files = "Revert Selected Changes"
+cherry-pick-files = "Cherry-Pick Selected Changes"
 get = "Get from Revision"
 history = "History Up to Here"
 copy-path = "Copy Path"
