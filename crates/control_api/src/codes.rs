@@ -484,6 +484,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "endpoints.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the window Endpoints was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "docker.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the plugin Docker was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "bookmarks.newer",
         from: From::BuiltIn,
         meaning: "a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them",

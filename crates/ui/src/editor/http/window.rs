@@ -6,7 +6,6 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
     time::{Duration, SystemTime},
 };
 

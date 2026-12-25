@@ -104,13 +104,9 @@ impl DockerfileRules {
             }
             images.asked = Some(Instant::now());
         }
-        let format = "{{.Repository}}:{{.Tag}}";
-        let said = cli::ask(
-            &self.host,
-            &self.runtime,
-            &["image", "ls", "--format", format],
-        );
-        let said = said.await.unwrap_or_default();
+        let arguments = ["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"];
+        let said = cli::ask(&self.host, &self.runtime, &arguments).await;
+        let said = said.unwrap_or_default();
         let names = said.lines().map(str::trim);
         let names = names.filter(|name| !name.is_empty() && !name.contains("<none>"));
         let mut images = self.images.lock().unwrap_or_else(PoisonError::into_inner);
