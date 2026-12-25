@@ -297,7 +297,15 @@ fn r1_rn01_the_widget_of_the_title_bar() {
     let titles = |rt: &Runtime<State>| shown_in_menu(title_menu::lines(&rt.state).unwrap());
     click(&mut rt, widget::SELECTED);
     settle(&mut rt, 2);
-    assert_eq!(titles(&rt), ["Current File", "—", "one", "Services ▸ api"]);
+    let all = [
+        "Current File",
+        "—",
+        "one",
+        "Services ▸ api",
+        "—",
+        "Edit Configurations…",
+    ];
+    assert_eq!(titles(&rt), all);
     click(&mut rt, &title_menu::item_key("runs-select:one"));
     settle(&mut rt, 2);
     assert_eq!(name(&rt), "one");
@@ -356,7 +364,13 @@ fn r3_rn09_the_window_of_the_runs() {
     let project = project();
     let mut rt = window(&project, "main.js");
     add(&mut rt, vec![command("one", "exit 0")]);
+    // The form is longer than the window.
+    let reach = |rt: &mut Runtime<State>, key: String| {
+        rt.update(move |_, tx| tx.scroll_into_view(key));
+        settle(rt, 2);
+    };
     let types = |rt: &mut Runtime<State>, field: &str, words: &'static str| {
+        reach(rt, configurations::field_key(field));
         rt.click(&configurations::field_key(field));
         settle(rt, 1);
         type_text(rt, words);
@@ -384,6 +398,7 @@ fn r3_rn09_the_window_of_the_runs() {
     settle(&mut rt, 2);
     types(&mut rt, "environment", "PORT=3000");
     types(&mut rt, "arguments", "--watch");
+    reach(&mut rt, configurations::other_key("one"));
     click(&mut rt, &configurations::other_key("one"));
     settle(&mut rt, 2);
     types(&mut rt, "name", "x");
