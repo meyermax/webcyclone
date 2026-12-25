@@ -73,7 +73,8 @@ fn l21_lg054_the_names_of_the_project_are_offered() {
     until_offered(&mut rt, "var(--", &["--main"]);
     until_offered(&mut rt, "@include names.", &["lifted"]);
     let _project = project.file("styles/_more.scss", "$wild: 1;\n");
-    until_offered(&mut rt, "width: $w", &["$wide", "$wild"]);
+    // The names that begin so, then the one that only has the letters.
+    until_offered(&mut rt, "width: $w", &["$wild", "$wide", "$own"]);
 }
 
 /// L21, LG-054: a variable, a mixin and a property lead to where another sheet declares them.

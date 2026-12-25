@@ -113,10 +113,10 @@ fn l21_lg054_the_names_of_a_sheet_alone() {
 /// open no list, so Enter stays Enter.
 #[test]
 fn l21_lg054_a_name_with_dashes_is_typed() {
-    let project = TestProject::new().file("a.scss", "a {\n  \n}\n");
+    let project = TestProject::new().file("a.scss", "a {\n    \n}\n");
     let mut rt = window(&project);
     open_file(&mut rt, "a.scss");
-    put_after(&mut rt, "a {\n  ");
+    put_after(&mut rt, "a {\n    ");
     typed(&mut rt, "background-c");
     answered(&mut rt);
     assert_eq!(
@@ -128,7 +128,7 @@ fn l21_lg054_a_name_with_dashes_is_typed() {
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
     answered(&mut rt);
-    assert_eq!(text(&rt), "a {\n  background-color: \n}\n");
+    assert_eq!(text(&rt), "a {\n    background-color: \n}\n");
     typed(&mut rt, "red;");
     press(&mut rt, Key::Enter);
     answered(&mut rt);
@@ -137,6 +137,6 @@ fn l21_lg054_a_name_with_dashes_is_typed() {
     typed(&mut rt, "width: 50%");
     answered(&mut rt);
     assert_eq!(labels(&rt), <[String; 0]>::default(), "a number");
-    let lines = "  background-color: red;\n  \n  width: 50%\n";
+    let lines = "    background-color: red;\n    \n    width: 50%\n";
     assert_eq!(text(&rt), format!("a {{\n{lines}}}\n"));
 }
