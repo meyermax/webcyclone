@@ -182,6 +182,30 @@ fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
     );
 }
 
+/// LG-148 (L39, docs/decisions/0212): another agent has a folder of its own with its servers only, so a session of Claude Code
+/// keeps its files and its name.
+#[test]
+fn l39_lg148_each_agent_has_its_folder() {
+    let f = fixture();
+    let executable = Path::new("/usr/local/bin/webcyclone");
+    let of_claude = write(&session(&f, executable, None)).unwrap();
+    let before = read(&of_claude.join(".mcp.json"));
+    let junie = Session {
+        agent: "junie",
+        ..session(&f, executable, None)
+    };
+    let folder = write(&junie).unwrap();
+    assert!(folder.starts_with(f.data.join("agent/junie")), "{folder:?}");
+    let servers = json_of(&folder.join("mcp/mcp.json"));
+    let arguments = &servers["mcpServers"][SERVER]["args"];
+    assert!(
+        arguments.as_array().unwrap().contains(&"junie".into()),
+        "{arguments}"
+    );
+    assert!(!folder.join("skills").exists());
+    assert_eq!(read(&of_claude.join(".mcp.json")), before);
+}
+
 /// AG-18: Claude Code expands `${VAR}` in `.mcp.json`. A root or a configuration directory with it is left out:
 /// the bridge then finds the project by the directory of the session, and the configuration comes with the
 /// environment of the tab.
