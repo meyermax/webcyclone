@@ -344,7 +344,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Cut File",
         "Copy File",
-        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root, Copy GitLab or GitHub Link",
         "Paste File",
         "—",
         "Find Usages",
@@ -1255,7 +1255,7 @@ fn u10_several_rows_are_selected_with_the_pointer_and_the_keys() {
     for words in [
         "Cut File",
         "Copy File",
-        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root, Copy GitLab or GitHub Link (off)",
         "Refactor ▸ Rename File… (off), Move…, Copy File To… (off), —, Safe Delete…",
         "Find Usages (off)",
         "Reformat Code (off)",

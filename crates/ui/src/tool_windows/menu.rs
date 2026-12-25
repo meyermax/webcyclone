@@ -92,7 +92,11 @@ static THEMES: [Theme; 9] = [
     },
     Theme {
         name: "copy-path",
-        commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
+        commands: &[
+            "project-tree.copy-path",
+            "project-tree.copy-relative-path",
+            "git.copy-hosting-link",
+        ],
     },
     Theme {
         name: "refactor",
