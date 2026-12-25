@@ -2,7 +2,7 @@
 
 use std::{
     io::{Read as _, Write as _},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::{Arc, Mutex},
     thread,
 };
@@ -410,6 +410,51 @@ fn r28_rn101_the_token_and_the_cookies() {
     assert!(asked[0].contains("Authorization: Basic d2ViOng="));
     assert!(asked[1].contains("Authorization: Bearer t0k") && asked[2].contains("Bearer t0k"));
     assert!(asked[2].contains("Cookie: seen=1") && !asked[3].contains("Cookie:"));
+}
+
+/// R28, RN-101: a sign-in in the browser of the person: the page of the server opens there, and the code that it brings back
+/// becomes the token of the request.
+#[test]
+fn r28_rn101_the_person_signs_in_in_the_browser() {
+    let (site, asked) = server();
+    let text = format!("GET {site}/a\nAuthorization: Bearer {{{{$auth.token(\"shop\")}}}}\n");
+    let private = format!(
+        r#"{{"$shared": {{"Security": {{"Auth": {{"shop": {{"Type": "OAuth2", "Grant Type": "Authorization Code",
+            "Auth URL": "{site}/sign", "Token URL": "{site}/token", "Client ID": "web"}}}}}}}}}}"#
+    );
+    let project = TestProject::new().file(FILE, &text);
+    let project = project.file("http-client.private.env.json", &private);
+    let mut rt = with(&project);
+    click(&mut rt, SEND_ALL_BUTTON);
+    wait_until(&mut rt, "the page", |_| !project.links().is_empty());
+    let page = project.links().remove(0);
+    let begins = format!("{site}/sign?response_type=code&client_id=web&redirect_uri=");
+    assert!(page.starts_with(&begins), "{page}");
+    let value = |name: &str| {
+        let mut pairs = page
+            .split(['?', '&'])
+            .filter_map(|pair| pair.split_once('='));
+        let found = pairs.find(|(known, _)| *known == name);
+        found.unwrap().1.replace("%3A", ":").replace("%2F", "/")
+    };
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "nothing goes before the person signed in"
+    );
+    let back = value("redirect_uri");
+    let host = back.trim_start_matches("http://").trim_end_matches('/');
+    let mut browser = TcpStream::connect(host).unwrap();
+    let state = value("state");
+    write!(browser, "GET /?code=c0de&state={state} HTTP/1.1\r\n\r\n").unwrap();
+    let mut said = String::new();
+    browser.read_to_string(&mut said).unwrap();
+    assert!(said.contains("You are signed in."), "{said}");
+    wait_until(&mut rt, "the answer", |s| {
+        outcomes(s).first().is_some_and(|it| it.ends_with(" 200"))
+    });
+    let asked = asked.lock().unwrap().clone();
+    assert!(asked[0].starts_with("POST /token "), "{}", asked[0]);
+    assert!(asked[1].contains("Authorization: Bearer t0k"));
 }
 
 /// R28, RN-100: a command of curl is pasted as its request; the request goes to the clipboard as a command with its values.
