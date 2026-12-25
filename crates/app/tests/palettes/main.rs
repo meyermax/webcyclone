@@ -10,6 +10,7 @@ mod places;
 mod recent_first;
 mod recent_places;
 mod select_in;
+mod styles;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;

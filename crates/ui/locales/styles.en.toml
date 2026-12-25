@@ -1,0 +1,16 @@
+# The texts of the plugin `styles` (L21, docs/decisions/0208): only the table below and the ones in it.
+[editor.styles]
+title = "CSS and SCSS"
+open = "This { has no }"
+close = "This } has no {"
+semicolon = "A semicolon is missing"
+unknown = "Unknown CSS property %{name}"
+overwritten = "The property is written over later in the block"
+unit = "A zero needs no unit: %{unit}"
+weight = "Specificity: (%{ids}, %{classes}, %{elements})"
+
+[editor.styles.fixes]
+semicolon = "Insert a semicolon"
+change = "Change to %{name}"
+unit = "Remove the unit"
+remove = "Remove the declaration"
