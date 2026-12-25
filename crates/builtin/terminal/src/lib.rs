@@ -68,7 +68,7 @@ use webcyclone_plugin_api::{
     storage::Store,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
-    texts::Message,
+    texts::{Message, MessageArgument},
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
@@ -163,6 +163,9 @@ pub const SERVER_PROMPT: &str = "terminal.ssh-server";
 /// program reads the keys, as a paste does. The text is one line without control characters, so it runs nothing.
 pub const SHOW_RUN: &str = "terminal.show-run";
 pub const TYPE_INTO_RUN: &str = "terminal.type-into-run";
+/// The program of a run asks for the person, as if it printed `BEL` ([`rang`]): for a plugin that hears of it another way, with
+/// the name of the tab as the text (L38).
+pub const RING_RUN: &str = "terminal.ring-run";
 pub const RUN: &str = "run";
 pub const TEXT: &str = "text";
 
@@ -295,6 +298,8 @@ pub enum Request {
     Stop(u32),
     /// The tab of a run comes to the front.
     ShowRun(u32),
+    /// The program of a run rang.
+    Ring(u32),
     /// A text for the program of a run, whose tab comes to the front.
     TypeIntoRun(u32, String),
     /// The window is shown: a window without tabs opens a shell.
@@ -427,6 +432,20 @@ impl CommandHandler for Handler {
                     };
                     self.shared.ask(Request::Session(runs));
                     self.host.tool_windows.show(WINDOW.into(), true)
+                }
+                RING_RUN => {
+                    if let Some(run) = run_of(&args) {
+                        self.shared.ask(Request::Ring(run));
+                    }
+                    if self.shared.settings().bell {
+                        let tab = MessageArgument {
+                            name: "tab".into(),
+                            value: text_of(&args, TEXT),
+                        };
+                        let notifications = &self.host.notifications;
+                        return notifications.show(rang::RANG.into(), vec![tab]);
+                    }
+                    Ok(())
                 }
                 SHOW_RUN | TYPE_INTO_RUN => {
                     let Some(run) = run_of(&args) else {
@@ -727,6 +746,24 @@ fn contributions() -> Vec<Contribution> {
             ],
         }
         .into(),
+        Command {
+            id: RING_RUN.into(),
+            title_key: "commands.ring_run".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: RUN.into(),
+                    kind: ValueKind::Integer,
+                    required: true,
+                },
+                Parameter {
+                    name: TEXT.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+            ],
+        }
+        .into(),
         PickList {
             id: SESSIONS.into(),
             title_key: "sessions.title".into(),
@@ -883,6 +920,7 @@ mod tests {
                 // Of the plugin that ran the program (L10).
                 SHOW_RUN,
                 TYPE_INTO_RUN,
+                RING_RUN,
                 ANALYZE,
             ];
             if let Contribution::Command(command) = contribution

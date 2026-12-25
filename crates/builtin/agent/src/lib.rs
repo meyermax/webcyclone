@@ -154,6 +154,7 @@ const FOCUS_EDITOR: &str = "ui.focus-editor";
 /// Commands of the terminal, for the run with this number.
 const SHOW_RUN: &str = "terminal.show-run";
 const TYPE_INTO_RUN: &str = "terminal.type-into-run";
+const RING_RUN: &str = "terminal.ring-run";
 const RUN: &str = "run";
 const TEXT: &str = "text";
 
@@ -743,6 +744,20 @@ impl Agent {
             .update(BUTTON.into(), Some(button(asks)));
     }
 
+    /// A session that asks something or is done rings in its tab: a person who is in another window hears of it from the
+    /// system (U40). By itself Claude Code rings only when its own settings say so.
+    fn ring(&self, event: Event, session: &str) {
+        let run = self.sessions.get(session).and_then(|session| session.run);
+        if let (Event::Asks | Event::Waits, Some(run)) = (event, run) {
+            let arguments = vec![
+                Argument::new(RUN, Value::Integer(run.into())),
+                Argument::new(TEXT, TAB.to_owned()),
+            ];
+            // Without the terminal there is no tab either.
+            let _ = self.host.commands.execute(RING_RUN.into(), arguments);
+        }
+    }
+
     /// Goes to the tab of the session, or goes on with one that is over.
     fn open_session(&self, id: &str) -> Result<(), ApiError> {
         match self.sessions.get(id) {
@@ -862,6 +877,7 @@ impl CommandHandler for Agent {
                         let words = text(WORDS).unwrap_or_default();
                         let tab = number(TAB_NUMBER);
                         self.sessions_changed(self.sessions.heard(event, &session, tab, &words));
+                        self.ring(event, &session);
                     }
                     Ok(())
                 }

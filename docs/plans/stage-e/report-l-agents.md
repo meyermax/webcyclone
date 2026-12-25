@@ -29,7 +29,7 @@
 
 | Файл | Что |
 | --- | --- |
-| `builtin/terminal/src/lib.rs`, `views/mod.rs` (E3) | Две команды: показать вкладку программы и написать ей строку |
+| `builtin/terminal/src/lib.rs`, `views/mod.rs` (E3) | Три команды: показать вкладку программы, написать ей строку, позвонить за неё |
 | `builtin/lsp/src/features.rs`, `navigation.rs` | Вопрос о файле, который не открыт |
 | `builtin/git/src/keys.rs` | ⌥⌘K только вне редактора |
 | `builtin/git/src/commit/…`, `views/commit/changes.rs` (E2) | Кнопка и слова агента в поле сообщения |
