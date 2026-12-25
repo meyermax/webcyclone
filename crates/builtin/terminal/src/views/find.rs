@@ -14,7 +14,7 @@ use webcyclone_plugin_api::{
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE, controls::RADIUS};
 
-use super::{SCREEN, Terminal, guarded, keys, texts};
+use super::{SCREEN, Terminal, guarded, in_slot, keys, texts};
 use crate::{
     FIND_CONTEXT, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS,
     search::{Count, Query},
@@ -107,7 +107,7 @@ impl Terminal {
         self.find.is_open = false;
         self.find.takes_focus = false;
         self.changed = true;
-        tx.focus(SCREEN, false);
+        tx.focus(in_slot(SCREEN, self.active_slot()), false);
     }
 
     /// The tab in front is looked through while the bar is open, the others are not. A tab that only came to the front

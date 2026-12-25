@@ -5,7 +5,7 @@
 use alacritty_terminal::term::TermMode;
 use rune::{Key, KeyEvent, Mods};
 
-use crate::{KEPT_BY_THE_IDE, VIEW_KEYS};
+use crate::{KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
 
 /// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -152,7 +152,11 @@ pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
         .any(|keys| matches(keys, event))
 }
 
-/// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
+/// Whether a key goes over the terminals of a split tab ([`SPLIT_KEYS`]), which are keys of macOS.
+pub fn is_for_a_split(event: &KeyEvent) -> bool {
+    MACOS && SPLIT_KEYS.iter().any(|(_, keys)| matches(keys, event))
+}
+
 /// A key without modifiers.
 pub fn is_plain(event: &KeyEvent) -> bool {
     event.mods == Mods::NONE
@@ -173,6 +177,7 @@ pub fn is_match_case(event: &KeyEvent, key_base: Option<char>) -> bool {
     is_alone && is_c
 }
 
+/// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
 fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     let mut parts: Vec<&str> = keystroke.split('-').collect();
     let Some(key) = parts.pop() else {

@@ -34,6 +34,8 @@ struct Shells {
     running: BTreeMap<u32, Shell>,
     /// The program in the foreground of every shell, when it is not the shell itself.
     foreground: Option<String>,
+    /// The directory of every shell, when the system says it.
+    directory: Option<String>,
     /// A write longer than this is refused, as the core refuses one to a program that does not read.
     refuse_over: Option<usize>,
 }
@@ -131,6 +133,11 @@ impl PlayedShells {
     /// A program runs in the foreground of every shell (`None`: the shell waits for a command).
     pub fn set_foreground(&self, program: Option<&str>) {
         self.0.lock().unwrap().foreground = program.map(str::to_owned);
+    }
+
+    /// Where every shell is.
+    pub fn set_directory(&self, directory: Option<&str>) {
+        self.0.lock().unwrap().directory = directory.map(str::to_owned);
     }
 
     /// Writes longer than `limit` are refused with `processes.queue-full`.
@@ -267,7 +274,7 @@ impl Processes for PlayedShells {
         let foreground = shells.foreground.clone();
         Ok(shells.running.get(&process).map(|_| ForegroundGroup {
             program: foreground.clone().unwrap_or_else(|| "zsh".into()),
-            directory: None,
+            directory: shells.directory.clone(),
             leader: foreground.is_none(),
         }))
     }

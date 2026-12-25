@@ -6,6 +6,7 @@
 //! core of a temporary project: the plugin of the terminal registered with its shells played or real.
 
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     rc::Rc,
     sync::{
@@ -65,10 +66,12 @@ pub struct Host {
     opened: Arc<Mutex<Vec<String>>>,
     mail: Arc<Mutex<Mail>>,
     waker: Arc<Mutex<Option<rune::Waker>>>,
+    menu: Rc<RefCell<Vec<MenuLine>>>,
 }
 
-/// The window as the terminal sees it: of all that the window does for views it takes the bars only.
-struct Window;
+/// The window as the terminal sees it: of all that the window does for views it takes the bars, a field and the menus,
+/// whose last one is kept.
+struct Window(Rc<RefCell<Vec<MenuLine>>>);
 
 impl ViewHost for Window {
     fn icon(&self, _icon: &Icon, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
@@ -103,7 +106,9 @@ impl ViewHost for Window {
         scroll_bars::down(viewport, look)
     }
 
-    fn open_menu(&self, _at: (f32, f32), _lines: Vec<MenuLine>) {}
+    fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
+        *self.0.borrow_mut() = lines;
+    }
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -220,7 +225,8 @@ impl Host {
         let view = factory("");
         // The window gives the view its waker once the view is made (the seam of R2).
         view.connect(ring);
-        view.host(Rc::new(Window));
+        let menu = Rc::default();
+        view.host(Rc::new(Window(Rc::clone(&menu))));
         let look = look_of(&opened, dark);
         Self {
             project: opened,
@@ -233,6 +239,7 @@ impl Host {
             opened: opened_files,
             mail,
             waker,
+            menu,
         }
     }
 
@@ -258,6 +265,11 @@ impl Host {
         let mut rt = self.app().headless_runtime(SIZE, Env::new(false, 2.));
         rt.frame(0.);
         rt
+    }
+
+    /// The menu that the view opened since the last time.
+    pub fn menu(&self) -> Vec<MenuLine> {
+        self.menu.take()
     }
 
     /// What the editor was asked to open, in the order it was asked.

@@ -74,6 +74,16 @@ pub const FIND: &str = "terminal.find";
 pub const FIND_NEXT: &str = "terminal.find-next";
 pub const FIND_PREVIOUS: &str = "terminal.find-previous";
 pub const FIND_MATCH_CASE: &str = "terminal.find-match-case";
+/// More than one terminal in a tab (U5, docs/decisions/0190): a shell beside the one that has the keys or under it, the
+/// tab in front beside the one before it or under it, every terminal of the tab in a tab of its own, and the keys to the
+/// next and to the previous terminal of the tab.
+pub const SPLIT_RIGHT: &str = "terminal.split-right";
+pub const SPLIT_DOWN: &str = "terminal.split-down";
+pub const MOVE_RIGHT: &str = "terminal.split-and-move-right";
+pub const MOVE_DOWN: &str = "terminal.split-and-move-down";
+pub const UNSPLIT: &str = "terminal.unsplit";
+pub const NEXT_PANE: &str = "terminal.next-split";
+pub const PREVIOUS_PANE: &str = "terminal.previous-split";
 /// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
 /// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
 /// is not in Find Action; the window Project runs it with the directory of its row.
@@ -141,6 +151,11 @@ pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
     (FIND_NEXT, "cmd-g", ""),
     (FIND_PREVIOUS, "cmd-shift-g", ""),
 ];
+
+/// The keys that go over the terminals of a split tab, on macOS: elsewhere the system has them for its windows. In a tab
+/// with one terminal they are the shell's. They go over the editors that are split too, where the focus is there.
+pub const SPLIT_KEYS: [(&str, &str); 2] =
+    [(NEXT_PANE, "alt-tab"), (PREVIOUS_PANE, "alt-shift-tab")];
 
 /// The key context of the bar of the search, and the keys that work while the focus is in it: the command, the keys and
 /// whether macOS has them too. They are the ones of the search in a file.
@@ -415,6 +430,13 @@ fn contributions() -> Vec<Contribution> {
         (FIND_NEXT, "commands.find_next"),
         (FIND_PREVIOUS, "commands.find_previous"),
         (FIND_MATCH_CASE, "commands.find_match_case"),
+        (SPLIT_RIGHT, "commands.split_right"),
+        (SPLIT_DOWN, "commands.split_down"),
+        (MOVE_RIGHT, "commands.move_right"),
+        (MOVE_DOWN, "commands.move_down"),
+        (UNSPLIT, "commands.unsplit"),
+        (NEXT_PANE, "commands.next_split"),
+        (PREVIOUS_PANE, "commands.previous_split"),
     ] {
         contributions.push(command(id, title, condition));
     }
@@ -424,6 +446,14 @@ fn contributions() -> Vec<Contribution> {
             let others_platforms = vec![Platform::Windows, Platform::Linux];
             contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
         }
+    }
+    for (id, over_the_split) in SPLIT_KEYS {
+        contributions.push(keys(
+            id,
+            over_the_split,
+            vec![Platform::Macos],
+            VIEW_CONTEXT,
+        ));
     }
     for (id, of_the_field, is_everywhere) in FIND_KEYS {
         let platforms = match is_everywhere {

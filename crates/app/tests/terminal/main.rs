@@ -10,6 +10,7 @@ mod find;
 mod host;
 mod played;
 mod scroll_bar;
+mod split;
 
 use std::{
     sync::{Arc, Mutex, atomic::Ordering},
@@ -84,6 +85,11 @@ fn element(rt: &Runtime<Host>, key: &str) -> Option<Value> {
 /// The text of the screen as the accessibility of the system reads it: the lines of the terminal grid (its text runs,
 /// which the JSON of the tree leaves out), the spaces at their ends cut.
 fn screen(rt: &Runtime<Host>) -> String {
+    screen_of(rt, SCREEN)
+}
+
+/// The same of a screen by its key: a tab may have more than one (U5).
+fn screen_of(rt: &Runtime<Host>, key: &str) -> String {
     use rune::rune_a11y::{Node, NodeId, Role};
     let tree = rt.accessibility_tree();
     let find = |id: NodeId| {
@@ -107,7 +113,7 @@ fn screen(rt: &Runtime<Host>) -> String {
     let Some((_, screen)) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.author_id() == Some(SCREEN))
+        .find(|(_, node)| node.author_id() == Some(key))
     else {
         return String::new();
     };
@@ -785,6 +791,8 @@ fn sa_run1_rs11_a_program_hears_the_moves_and_the_release_of_the_button_that_is_
     wait(&mut rt, "the second tab", |rt| {
         tabs(rt) == ["Local", "Local (2)*"]
     });
+    // `played` is about it once it has started.
+    wait(&mut rt, "two shells", |_| played().running().len() == 2);
     played().say("\x1b[?1002hsecond\r\n");
     wait_for_screen(&mut rt, "second");
     to(&mut rt, by);

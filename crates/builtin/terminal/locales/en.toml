@@ -18,6 +18,13 @@ find = "Find in the Terminal"
 find_next = "Find Next in the Terminal"
 find_previous = "Find Previous in the Terminal"
 find_match_case = "Find in the Terminal: Match Case"
+split_right = "Split Terminal Right"
+split_down = "Split Terminal Down"
+move_right = "Split and Move Tab Right"
+move_down = "Split and Move Tab Down"
+unsplit = "Unsplit Terminal"
+next_split = "Next Terminal of the Tab"
+previous_split = "Previous Terminal of the Tab"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -31,6 +38,7 @@ matches_other = "%{count} results"
 match_of = "%{number}/%{count}"
 
 [window]
+divider = "Divider between terminals"
 tabs = "Terminal tabs"
 new_tab = "New Tab"
 close_tab = "Close Tab"
