@@ -6,6 +6,7 @@ use webcyclone_core::{
     debugger::{self, Spot},
 };
 
+use super::watches::Watches;
 use crate::editor::bookmarks::model::moved;
 
 /// How many breakpoints a project has at most.
@@ -81,7 +82,7 @@ impl Breakpoint {
     }
 }
 
-fn short(text: &str) -> String {
+pub(super) fn short(text: &str) -> String {
     text.trim().chars().take(LENGTH).collect()
 }
 
@@ -102,6 +103,9 @@ pub struct Breakpoints {
     next_id: u64,
     /// All of them are off for now, each keeps its own state (RN-45).
     is_muted: bool,
+    /// The expressions that are worked out at every stop (R21): they are kept with the breakpoints and follow the same
+    /// edits.
+    pub watches: Watches,
     /// Grows with each change of what is kept or shown.
     version: u64,
 }
@@ -121,13 +125,14 @@ impl Breakpoints {
         let own = std::mem::replace(self, kept);
         self.version += own.version + 1;
         self.is_muted |= own.is_muted;
+        self.watches.put_back(own.watches);
         for breakpoint in own.all {
             self.add(breakpoint);
         }
     }
 
     pub fn version(&self) -> u64 {
-        self.version
+        self.version + self.watches.version()
     }
 
     pub fn all(&self) -> &[Breakpoint] {
@@ -244,6 +249,7 @@ impl Breakpoints {
     /// The text of a file changed: its breakpoints go with their lines. One whose line is deleted goes away; of two that
     /// come to one line the older one stays.
     pub fn edited(&mut self, path: &str, edits: &[TextEdit]) {
+        self.watches.edited(path, edits);
         if edits.is_empty() || self.in_file(path).next().is_none() {
             return;
         }
@@ -268,6 +274,7 @@ impl Breakpoints {
 
     /// Files have other names; `new` says the one of a path that has one.
     pub fn renamed(&mut self, new: impl Fn(&str) -> Option<String>) {
+        self.watches.renamed(&new);
         for breakpoint in &mut self.all {
             if let Some(path) = new(&breakpoint.path) {
                 breakpoint.path = path;
@@ -277,6 +284,7 @@ impl Breakpoints {
     }
 
     pub fn deleted(&mut self, is_gone: impl Fn(&str) -> bool) {
+        self.watches.deleted(&is_gone);
         let before = self.all.len();
         self.all.retain(|breakpoint| !is_gone(&breakpoint.path));
         self.version += u64::from(self.all.len() != before);

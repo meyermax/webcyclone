@@ -232,6 +232,16 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.set-value-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.evaluate-expression` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `debugger.quick-evaluate` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.add-to-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.new-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.add-inline-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.edit-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.set-watch` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-watch` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-all-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.move-watch-up` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.move-watch-down` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.pause-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |

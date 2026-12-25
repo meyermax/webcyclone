@@ -5,13 +5,19 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
-        BoxFuture, diagnostics::Severity, errors::ApiError, icons::Icon, languages::SymbolKind,
-        texts::Label, tool_windows::TreeNode,
+        BoxFuture,
+        diagnostics::Severity,
+        errors::ApiError,
+        icons::{ActionIcon, Icon},
+        languages::SymbolKind,
+        texts::Label,
+        tool_windows::TreeNode,
     },
     debugger::{
         Property, Remote, Session, Stop, ThreadKey,
@@ -19,6 +25,8 @@ use webcyclone_core::{
         values::Of,
     },
 };
+
+use super::expression::without_types;
 
 /// A list with more elements has nodes for each hundred of them.
 const TOGETHER: usize = 100;
@@ -28,6 +36,8 @@ const SHOWN: usize = 300;
 /// The node of what the person asked for in the field over the tree (R10), and the one of the popup in the text.
 pub const RESULT: &str = "e";
 pub const QUICK: &str = "q";
+/// The program works on a watch no longer than this at each stop.
+const OF_A_WATCH: Duration = Duration::from_secs(5);
 /// The kind of a value that is the error of its expression: no kind of the language.
 const FAILED: &str = "failed";
 
@@ -45,6 +55,19 @@ struct Inside {
     worked_out: HashMap<String, Value>,
     /// How many times something in the program was changed since it stopped.
     changes: u64,
+    /// The expressions that the program works out at every stop (R21), and whether it is asked for them for now.
+    watches: Vec<(u64, String)>,
+    is_paused: bool,
+}
+
+/// The node of a watch.
+pub fn watch_node(id: u64) -> String {
+    format!("w{id}")
+}
+
+/// The watch that a node is of; `None`: the node is another one, or a part of the value of a watch.
+pub fn watch_of(node: &str) -> Option<u64> {
+    node.strip_prefix('w')?.parse().ok()
 }
 
 /// A frame of a program that stands.
@@ -99,6 +122,8 @@ impl Looking {
                 known: HashMap::new(),
                 worked_out: HashMap::new(),
                 changes: if is_of_the_stop { inside.changes } else { 0 },
+                watches: std::mem::take(&mut inside.watches),
+                is_paused: inside.is_paused,
             };
         }
         !is_same
@@ -130,7 +155,15 @@ impl Looking {
     pub fn forget(&self) {
         let mut inside = self.lock();
         inside.known.clear();
+        inside.worked_out.retain(|node, _| watch_of(node).is_none());
         inside.changes += 1;
+    }
+
+    /// The watches of the project are these now.
+    pub fn watch(&self, watches: Vec<(u64, String)>, is_paused: bool) {
+        let mut inside = self.lock();
+        inside.watches = watches;
+        inside.is_paused = is_paused;
     }
 
     /// How many times the person has changed something since the program stopped.
@@ -167,7 +200,9 @@ pub async fn nodes(looking: &Looking, parent: Option<&str>) -> Result<Vec<TreeNo
         None => {
             let result = looking.known(RESULT);
             let result = result.map(|result| root(RESULT, &result));
-            Ok(result.into_iter().chain(scopes(looking, &at)).collect())
+            let watches = watches(looking).await;
+            let all = result.into_iter().chain(watches);
+            Ok(all.chain(scopes(looking, &at)).collect())
         }
         Some(parent) => inside(looking, &at, parent).await,
     };
@@ -236,6 +271,57 @@ pub async fn evaluate(
     };
     looking.put(&at, id, there);
     Some(answer)
+}
+
+/// The watches with their values: each is worked out once at a stop, and again after the person has changed something.
+async fn watches(looking: &Looking) -> Vec<TreeNode> {
+    let (watches, is_paused) = {
+        let inside = looking.lock();
+        (inside.watches.clone(), inside.is_paused)
+    };
+    let mut nodes = Vec::new();
+    for (id, expression) in watches {
+        let node_of_it = watch_node(id);
+        if !is_paused {
+            value_of_a_watch(looking, id, &expression).await;
+        }
+        let watch = match looking.known(&node_of_it).filter(|_| !is_paused) {
+            Some(value) => node(node_of_it, &value),
+            None => TreeNode {
+                id: node_of_it,
+                label: Label::Data(expression),
+                matches: Vec::new(),
+                detail: Some(t!("editor.debugger.not_worked_out").into_owned()),
+                icon: None,
+                expandable: false,
+                expanded: false,
+                busy: false,
+                path: None,
+                check: None,
+            },
+        };
+        nodes.push(TreeNode {
+            icon: match watch.icon {
+                Some(Icon::Severity(severity)) => Some(Icon::Severity(severity)),
+                _ => Some(Icon::Action(ActionIcon::Search)),
+            },
+            ..watch
+        });
+    }
+    nodes
+}
+
+/// The value of a watch at this stop.
+pub async fn value_of_a_watch(looking: &Looking, id: u64, expression: &str) -> Option<Value> {
+    let node = watch_node(id);
+    if looking.known(&node).is_none() {
+        let manner = Manner {
+            within: Some(OF_A_WATCH),
+            ..Manner::default()
+        };
+        evaluate(looking, &node, &without_types(expression), manner).await;
+    }
+    looking.known(&node)
 }
 
 /// The values of some variables of the call that the person looks at, by their names: each of the innermost scope that has
@@ -661,6 +747,15 @@ mod tests {
         let long = shown(&remote("number", &"7".repeat(400)));
         assert_eq!(long.chars().count(), SHOWN + 1);
         assert!(long.ends_with('…'));
+    }
+
+    /// R21: a watch is known by its node, the parts of its value are not it.
+    #[test]
+    fn r21_the_node_of_a_watch() {
+        assert_eq!(watch_of(&watch_node(12)), Some(12));
+        for other in ["w12/id", "s0", "e", "w", "this"] {
+            assert_eq!(watch_of(other), None, "{other}");
+        }
     }
 
     /// R9: the ids of the nodes keep any name apart, and the hundreds of a long list have ids of their own.

@@ -5,6 +5,7 @@
 use std::{
     collections::{BTreeSet, HashMap},
     ops::Range,
+    time::Duration,
 };
 
 use rune::{
@@ -37,6 +38,8 @@ const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
 const ROW: f32 = 22.;
 const INDENT: f32 = 16.;
 const ARROW: f32 = 16.;
+/// The program works on a value that nobody pressed for no longer than this.
+const BY_ITSELF: Duration = Duration::from_secs(1);
 /// The popup is as large as its value, up to this; more scrolls.
 const WIDTH: f32 = 560.;
 const HEIGHT: f32 = 280.;
@@ -217,6 +220,7 @@ pub(super) fn ask_for(
         // What nobody asked for changes nothing in the program.
         let manner = Manner {
             changes_nothing: !is_asked,
+            within: (!is_asked).then_some(BY_ITSELF),
         };
         let value = variables::evaluate(&parts.looking, QUICK, &code, manner).await;
         if let Some(value) = value {

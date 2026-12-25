@@ -10,6 +10,7 @@
 //! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
 //!   expression out, and the popup with a value over the code (R10, R11).
 //! - [`inline`]: the values after the lines of the code (R11).
+//! - [`watches`]: the expressions that every stop works out (R21).
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
@@ -25,6 +26,7 @@ pub mod plugin;
 pub mod quick;
 pub mod runs;
 pub mod variables;
+pub mod watches;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -36,7 +38,7 @@ use std::{
 
 use rune::{El, Tx, el};
 use webcyclone_core::{
-    SettingsStore,
+    ContextKeys, SettingsStore,
     api::{
         commands::Argument, errors::ApiError, processes::ProcessCommand, settings::Settings as _,
         storage::Store, text::Position, texts::Message, values::Value,
@@ -58,6 +60,7 @@ use crate::{
         history::{self, places::Place as Spotted},
         view::PAD_Y,
     },
+    key_contexts,
     project::Project,
     window::State,
 };
@@ -101,6 +104,8 @@ pub struct InWindow {
     pub quick: quick::Quick,
     /// The values after the lines of the code.
     pub inline: inline::Inline,
+    /// The version of the watches that the tree has.
+    watched: u64,
 }
 
 /// How far the window is with the breakpoints of the last run.
@@ -357,6 +362,53 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             quick::ask(s);
             None
         }
+        plugin::ADD_WATCH => {
+            let code = match text_of(args, plugin::ELEMENT) {
+                Some(_) => value_of(s, args).map(|(.., value)| value.path),
+                None => evaluate::pointed_at(s),
+            };
+            if let Some(code) = code {
+                parts.breakpoints.lock().watches.add(&code, None);
+                return Some(parts.host.tool_windows.show(plugin::WINDOW.into(), false));
+            }
+            None
+        }
+        plugin::NEW_WATCH | plugin::INLINE_WATCH | plugin::EDIT_WATCH => {
+            return Some(ask_for_a_watch(s, &parts, command, args));
+        }
+        plugin::SET_WATCH => {
+            let of = text_of(args, plugin::ELEMENT).unwrap_or_default();
+            let code = text_of(args, plugin::TEXT).unwrap_or_default();
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            match (variables::watch_of(of), Of::read(of)) {
+                (Some(id), _) => watches.set(id, code),
+                (None, Some(Of::New(path, line))) => drop(watches.add(code, Some((path, line)))),
+                (None, _) => drop(watches.add(code, None)),
+            }
+            None
+        }
+        plugin::REMOVE_WATCH | plugin::WATCH_UP | plugin::WATCH_DOWN => {
+            let id = text_of(args, plugin::ELEMENT).and_then(variables::watch_of);
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            match (id, command) {
+                (Some(id), plugin::REMOVE_WATCH) => watches.remove(id),
+                (Some(id), _) => watches.shift(id, command == plugin::WATCH_DOWN),
+                (None, _) => {}
+            }
+            None
+        }
+        plugin::REMOVE_WATCHES => {
+            parts.breakpoints.lock().watches.clear();
+            None
+        }
+        plugin::PAUSE_WATCHES => {
+            let mut breakpoints = parts.breakpoints.lock();
+            let watches = &mut breakpoints.watches;
+            watches.pause(!watches.is_paused());
+            None
+        }
         plugin::SET_VALUE => return Some(ask_for_a_value(s, args, None)),
         plugin::SET_VALUE_TO => {
             set_a_value(s, args);
@@ -475,6 +527,46 @@ fn show_the_variables(s: &mut State) {
         quick::close(s);
         // A window that was never shown has nothing to read again.
         let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
+    }
+}
+
+/// The field for a watch: for a new one, for one in the code at the line of the caret, or for another expression in the
+/// place of one.
+fn ask_for_a_watch(
+    s: &mut State,
+    parts: &Parts,
+    command: &str,
+    args: &[Argument],
+) -> Result<(), ApiError> {
+    let (of, now) = match command {
+        plugin::NEW_WATCH => ("new".to_owned(), String::new()),
+        plugin::INLINE_WATCH => {
+            let code = evaluate::pointed_at(s).unwrap_or_default();
+            let Some((path, line)) = here(&mut s.editor) else {
+                return Ok(());
+            };
+            (Of::New(path, line).id(), code)
+        }
+        _ => {
+            let node = text_of(args, plugin::ELEMENT).unwrap_or_default();
+            let breakpoints = parts.breakpoints.lock();
+            let id = variables::watch_of(node);
+            let watch = id.and_then(|id| breakpoints.watches.get(id));
+            let Some(watch) = watch else {
+                return Ok(());
+            };
+            (node.to_owned(), watch.expression.clone())
+        }
+    };
+    let args = vec![Argument::new(plugin::ELEMENT, of)];
+    let dialogs = &parts.host.dialogs;
+    dialogs.ask_text(plugin::WATCH_FIELD.into(), now, None, args)
+}
+
+/// The key of the selected row of the window Debug, for the conditions of the commands.
+pub(crate) fn add_the_row(window: &str, row: Option<&str>, keys: &mut ContextKeys) {
+    if window == plugin::WINDOW && row.and_then(variables::watch_of).is_some() {
+        keys.set(key_contexts::DEBUGGER_ROW, key_contexts::WATCH);
     }
 }
 
@@ -725,6 +817,7 @@ fn newer() -> ApiError {
 /// program that stopped has the person at its line. Whether the window has to be built again.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
+    follow_the_watches(s);
     let changed = follow(s, tx) | quick::poll(s) | inline::poll(s);
     evaluate::poll(s, tx);
     let Some(project) = &s.project else {
@@ -777,6 +870,27 @@ fn keep(s: &mut State) {
         if let Err(error) = kept {
             project.messages.command_failed(error);
         }
+    }
+}
+
+/// The tree works out the watches that the person has now.
+fn follow_the_watches(s: &mut State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let parts = &project.debugger;
+    let breakpoints = parts.breakpoints.lock();
+    let watches = &breakpoints.watches;
+    let own = &mut s.editor.parts.debugger;
+    if std::mem::replace(&mut own.watched, watches.version()) == watches.version() {
+        return;
+    }
+    let all = watches.all().iter();
+    let all = all.map(|watch| (watch.id, watch.expression.clone()));
+    parts.looking.watch(all.collect(), watches.is_paused());
+    if own.stands() {
+        // A window that was never shown has nothing to read again.
+        let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
     }
 }
 

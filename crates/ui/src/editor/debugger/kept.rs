@@ -4,13 +4,17 @@
 //! ```toml
 //! version = 1
 //! breakpoint = [{ path = "src/a.ts", line = 3, condition = "id > 5", off = true }]
+//! watch = [{ expression = "cart.total" }, { expression = "id", path = "src/a.ts", line = 3 }]
 //! ```
 //!
 //! What is as in a new breakpoint is not there. A file from elsewhere, such as a library, is not there either.
 
 use toml::{Table, Value};
 
-use super::model::{Breakpoint, Breakpoints, LIMIT};
+use super::{
+    model::{Breakpoint, Breakpoints, LIMIT},
+    watches::Watch,
+};
 use crate::editor::history::is_of_the_project;
 
 /// The key of the text in the store.
@@ -36,9 +40,40 @@ pub fn read(text: Option<&str>) -> Kept {
         Some(version) if version > VERSION => return Kept::Newer,
         _ => return Kept::Nothing,
     }
-    let all = table.get("breakpoint").and_then(Value::as_array);
-    let all = all.into_iter().flatten().filter_map(Value::as_table);
-    Kept::Read(Breakpoints::of(all.filter_map(breakpoint).take(LIMIT)))
+    let tables = |key: &str| {
+        let all = table.get(key).and_then(Value::as_array);
+        all.into_iter().flatten().filter_map(Value::as_table)
+    };
+    let all = tables("breakpoint").filter_map(breakpoint).take(LIMIT);
+    let mut breakpoints = Breakpoints::of(all);
+    for (expression, at) in tables("watch").filter_map(watch) {
+        breakpoints.watches.add(&expression, at);
+    }
+    Kept::Read(breakpoints)
+}
+
+/// The place of a table: a file of the project and a line.
+fn place(table: &Table) -> Option<(String, u32)> {
+    let path = table.get("path")?.as_str()?;
+    let line = u32::try_from(table.get("line")?.as_integer()?).ok()?;
+    is_of_the_project(path).then(|| (path.to_owned(), line))
+}
+
+fn watch(table: &Table) -> Option<(String, Option<(String, u32)>)> {
+    let expression = table.get("expression")?.as_str()?;
+    Some((expression.to_owned(), place(table)))
+}
+
+fn written_watch(watch: &Watch) -> Value {
+    let mut table = Table::new();
+    let expression = Value::String(watch.expression.clone());
+    table.insert("expression".into(), expression);
+    let at = watch.at.as_ref();
+    if let Some((path, line)) = at.filter(|(path, _)| is_of_the_project(path)) {
+        table.insert("path".into(), Value::String(path.clone()));
+        table.insert("line".into(), Value::Integer((*line).into()));
+    }
+    Value::Table(table)
 }
 
 fn breakpoint(table: &Table) -> Option<Breakpoint> {
@@ -47,9 +82,8 @@ fn breakpoint(table: &Table) -> Option<Breakpoint> {
         text.unwrap_or_default().to_owned()
     };
     let is = |key: &str| table.get(key).and_then(Value::as_bool) == Some(true);
-    let (path, line) = (text("path"), table.get("line")?.as_integer()?);
-    let line = u32::try_from(line).ok()?;
-    is_of_the_project(&path).then(|| Breakpoint {
+    let (path, line) = place(table)?;
+    Some(Breakpoint {
         is_on: !is("off"),
         suspends: !is("goes-on"),
         condition: text("condition"),
@@ -91,6 +125,8 @@ pub fn written(breakpoints: &Breakpoints) -> String {
     });
     let mut table = Table::new();
     table.insert("breakpoint".into(), Value::Array(all.collect()));
+    let watches = breakpoints.watches.all().iter().map(written_watch);
+    table.insert("watch".into(), Value::Array(watches.collect()));
     table.insert("version".into(), Value::Integer(VERSION));
     table.to_string()
 }
@@ -112,13 +148,16 @@ mod tests {
         };
         let plain = Breakpoint::new("b.ts", 0);
         let elsewhere = Breakpoint::new("/lib/i.js", 1);
-        let breakpoints = Breakpoints::of([whole, plain, elsewhere]);
+        let mut breakpoints = Breakpoints::of([whole, plain, elsewhere]);
+        breakpoints.watches.add("a[\"b\"]", None);
+        breakpoints.watches.add("id", Some(("src/a.ts".into(), 3)));
         let text = written(&breakpoints);
         assert!(!text.contains("/lib"), "{text}");
         let Kept::Read(read) = read(Some(&text)) else {
             panic!("{text}");
         };
         assert_eq!(read.all(), &breakpoints.all()[..2]);
+        assert_eq!(read.watches.all(), breakpoints.watches.all());
     }
 
     /// R8: a spoilt text gives nothing, a spoilt entry is left out, a newer text is not written over.

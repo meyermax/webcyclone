@@ -2,6 +2,8 @@
 //! expression, another value in the place of one. The program works all of it out itself. The answers come for as long as
 //! the program stands where it stood: a step makes the objects of the stop before it unknown.
 
+use std::time::Duration;
+
 use serde_json::json;
 
 use super::{
@@ -20,6 +22,8 @@ pub struct Manner {
     /// It fails instead of changing something in the program: for a value that nobody asked for by a press, as the one
     /// under the pointer.
     pub changes_nothing: bool,
+    /// The program gives it up after this time and says so: what is worked out by itself must not keep the program.
+    pub within: Option<Duration>,
 }
 
 /// Where a value stands that gets another one.
@@ -84,6 +88,9 @@ impl Session {
             "expression": expression, "objectGroup": GROUP, "includeCommandLineAPI": true, "silent": true,
             "generatePreview": true, "throwOnSideEffect": manner.changes_nothing,
         });
+        if let Some(within) = manner.within {
+            params["timeout"] = json!(within.as_millis() as u64);
+        }
         let method = match frame.and_then(|frame| frame.id.as_deref()) {
             Some(id) => {
                 params["callFrameId"] = id.into();

@@ -303,6 +303,7 @@ console.log(JSON.stringify(look('x')));
     };
     let still = Manner {
         changes_nothing: true,
+        ..Manner::default()
     };
     assert_eq!(evaluate("item.twice + changed", still), Ok("7".into()));
     assert_eq!(evaluate("{a: 1}", still), Ok("Object".into()));

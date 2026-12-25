@@ -1017,3 +1017,78 @@ fn r11_rn58_the_values_in_the_code_are_a_setting() {
     let tab = rt.state.editor.front.unwrap();
     assert!(rt.find(&inline::value_key(tab, 0, "order")).is_none());
 }
+
+/// R21, RN-49, RN-58: a watch is worked out at the stop and stands over the variables; one in the code stands after its
+/// line too. They are added from the field, paused and taken away.
+#[test]
+fn r21_rn49_the_watches_of_a_stop() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0/order");
+    run(&mut rt, plugin::NEW_WATCH, &[]);
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    type_text(&mut rt, "two");
+    press_keys(&mut rt, "enter");
+    until_row(&mut rt, "w1");
+    assert_eq!(known(&rt.state, "w1").as_deref(), Some("Order"));
+    let asked = inspector.asked("Debugger.evaluateOnCallFrame");
+    let asked = asked.iter().find(|it| it.contains(r#""expression":"two""#));
+    assert!(asked.unwrap().contains(r#""timeout":5000"#), "{asked:?}");
+    let top = |rt: &Runtime<State>, node: &str| rect(rt, &row_key(WINDOW, node))[1];
+    assert!(top(&rt, "w1") < top(&rt, "s0"));
+
+    // In the code: the name at the caret is in the field already.
+    caret(&mut rt, 4);
+    run(&mut rt, plugin::INLINE_WATCH, &[]);
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    let open = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(open.query.text, "four");
+    press_keys(&mut rt, "enter");
+    let tab = rt.state.editor.front.unwrap();
+    until_there(&mut rt, &inline::value_key(tab, 3, "w2"));
+    assert_eq!(words(&rt, &inline::value_key(tab, 3, "w2")), "four = 7");
+    until_row(&mut rt, "w2");
+
+    press_keys(&mut rt, "alt-f8");
+    wait_until(&mut rt, "the focus is in the field", |s| {
+        s.editor.parts.debugger.evaluating.field.focused
+    });
+    type_text(&mut rt, "nope");
+    press_keys(&mut rt, "shift-cmd-enter");
+    until_row(&mut rt, "w3");
+    assert_eq!(
+        known(&rt.state, "w3").as_deref(),
+        Some("ReferenceError: nope is not defined")
+    );
+    let watches = |rt: &Runtime<State>| -> Vec<String> {
+        let project = rt.state.project.as_ref().unwrap();
+        let breakpoints = project.debugger.breakpoints.lock();
+        let all = breakpoints.watches.all().iter();
+        all.map(|watch| watch.expression.clone()).collect()
+    };
+    run(&mut rt, plugin::WATCH_UP, &[(plugin::ELEMENT, "w3")]);
+    run(&mut rt, plugin::REMOVE_WATCH, &[(plugin::ELEMENT, "w1")]);
+    assert_eq!(watches(&rt), ["nope", "four"]);
+    run(&mut rt, plugin::EDIT_WATCH, &[(plugin::ELEMENT, "w3")]);
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "two");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "another expression", |s| known(s, "w4").is_some());
+    assert_eq!(watches(&rt), ["two", "four"]);
+
+    run(&mut rt, plugin::PAUSE_WATCHES, &[]);
+    for _ in 0..2_000 {
+        settle(&mut rt, 1);
+        if crate::testing::tree_text(&rt).contains("not evaluated") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(crate::testing::tree_text(&rt).contains("not evaluated"));
+    run(&mut rt, plugin::REMOVE_WATCHES, &[]);
+    assert_eq!(watches(&rt), [""; 0]);
+}

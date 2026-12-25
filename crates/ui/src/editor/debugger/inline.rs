@@ -8,11 +8,11 @@
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 use rune::{Cursor, El, TextStyle, Tx, row, text};
-use webcyclone_core::api::text::Position;
+use webcyclone_core::api::{text::Position, themes::ColorRole};
 use webcyclone_view_api::Look;
 
 use super::{
-    expression::Expression,
+    expression::{Expression, without_types},
     named, plugin, quick,
     variables::{self, Looking},
 };
@@ -68,6 +68,8 @@ struct Of {
     frame: usize,
     /// How many times the person has changed something in the program that stands.
     changes: u64,
+    /// The watches in the text: the expressions and their lines.
+    watches: Vec<(u64, String, usize)>,
 }
 
 /// The values of a line.
@@ -79,11 +81,14 @@ struct Line {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
-    name: String,
+    /// The name of the variable, or the watch.
+    key: String,
     /// `total: 42`.
     words: String,
-    /// Where the name is in the line.
+    /// What a press opens the value of, and over which place.
+    code: String,
     range: Range<usize>,
+    is_a_watch: bool,
 }
 
 /// The names of the function at `at` whose values are of use, by their lines: the variables that are known at the place, in
@@ -151,7 +156,13 @@ fn names(language: &str, text: &str, at: Position) -> Vec<(usize, Vec<Range<usiz
 }
 
 /// Reads the values of the names in the text of the frame that the person looks at.
-async fn read(looking: &Looking, language: &str, code: &str, at: Position) -> Vec<Line> {
+async fn read(
+    looking: &Looking,
+    language: &str,
+    code: &str,
+    at: Position,
+    watches: Vec<(u64, String, usize)>,
+) -> Vec<Line> {
     let lines = names(language, code, at);
     let wanted = lines.iter().flat_map(|(_, names)| names);
     let wanted: HashSet<&str> = wanted.map(|name| &code[name.clone()]).collect();
@@ -164,15 +175,50 @@ async fn read(looking: &Looking, language: &str, code: &str, at: Position) -> Ve
             let words = format!("{name}: {}", shortened(&variables::shown(value)));
             left = left.checked_sub(words.chars().count())?;
             Some(Said {
-                name: name.to_owned(),
+                key: name.to_owned(),
                 words,
+                code: name.to_owned(),
                 range,
+                is_a_watch: false,
             })
         });
         let values: Vec<Said> = values.collect();
         (!values.is_empty()).then_some(Line { line, values })
     });
-    lines.collect()
+    let mut lines: Vec<Line> = lines.collect();
+    for (id, expression, line) in watches {
+        let Some(value) = variables::value_of_a_watch(looking, id, &expression).await else {
+            continue;
+        };
+        let said = Said {
+            key: variables::watch_node(id),
+            words: format!(
+                "{} = {}",
+                value.name,
+                shortened(&variables::shown(&value.value))
+            ),
+            code: expression,
+            range: end_of_a_line(code, line),
+            is_a_watch: true,
+        };
+        match lines.binary_search_by_key(&line, |it| it.line) {
+            Ok(at) => lines[at].values.push(said),
+            Err(at) => lines.insert(
+                at,
+                Line {
+                    line,
+                    values: vec![said],
+                },
+            ),
+        }
+    }
+    lines
+}
+
+fn end_of_a_line(text: &str, line: usize) -> Range<usize> {
+    let line = u32::try_from(line).unwrap_or(u32::MAX);
+    let end = offset(text, Position::new(line, u32::MAX));
+    end..end
 }
 
 fn shortened(value: &str) -> String {
@@ -224,7 +270,18 @@ fn ask(s: &mut State) -> bool {
         tabs.find(|tab| tab.name == place.path)
     });
     let looking = &project.debugger.looking;
+    let watches = |path: &str| {
+        let breakpoints = project.debugger.breakpoints.lock();
+        let watches = &breakpoints.watches;
+        let all = watches.all().iter().filter(|_| !watches.is_paused());
+        let there = all.filter_map(|watch| {
+            let (of, line) = watch.at.as_ref()?;
+            (of == path).then(|| (watch.id, watch.expression.clone(), *line as usize))
+        });
+        there.collect::<Vec<_>>()
+    };
     let asked = place.as_ref().zip(tab).map(|(place, tab)| Of {
+        watches: watches(&place.path),
         path: place.path.clone(),
         version: tab.version,
         run: standing.run,
@@ -240,8 +297,9 @@ fn ask(s: &mut State) -> bool {
         let (sender, answer) = async_channel::bounded(1);
         let (looking, bell) = (looking.clone(), s.bell.clone());
         let (language, code) = (tab.language.clone(), Arc::clone(&tab.snapshot));
+        let watches = watches(&place.path);
         project.runtime.spawn(Box::pin(async move {
-            let lines = read(&looking, &language, &code, place.position).await;
+            let lines = read(&looking, &language, &code, place.position, watches).await;
             let _ = sender.try_send(lines);
             bell.ring();
         }));
@@ -317,28 +375,32 @@ pub(in crate::editor) fn view(
 }
 
 fn value(tab: u64, line: usize, said: &Said, look: &Look, style: TextStyle) -> El {
-    let (name, range) = (said.name.clone(), said.range.clone());
-    let words = text(said.words.clone()).font(style).color(look.muted());
+    let (code, range) = (said.code.clone(), said.range.clone());
+    let color = match said.is_a_watch {
+        true => look.color(ColorRole::Graph4),
+        false => look.muted(),
+    };
+    let words = text(said.words.clone()).font(style).color(color);
     row()
-        .key(value_key(tab, line, &said.name))
+        .key(value_key(tab, line, &said.key))
         .role("button")
         .label(said.words.clone())
         .cursor(Cursor::Pointer)
         .focusable(false)
         .preserve_focus_on_press(true)
-        .on_press(move |s: &mut State, _: &mut Tx| press(s, tab, &name, range.clone()))
+        .on_press(move |s: &mut State, _: &mut Tx| press(s, tab, &code, range.clone()))
         .child(words.nowrap().a11y_hidden())
 }
 
-/// The value of the variable opens over its name.
-fn press(s: &mut State, id: u64, name: &str, range: Range<usize>) {
+/// The value opens over its place.
+fn press(s: &mut State, id: u64, code: &str, range: Range<usize>) {
     crate::editor::splits::view::enter_tab(&mut s.editor, id);
     let Some(version) = s.editor.tab(id).map(|tab| tab.version) else {
         return;
     };
     let expression = Expression {
         range,
-        code: name.to_owned(),
+        code: without_types(code),
     };
     quick::ask_for(s, id, version, expression, true);
 }

@@ -195,6 +195,7 @@ const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the sea
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
 const DEBUGS: &str = "works with the program that the person debugs";
+const WATCHES: &str = "changes the watches of the person";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -686,6 +687,16 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.set-value-to", DEBUGS, ASK),
     asks("debugger.evaluate-expression", TYPE, ASK),
     asks("debugger.quick-evaluate", DEBUGS, ASK),
+    asks("debugger.add-to-watches", WATCHES, ASK),
+    asks("debugger.new-watch", TYPE, ASK),
+    asks("debugger.add-inline-watch", TYPE, ASK),
+    asks("debugger.edit-watch", TYPE, ASK),
+    asks("debugger.set-watch", WATCHES, ASK),
+    asks("debugger.remove-watch", WATCHES, ASK),
+    asks("debugger.remove-all-watches", WATCHES, ASK),
+    asks("debugger.move-watch-up", WATCHES, ASK),
+    asks("debugger.move-watch-down", WATCHES, ASK),
+    asks("debugger.pause-watches", WATCHES, ASK),
     clipboard("debugger.copy-value"),
     clipboard("debugger.copy-name"),
     asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),

@@ -36,7 +36,7 @@ use super::{
     runs::Runs,
     variables::{self, Looking},
 };
-use crate::key_contexts::{self, DEBUGGER, RUNS, STANDS};
+use crate::key_contexts::{self, DEBUGGER, DEBUGGER_ROW, RUNS, STANDS, WATCH};
 
 pub const PLUGIN: &str = "debugger";
 
@@ -72,6 +72,19 @@ pub const LIBRARIES: &str = "debugger.toggle-library-frames";
 /// Works out an expression that the person types, and the one at the caret (R10).
 pub const EVALUATE: &str = "debugger.evaluate-expression";
 pub const QUICK_EVALUATE: &str = "debugger.quick-evaluate";
+/// The watches (R21).
+pub const ADD_WATCH: &str = "debugger.add-to-watches";
+pub const NEW_WATCH: &str = "debugger.new-watch";
+pub const INLINE_WATCH: &str = "debugger.add-inline-watch";
+pub const EDIT_WATCH: &str = "debugger.edit-watch";
+pub const REMOVE_WATCH: &str = "debugger.remove-watch";
+pub const REMOVE_WATCHES: &str = "debugger.remove-all-watches";
+pub const WATCH_UP: &str = "debugger.move-watch-up";
+pub const WATCH_DOWN: &str = "debugger.move-watch-down";
+pub const PAUSE_WATCHES: &str = "debugger.pause-watches";
+/// What the field for a watch runs, and the field.
+pub const SET_WATCH: &str = "debugger.set-watch";
+pub const WATCH_FIELD: &str = "debugger.watch";
 /// What the field for a new value runs, and the field.
 pub const SET_VALUE_TO: &str = "debugger.set-value-to";
 pub const NEW_VALUE: &str = "debugger.new-value";
@@ -405,6 +418,12 @@ fn commands() -> Vec<(
             ["alt-cmd-f8", "ctrl-alt-f8"],
         ),
         (
+            INLINE_WATCH,
+            "editor.debugger.commands.inline_watch",
+            editor(),
+            ["", ""],
+        ),
+        (
             TOGGLE_WINDOW,
             "editor.debugger.commands.toggle_window",
             None,
@@ -420,12 +439,60 @@ fn commands() -> Vec<(
 }
 
 /// The commands of a row of the window, with their titles, their places in its menu and their keys.
-const OF_A_ROW: [(&str, &str, i32, [&str; 2]); 3] = [
+const OF_A_ROW: [(&str, &str, i32, [&str; 2]); 11] = [
     (
         SET_VALUE,
         "editor.debugger.commands.set_value",
         10,
         ["f2", "f2"],
+    ),
+    (
+        ADD_WATCH,
+        "editor.debugger.commands.add_watch",
+        30,
+        ["", ""],
+    ),
+    (
+        NEW_WATCH,
+        "editor.debugger.commands.new_watch",
+        30,
+        ["", ""],
+    ),
+    (
+        EDIT_WATCH,
+        "editor.debugger.commands.edit_watch",
+        40,
+        ["f2", "f2"],
+    ),
+    (
+        WATCH_UP,
+        "editor.debugger.commands.watch_up",
+        40,
+        ["alt-shift-up", "alt-shift-up"],
+    ),
+    (
+        WATCH_DOWN,
+        "editor.debugger.commands.watch_down",
+        40,
+        ["alt-shift-down", "alt-shift-down"],
+    ),
+    (
+        REMOVE_WATCH,
+        "editor.debugger.commands.remove_watch",
+        40,
+        ["backspace", "delete"],
+    ),
+    (
+        REMOVE_WATCHES,
+        "editor.debugger.commands.remove_watches",
+        50,
+        ["", ""],
+    ),
+    (
+        PAUSE_WATCHES,
+        "editor.debugger.commands.pause_watches",
+        50,
+        ["", ""],
     ),
     (
         COPY_VALUE,
@@ -440,6 +507,11 @@ const OF_A_ROW: [(&str, &str, i32, [&str; 2]); 3] = [
         ["", ""],
     ),
 ];
+
+/// Whether a command of a row is about a watch only.
+fn of_a_watch(command: &str) -> bool {
+    matches!(command, EDIT_WATCH | WATCH_UP | WATCH_DOWN | REMOVE_WATCH)
+}
 
 fn contributions() -> Vec<Contribution> {
     let mut all = Vec::new();
@@ -495,7 +567,11 @@ fn contributions() -> Vec<Contribution> {
                     command: id.into(),
                     keys: keys.into(),
                     platforms,
-                    context: Some(KEYS.into()),
+                    context: Some(match (id, of_a_watch(id)) {
+                        (SET_VALUE, _) => format!("{KEYS} && {DEBUGGER_ROW} != {WATCH}"),
+                        (_, true) => format!("{KEYS} && {DEBUGGER_ROW} == {WATCH}"),
+                        _ => KEYS.to_owned(),
+                    }),
                 }));
             }
         }
@@ -503,7 +579,12 @@ fn contributions() -> Vec<Contribution> {
             Command {
                 id: id.into(),
                 title_key: title.into(),
-                condition: Some(IN_WINDOW.into()),
+                condition: Some(match (id, of_a_watch(id)) {
+                    // From the code too: what is selected, or the name at the caret.
+                    (ADD_WATCH, _) => DEBUGGER.to_owned(),
+                    (_, true) => format!("{IN_WINDOW} && {DEBUGGER_ROW} == {WATCH}"),
+                    _ => IN_WINDOW.to_owned(),
+                }),
                 parameters: vec![Parameter {
                     name: ELEMENT.into(),
                     kind: ValueKind::Text,
@@ -538,6 +619,7 @@ fn contributions() -> Vec<Contribution> {
     // Only the fields run them: required parameters keep them out of Find Action.
     let typed = [
         (SET_VALUE_TO, "editor.debugger.commands.set_value"),
+        (SET_WATCH, "editor.debugger.commands.set_watch"),
         (SET_CONDITION, "editor.debugger.commands.set_condition"),
         (SET_EXPRESSION, "editor.debugger.commands.set_expression"),
     ];
@@ -572,6 +654,12 @@ fn contributions() -> Vec<Contribution> {
             "editor.debugger.new_value",
             "editor.debugger.new_value_hint",
             SET_VALUE_TO,
+        ),
+        (
+            WATCH_FIELD,
+            "editor.debugger.watch",
+            "editor.debugger.watch_hint",
+            SET_WATCH,
         ),
     ];
     all.extend(fields.map(|(id, title, hint, runs)| {

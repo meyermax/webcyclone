@@ -81,14 +81,18 @@ impl Evaluating {
     }
 }
 
-/// Evaluate Expression: the field has the focus, with what the person points at — the row of the tree, what is selected in
-/// the code or the name at the caret — selected in it.
-pub(super) fn open(s: &mut State) {
+/// What the person points at: the row of the tree, what is selected in the code or the name at the caret.
+pub(super) fn pointed_at(s: &mut State) -> Option<String> {
     let is_in_the_tree = *s.shell.places.focus() == Focus::ToolWindow(WINDOW.to_owned());
-    let code = match is_in_the_tree {
+    match is_in_the_tree {
         true => of_the_row(s),
         false => of_the_text(s),
-    };
+    }
+}
+
+/// Evaluate Expression: the field has the focus, with what the person points at selected in it.
+pub(super) fn open(s: &mut State) {
+    let code = pointed_at(s);
     let own = &mut s.editor.parts.debugger.evaluating;
     if let Some(code) = code.filter(|code| !code.is_empty()) {
         own.recalled = None;
@@ -179,6 +183,13 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         Key::Enter if event.mods == Mods::NONE => evaluate(s),
         Key::Enter if event.mods == Mods::SHIFT => own.field.insert("\n"),
+        Key::Enter if event.mods.shift && (event.mods.cmd || event.mods.ctrl) => {
+            let code = own.field.text.clone();
+            if let Some(project) = &s.project {
+                let mut breakpoints = project.debugger.breakpoints.lock();
+                breakpoints.watches.add(&code, None);
+            }
+        }
         Key::Up if event.mods == Mods::NONE && !before.contains('\n') => return own.recall(true),
         Key::Down if event.mods == Mods::NONE && !after.contains('\n') => {
             return own.recall(false);
@@ -198,13 +209,14 @@ pub(super) fn field(s: &State) -> Option<El> {
         return None;
     }
     let title = t!("editor.debugger.evaluate").into_owned();
+    let hint = match cfg!(target_os = "macos") {
+        true => t!("editor.debugger.evaluate_hint"),
+        false => t!("editor.debugger.evaluate_hint_others"),
+    };
     let input = text_input(field, TEXT.lh(LINE))
         .key(FIELD)
         .label(title)
-        .placeholder(
-            t!("editor.debugger.evaluate_hint").into_owned(),
-            look.muted(),
-        )
+        .placeholder(hint.into_owned(), look.muted())
         .return_inserts_newline(true)
         .grow(1.)
         .caret_color(look.color(ColorRole::Caret))
