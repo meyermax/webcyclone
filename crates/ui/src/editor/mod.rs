@@ -110,6 +110,10 @@ pub mod problems;
 
 pub mod splits;
 
+// --- The part `spelling`.
+
+pub mod spelling;
+
 // --- The part `tabs`.
 
 // --- The part `source`.

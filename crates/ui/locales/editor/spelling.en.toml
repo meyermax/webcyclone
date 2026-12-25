@@ -1,0 +1,16 @@
+# The texts of the part `spelling` of the editors (docs/decisions/0175, 0211): only the table below and the ones in it.
+[editor.spelling]
+rename = "Typo: Rename…"
+change_to = "Typo: Change to %{word}"
+save = "Save %{word} to Dictionary"
+save_to_project = "Save %{word} to Dictionary of the Project"
+
+[editor.spelling.commands]
+save = "Save Word to Dictionary"
+save_to_project = "Save Word to Dictionary of the Project"
+
+[editor.spelling.settings]
+spelling = "Typos in names, comments, strings and texts have a wave"
+words = "Your dictionary: words that are no typos"
+project_words = "The dictionary of the project: words that are no typos in it"
+dictionaries = "Files with more words, one in a line, such as words.dic"
