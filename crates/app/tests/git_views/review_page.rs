@@ -9,10 +9,12 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use webcyclone_builtin_git::{
     review::commands::{
-        APPROVE, CHECKOUT, MERGE, OPEN, RESOLVE, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_VIEWED,
+        APPROVE, CHECKOUT, CREATE, MERGE, OPEN, RESOLVE, SHOW_IN_LOG, TAKE_APPROVAL_BACK,
+        TOGGLE_VIEWED,
     },
     review::current::ITEM as OF_THE_BRANCH,
     views::review::{
+        new::{CREATE_BUTTON, DESCRIPTION, TITLE},
         page::{FILES, MERGE_NOW, MESSAGE, SQUASH, button_key, file_key, viewed_key},
         review_key,
     },
@@ -21,7 +23,7 @@ use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
     shell::status_bar::item_key,
-    testing::{TestProject, click, open_file},
+    testing::{TestProject, click, element, open_file},
 };
 
 use crate::{
@@ -30,7 +32,7 @@ use crate::{
         FILE, HEAD, execute, git, has, is_on_the_disk, press, type_text, wait_for, window, words,
         write,
     },
-    reviews::{SECRET, log_in, merge_request, person, with_a_remote, with_reviews},
+    reviews::{SECRET, log_in, log_in_there, merge_request, person, with_a_remote, with_reviews},
     server::Server,
 };
 
@@ -319,6 +321,69 @@ fn g28_gt190_the_branch_is_checked_out() {
     click(&mut rt, &button_key(SHOW_IN_LOG));
     wait_for(&mut rt, "the log", |rt| has(rt, "git-log"));
     assert_eq!(current_branch(root), "main");
+}
+
+/// GT-189: the branch goes to the server first, then the merge request is created by what is in the fields, and its page
+/// opens in the place of the tab.
+#[test]
+fn g30_gt189_a_merge_request_is_created_with_its_branch() {
+    let told = told();
+    let (server, root) = (&told.server, told.project.root());
+    // The addresses to read from and to push to are apart: the server of the test gives a repository and takes none.
+    let bare = told.remote.bare.path().to_str().expect("UTF-8");
+    git(root, &["remote", "set-url", "--push", "origin", bare]);
+    git(
+        root,
+        &[
+            "fetch",
+            "-q",
+            bare,
+            "+refs/heads/main:refs/remotes/origin/main",
+        ],
+    );
+    git(root, &["switch", "-q", "-c", "sum"]);
+    write(&told.project, FILE, "let sum;\n");
+    git(
+        root,
+        &["commit", "-q", "-am", "Round the sum\n\nTo a cent."],
+    );
+    let habits = json!({"default_branch": "main", "remove_source_branch_after_merge": true});
+    server.answer("GET /api/v4/projects/shop%2Fsite", 200, &habits);
+    let list = REVIEW.trim_end_matches("/12");
+    server.answer(&format!("GET {list}?"), 200, &json!([]));
+    let mut rt = window(&told.project);
+    execute(&mut rt, CREATE, Vec::new());
+    wait_for(&mut rt, "the way to the login", |rt| {
+        has(rt, "git-new-review-log-in")
+    });
+    click(&mut rt, "git-new-review-log-in");
+    with_reviews(server);
+    log_in_there(&mut rt);
+    server.answer(&format!("GET {list}?"), 200, &json!([]));
+    wait_for(&mut rt, "the fields", |rt| has(rt, CREATE_BUTTON));
+    assert_eq!(element(&rt, TITLE).text.as_deref(), Some("Round the sum"));
+    assert_eq!(
+        element(&rt, DESCRIPTION).text.as_deref(),
+        Some("To a cent.")
+    );
+
+    server.asked();
+    let created = merge_request(server, 12, "Round the sum");
+    server.answer(&format!("POST {list}"), 201, &created);
+    click(&mut rt, CREATE_BUTTON);
+    wait_for(&mut rt, "the page of the new one", |rt| has(rt, FILES));
+    assert_eq!(rt.state.editor.views.len(), 1, "in the place of the tab");
+    let there = git(told.remote.bare.path(), &["rev-parse", "refs/heads/sum"]);
+    assert_eq!(there, git(root, &["rev-parse", "HEAD"]), "with its commits");
+    let asked = server.asked();
+    let sent = asked.iter().find(|asked| asked.what.starts_with("POST "));
+    let body = &sent.expect("the creation").body;
+    assert_eq!(
+        (&body["source_branch"], &body["target_branch"]),
+        (&json!("sum"), &json!("main"))
+    );
+    assert_eq!(body["title"], "Round the sum");
+    assert_eq!(body["remove_source_branch"], true);
 }
 
 /// GT-190: the branch of a fork is not in the project: it comes by the number of the merge request, and nothing is pushed

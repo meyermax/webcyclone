@@ -382,7 +382,10 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Native(NativeContent { key_context: None }),
             open_at_start: false,
-            actions: vec![action(REFRESH, ActionIcon::Refresh)],
+            actions: vec![
+                action(CREATE, ActionIcon::Add),
+                action(REFRESH, ActionIcon::Refresh),
+            ],
         }
         .into(),
         command(TOGGLE, "commands.reviews-toggle", None),

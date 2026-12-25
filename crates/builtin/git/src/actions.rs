@@ -156,6 +156,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // A branch that the server did not have is what a merge request is made of (G30).
+            "git.pushed-new" | "git.pushed-created" => vec![NotificationAction {
+                title_key: "commands.review-create".into(),
+                command: crate::review::commands::CREATE.into(),
+            }],
             _ => Vec::new(),
         };
         contributions.push(

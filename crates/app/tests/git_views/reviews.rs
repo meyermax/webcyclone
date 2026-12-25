@@ -63,12 +63,17 @@ pub fn with_reviews(server: &Server) {
 /// The window is shown and the person logged in with [`SECRET`].
 pub fn log_in(rt: &mut Runtime<State>) {
     execute(rt, "git.reviews-toggle", Vec::new());
+    log_in_there(rt);
+    wait_for(rt, "the list", |rt| has(rt, &review_key(12)));
+}
+
+/// The token goes into the window, which is there.
+pub fn log_in_there(rt: &mut Runtime<State>) {
     wait_for(rt, "the login", |rt| has(rt, TOKEN));
     click(rt, TOKEN);
     settle(rt, 2);
     type_text(rt, SECRET);
     press(rt, Key::Enter, Mods::NONE);
-    wait_for(rt, "the list", |rt| has(rt, &review_key(12)));
 }
 
 fn files_with(directory: &Path, text: &str) -> Vec<String> {
