@@ -75,7 +75,9 @@ mod tests {
         assert_eq!(text("tab.local"), "Local");
         assert_eq!(text("tool_windows.terminal"), "Terminal");
         assert_eq!(text("no.such"), "no.such");
-        let numbered = Message::new("tab.local_numbered").with("number", "2");
+        let numbered = Message::new("tab.local_numbered")
+            .with("name", "Local")
+            .with("number", "2");
         assert_eq!(message(&numbered), "Local (2)");
         let lines = include_str!("../../locales/en.toml")
             .lines()

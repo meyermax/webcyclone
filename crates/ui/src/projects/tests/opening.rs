@@ -109,10 +109,13 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     let person = Person::new();
     let a = Directory::new("a").file("f.ts", "let a;\n");
     let mut desk = Desk::start(&person, Some(a.root()));
-    let sent = [a.root().join("f.ts"), a.root().join("nothing")];
-    desk.front()
-        .rt
-        .update(move |s, _| opened_by_the_system(s, &sent));
+    let sent = [a.root().join("nothing")];
+    let file = a.root().join("f.ts");
+    desk.front().rt.update(move |s, _| {
+        let program = s.projects.program.clone().expect("the program");
+        program.open_directory(file);
+        opened_by_the_system(s, &sent);
+    });
     desk.wait("both are told", |desk| {
         messages(&desk.front().rt).len() == 2
     });
@@ -125,6 +128,102 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
         assert!(said.contains(text), "{text}: {said}");
     }
     assert_eq!(desk.windows.len(), 1);
+}
+
+/// Opens a path from outside the windows, as the command of a terminal does.
+fn from_outside(desk: &mut Desk, path: PathBuf, place: Option<Position>) {
+    let front = &mut desk.front().rt;
+    front.update(move |s, _| open_from_outside(s, vec![(path, place)]));
+}
+
+/// The tab in front of the window in front, with its caret.
+fn in_front(desk: &mut Desk) -> (String, Option<(String, Position)>) {
+    let title = desk.front_title();
+    let (tabs, front) = tabs(&desk.front().rt);
+    let tab = tabs.into_iter().find(|tab| Some(&tab.0) == front.as_ref());
+    (title, tab)
+}
+
+fn wait_for(desk: &mut Desk, title: &str, file: &str, (line, character): (u32, u32)) {
+    let tab = (file.to_owned(), Position::new(line, character));
+    let expected = (title.to_owned(), Some(tab));
+    desk.wait(&format!("{expected:?}"), |desk| in_front(desk) == expected);
+}
+
+/// U20, UI-175: a file from outside opens in the window of its project, which comes to the front, with the caret at the
+/// place that was named; an open file only moves its caret. A file of no open project opens in the project in front.
+#[test]
+fn u20_ui175_a_file_from_outside_opens_in_its_project() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let other = Directory::new("other").file("notes.md", "one\ntwo\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    assert_eq!(desk.front_title(), "b");
+
+    from_outside(&mut desk, a.root().join("f.ts"), Some(Position::new(1, 4)));
+    wait_for(&mut desk, "a", "f.ts", (1, 4));
+    from_outside(&mut desk, a.root().join("f.ts"), Some(Position::new(2, 0)));
+    wait_for(&mut desk, "a", "f.ts", (2, 0));
+    // Without a place the caret stays.
+    from_outside(&mut desk, b.root().join("f.ts"), None);
+    wait_for(&mut desk, "b", "f.ts", (0, 0));
+    from_outside(&mut desk, a.root().join("f.ts"), None);
+    wait_for(&mut desk, "a", "f.ts", (2, 0));
+
+    let notes = other.root().join("notes.md").canonicalize().unwrap();
+    from_outside(&mut desk, notes.clone(), Some(Position::new(1, 1)));
+    wait_for(&mut desk, "a", &notes.to_string_lossy(), (1, 1));
+    assert_eq!(desk.windows.len(), 2, "no project opened");
+
+    from_outside(&mut desk, b.root().to_owned(), None);
+    desk.wait("a directory is a project", |desk| desk.front_title() == "b");
+    assert_eq!(desk.windows.len(), 2);
+}
+
+/// U20: without a project the directory of the file opens with the file; the system gives a file the same way, without
+/// a place.
+#[test]
+fn u20_a_file_without_a_project_opens_with_its_directory() {
+    let person = Person::new();
+    let shop = Directory::new("shop")
+        .file(".git/HEAD", "ref: refs/heads/main\n")
+        .file("src/deep/f.ts", "let a;\nlet b;\n");
+    let mut desk = Desk::start(&person, None);
+    let file = shop.root().join("src/deep/f.ts");
+    from_outside(&mut desk, file, Some(Position::new(1, 2)));
+    wait_for(&mut desk, "shop", "src/deep/f.ts", (1, 2));
+    assert_eq!(desk.windows.len(), 1);
+
+    let mut desk = Desk::start(&Person::new(), None);
+    let sent = [shop.root().join("src/deep/f.ts")];
+    desk.front()
+        .rt
+        .update(move |s, _| opened_by_the_system(s, &sent));
+    wait_for(&mut desk, "shop", "src/deep/f.ts", (0, 0));
+}
+
+/// U20, REL-3: a file of a project that waits puts the project together and opens after its tabs, in front of them.
+#[test]
+fn u20_rel3_a_file_opens_after_the_tabs_of_a_project_that_waits() {
+    let person = Person::new();
+    let a = Directory::new("a").file("f.ts", "let a;\n");
+    let b = Directory::new("b")
+        .file("f.ts", "let a;\nlet b;\n")
+        .file("g.ts", "let c;\nlet d;\n");
+    let mut desk = Desk::start(&person, Some(b.root()));
+    desk.open_file("f.ts");
+    desk.open(a.root());
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the project in front", |desk| desk.front_title() == "a");
+    assert_eq!(desk.built().iter().filter(|built| **built).count(), 1);
+    from_outside(&mut desk, b.root().join("g.ts"), Some(Position::new(1, 3)));
+    wait_for(&mut desk, "b", "g.ts", (1, 3));
+    let (tabs, _) = tabs(&desk.front().rt);
+    let names: Vec<&str> = tabs.iter().map(|tab| tab.0.as_str()).collect();
+    assert_eq!(names, ["f.ts", "g.ts"]);
 }
 
 /// UI-8: namesakes have the name of the directory above in their titles, while both are open.

@@ -70,6 +70,17 @@ pub trait NativeView {
     /// another thread runs or a text that was read (station S2, docs/decisions/0163).
     fn settle(&self, _tx: &mut Tx) {}
 
+    /// The project closes or the application quits: what the view keeps for the next run (`storage`) it gives now, right
+    /// before the stores of the plugins are written. Its programs still run. Nothing waits for it: only what is at hand
+    /// (U27, docs/decisions/0190).
+    fn closes(&self) {}
+
+    /// The person closes the tab of the view in the editors. `false`: the tab stays and the view says why, such as a
+    /// program that runs in it; it answers `true` when it is asked again (U28, docs/decisions/0190).
+    fn may_close(&self) -> bool {
+        true
+    }
+
     /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
     /// docs/decisions/0150); `None` for a view without them.
     fn content_tabs(&self) -> Option<ContentTabs> {

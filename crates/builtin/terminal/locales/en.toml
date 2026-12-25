@@ -18,6 +18,31 @@ find = "Find in the Terminal"
 find_next = "Find Next in the Terminal"
 find_previous = "Find Previous in the Terminal"
 find_match_case = "Find in the Terminal: Match Case"
+split_right = "Split Terminal Right"
+split_down = "Split Terminal Down"
+move_right = "Split and Move Tab Right"
+move_down = "Split and Move Tab Down"
+unsplit = "Unsplit Terminal"
+next_split = "Next Terminal of the Tab"
+previous_split = "Previous Terminal of the Tab"
+rename_tab = "Rename Terminal Tab…"
+rename_tab_to = "Rename Terminal Tab"
+open_as_editor_tab = "Open as Editor Tab"
+return_to_window = "Return to Tool Window"
+new_session = "New Predefined Session…"
+start_ssh_session = "Start SSH Session…"
+new_shell_session = "New Terminal Tab with a Shell"
+new_ssh_session = "New SSH Session"
+
+# What a new tab may run besides the shell of the settings (U55, docs/decisions/0190).
+[sessions]
+title = "New Predefined Session"
+filter = "Search"
+shells = "Shells"
+servers = "SSH"
+another_server = "SSH Session…"
+server_title = "SSH Session"
+server_placeholder = "user@host, host:port or a name from ~/.ssh/config"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -31,6 +56,7 @@ matches_other = "%{count} results"
 match_of = "%{number}/%{count}"
 
 [window]
+divider = "Divider between terminals"
 tabs = "Terminal tabs"
 new_tab = "New Tab"
 close_tab = "Close Tab"
@@ -39,15 +65,18 @@ close_running = "%{program} is running in this tab. Press Enter or Close Termina
 paste_refused = "The paste of %{size} was not sent: %{reason}."
 link = "Opens %{target}"
 failed = "The terminal failed, and its programs were ended. Hide the window and show it again for a new shell."
+failed_in_the_editors = "The terminal failed, and its programs were ended. Close this tab and open a new terminal."
 
 [tab]
 local = "Local"
-local_numbered = "Local (%{number})"
+local_numbered = "%{name} (%{number})"
+rang = "%{title}, the bell rang"
 ended = "Process finished with exit code %{code}"
 killed = "Process finished"
 failed = "The shell could not start: %{reason}"
 not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add its directory to PATH in the files of the shell."
 broken = "The screen of this tab failed, and its program was ended: %{reason}"
+waiting_server = "The connection to %{server} does not come back by itself. Press a key or click here to connect."
 waiting = "This project is not trusted, so the shell has not started by itself. Press a key or click here to start it."
 
 # What closing the project or quitting would end, in the question then (docs/decisions/0073).
@@ -62,3 +91,27 @@ font-family = "Terminal: the font. Empty: the monospace font of the editor"
 font-size = "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor"
 option-as-meta = "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout"
 programs-write-the-clipboard = "Terminal: programs may put text on the clipboard (OSC 52). Off: any output, such as a file shown with cat, could replace what you copied. Programs never read the clipboard"
+start-directory = "Terminal: the directory a new tab starts in, from the root of the project; ~ is your home. Empty: the root of the project"
+environment = "Terminal: the environment variables of the shell of a new tab, NAME=value separated by commas. NAME alone removes the variable"
+tab-name = "Terminal: the name of a new tab until its program gives one. Empty: Local"
+close-on-exit = "Terminal: close the tab when its shell ends. Off: the tab stays with the exit code"
+mouse-reporting = "Terminal: programs such as vim and htop get the mouse when they ask for it. Shift always keeps the mouse for the selection"
+copy-on-selection = "Terminal: copy the text as soon as it is selected with the mouse"
+paste-on-middle-click = "Terminal: the middle button of the mouse pastes the clipboard"
+bell = "Terminal: mark the tab whose program rang the bell until you look at it. There is no sound"
+cursor-shape = "Terminal: the shape of the cursor in the programs that do not choose one"
+scrollback = "Terminal: how many lines a tab keeps above the screen, up to 100000. Ten thousand take about 50 MB"
+minimum-contrast = "Terminal: the least contrast of the text with its background, from 1 to 21. Text that is harder to read gets a darker or a lighter color; 1 leaves the colors as they are"
+restore = "Terminal: what of the tabs comes back when the project is opened again. The output is on the disk of this computer in the folder of the application, which only you can read: the last 1000 lines of a tab. With \"Nothing\" nothing is kept"
+
+[choices]
+restore-output = "The tabs, their directories and output"
+restore-tabs = "The tabs and their directories"
+restore-nothing = "Nothing"
+cursor-block = "Block"
+cursor-underline = "Underline"
+cursor-beam = "Vertical line"
+
+[rename]
+title = "Rename Terminal Tab"
+placeholder = "The name of the program"

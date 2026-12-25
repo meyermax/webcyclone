@@ -8,6 +8,7 @@ pub mod cli;
 pub mod control;
 pub mod ctl;
 mod language_servers;
+mod launcher;
 pub mod permissions;
 mod plugin;
 mod plugin_tests;
@@ -17,6 +18,7 @@ pub mod program;
 pub mod projects;
 mod recordings;
 pub mod rust_compiler;
+pub mod terminal_command;
 mod terminate;
 
 use std::{path::PathBuf, sync::Arc};
