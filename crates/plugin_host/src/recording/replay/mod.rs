@@ -29,7 +29,7 @@ use webcyclone_core::{
         self as api, BoxFuture,
         commands::{Argument, Commands},
         errors::ApiError,
-        project::{DirectoryEntry, Project},
+        project::{DirectoryEntry, EntryTime, Project},
         settings::Settings,
         tool_windows::ToolWindows,
         values::Value,
@@ -475,6 +475,10 @@ impl Project for Nothing {
         &self,
         _path: String,
     ) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
+        Box::pin(async { Err(Self::refused("project")) })
+    }
+
+    fn read_times(&self, _path: String) -> BoxFuture<'_, Result<Vec<EntryTime>, ApiError>> {
         Box::pin(async { Err(Self::refused("project")) })
     }
 

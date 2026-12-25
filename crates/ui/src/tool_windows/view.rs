@@ -300,7 +300,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
                 if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                     panel.select_tab(&tab_id);
                 }
-                tx.focus(content_key(&window), false);
+                crate::shell::away::focus(s, &window, content_key(&window), tx);
             });
         item = match shown {
             true => item.fill(look.selected_row()),
@@ -1133,12 +1133,13 @@ fn rows_in_sight(panel: &Panel, row_height: f32) -> usize {
 }
 
 /// The selected row of a window that moved is scrolled into sight (a key, a selection of the plugin, a row that came).
-pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
+/// `shown` are the tool windows of the window of `tx`.
+pub(super) fn reveal(s: &mut State, shown: &[String], tx: &mut Tx) -> bool {
     let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let mut changed = false;
     for (id, panel) in &mut tool_windows.panels {
-        if !panel.reveal || !panel.displayed {
+        if !panel.reveal || !panel.displayed || !shown.contains(id) {
             continue;
         }
         let row = match &mut panel.content {

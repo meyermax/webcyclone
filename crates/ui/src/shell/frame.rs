@@ -96,10 +96,9 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     window.child(body).child(status_bar::view(s))
 }
 
-/// The room of the places in a window of `size`: between the stripes, between the title bar and the status bar, less
-/// the bands at the edges.
-pub fn room(size: (f32, f32), right_stripe: bool, measures: &Measures) -> Room {
-    let stripes = measures.stripe * if right_stripe { 2. } else { 1. };
+/// The room of the places in a window of `size`: between the stripes, which are `stripes` wide together, between the title
+/// bar and the status bar, less the bands at the edges.
+pub fn room(size: (f32, f32), stripes: f32, measures: &Measures) -> Room {
     Room {
         width: size.0 - stripes - measures.gap,
         height: size.1 - look::TITLE_BAR_HEIGHT - measures.status_bar - measures.gap,
@@ -109,12 +108,14 @@ pub fn room(size: (f32, f32), right_stripe: bool, measures: &Measures) -> Room {
 /// The stripes and the cards between them.
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
-    let has_stripes = !s.view_modes.is_quiet();
+    let has_stripes = stripes::are_there(s);
     let right_stripe = has_stripes && stripes::has_right(places);
     let size = cx.window_size();
     // What the tabs of the system take of the window is not the room of the islands.
     let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
-    let room = room(size, right_stripe, s.look.measures());
+    let columns = f32::from(u8::from(has_stripes) + u8::from(right_stripe));
+    let columns = stripes::measures(s).stripe * columns;
+    let room = room(size, columns, s.look.measures());
     s.shell.room.set(room);
     let height = stripes::column_height(size, s.look.measures());
     let mut body = row().key("body").grow(1.).min_h(0.);
@@ -133,51 +134,118 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     let places = &s.shell.places;
     let look = &s.look;
     let mut middle = row().key("islands-middle").grow(1.).min_h(0.);
-    if places.is_side_open(Dock::Left) {
+    if is_over(s, Dock::Left) {
+        middle = middle.child(over(s, cx, Dock::Left, room));
+    } else if places.is_side_open(Dock::Left) {
         middle = middle
             .children(under_the_maximized(s, Dock::Left, room))
             .child(side(s, cx, Dock::Left, room))
             .child(edge(s, Dock::Left));
     }
-    let card = look.editor_card();
-    middle = middle.child(
-        island(EDITORS_KEY, card, Focus::Editors, editors)
-            .grow(1.)
-            .min_w(0.),
-    );
-    if places.is_side_open(Dock::Right) {
+    let card = island(EDITORS_KEY, look.editor_card(), Focus::Editors, editors);
+    let card = card.grow(1.).min_w(0.);
+    middle = middle.child(match places.options.is_widescreen {
+        true => {
+            let between = col().key("islands-between").grow(1.).min_w(0.).min_h(0.);
+            with_the_bottom(s, cx, room, between.child(card.min_h(0.)))
+        }
+        false => card,
+    });
+    if is_over(s, Dock::Right) {
+        middle = middle.child(over(s, cx, Dock::Right, room));
+    } else if places.is_side_open(Dock::Right) {
         middle = middle
             .child(edge(s, Dock::Right))
             .children(under_the_maximized(s, Dock::Right, room))
             .child(side(s, cx, Dock::Right, room));
     }
-    let mut cards = col()
+    let cards = col()
         .key("islands")
         .grow(1.)
         .min_w(0.)
         .h_full()
         .padding(look.measures().margin())
         .child(middle);
-    // Under a window at the left or at the right that has all the room there is nothing: it would be longer than what it
-    // is in otherwise.
-    let maximized = places.maximized().and_then(|id| places.slot_of(id));
-    if places.is_side_open(Dock::Bottom) && maximized.is_none_or(|slot| slot.dock == Dock::Bottom) {
-        cards = cards
-            .child(edge(s, Dock::Bottom))
-            .children(under_the_maximized(s, Dock::Bottom, room))
-            .child(side(s, cx, Dock::Bottom, room));
-    }
+    let cards = match places.options.is_widescreen {
+        true => cards,
+        false => with_the_bottom(s, cx, room, cards),
+    };
     moving::over_the_room(s, room, cards)
 }
 
-/// How long a side is, along the line of the stripe, in `room`: what its two halves share.
-fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
+/// `above` with the bottom side under it: it is under the whole room, or only under the editors when the sides have the
+/// corners (UI-32).
+fn with_the_bottom(s: &State, cx: &mut Cx<State>, room: Room, above: El) -> El {
+    let places = &s.shell.places;
+    if is_over(s, Dock::Bottom) {
+        return above.child(over(s, cx, Dock::Bottom, room));
+    }
+    // Under a window at the left or at the right that has all the room there is nothing: it would be longer than what it
+    // is in otherwise. In the widescreen layout it is not over the bottom.
+    let maximized = places.maximized().and_then(|id| places.slot_of(id));
+    let is_under = maximized.is_some_and(|slot| slot.dock != Dock::Bottom);
+    if !places.is_side_open(Dock::Bottom) || (is_under && !places.options.is_widescreen) {
+        return above;
+    }
+    above
+        .child(edge(s, Dock::Bottom))
+        .children(under_the_maximized(s, Dock::Bottom, room))
+        .child(side(s, cx, Dock::Bottom, room))
+}
+
+/// From the edges of what the bottom side is in to its own: that has a band around the cards, or is between the sides.
+fn band_of_the_bottom(s: &State) -> f32 {
+    match s.shell.places.options.is_widescreen {
+        true => 0.,
+        false => s.look.measures().margin(),
+    }
+}
+
+/// Whether a side lies over the editors, which keep their room (UI-26). One whose window has all the room is drawn as any
+/// other.
+fn is_over(s: &State, dock: Dock) -> bool {
+    let places = &s.shell.places;
+    places.is_side_open(dock) && places.is_over(dock) && places.maximized().is_none()
+}
+
+/// A side over the editors: its cards and its edge at the side of the room, on the color between the cards.
+fn over(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
+    let margin = Some(match dock {
+        Dock::Bottom => band_of_the_bottom(s),
+        Dock::Left | Dock::Right => 0.,
+    });
+    let (cards, edge) = (side(s, cx, dock, room), edge(s, dock));
+    let over = match dock {
+        Dock::Left => row()
+            .pin(margin, margin, None, margin)
+            .child(cards)
+            .child(edge),
+        Dock::Right => row()
+            .pin(None, margin, margin, margin)
+            .child(edge)
+            .child(cards),
+        Dock::Bottom => col()
+            .pin(margin, None, margin, margin)
+            .child(edge)
+            .child(cards),
+    };
+    over.key(format!("{}-over", side_key(dock)))
+        .fill(s.look.underlay())
+        .paint_order(2)
+        .transition(Transition::none())
+}
+
+/// How long a side is, along the line of the stripe, in `room`: what its two halves and the `gap` between them share.
+fn extent(places: &places::Places, dock: Dock, room: Room, gap: f32) -> f32 {
+    let is_widescreen = places.options.is_widescreen;
     match dock {
-        Dock::Bottom => room.width,
-        Dock::Left | Dock::Right if places.is_side_open(Dock::Bottom) => {
-            room.height - places.drawn_size(Dock::Bottom, room)
+        Dock::Bottom if is_widescreen => {
+            room.width - places.taken(Dock::Left, room) - places.taken(Dock::Right, room)
         }
-        Dock::Left | Dock::Right => room.height,
+        Dock::Bottom => room.width,
+        Dock::Left | Dock::Right if places.is_in_a_row(dock) => places.drawn_size(dock, room) - gap,
+        Dock::Left | Dock::Right if is_widescreen => room.height,
+        Dock::Left | Dock::Right => room.height - places.taken(Dock::Bottom, room),
     }
 }
 
@@ -207,13 +275,24 @@ fn maximized_at(s: &State, dock: Dock) -> Option<(Slot, &str)> {
 fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
     let places = &s.shell.places;
     if let Some((slot, id)) = maximized_at(s, dock) {
-        let (cards, margin) = match dock {
-            Dock::Bottom => (row(), Some(s.look.measures().margin())),
-            Dock::Left | Dock::Right => (col(), Some(0.)),
+        let band = match dock {
+            Dock::Bottom => band_of_the_bottom(s),
+            Dock::Left | Dock::Right => 0.,
+        };
+        // Between the sides, the bottom reaches over them.
+        let over = |other: Dock| match dock == Dock::Bottom && places.options.is_widescreen {
+            true => Some(-places.taken(other, room)),
+            false => Some(band),
+        };
+        let (left, right) = (over(Dock::Left), over(Dock::Right));
+        let cards = if places.is_in_a_row(dock) {
+            row()
+        } else {
+            col()
         };
         return cards
             .key(side_key(dock))
-            .pin(margin, margin, margin, margin)
+            .pin(left, Some(band), right, Some(band))
             .paint_order(2)
             .transition(Transition::none())
             .child(place(s, cx, slot, id).grow(1.));
@@ -222,9 +301,11 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
     let first = places.shown(Slot::first(dock));
     let second = places.shown(Slot::second(dock));
     // The same element around one card and around two: a card that stays keeps what it has when the other one comes.
+    let is_in_a_row = places.is_in_a_row(dock);
+    let cards = if is_in_a_row { row() } else { col() };
     let mut cards = match dock {
-        Dock::Bottom => row().h(size).w_full(),
-        Dock::Left | Dock::Right => col().w(size).h_full(),
+        Dock::Bottom => cards.h(size).w_full(),
+        Dock::Left | Dock::Right => cards.w(size).h_full(),
     }
     .key(side_key(dock))
     // Over the card of the editors, which is still on its way out of the place: the place takes the pointer at once.
@@ -235,11 +316,13 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
         cards = cards.child(match second {
             None => card.grow(1.),
             Some(_) => {
-                let both = (extent(places, dock, room) - s.look.measures().gap).max(0.);
+                let gap = s.look.measures().gap;
+                let both = (extent(places, dock, room, gap) - gap).max(0.);
                 let own = both * places.share(dock);
-                match dock {
-                    Dock::Bottom => card.w(own),
-                    Dock::Left | Dock::Right => card.h(own),
+                if is_in_a_row {
+                    card.w(own)
+                } else {
+                    card.h(own)
                 }
             }
         });
@@ -327,7 +410,7 @@ fn edge(s: &State, dock: Dock) -> El {
 /// The line between the halves of a side: the gap between their cards. Dragged, it gives more to one of them.
 fn line(s: &State, dock: Dock) -> El {
     let is_dragged = s.shell.dragging_line == Some(dock);
-    let is_across = dock == Dock::Bottom;
+    let is_across = s.shell.places.is_in_a_row(dock);
     let mark = edge_mark(
         &s.look,
         if is_across { Dock::Left } else { Dock::Bottom },
@@ -359,10 +442,10 @@ fn drag_line(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
     let room = s.shell.room.get();
     let gap = s.look.measures().gap;
     let places = &mut s.shell.places;
-    let both = (extent(places, dock, room) - gap).max(1.);
-    let travel = match dock {
-        Dock::Bottom => drag.dx,
-        Dock::Left | Dock::Right => drag.dy,
+    let both = (extent(places, dock, room, gap) - gap).max(1.);
+    let travel = match places.is_in_a_row(dock) {
+        true => drag.dx,
+        false => drag.dy,
     };
     match drag.phase {
         Phase::Down => {

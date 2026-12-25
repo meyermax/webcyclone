@@ -296,6 +296,7 @@ fn manifest(vcs: bool) -> Manifest {
                 menu: Menu::ToolWindowTitle(TitleItem {
                     window: LIST.into(),
                     setting: setting.map(str::to_owned),
+                    value: None,
                 }),
                 group,
                 order: 0,

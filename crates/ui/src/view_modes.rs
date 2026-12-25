@@ -208,7 +208,7 @@ fn hide_the_windows(s: &mut State, tx: &mut Tx) {
     let places = &mut s.shell.places;
     let had_focus = matches!(places.focus(), Focus::ToolWindow(_));
     let mut hidden = Vec::new();
-    hidden.extend(places.all_shown().map(str::to_owned));
+    hidden.extend(places.shown_in_places().map(str::to_owned));
     for dock in SIDES {
         places.hide_place(dock);
     }

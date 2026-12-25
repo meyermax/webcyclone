@@ -28,7 +28,7 @@ use super::{
     NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, STRUCTURE_BOOKMARK, STRUCTURE_EXPAND_ALL,
     STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS, STRUCTURE_JUMP, STRUCTURE_OPTIONS,
     STRUCTURE_REFACTOR_THIS, STRUCTURE_RENAME, STRUCTURE_SAFE_DELETE, TOGGLE_STRUCTURE, element_of,
-    is_window_command, options,
+    file_structure, is_window_command, options,
     structure::{Shown, lock, nodes, place_of},
 };
 use crate::{
@@ -97,7 +97,13 @@ fn condition_of(command: &str) -> Option<String> {
             key_contexts::EDITOR,
             key_contexts::TOOL_WINDOW
         )),
-        FILE_STRUCTURE | NEXT_METHOD | PREVIOUS_METHOD => Some(key_contexts::EDITOR.to_owned()),
+        // Also while it is open: its keys turn the members from above then.
+        FILE_STRUCTURE => Some(format!(
+            "{} || {}",
+            key_contexts::EDITOR,
+            file_structure::CONTEXT
+        )),
+        NEXT_METHOD | PREVIOUS_METHOD => Some(key_contexts::EDITOR.to_owned()),
         STRUCTURE_OPTIONS | STRUCTURE_EXPAND_ALL => Some(IN_STRUCTURE.to_owned()),
         id if is_of_a_row(id) => Some(IN_STRUCTURE.to_owned()),
         // The Switcher and a closed tab are for anywhere in the window: a tab can be closed from a tool window, and the
