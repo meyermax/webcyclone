@@ -298,9 +298,54 @@ pub fn check_name(name: &str, branches: &Branches) -> Result<(), NameProblem> {
     }
 }
 
+/// The nearest name that git takes for what a person typed: `Fix the login` is `Fix-the-login`; empty when there is none.
+pub fn cleaned(typed: &str) -> String {
+    let bad = |sign: char| sign.is_whitespace() || sign.is_control() || "~^:?*[\\".contains(sign);
+    let name: String = typed
+        .trim()
+        .chars()
+        .map(|sign| if bad(sign) { '-' } else { sign })
+        .collect();
+    let name = name.replace("@{", "-");
+    let parts = name.split('/').map(|part| {
+        let mut part = part.to_owned();
+        for (twice, once) in [("--", "-"), ("..", ".")] {
+            while part.contains(twice) {
+                part = part.replace(twice, once);
+            }
+        }
+        let part = part
+            .trim_start_matches(['-', '.'])
+            .trim_end_matches(['-', '.']);
+        part.strip_suffix(".lock").unwrap_or(part).to_owned()
+    });
+    let parts: Vec<String> = parts.filter(|part| !part.is_empty()).collect();
+    parts.join("/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// G32, GT-06: what git does not take in a name gives way; what comes out is a name.
+    #[test]
+    fn g32_gt06_a_name_is_made_of_what_was_typed() {
+        for (typed, name) in [
+            ("Fix the login", "Fix-the-login"),
+            (" feature / new page ", "feature/new-page"),
+            ("a..b~1^:?*[x\\y", "a.b-1-x-y"),
+            ("-x", "x"),
+            ("/a//b/", "a/b"),
+            (".hidden/a.lock", "hidden/a"),
+            ("a@{1}", "a-1}"),
+            ("ветка  дня", "ветка-дня"),
+            ("???", ""),
+        ] {
+            assert_eq!(cleaned(typed), name, "{typed}");
+            let is_a_name = check_name(name, &Branches::default());
+            assert!(name.is_empty() || is_a_name == Ok(()), "{name}");
+        }
+    }
 
     fn branches(names: &[&str]) -> Branches {
         Branches {

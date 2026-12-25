@@ -1017,6 +1017,21 @@ pub const CLOSED: &[Closed] = &[
     ),
     clipboard("git.branch-copy-name"),
     asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
+    asks(
         "git.branch-tracked",
         CHOOSE,
         "git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none",

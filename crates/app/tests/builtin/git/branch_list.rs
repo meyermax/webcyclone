@@ -37,7 +37,7 @@ fn g1_the_recent_branches_are_the_ones_of_the_log_of_head() {
     assert_eq!(recent(&running), ["c", "f", "e", "d", "b"]);
     let checkout = vec![Argument::new("branch", "refs/heads/never")];
     running.command("git.checkout", checkout).unwrap();
-    assert_eq!(recent(&running), ["main", "c", "f", "e", "d"]);
+    assert_eq!(recent(&running), ["main — ★", "c", "f", "e", "d"]);
 }
 
 /// G1: a repository without a commit has a list too: its actions.
@@ -112,8 +112,10 @@ fn g1_a_tag_a_branch_or_a_commit_is_checked_out_by_its_name() {
         [
             "Checkout",
             "New Branch from v1…",
+            "New Branch from v1 without Checkout…",
             "Merge v1 into main",
             "Rebase main onto v1",
+            "Mark as Favorite",
         ]
     );
     let tag = vec![Argument::new("branch", "refs/tags/v1")];
