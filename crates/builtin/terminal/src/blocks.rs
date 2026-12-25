@@ -983,4 +983,59 @@ mod tests {
         shell.blocks.stop(&mut shell.term);
         assert_eq!(shell.blocks.borders(&shell.term), [0; 0]);
     }
+
+    /// U29: what a program holds back until its screen is whole was written before the mark after it: the border is over
+    /// the prompt, not over what was held back.
+    #[test]
+    fn u29_a_mark_after_an_output_that_is_held_back() {
+        let mut shell = Shell::new(20, 10, 100);
+        shell.say("one\r\n\x1b[?2026htwo\r\n");
+        shell.prompt();
+        shell.say("\x1b[?2026l");
+        assert_eq!(shell.all(), ["one", "two", "$"]);
+        assert_eq!(shell.blocks.borders(&shell.term), [2]);
+    }
+
+    /// U29: the marks of a shell inside of a program with the whole screen are not counted, so the commands after it have
+    /// their numbers; a shell that marks its outputs alone has a number for each.
+    #[test]
+    fn u29_the_numbers_of_the_commands() {
+        let mut shell = shell(24, 100);
+        shell.say("\x1b[?1049h\x1b]133;A\x07$ \x1b]133;A\x07$ \x1b[?1049l");
+        shell.runs("pwd", "/\r\n");
+        assert_eq!(shell.command(Which::Number(4)).as_deref(), Some("pwd"));
+
+        let mut bare = Shell::new(20, 10, 100);
+        for command in ["ls", "pwd"] {
+            bare.say(&format!(
+                "{command}\r\n\x1b]133;C;cmdline_url={command}\x07"
+            ));
+        }
+        let commands: Vec<_> = bare.blocks.commands.into_iter().collect();
+        let of = |number, command: &str| (number, Some(command.to_owned()));
+        assert_eq!(commands, [of(1, "ls"), of(2, "pwd")]);
+    }
+
+    /// U29, REL-1: the oldest commands are forgotten, so a shell that runs for weeks takes no more memory.
+    #[test]
+    fn u29_the_commands_have_their_limit() {
+        let mut shell = Shell::new(20, 4, 5);
+        for _ in 0..COMMANDS + 3 {
+            shell.say("\x1b]133;A\x07\x1b]133;C\x07");
+        }
+        assert_eq!(shell.blocks.commands.len(), COMMANDS);
+        assert_eq!(shell.blocks.commands.keys().next(), Some(&4));
+    }
+
+    /// U29, UI-151: with no command below, the next one is the end of the output.
+    #[test]
+    fn u29_below_the_last_command() {
+        let mut shell = Shell::new(20, 4, 100);
+        shell.prompt();
+        shell.say(&format!("seq 30\r\n\x1b]133;C\x07{}", numbers(1, 30)));
+        shell.term.scroll_display(Scroll::Delta(10));
+        assert_eq!(shell.term.grid().display_offset(), 10);
+        shell.blocks.go(&mut shell.term, false);
+        assert_eq!(shell.term.grid().display_offset(), 0);
+    }
 }
