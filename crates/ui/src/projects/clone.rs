@@ -58,7 +58,7 @@ pub enum Said {
 }
 
 /// Where the program says it.
-pub type Say = Box<dyn Fn(Said) + Send>;
+pub type Say = Box<dyn Fn(Said) + Send + Sync>;
 
 /// A clone that goes on: it stops when nobody holds this.
 pub struct Running(#[allow(dead_code)] Sender<()>);
