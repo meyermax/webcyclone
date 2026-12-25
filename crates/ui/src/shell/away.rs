@@ -430,9 +430,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(content.transition(Transition::none()).instant_changes());
     let mut root = root
         .child(card)
-        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| {
+        .on_any_press(|s: &mut State, button, _at, tx: &mut Tx| {
             if let Some(id) = here(s, tx) {
-                with_own_keys(s, &id, |s| palettes::pressed(s, tx));
+                with_own_keys(s, &id, |s| palettes::pressed(s, button, tx));
             }
         })
         .on_key_preview(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {

@@ -189,6 +189,7 @@ mod tests {
             open: vec!["/work/a".into()],
             active: None,
             projects: vec![state],
+            ..Saved::default()
         }
     }
 

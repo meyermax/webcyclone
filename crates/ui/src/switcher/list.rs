@@ -108,6 +108,8 @@ pub(crate) struct List {
     pub selected: Option<usize>,
     /// What was wrong with the file of the recent projects when it was read.
     problem: Option<String>,
+    /// The window has a button Open Project… of its own beside the list.
+    has_no_open: bool,
 }
 
 impl List {
@@ -159,6 +161,28 @@ impl List {
         list
     }
 
+    /// The same without the line Open….
+    pub(crate) fn without_open(mut self) -> Self {
+        self.has_no_open = true;
+        self.find("");
+        self
+    }
+
+    /// The list goes on from the one before, whose projects were others: with what the disk said of the ones that are in
+    /// both, the query and the place of the highlight.
+    pub(crate) fn go_on(&mut self, before: &Self) {
+        for row in &mut self.rows {
+            let known = before.rows.iter().find(|known| known.root == row.root);
+            row.look = known.and_then(|known| known.look.clone());
+        }
+        self.find(&before.query);
+        let last = self.lines.len().saturating_sub(1);
+        let place = before.selected.map(|line| line.min(last));
+        self.selected = place
+            .filter(|&line| self.can_choose(line))
+            .or(self.selected);
+    }
+
     pub(crate) fn is_searching(&self) -> bool {
         !self.query.is_empty()
     }
@@ -192,10 +216,13 @@ impl List {
 
     /// Without a query: Open…, the open projects, the recent ones.
     fn everything(&self) -> Vec<Line> {
-        let mut lines = vec![Line {
-            heading: None,
-            entry: Entry::Open,
-        }];
+        let mut lines = Vec::new();
+        if !self.has_no_open {
+            lines.push(Line {
+                heading: None,
+                entry: Entry::Open,
+            });
+        }
         for (is_open, heading) in [
             (true, t!("project_list.open_projects")),
             (false, t!("project_list.recent_projects")),

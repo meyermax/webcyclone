@@ -38,9 +38,11 @@ use crate::{
     bell::Bell,
     editor::visits::Visit,
     jobs::{self, Jobs, MainThread},
+    palettes::actions,
     program::{Program as Behind, Starting},
     project::{Project, Shared, Startup},
     shell::recent::RecentFile,
+    switcher::mark::Mark,
     window::{Opening, State},
 };
 
@@ -49,6 +51,7 @@ pub mod desk;
 pub mod directory;
 mod files;
 mod here;
+pub mod logs;
 pub mod menu;
 pub mod native;
 pub mod plugin;
@@ -66,15 +69,16 @@ mod tests;
 pub use directory::Directory;
 pub use files::Outside;
 pub use here::{
-    Here, before_closing, closed, focused, on_key, open_from_outside, opened_by_the_system,
-    overlay, placed, poll, put_together_behind, run, run_bound, without_project,
+    Here, before_closing, closed, dropped, dropped_on_an_editor, focused, on_key,
+    open_from_outside, opened_by_the_system, overlay, placed, poll, put_together_behind, run,
+    run_bound, without_project,
 };
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
 };
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_FOLDER_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
-pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
+pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID};
 
 use process::Process;
 use session::{
@@ -338,6 +342,8 @@ struct Open {
     is_built: bool,
     /// The window of the files that are opened without a project ([`single`]).
     is_of_files: bool,
+    /// Its window is about to close.
+    is_leaving: bool,
     /// How it is, for the next run: as it was left until its window says more.
     state: ProjectState,
     /// Where the window is.
@@ -364,6 +370,10 @@ struct Set {
     /// The projects the person opened, the last one first.
     recent: Vec<PathBuf>,
     recent_problem: Option<String>,
+    /// The commands the person ran from the lists of actions, the last one first (U16).
+    actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    marks: Vec<(PathBuf, Mark)>,
     /// How many times the file of the recent projects was asked and did not answer yet.
     recent_asked: usize,
     recent_was_told: bool,
@@ -447,6 +457,8 @@ impl Set {
                 .cloned()
                 .collect(),
             open: roots,
+            actions: self.actions.clone(),
+            marks: self.marks.clone(),
         }
     }
 
@@ -456,6 +468,15 @@ impl Set {
         known
             .cloned()
             .unwrap_or_else(|| ProjectState::new(root.to_owned()))
+    }
+}
+
+/// A mark takes the place of the one its project had; one that says nothing is not kept.
+fn put_mark(marks: &mut Vec<(PathBuf, Mark)>, root: &Path, mark: Mark) {
+    marks.retain(|(known, _)| known != root);
+    if !mark.is_empty() {
+        marks.insert(0, (root.to_owned(), mark));
+        marks.truncate(file::REMEMBERED);
     }
 }
 
@@ -682,6 +703,17 @@ impl Program {
             set.owner = owner;
             set.keeps_file = keeps_file;
             set.closed = saved.projects.clone();
+            // The person may have run one while the file was read.
+            let ran = std::mem::take(&mut set.actions);
+            set.actions = saved.actions;
+            for command in ran.iter().rev() {
+                actions::put_first(&mut set.actions, command);
+            }
+            // And have marked one.
+            let marked = std::mem::replace(&mut set.marks, saved.marks);
+            for (root, mark) in marked.into_iter().rev() {
+                put_mark(&mut set.marks, &root, mark);
+            }
             set.untold = untold;
         }
         let opens = session::to_open(
@@ -781,6 +813,7 @@ impl Program {
             state.has_focus = false;
             here::follow_the_person(&mut state);
         }
+        logs::project(&directory.real, true);
         let place = left.window.clone();
         let mut set = self.0.set.borrow_mut();
         set.open.push(Open {
@@ -792,6 +825,7 @@ impl Program {
             title: String::new(),
             is_built: builds,
             is_of_files,
+            is_leaving: false,
             state: left,
             bounds: None,
         });
@@ -837,13 +871,19 @@ impl Program {
     /// Opens what came from outside the windows ([`files`]), one after another: a directory as a project, a file in the
     /// project that has it, with the caret at its place. The window of the last one is in front.
     pub fn open_from_outside(&self, all: Vec<Outside>) {
+        self.open_those(all, |_| true);
+    }
+
+    /// Opens what `is_wanted` of them; it is asked on another thread and may look at the disk.
+    fn open_those(&self, all: Vec<Outside>, is_wanted: fn(&Outside) -> bool) {
         let roots = self.built_roots();
         let of_files = self.directory_of_files();
         let has_window = self.front().is_some();
         self.find_out(move || {
             let home = std::env::home_dir().map(|home| directory::real_path(&home));
             let home = home.as_deref();
-            let found = all.into_iter().map(|outside| {
+            let wanted = all.into_iter().filter(is_wanted);
+            let found = wanted.map(|outside| {
                 let found = match files::look(outside.looked_at(), home) {
                     Ok(files::Found::File(file)) => {
                         let near = outside.near.as_deref();
@@ -868,6 +908,12 @@ impl Program {
             });
             News::Many(found.collect())
         });
+    }
+
+    /// Opens the directories among the paths, each as a project.
+    fn open_directories_among(&self, paths: &[PathBuf]) {
+        let all = paths.iter().cloned().map(Outside::new).collect();
+        self.open_those(all, |outside| outside.path.is_dir());
     }
 
     /// The directories of the projects that are put together.
@@ -1163,6 +1209,28 @@ impl Program {
         (set.recent.clone(), set.recent_problem.clone())
     }
 
+    /// The commands the person ran from the lists of actions, the last one first.
+    pub(crate) fn actions(&self) -> Vec<String> {
+        self.0.set.borrow().actions.clone()
+    }
+
+    /// The person ran a command from a list.
+    pub(crate) fn ran_action(&self, command: &str) {
+        actions::put_first(&mut self.0.set.borrow_mut().actions, command);
+    }
+
+    /// How the person marked the project with this real root (U24).
+    pub(crate) fn mark_of(&self, root: &Path) -> Mark {
+        let set = self.0.set.borrow();
+        let mark = set.marks.iter().find(|(known, _)| known == root);
+        mark.map(|(_, mark)| mark.clone()).unwrap_or_default()
+    }
+
+    /// The person marked a project.
+    pub(crate) fn mark(&self, root: &Path, mark: Mark) {
+        put_mark(&mut self.0.set.borrow_mut().marks, root, mark);
+    }
+
     /// The title of the window of a project.
     pub fn title_of(&self, key: &str) -> Option<String> {
         self.0.set.borrow().get(key).map(|open| open.title.clone())
@@ -1191,12 +1259,27 @@ impl Program {
 
     // Closing and quitting.
 
+    /// Close All Projects, and Close Other Projects with the window that stays (U41): each window closes as with Close
+    /// Project, so each asks about its own documents, and the ones that stay open are the ones where the person said so.
+    fn close_all(&self, but: Option<&str>) {
+        for open in self.open_projects() {
+            if but != Some(open.key.as_str()) {
+                self.post(&open.key, Mail::Run(plugin::CLOSE_PROJECT.to_owned()));
+            }
+        }
+    }
+
     /// The window of a project is about to close: the last one leaves the window without a project, opened first, so the
     /// program is never without a window (UI-8).
     fn closing(&self, key: &str) {
         let is_last = {
-            let set = self.0.set.borrow();
-            set.open.len() == 1 && set.get(key).is_some() && !set.is_quitting
+            let mut set = self.0.set.borrow_mut();
+            let Some(open) = set.get_mut(key) else {
+                return;
+            };
+            open.is_leaving = true;
+            // Several of them may close at once (Close All Projects).
+            set.open.iter().all(|open| open.is_leaving) && !set.is_quitting
         };
         if is_last {
             self.show_welcome();
@@ -1219,6 +1302,7 @@ impl Program {
             return;
         };
         let open = set.open.remove(at);
+        logs::project(&open.directory.real, false);
         if !open.is_of_files {
             set.closed.retain(|known| known.root != open.state.root);
             set.closed.insert(0, open.state);
@@ -1410,6 +1494,21 @@ impl Program {
             set.recent.retain(|known| *known != root);
             set.recent.insert(0, root.clone());
         }
+        self.change_recent(move |file| file.add(&root));
+    }
+
+    /// The person wants the project out of the list of the recent ones (U21).
+    pub(crate) fn forget_project(&self, root: &Path) {
+        self.0.set.borrow_mut().recent.retain(|known| known != root);
+        let root = root.to_owned();
+        self.change_recent(move |file| file.remove(&root));
+    }
+
+    /// Changes the file of the recent projects; without the files of a person there is none.
+    fn change_recent(
+        &self,
+        change: impl Fn(&RecentFile) -> std::io::Result<Vec<PathBuf>> + Send + 'static,
+    ) {
         let file = RecentFile::of(self.0.setup.paths.as_ref());
         let Some(place) = file.path().map(Path::to_owned) else {
             return;
@@ -1417,14 +1516,14 @@ impl Program {
         self.ask_recent(move || {
             let read = file.read();
             // What the system refused is done again (docs/decisions/0114); the projects opened since wait for their turn.
-            let adding = file.clone();
+            let changed = file.clone();
             let written = webcyclone_core::writes::write(
                 &place,
                 webcyclone_core::writes::Place::Data,
                 webcyclone_core::writes::Kind::Change,
                 Patience::Again,
                 None,
-                move || adding.add(&root),
+                move || change(&changed),
             );
             match futures_lite::future::block_on(written) {
                 // Written anew, also when it could not be read.
