@@ -27,6 +27,7 @@ mod downloads;
 mod error;
 mod fuzzy;
 mod guard;
+pub mod http;
 mod id;
 mod keymap;
 mod labels;
