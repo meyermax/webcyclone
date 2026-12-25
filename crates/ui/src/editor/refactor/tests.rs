@@ -418,8 +418,8 @@ fn n17_ui62_the_preview_leaves_out_what_has_no_tick() {
     wait_until(&mut rt, "the window has no preview", is_put_away);
     assert_eq!(cards(&rt), 0);
 
-    wait_until(&mut rt, "the tab follows", |s| {
-        s.editor.named("src/client.ts").is_some()
+    wait_until(&mut rt, "the tab follows and the undo is kept", |s| {
+        s.editor.named("src/client.ts").is_some() && s.editor.groups.has_a_move()
     });
     // The tab is in front already: the focus is what has to come out of the window Find.
     rt.update(|s, _| {

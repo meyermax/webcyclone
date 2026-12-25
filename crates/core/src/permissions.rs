@@ -135,6 +135,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 47] = [
     "editor.change-export",
     "editor.change-parameters",
     "editor.change-function",
+    "editor.move-declarations",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",

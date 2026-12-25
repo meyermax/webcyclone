@@ -389,7 +389,7 @@ const MENU: Part = Part {
 /// The part `refactor`.
 const REFACTOR: Part = Part {
     commands: &[
-        "editor.move",
+        "editor.move-symbol",
         "editor.refactor-this",
         "editor.introduce-variable",
         "editor.introduce-constant",
@@ -402,7 +402,7 @@ const REFACTOR: Part = Part {
         "editor.change-signature",
     ],
     macos: &[
-        "f6 editor.move",
+        "f6 editor.move-symbol",
         "ctrl-t editor.refactor-this",
         "alt-cmd-v editor.introduce-variable",
         "alt-cmd-c editor.introduce-constant",
@@ -415,7 +415,7 @@ const REFACTOR: Part = Part {
         "cmd-f6 editor.change-signature",
     ],
     windows_linux: &[
-        "f6 editor.move",
+        "f6 editor.move-symbol",
         "ctrl-alt-shift-t editor.refactor-this",
         "ctrl-alt-v editor.introduce-variable",
         "ctrl-alt-c editor.introduce-constant",

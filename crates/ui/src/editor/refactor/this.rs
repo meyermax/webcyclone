@@ -7,11 +7,12 @@ use rust_i18n::t;
 use webcyclone_core::api::errors::ApiError;
 
 use super::{
-    asked::{self, MOVE},
+    asked,
     choice::{self, List, Row},
     code::Code,
     conversions,
     copying::COPY_TO,
+    declarations::MOVE_SYMBOL,
     delete::SAFE_DELETE,
     extract,
     inline::{self, INLINE},
@@ -31,7 +32,7 @@ pub const REFACTOR_THIS: &str = "editor.refactor-this";
 const REFACTORINGS: [&str; 13] = [
     language::RENAME,
     CHANGE_SIGNATURE,
-    MOVE,
+    MOVE_SYMBOL,
     COPY_TO,
     VARIABLE,
     CONSTANT,
