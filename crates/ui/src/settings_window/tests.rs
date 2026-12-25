@@ -340,6 +340,22 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
     assert_eq!(window.view().page(), Some(&Page::KEYMAP), "as it was");
 }
 
+/// L17: a list of a plugin leads to a page by its name; a name that no page has opens the window as it was.
+#[test]
+fn l17_the_window_opens_at_a_page() {
+    let mut window = Window::over(TestProject::new());
+    for (page, shown) in [("keymap", Page::KEYMAP), ("no-such-page", Page::KEYMAP)] {
+        let page = vec![Argument::new(SETTINGS_PAGE, page)];
+        let rt = &mut window.rt;
+        rt.update(move |s, tx| crate::window::run_command(s, OPEN_SETTINGS, page, tx).unwrap());
+        window.wait("the window opens", SettingsWindow::is_open);
+        settle(&mut window.rt, 30);
+        assert_eq!(window.view().page(), Some(&shown));
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 30);
+    }
+}
+
 /// UI-6: a page for a plugin that has no place in the tree of the program, by its name, with a control for every setting;
 /// the page goes with its plugin.
 #[test]

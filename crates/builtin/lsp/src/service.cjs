@@ -29,8 +29,8 @@ function nearest(name, file, root) {
   }
 }
 
-function failed(code, message) {
-  return Object.assign(new Error(message), { told: code });
+function failed(code, message, more) {
+  return Object.assign(new Error(message), { told: code, more });
 }
 
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -55,9 +55,12 @@ const OLD = ['', '.js', '.cjs', '.yaml', '.yml', '.json'].map((extension) => `.e
 // Where ESLint works for a file: the nearest directory with a configuration.
 function configured({ file, root }) {
   for (const at of above(file, root)) {
-    if (FLAT.some((name) => is(at, name))) return { at, isFlat: true };
-    if (OLD.some((name) => is(at, name))) return { at, isFlat: false };
-    if (is(at, 'package.json') && read(path.join(at, 'package.json')).eslintConfig) return { at, isFlat: false };
+    const flat = FLAT.find((name) => is(at, name));
+    if (flat) return { at, isFlat: true, config: path.join(at, flat) };
+    const old = OLD.find((name) => is(at, name));
+    if (old) return { at, isFlat: false, config: path.join(at, old) };
+    const config = path.join(at, 'package.json');
+    if (is(config) && read(config).eslintConfig) return { at, isFlat: false, config };
   }
 }
 
@@ -65,7 +68,8 @@ async function eslint(asked) {
   const { found, version, major, load } = packageOf('eslint', asked);
   const own = configured(asked);
   if (!own && !asked.config) throw failed('no-config', 'the project has no configuration of ESLint');
-  const directory = asked.directory || own?.at || asked.root;
+  const directory = own?.at || asked.root;
+  const config = asked.config || own.config;
   const isFlat = major >= 9 ? major >= 10 || process.env.ESLINT_USE_FLAT_CONFIG !== 'false' : own?.isFlat ?? false;
   const key = JSON.stringify([found, directory, isFlat, asked.config, asked.fix]);
   const checker = await once(key, async () => {
@@ -81,12 +85,14 @@ async function eslint(asked) {
     });
   });
   process.chdir(directory);
-  const results = await checker.lintText(asked.text, { filePath: asked.file, warnIgnored: false });
+  const results = await checker.lintText(asked.text, { filePath: asked.file, warnIgnored: false }).catch((error) => {
+    throw failed('failed', String(error?.message ?? error), { version, config });
+  });
   const rules = checker.getRulesMetaForResults?.(results) ?? {};
   const messages = results.flatMap((result) => result.messages);
   const urls = {};
   for (const { ruleId } of messages) if (rules[ruleId]?.docs?.url) urls[ruleId] = rules[ruleId].docs.url;
-  return { messages, urls, output: results[0]?.output, version, directory };
+  return { messages, urls, output: results[0]?.output, version, config };
 }
 
 // The parsers whose files are formatted in part; the others format nothing of a range.
@@ -121,7 +127,13 @@ async function prettier(asked) {
   const whole = Boolean(asked.range) && !PARTS.test(parser);
   const [rangeStart, rangeEnd] = asked.range ?? [];
   const part = asked.range && !whole ? { rangeStart, rangeEnd } : {};
-  const output = await api.format(asked.text, { ...options, ...part, filepath: asked.file });
+  let output;
+  try {
+    output = await api.format(asked.text, { ...options, ...part, filepath: asked.file });
+  } catch (error) {
+    // Of the file, not of Prettier: its plugins and its configuration are loaded by now.
+    throw failed('syntax', String(error?.message ?? error), { version, config });
+  }
   return { output, version, config, whole };
 }
 
@@ -133,7 +145,7 @@ async function answer(line) {
   try {
     said = await tools[asked.tool](asked);
   } catch (error) {
-    said = { error: String(error?.message ?? error).slice(0, 2000), code: error?.told ?? 'failed' };
+    said = { error: String(error?.message ?? error).slice(0, 2000), code: error?.told ?? 'failed', ...error?.more };
   }
   write(`${JSON.stringify({ id: asked.id, ...said })}\n`);
 }

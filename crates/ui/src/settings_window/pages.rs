@@ -30,6 +30,12 @@ impl Page {
     /// The page the window opens with.
     pub const FIRST: Self = Self::Own("appearance");
 
+    /// The page of the program with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        let found = TREE.iter().find(|(page, _)| *page == name);
+        found.map(|(page, _)| Self::Own(page))
+    }
+
     /// The name of the page in the keys of its elements.
     pub fn id(&self) -> String {
         match self {

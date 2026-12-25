@@ -45,7 +45,7 @@ mod view;
 use crate::{
     bell::{Bell, Inbox, forward},
     color_schemes, fonts,
-    plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
+    plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, SETTINGS_PAGE},
     project::Project,
     projects::{self, trust},
     window::{Done, Scene, State},
@@ -640,7 +640,15 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     };
     let file = match command {
         OPEN_SETTINGS => {
-            open(s, tx);
+            let page = args.iter().find(|arg| arg.name == SETTINGS_PAGE);
+            let page = page.and_then(|page| match &page.value {
+                Value::Text(page) => Page::named(page),
+                _ => None,
+            });
+            match page {
+                Some(page) => open_at(s, page, tx),
+                None => open(s, tx),
+            }
             return Done::Did(Ok(()));
         }
         OPEN_KEYMAP_FILE => UserFile::Keymap,

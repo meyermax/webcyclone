@@ -20,7 +20,9 @@ use webcyclone_core::{
         documents::Document,
         languages::{CodeAction, CodeActionKind, Feature},
         project::{ChangeKind, FileChange, ProjectEvent},
+        status_bar::StatusLevel,
         text::{Position, Range},
+        texts::Label,
         values::Value as SettingValue,
     },
     testing::{TestHost, eventually, wait},
@@ -510,4 +512,128 @@ fn l8_prettier_is_asked_about_every_language() {
         let can = played.host.calls.has_feature(language, Feature::Formatting);
         assert!(can, "{language}");
     }
+}
+
+/// The rows of the list Language Services: the group, the words with what they are filled with, the detail and the command.
+fn services(played: &Played) -> Vec<String> {
+    let calls = &played.host.calls;
+    let items = wait(calls.pick_list_items("lsp.services", None).unwrap()).unwrap();
+    let items = items.into_iter().map(|item| {
+        let Label::Message(words) = item.label else {
+            panic!("a text of the plugin");
+        };
+        let filled = words.arguments.iter().map(|it| format!(" {}", it.value));
+        let filled: String = filled.collect();
+        let arguments = item.command.arguments.iter();
+        let arguments = arguments.map(|it| match &it.value {
+            SettingValue::Text(text) => format!(" {text}"),
+            other => panic!("{other:?}"),
+        });
+        let arguments: String = arguments.collect();
+        let group = item.group_key.unwrap_or_default();
+        let detail = item.detail.map(|detail| format!(" ({detail})"));
+        format!(
+            "{group} {}{filled}{} > {}{arguments}",
+            words.key,
+            detail.unwrap_or_default(),
+            item.command.command
+        )
+        .replace("services.", "")
+    });
+    items
+        .filter(|item| !item.starts_with("typescript "))
+        .collect()
+}
+
+/// L17, LG-006, LG-098, NV-169, NV-189: the list over the item of the status bar has the tools of the file in front with
+/// their versions, their configuration and their settings; a trouble of theirs shows at the item, and goes when they
+/// answer again.
+#[test]
+fn l17_the_services_of_the_status_bar() {
+    let played = Played::new(|question| {
+        let text = question["text"].as_str().unwrap();
+        let config = "/project/packages/api/eslint.config.js";
+        match (question["tool"].as_str().unwrap(), text.contains("broken")) {
+            ("eslint", true) => {
+                json!({"error": "no such plugin", "code": "failed", "version": "9.1.0", "config": config})
+            }
+            ("eslint", false) => json!({"messages": [], "version": "9.1.0", "config": config}),
+            _ => {
+                json!({"error": "SyntaxError", "code": "syntax", "version": "3.4.0", "config": null})
+            }
+        }
+    });
+    let trouble = || {
+        let items = played.host.services.status_items.items("en").into_iter();
+        let item = items.filter(|item| item.id == "lsp.status").last();
+        item.filter(|item| item.level == StatusLevel::Warning)
+            .and_then(|item| item.tooltip)
+    };
+    played.host.settings.set("lsp.typescript-server", false);
+    played.host.trust.set(true);
+    played.host.documents.open(A);
+    eventually(|| !played.asked().is_empty());
+    let of_prettier = [
+        "prettier restart (node_modules/prettier) > lsp.restart-checks",
+        "prettier settings > ui.open-settings prettier",
+    ];
+    let of_eslint = [
+        "eslint restart-version 9.1.0 (node_modules/eslint) > lsp.restart-checks",
+        "eslint open eslint.config.js (packages/api/eslint.config.js) > editor.open-file \
+         packages/api/eslint.config.js",
+        "eslint settings > ui.open-settings eslint",
+    ];
+    eventually(|| services(&played) == [&of_eslint[..], &of_prettier[..]].concat());
+    assert_eq!(trouble(), None);
+
+    // A mistake in a file is not a trouble of Prettier.
+    let refused = formatted(&played, A, None, false);
+    assert!(refused.is_err());
+    assert_eq!(trouble(), None);
+    let version = "prettier restart-version 3.4.0 (node_modules/prettier) > lsp.restart-checks";
+    assert!(services(&played).contains(&version.to_owned()));
+
+    played
+        .host
+        .documents
+        .type_after(A, "var a = 1;", " // broken");
+    let says = Some("ESLint failed: no such plugin".to_owned());
+    eventually(|| trouble() == says);
+    let why = "eslint failed no such plugin > editor.open-file packages/api/eslint.config.js";
+    assert_eq!(services(&played)[0], why);
+
+    let run = played
+        .host
+        .calls
+        .run_command("lsp.restart-checks", Vec::new());
+    let processes = played.host.processes.started().len();
+    wait(run.unwrap()).unwrap();
+    eventually(|| played.host.processes.started().len() > processes);
+    eventually(|| trouble() == says);
+    // Turned off: nothing is wrong with it any more, and the list leads to its settings.
+    played.host.settings.set("lsp.eslint", "off");
+    eventually(|| trouble().is_none());
+    assert_eq!(
+        services(&played)[0],
+        "eslint settings-off > ui.open-settings eslint"
+    );
+}
+
+/// L6: another setting of ESLint is one at once: turned off it takes its problems with it, turned on it looks again.
+#[test]
+fn l6_the_settings_of_eslint_work_at_once() {
+    let played = Played::new(checks);
+    played.host.trust.set(true);
+    played.host.documents.open(A);
+    eventually(|| played.problems(A).len() == 3);
+    let settings = &played.host.settings;
+    settings.set("lsp.eslint", "off");
+    eventually(|| played.problems(A).is_empty());
+    settings.set("lsp.eslint", "automatic");
+    eventually(|| played.problems(A).len() == 3);
+    let masks = |mask: &str| SettingValue::Texts(vec![mask.into()]);
+    settings.set("lsp.eslint-files", masks("web/**"));
+    eventually(|| played.problems(A).is_empty());
+    settings.set("lsp.eslint-files", masks("packages/**"));
+    eventually(|| played.problems(A).len() == 3);
 }

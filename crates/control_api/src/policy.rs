@@ -1884,6 +1884,11 @@ pub const CLOSED: &[Closed] = &[
          editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
     // --- The part `source`.
+    asks(
+        "lsp.services",
+        "opens a list where a person chooses what to do with the language services",
+        "lsp.restart, lsp.restart-checks and lsp.check-project",
+    ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks(
         "project-tree.reformat-code",

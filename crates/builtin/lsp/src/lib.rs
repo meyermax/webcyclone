@@ -37,6 +37,7 @@ use webcyclone_plugin_api::{
     listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
     notifications::{Notification, NotificationAction},
+    pick_lists::PickList,
     processes::Process,
     project::ProjectEvent,
     project_handler::ProjectHandler,
@@ -66,6 +67,7 @@ pub mod prettier;
 pub mod project_errors;
 mod promises;
 mod service;
+pub mod services;
 mod snippet;
 mod status;
 mod sync;
@@ -236,6 +238,8 @@ pub fn plugin(host: Host) -> Plugin {
             language_handler: Some(lsp.clone()),
             code_insight_handler: Some(lsp.clone()),
             search_handler: Some(lsp.clone()),
+            pick_list_handler: Some(lsp.clone()),
+            settings_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
         },
@@ -582,6 +586,14 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(RESTART, "commands.restart"),
+        command(services::SERVICES, "commands.services"),
+        command(services::RESTART_CHECKS, "commands.restart-checks"),
+        PickList {
+            id: services::SERVICES.into(),
+            title_key: "services.title".into(),
+            placeholder_key: Some("services.placeholder".into()),
+        }
+        .into(),
         command(DOWNLOAD, "commands.download"),
         notification(
             MISSING,
@@ -843,6 +855,8 @@ pub(crate) struct State {
     live: live::Live,
     /// The process with ESLint and Prettier (L6, L8).
     service: service::Service,
+    /// What the two said last, for the status bar and the list of the services (L17).
+    tools: services::Tools,
 }
 
 #[derive(Clone)]
@@ -1180,6 +1194,8 @@ impl CommandHandler for Lsp {
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
                 }
+                services::SERVICES => self.show_the_services(),
+                services::RESTART_CHECKS => self.restart_the_checks(),
                 project_errors::CHECK => {
                     let only_stale = args.iter().any(|arg| {
                         arg.name == project_errors::ONLY_STALE

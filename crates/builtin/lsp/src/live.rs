@@ -24,6 +24,7 @@ use crate::{
     LANGUAGES, Lsp,
     eslint::{self, Problem, SOURCE},
     prettier,
+    services::Name,
 };
 
 pub(crate) const TASK: &str = "lsp.eslint-live";
@@ -68,9 +69,6 @@ pub(crate) struct Live {
     pub(crate) versions: BTreeMap<String, u32>,
     /// Where a rule is described, by its name.
     urls: HashMap<String, String>,
-    /// Why ESLint did not answer last, for the state of the service.
-    pub(crate) failed: Option<String>,
-    pub(crate) version: Option<String>,
 }
 
 impl Lsp {
@@ -121,6 +119,17 @@ impl Lsp {
         let open = self.host.documents.open_documents().into_iter();
         let open = open.filter(|document| LANGUAGES.contains(&document.language.as_str()));
         self.check_soon(open.map(|document| document.path));
+    }
+
+    /// The person chose another setting of ESLint: what it said before does not count.
+    pub(crate) fn eslint_is_another(&self) {
+        if self.is_live() {
+            return self.check_everything();
+        }
+        let known: Vec<String> = self.state().live.versions.keys().cloned().collect();
+        for path in known {
+            self.forget_the_check(&path);
+        }
     }
 
     /// Files were written, some of them may be a configuration or the package itself.
@@ -239,10 +248,10 @@ impl Lsp {
                 _ => Ok(Some(answer)),
             },
         };
-        let live = &mut self.state().live;
-        live.failed = said.as_ref().err().cloned();
-        if let Ok(Some(answer)) = &said {
-            live.version = answer["version"].as_str().map(str::to_owned);
+        match &said {
+            Ok(Some(answer)) => self.heard_of(Name::Eslint, Ok(answer)),
+            Ok(None) => {}
+            Err(why) => self.heard_of(Name::Eslint, Err(why.as_str())),
         }
         said
     }

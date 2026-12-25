@@ -4,6 +4,8 @@ name = "TypeScript Language Server"
 [commands]
 restart = "Restart TypeScript Language Server"
 download = "Download TypeScript Language Server"
+services = "Language Services…"
+restart-checks = "Restart ESLint and Prettier"
 check-project = "Check the Whole Project for Errors"
 inspect-code = "Inspect Code with ESLint of the Project"
 
@@ -31,6 +33,20 @@ missing = "TypeScript: no language server"
 downloading = "TypeScript: downloading %{version}"
 inspecting = "ESLint is inspecting the code"
 checking = "Checking the project for errors"
+
+[services]
+title = "Language Services"
+placeholder = "Service or action"
+typescript = "TypeScript"
+eslint = "ESLint"
+prettier = "Prettier"
+restart = "Restart"
+restart-version = "Restart %{version}"
+open = "Open %{file}"
+settings = "Settings…"
+settings-off = "Settings… (it is off)"
+failed = "Failed: %{reason}"
+trouble = "%{tool} failed: %{reason}"
 
 [notifications]
 missing = "The TypeScript language server is not found. Download TypeScript %{version} from npm for completion, hover and signatures?"
