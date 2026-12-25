@@ -190,9 +190,13 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         })
         .child(title_bar(s, id, Some(panel), cx))
         .child(
-            beside::with_code(s, id, body.grow(1.).min_h(0.))
-                .grow(1.)
-                .min_h(0.),
+            crate::editor::debugger::frames::beside(
+                s,
+                id,
+                beside::with_code(s, id, body.grow(1.).min_h(0.)).grow(1.),
+            )
+            .grow(1.)
+            .min_h(0.),
         )
         .children(crate::find_window::view::below(s, id))
         .children(speed_search::plate(panel, look))

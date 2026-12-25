@@ -21,7 +21,7 @@ use crate::{
             settings::is_on,
             vision::{self, end_of_the_row},
         },
-        grey,
+        debugger, grey,
         view::{PAD_X, PAD_Y},
     },
     window::State,
@@ -55,9 +55,12 @@ pub(in crate::editor) fn view(
     style: TextStyle,
     left: f32,
 ) -> Option<El> {
-    // Grey text behind the caret has the place first.
+    // Grey text behind the caret has the place first, and so have the values of a program that stands.
     let commit = commit(s, tab, rows).filter(|_| !grey::is_in(s, tab))?;
     let at = tab.caret_line;
+    if debugger::inline::is_at(s, tab, at) {
+        return None;
+    }
     let end = end_of_the_row(tab, at);
     // The end of a line that begins a fold is in the fold.
     if tab.snapshot[tab.start_of(at)..end].contains('\n') {

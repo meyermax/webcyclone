@@ -506,6 +506,12 @@ fn run_of_the_bar(s: &State, command: &str) {
 /// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {
     let mut keys = keys_of_the_focus(s);
+    add_the_debugger(s, &mut keys);
+    keys
+}
+
+/// The key of the program that is debugged, which is there wherever the focus is.
+pub(crate) fn add_the_debugger(s: &State, keys: &mut ContextKeys) {
     let debugger = &s.editor.parts.debugger;
     if debugger.is_debugged {
         let how = match debugger.stands() {
@@ -514,7 +520,6 @@ pub fn context_keys(s: &State) -> ContextKeys {
         };
         keys.set(key_contexts::DEBUGGER, how);
     }
-    keys
 }
 
 fn keys_of_the_focus(s: &State) -> ContextKeys {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::isolate::{Files, Isolate, News, Wanted};
+use super::isolate::{Files, Isolate, News, Start, Wanted};
 
 /// The main thread of a process has the empty name, a worker the id of its session.
 pub type ThreadId = String;
@@ -12,6 +12,7 @@ pub struct Process {
     main: Isolate,
     workers: BTreeMap<ThreadId, Worker>,
     wanted: Wanted,
+    start: Start,
 }
 
 struct Worker {
@@ -20,10 +21,10 @@ struct Worker {
 }
 
 impl Process {
-    /// `stays_at_start`: see [`Isolate::new`].
-    pub fn new(wanted: Wanted, stays_at_start: bool) -> Self {
+    pub fn new(wanted: Wanted, start: Start) -> Self {
         Self {
-            main: Isolate::new(wanted.clone(), false, stays_at_start),
+            main: Isolate::new(wanted.clone(), false, start.clone()),
+            start,
             workers: BTreeMap::new(),
             wanted,
         }
@@ -68,7 +69,12 @@ impl Process {
         for changed in self.main.receive(message, files) {
             match changed {
                 News::Worker(id, name) => {
-                    let isolate = Isolate::new(self.wanted.clone(), true, false);
+                    // A worker that begins later waits for the debugger only, not for the person.
+                    let start = Start {
+                        stays: false,
+                        ..self.start.clone()
+                    };
+                    let isolate = Isolate::new(self.wanted.clone(), true, start);
                     self.workers.insert(id.clone(), Worker { name, isolate });
                     news.push((id, News::State));
                 }

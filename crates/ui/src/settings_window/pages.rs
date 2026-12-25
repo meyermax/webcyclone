@@ -103,6 +103,8 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("confirmation", Some("version-control")),
     ("git", Some("version-control")),
     ("directories", None),
+    ("build", None),
+    ("debugger", Some("build")),
     ("languages", None),
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
@@ -157,6 +159,8 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "confirmation" => t!("settings_pages.confirmation"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
+        "build" => t!("settings_pages.build"),
+        "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
         "markdown" => t!("settings_pages.markdown"),
         "tools" => t!("settings_pages.tools"),
@@ -174,6 +178,36 @@ type Group = (&'static str, &'static [&'static str]);
 
 /// The settings of each page, in the order they are shown.
 const PLACES: &[(&str, &[Group])] = &[
+    (
+        "debugger",
+        &[
+            (
+                "",
+                &[
+                    "debugger.show-window-at-stop",
+                    "debugger.hide-window-at-end",
+                    "debugger.click-removes-breakpoint",
+                    "debugger.skipped-files",
+                ],
+            ),
+            (
+                "values",
+                &[
+                    "debugger.show-values-inline",
+                    "debugger.values-under-the-pointer",
+                    "debugger.sort-values",
+                ],
+            ),
+            (
+                "exceptions",
+                &[
+                    "debugger.stop-on-errors",
+                    "debugger.stop-on-errors-named",
+                    "debugger.stop-on-errors-if",
+                ],
+            ),
+        ],
+    ),
     (
         "appearance",
         &[
@@ -447,6 +481,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.dollar-surrounds-selection",
                     "editor.paste-escapes-in-strings",
                     "editor.paste-html-as-jsx",
+                ],
+            ),
+            (
+                "tags",
+                &[
+                    "editor.close-tags",
+                    "editor.quote-attributes",
+                    "editor.rename-paired-tags",
                 ],
             ),
         ],
@@ -777,6 +819,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tree-views" => t!("settings_groups.tree_views"),
         "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
+        "values" => t!("settings_groups.values"),
+        "exceptions" => t!("settings_groups.exceptions"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),
         "whitespaces" => t!("settings_groups.whitespaces"),
@@ -788,6 +832,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tabs-closing" => t!("settings_groups.tabs_closing"),
         "comments" => t!("settings_groups.comments"),
         "javascript" => t!("settings_groups.javascript"),
+        "tags" => t!("settings_groups.tags"),
         "caret" => t!("settings_groups.caret"),
         "quick-documentation" => t!("settings_groups.quick_documentation"),
         "problems" => t!("settings_groups.problems"),
