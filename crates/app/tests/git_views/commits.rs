@@ -6,13 +6,13 @@ use rune::{Key, Mods, PhysicalInput, Runtime};
 use webcyclone_builtin_git::{
     branch_actions as actions,
     history::{
-        self, compare, file, reset,
+        self, compare, file, reset, rewrite,
         show::{CLOSE, SHOW_REPOSITORY},
     },
     log::commands::WINDOW,
     views::{
-        HISTORY_PATH, branch_key, commit::MESSAGE, commit_key, file_key, repository_key,
-        subject_key,
+        HISTORY_PATH, PLAN_MESSAGE, branch_key, commit::MESSAGE, commit_key, file_key,
+        repository_key, subject_key,
     },
 };
 use webcyclone_ui::{
@@ -86,6 +86,12 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         "Revert Commit".into(),
         "Undo Commit".into(),
         "—".into(),
+        "Edit Commit Message…".into(),
+        "Fixup…".into(),
+        "Squash Into…".into(),
+        "Drop Commit".into(),
+        "Interactively Rebase from Here…".into(),
+        "—".into(),
         "Rebase 'main' onto Selected Commit… (off)".into(),
         "Push All up to Here…".into(),
         "—".into(),
@@ -102,11 +108,11 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         shown[3],
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
-    assert_eq!(shown[10], "Rebase 'main' onto Selected Commit…");
+    assert_eq!(shown[16], "Rebase 'main' onto Selected Commit…");
     let of_topic =
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
-    assert!(shown[13].starts_with(of_topic), "{shown:?}");
-    assert!(shown[14].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    assert!(shown[19].starts_with(of_topic), "{shown:?}");
+    assert!(shown[20].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
@@ -288,6 +294,8 @@ fn g10_two_commits_are_compared_in_the_window() {
         "Compare Versions",
         "—",
         "Revert Commits",
+        "Squash Commits…",
+        "Drop Commits",
     ];
     assert_eq!(shown_in_menu(&lines), expected);
     click(&mut rt, &menu_item_key(WINDOW, compare::COMPARE_VERSIONS));
@@ -423,4 +431,33 @@ fn g43_gt88_the_files_at_a_commit_in_the_window() {
     });
     click(&mut rt, CLOSE);
     wait_for(&mut rt, "the log again", |rt| has(rt, &commit_key(0)));
+}
+
+/// G11, GT-103: Edit Commit Message of an earlier commit: the tab has its message in a field with the focus, and once it is
+/// saved the log has the commit with the new one; Undo of the notification takes the branch back.
+#[test]
+fn g11_gt103_the_message_of_an_earlier_commit_in_the_window() {
+    let project = repository();
+    let mut rt = started(&project);
+    let before = id(&project, "main");
+    menu_of(&mut rt, "Three files");
+    click(&mut rt, &menu_item_key(WINDOW, rewrite::EDIT_MESSAGE));
+    let whole = "Three files\n\nThe body tells of a LOGIN screen";
+    wait_for(&mut rt, "the field of the message", |rt| {
+        has(rt, PLAN_MESSAGE) && element(rt, PLAN_MESSAGE).text.as_deref() == Some(whole)
+    });
+    wait_for(&mut rt, "the focus", |rt| element(rt, PLAN_MESSAGE).focused);
+    press(&mut rt, Key::Home, Mods::NONE);
+    type_text(&mut rt, "All ");
+    settle(&mut rt, 3);
+    click(&mut rt, rewrite::START);
+    wait_for(&mut rt, "the new commit in the log", |rt| {
+        has(rt, &commit_key(0))
+            && subjects(rt)
+                .iter()
+                .any(|it| it.ends_with("Three files") && it != "Three files")
+    });
+    assert_ne!(id(&project, "main"), before);
+    find_action(&mut rt, "Undo Last Rebase or Reset");
+    wait_for(&mut rt, "the way back", |_| id(&project, "main") == before);
 }

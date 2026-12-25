@@ -91,6 +91,8 @@ pub struct GitWindow {
     rewrite: RefCell<Option<Rc<RewriteTab>>>,
     console: Rc<ConsoleTab>,
     window: RefCell<Option<Waker>>,
+    /// A command put another tab in front: the focus goes to it in the next transaction.
+    focus_comes: Cell<bool>,
     /// The field "Text or hash", and the one that searches in the branches.
     search: RefCell<TextEdit>,
     branch_search: RefCell<TextEdit>,
@@ -111,6 +113,7 @@ impl GitWindow {
             plan_message: RefCell::default(),
             console: ConsoleTab::new(console),
             window: RefCell::default(),
+            focus_comes: Cell::new(false),
             search: RefCell::new(TextEdit::new(query)),
             branch_search: RefCell::default(),
         }
@@ -190,6 +193,7 @@ impl GitWindow {
     /// What a command asked of the tabs: `true` when another one may be in front.
     fn take_asked(&self) -> bool {
         let (asked, in_front) = self.log.take_asked();
+        let before = self.tab.get();
         if in_front {
             self.show(Tab::Log);
         }
@@ -213,7 +217,22 @@ impl GitWindow {
             self.show(Tab::Rewrite);
             is_asked = true;
         }
+        // The command brought the focus into the window, to what was in front then.
+        if self.tab.get() != before {
+            self.focus_comes.set(true);
+        }
         is_asked
+    }
+
+    /// The key of what takes the focus in the tab in front.
+    fn key_in_front(&self) -> &'static str {
+        match self.tab.get() {
+            Tab::Repository => REPOSITORY,
+            Tab::Rewrite => self
+                .rewrite()
+                .map_or(CONSOLE, |rewrite| rewrite.focus_key()),
+            _ => self.commits().map_or(CONSOLE, |log| log.focus_key()),
+        }
     }
 
     /// The commits in front: of the log, or of the file.
@@ -288,6 +307,9 @@ impl NativeView for GitWindow {
     }
 
     fn settle(&self, tx: &mut Tx) {
+        if self.focus_comes.take() {
+            tx.focus(self.key_in_front(), false);
+        }
         self.log.settle(self.tab.get() == Tab::Log, tx);
         if self.tab.get() == Tab::History
             && let Some(history) = self.history()
@@ -408,14 +430,7 @@ impl NativeView for GitWindow {
     }
 
     fn focus_key(&self) -> Option<String> {
-        let key = match self.tab.get() {
-            Tab::Repository => REPOSITORY,
-            Tab::Rewrite => self
-                .rewrite()
-                .map_or(CONSOLE, |rewrite| rewrite.focus_key()),
-            _ => self.commits().map_or(CONSOLE, |log| log.focus_key()),
-        };
-        Some(key.into())
+        Some(self.key_in_front().into())
     }
 
     fn field(&mut self, key: &str) -> Option<&mut TextEdit> {

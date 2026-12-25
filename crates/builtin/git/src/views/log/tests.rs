@@ -22,7 +22,7 @@ use crate::{
     branch_tree::{Current, HEAD, Listing},
     branches::{Local, Remote},
     console::Console,
-    history,
+    history::{self, rewrite},
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
         Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
@@ -46,6 +46,7 @@ use crate::{
 
 mod history_of_a_file;
 mod message;
+mod plan;
 mod repository_at;
 
 fn id(number: u32) -> ObjectId {
@@ -143,6 +144,8 @@ struct Fake {
     /// What the folders of the project have at any commit (G43), and the ones that were read.
     folders: Mutex<HashMap<String, Vec<(String, bool)>>>,
     read_folders: Mutex<Vec<String>>,
+    /// The plans that were started (G11).
+    rewritten: Mutex<Vec<Rewrite>>,
     /// A press on a branch goes to its commit (G44).
     goes_to_branches: AtomicBool,
 }
@@ -182,6 +185,7 @@ impl Fake {
             changed: Mutex::default(),
             folders: Mutex::default(),
             read_folders: Mutex::default(),
+            rewritten: Mutex::default(),
             goes_to_branches: AtomicBool::new(false),
         })
     }
@@ -322,6 +326,10 @@ impl LogSource for Fake {
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
         Box::pin(async {})
+    }
+
+    fn rewrite(&self, planned: Rewrite) {
+        self.rewritten.lock().unwrap().push(planned);
     }
 
     fn files_at(
@@ -1370,6 +1378,11 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
         history::compare::COMPARE_LOCAL,
         history::reset::RESET_TO_HERE,
         history::pick::REVERT,
+        rewrite::EDIT_MESSAGE,
+        rewrite::FIXUP,
+        rewrite::SQUASH_INTO,
+        rewrite::DROP,
+        rewrite::INTERACTIVE,
         history::REBASE_ONTO,
         history::PUSH_UP_TO,
         history::NEW_BRANCH,
@@ -2337,9 +2350,10 @@ fn g10_gt73_the_pointer_and_the_keys_select_several_commits() {
     window.press(&[Key::Down]);
     assert_eq!(window.all_selected(), [1]);
 
-    // The branch of the tree is one.
+    // In the tree the commands get a branch, which is one.
     window.press_shift(Key::Down);
-    window.click(&branch_key(MAIN));
+    focus(&mut window.rt, BRANCHES);
+    window.settle();
     assert!(window.rt.state.view.elements().is_empty());
     assert_eq!(window.all_selected(), [1, 2], "they stay selected");
 }
@@ -2487,6 +2501,8 @@ fn g10_the_menu_and_the_numbers_of_several_commits() {
             (history::pick::CHERRY_PICK.to_owned(), true),
             (history::compare::COMPARE_VERSIONS.to_owned(), compares),
             (history::pick::REVERT.to_owned(), true),
+            (rewrite::SQUASH.to_owned(), true),
+            (rewrite::DROP.to_owned(), true),
         ]
     };
     window.click(&commit_key(2));

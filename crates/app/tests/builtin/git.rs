@@ -24,6 +24,7 @@ mod part;
 mod repository;
 mod review;
 mod review_c;
+mod rewrite;
 mod run;
 mod scale;
 mod shelve;
