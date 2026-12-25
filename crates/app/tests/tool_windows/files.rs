@@ -209,6 +209,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Find Usages",
         "Find in Files…",
         "Replace in Files…",
+        "Import Hierarchy",
         "—",
         "Refactor ▸ Rename File…, Move…, Copy File To…, —, Safe Delete…",
         "—",
@@ -224,10 +225,10 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         #[cfg(not(feature = "builtin-terminal"))]
         "Reveal in Finder",
     ];
-    let of_git = ["—", "Show Diff of Selected File"];
+    let of_others = ["—", "Show Diff of Selected File", "—", "Toggle Bookmark"];
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
-    assert_eq!(shown[of_a_file.len()..], of_git);
+    assert_eq!(shown[of_a_file.len()..], of_others);
 }
 
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the
