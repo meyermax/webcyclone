@@ -131,6 +131,15 @@ impl DiffSource for GitSource {
         Box::pin(async move { git.say_at_a_line(talk, say).await })
     }
 
+    fn has_an_agent(&self) -> bool {
+        self.0.has_an_agent()
+    }
+
+    fn send_the_notes(&self) -> Result<(), ApiError> {
+        let commands = &self.0.host.commands;
+        commands.execute(crate::review::notes::SEND.into(), Vec::new())
+    }
+
     fn annotated(&self) -> bool {
         self.0.diffs_are_annotated()
     }

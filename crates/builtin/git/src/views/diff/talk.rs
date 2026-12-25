@@ -2,6 +2,9 @@
 //! block under its line, over the columns of the code, and the rows have room for it. A press on the number of a line begins
 //! one; it is said at once or kept as a draft. A resolved conversation is one line until the person opens it.
 //!
+//! At the lines of the changes of the person the same block is a note for an agent (L37, docs/decisions/0212): nothing goes
+//! to a server, and all the notes go to Claude Code as one message ([`crate::review::notes`]).
+//!
 //! What the server said comes from the page of the merge request ([`crate::review::ReviewState::keep_talk`]); what the person
 //! says here goes to the server through the source of the tab, which reads it again.
 
@@ -32,8 +35,10 @@ use crate::{
     diff::DiffKey,
     log::Zone,
     review::{
+        ReviewState,
         detail::{Conversation, Note, Say},
         lines::{Chosen, Talk},
+        notes::NoteForAgent,
         said,
         server::Trouble,
     },
@@ -53,6 +58,8 @@ pub const LEAVE: &str = "git-diff-leave";
 /// A new conversation takes one line more above, or one less.
 pub const MORE: &str = "git-diff-one-line-more";
 pub const FEWER: &str = "git-diff-one-line-less";
+/// All the notes for the agent go to it.
+pub const SEND_NOTES: &str = "git-diff-send-notes";
 /// Why the server did not take what was said.
 pub const TROUBLE: &str = "git-diff-talk-trouble";
 
@@ -69,6 +76,13 @@ pub fn resolve_key(id: &str) -> String {
 /// The key of a resolved conversation, which a press opens and closes.
 pub fn resolved_key(id: &str) -> String {
     format!("git-diff-resolved:{id}")
+}
+/// The id of a note for the agent among the conversations.
+pub fn note_id(id: u64) -> String {
+    format!("note-{id}")
+}
+pub fn remove_key(id: u64) -> String {
+    format!("git-diff-remove-note-{id}")
 }
 /// The key of the number of a line, which begins a conversation, from zero.
 pub fn number_key(old: bool, line: usize) -> String {
@@ -125,6 +139,8 @@ struct Saying {
 #[derive(Default)]
 struct State {
     talk: Option<Arc<Talk>>,
+    /// The notes for the agent at the lines of now; `None`: the difference takes none.
+    notes: Option<Vec<NoteForAgent>>,
     writing: Option<What>,
     /// The resolved conversations that the person opened.
     opened: HashSet<String>,
@@ -164,12 +180,14 @@ fn anchor(old: bool, line: usize) -> Anchor {
 
 impl State {
     fn blocks(&self, key: &DiffKey) -> Vec<Block> {
-        let Some(talk) = &self.talk else {
-            return Vec::new();
-        };
-        let said = talk.of_the_file(key).map(|(one, old, line)| Block {
+        let said = self.talk.iter().flat_map(|talk| talk.of_the_file(key));
+        let said = said.map(|(one, old, line)| Block {
             id: one.id.clone(),
             under: anchor(old, line),
+        });
+        let notes = self.notes.iter().flatten().map(|note| Block {
+            id: note_id(note.id),
+            under: anchor(note.lines.old, note.lines.last),
         });
         let new = match &self.writing {
             Some(What::New(chosen)) => Some(Block {
@@ -178,7 +196,7 @@ impl State {
             }),
             _ => None,
         };
-        said.chain(new).collect()
+        said.chain(notes).chain(new).collect()
     }
 }
 
@@ -189,7 +207,13 @@ impl Talks {
 
     /// Whether the person may say something here.
     pub(super) fn are_there(&self) -> bool {
-        self.state.borrow().talk.is_some()
+        let state = self.state.borrow();
+        state.talk.is_some() || state.notes.is_some()
+    }
+
+    /// Whether it is for an agent, not for people.
+    fn is_for_an_agent(&self) -> bool {
+        self.state.borrow().notes.is_some()
     }
 
     /// Takes the element that gets the focus.
@@ -268,7 +292,8 @@ impl Core {
         let rooms: Vec<(Anchor, usize)> = {
             let mut state = self.talks.state.borrow_mut();
             let reviews = self.source.reviews();
-            state.talk = reviews.and_then(|reviews| reviews.talk_of(&key));
+            state.talk = reviews.as_ref().and_then(|reviews| reviews.talk_of(&key));
+            state.notes = reviews.and_then(|reviews| self.notes_in_the_text(&reviews));
             let blocks = state.blocks(&key).into_iter();
             let rooms = blocks.map(|block| {
                 let height = state.heights.get(&block.id).filter(|_| line > 0.);
@@ -282,6 +307,24 @@ impl Core {
         }
         // What stands in the rows is drawn anew.
         self.inner.borrow_mut().version += 1;
+    }
+
+    /// The notes of the shown file where their lines are now; `None`: nobody reads notes about this difference.
+    fn notes_in_the_text(&self, reviews: &ReviewState) -> Option<Vec<NoteForAgent>> {
+        let inner = self.inner.borrow();
+        let key = &inner.key;
+        let is_of_the_person = key.is_working() && !key.is_of_two() && self.source.has_an_agent();
+        let compared = inner.compared().filter(|_| is_of_the_person)?;
+        let mut notes = reviews.notes();
+        notes.retain(|note| note.path == key.path);
+        if notes.is_empty() {
+            return Some(notes);
+        }
+        let difference = &compared.difference;
+        let lines = difference.lines(false, 0..difference.line_count(false));
+        let lines: Vec<String> = lines.into_iter().map(without_break).collect();
+        let notes = notes.into_iter().map(|note| note.in_text(&lines));
+        Some(notes.collect())
     }
 
     /// Another file is shown: what was begun was about a line of the one before.
@@ -352,6 +395,9 @@ impl Core {
 
     fn say_what_is_written(&self, written: String, is_draft: bool) {
         let body = written.trim().to_owned();
+        if self.talks.is_for_an_agent() {
+            return self.keep_the_note(&body);
+        }
         let state = self.talks.state.borrow();
         let (Some(talk), Some(what)) = (&state.talk, &state.writing) else {
             return;
@@ -380,6 +426,27 @@ impl Core {
         self.say(block, Some(written), say);
     }
 
+    /// What is written is a note for the agent under its line.
+    fn keep_the_note(&self, body: &str) {
+        let Some(What::New(chosen)) = self.talks.state.borrow().writing.clone() else {
+            return;
+        };
+        let (path, text) = {
+            let inner = self.inner.borrow();
+            let Some(compared) = inner.compared() else {
+                return;
+            };
+            let line = chosen.last..chosen.last + 1;
+            let text = compared.difference.lines(chosen.old, line);
+            let text = text.first().map(|line| without_break(line));
+            (inner.key.path.clone(), text.unwrap_or_default())
+        };
+        if let Some(reviews) = self.source.reviews() {
+            reviews.add_note(&path, chosen, &text, body);
+        }
+        self.leave_the_field();
+    }
+
     /// Asks the server, one thing at a time.
     fn say(&self, block: String, text: Option<String>, say: Say) {
         let mut state = self.talks.state.borrow_mut();
@@ -405,6 +472,11 @@ impl Core {
     }
 }
 
+fn without_break(line: &[u8]) -> String {
+    let line = String::from_utf8_lossy(line);
+    line.trim_end_matches(['\n', '\r']).to_owned()
+}
+
 /// The field is empty when it is for something else than in the last frame; `filled`: what it was for.
 pub(super) fn fill_the_field(talks: &Talks, filled: &Cell<u64>, comment: &RefCell<TextEdit>) {
     if filled.replace(talks.fields.get()) != talks.fields.get() {
@@ -415,14 +487,10 @@ pub(super) fn fill_the_field(talks: &Talks, filled: &Cell<u64>, comment: &RefCel
 /// The conversations of the shown file, each at its rows.
 pub(super) fn blocks(core: &Rc<Core>, inner: &Inner, comment: &TextEdit, look: &Look) -> Vec<El> {
     let state = core.talks.state.borrow();
-    let Some(talk) = &state.talk else {
-        return Vec::new();
-    };
     let drawing = Drawing {
         core,
         given: &inner.given,
         state: &state,
-        talk,
         comment,
         look,
         zone: Zone::try_system().ok(),
@@ -470,7 +538,6 @@ struct Drawing<'a> {
     core: &'a Rc<Core>,
     given: &'a Given,
     state: &'a State,
-    talk: &'a Talk,
     comment: &'a TextEdit,
     look: &'a Look,
     zone: Option<Zone>,
@@ -481,14 +548,61 @@ impl Drawing<'_> {
         if block.id == NEW {
             return Some(self.new_one());
         }
-        let mut all = self.talk.conversations.iter();
-        let conversation = all.find(|one| one.id == block.id)?;
         let place = is_folded.then(|| {
             let (Anchor::Old(line) | Anchor::New(line)) = block.under;
             let words = Message::new("diff.talk-line").with("line", (line + 1).to_string());
             small(self.given.message(&words), self.look.muted()).shrink_by(0.)
         });
+        let mut notes = self.state.notes.iter().flatten();
+        if let Some(note) = notes.find(|note| note_id(note.id) == block.id) {
+            return Some(self.for_the_agent(note, place));
+        }
+        let talk = self.state.talk.as_ref()?;
+        let mut all = talk.conversations.iter();
+        let conversation = all.find(|one| one.id == block.id)?;
         Some(self.conversation(conversation, place))
+    }
+
+    /// A note for the agent, and all of them on their way to it.
+    fn for_the_agent(&self, note: &NoteForAgent, place: Option<El>) -> El {
+        let (given, look) = (self.given, self.look);
+        let title = text(given.text("diff.note-for-the-agent"))
+            .font(TextStyle::new(UI_TEXT_SIZE, 600.))
+            .color(look.text());
+        let head = row().w_full().gap(8.).center_y().child(title);
+        let reviews = self.core.source.reviews();
+        let count = reviews.map_or(0, |reviews| reviews.notes().len());
+        let send = Message::new("diff.send-notes").with("count", count.to_string());
+        let id = note.id;
+        let remove = self.does(
+            remove_key(id),
+            given.text("diff.remove-note"),
+            move |core| {
+                if let Some(reviews) = core.source.reviews() {
+                    reviews.forget_notes(&[id]);
+                }
+            },
+        );
+        // One button for all of them has a key of its own under each.
+        let send_key = format!("{SEND_NOTES}-{id}");
+        let send = self.does(send_key, given.message(&send), |core| {
+            // The command says why nothing goes.
+            let _ = core.source.send_the_notes();
+        });
+        self.card()
+            .child(head.children(place))
+            .child(self.words(&note.body))
+            .child(row().w_full().gap(4.).center_y().child(send).child(remove))
+    }
+
+    /// What was written, as it is.
+    fn words(&self, body: &str) -> El {
+        text(body.trim().to_owned())
+            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+            .color(self.look.text())
+            .w_full()
+            .wrap()
+            .selectable(true)
     }
 
     fn card(&self) -> El {
@@ -606,10 +720,9 @@ impl Drawing<'_> {
 
     fn note(&self, note: &Note) -> El {
         let (given, look) = (self.given, self.look);
-        let author = match note.is_draft {
-            true => &self.talk.project.account.person,
-            false => &note.author,
-        };
+        // A draft is of the person, whose name the server does not say again.
+        let own = self.state.talk.as_ref().filter(|_| note.is_draft);
+        let author = own.map_or(&note.author, |talk| &talk.project.account.person);
         let name = text(author.shown().to_owned()).font(TextStyle::new(UI_TEXT_SIZE, 600.));
         let when = match note.is_draft {
             true => plate(given.text("reviews.draft"), look.accent()),
@@ -625,12 +738,7 @@ impl Drawing<'_> {
             .center_y()
             .child(name.color(look.text()).truncate().min_w(0.).shrink())
             .child(when.shrink_by(0.));
-        let body = text(note.body.trim().to_owned())
-            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
-            .color(look.text())
-            .w_full()
-            .wrap()
-            .selectable(true);
+        let body = self.words(&note.body);
         col().w_full().min_w(0.).gap(4.).child(head).child(body)
     }
 
@@ -679,10 +787,14 @@ impl Drawing<'_> {
     /// The field with its buttons. Cmd+Enter says it, Escape leaves it.
     fn field(&self) -> El {
         let (given, look) = (self.given, self.look);
+        let (label, hint) = match self.state.notes {
+            Some(_) => ("diff.note-for-the-agent", "diff.note-hint"),
+            None => ("review.comment-label", "review.comment-hint"),
+        };
         let input = text_input(self.comment, controls::TEXT)
             .key(COMMENT)
-            .label(given.text("review.comment-label"))
-            .placeholder(given.text("review.comment-hint"), look.muted())
+            .label(given.text(label))
+            .placeholder(given.text(hint), look.muted())
             .return_inserts_newline(true)
             .w_full()
             .min_h(FIELD - 2.)
@@ -741,11 +853,16 @@ impl Drawing<'_> {
             })
         };
         let mut line = row().w_full().min_w(0.).gap(6.).center_y().flex_wrap();
-        line = line.child(button(SAY, "review.comment-now", Face::Main, |core| {
+        let title = match self.state.notes {
+            Some(_) => "diff.add-note",
+            None => "review.comment-now",
+        };
+        line = line.child(button(SAY, title, Face::Main, |core| {
             core.ask_to_say(false);
         }));
         // GitHub keeps no drafts one by one.
-        if self.talk.project.account.kind == Kind::GitLab {
+        let talk = self.state.talk.as_ref();
+        if talk.is_some_and(|talk| talk.project.account.kind == Kind::GitLab) {
             let later = |core: &Core| core.ask_to_say(true);
             line = line.child(button(
                 SAY_LATER,
@@ -776,7 +893,11 @@ pub(super) fn on_a_number(
     given: &Given,
     look: &Look,
 ) -> El {
-    let title = Message::new("diff.comment-on-line").with("line", (line + 1).to_string());
+    let title = match core.talks.is_for_an_agent() {
+        true => "diff.note-on-line",
+        false => "diff.comment-on-line",
+    };
+    let title = Message::new(title).with("line", (line + 1).to_string());
     let title = given.message(&title);
     let core = core.clone();
     number

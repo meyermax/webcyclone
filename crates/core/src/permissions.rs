@@ -122,6 +122,9 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "agent.actions",
     "agent.ask",
     "agent.fix-problem",
+    // The notes of the person about its changes (L37).
+    "agent.tell",
+    "git.send-notes-to-the-agent",
     // The same about an edit in the file, and the answers of the person to it (L34).
     "agent.edit-here",
     "agent.edit-here-as",

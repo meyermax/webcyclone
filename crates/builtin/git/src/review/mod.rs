@@ -24,6 +24,7 @@ mod gitlab;
 pub mod http;
 pub mod lines;
 pub mod model;
+pub mod notes;
 mod seen;
 pub mod server;
 mod source;
@@ -231,6 +232,8 @@ struct Inner {
     files: Vec<(Between, Vec<DiffKey>)>,
     /// What was said at the lines of the last reviews (G29).
     talks: Vec<Arc<Talk>>,
+    /// What the person wrote for an agent, and how many times they did (L37).
+    notes: (u64, Vec<notes::NoteForAgent>),
     selected: Option<Selected>,
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,

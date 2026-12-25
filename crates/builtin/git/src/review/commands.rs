@@ -542,6 +542,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         );
     }
     contributions.extend(super::current::contributions());
+    contributions.extend(super::notes::contributions());
     contributions
 }
 
@@ -591,6 +592,7 @@ impl Git {
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
             CREATE => return Some(self.begin_to_create()),
+            super::notes::SEND => return Some(self.send_the_notes().await),
             OPEN_ISSUE => {
                 return Some(match self.reviews.take_the_page() {
                     Some(address) => self.host.system.open_url(address).await,

@@ -97,6 +97,8 @@ pub const ASK: &str = "agent.ask";
 /// The argument of [`ASK`]: without it the field is shown. `{code}` in it is the place of the code.
 pub const REQUEST: &str = "request";
 const ASK_WORDS: &str = "agent.ask-words";
+/// Says the words of the argument [`TEXT`] as they are: the notes of the person about the changes (L37, the plugin git).
+pub const TELL: &str = "agent.tell";
 /// The request to fix a problem of the code: its words and its line, from zero.
 pub const FIX_PROBLEM: &str = "agent.fix-problem";
 pub const PROBLEM: &str = "problem";
@@ -448,6 +450,13 @@ fn contributions() -> Vec<Contribution> {
                 parameter(REQUEST, ValueKind::Text, false),
                 parameter(TEXT, ValueKind::Text, false),
             ],
+        }
+        .into(),
+        Command {
+            id: TELL.into(),
+            title_key: "commands.tell".into(),
+            condition: None,
+            parameters: vec![parameter(TEXT, ValueKind::Text, true)],
         }
         .into(),
         TextPrompt {
@@ -866,6 +875,10 @@ impl CommandHandler for Agent {
                         let dialogs = &self.host.dialogs;
                         dialogs.ask_text(ASK_WORDS.into(), String::new(), None, Vec::new())
                     }
+                },
+                TELL => match text(TEXT) {
+                    Some(words) => self.say(words).await,
+                    None => Ok(()),
                 },
                 FIX_PROBLEM => match text(PROBLEM).zip(line) {
                     Some((problem, line)) => self.fix(&problem, line).await,
