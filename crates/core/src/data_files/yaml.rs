@@ -1062,6 +1062,48 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
     }
 }
 
+/// A way to a key, `a.b.c` or `a.b=c` of a file of properties, as keys in each other: what is pasted where a key begins.
+/// `None`: it is another text, or another place.
+pub fn expanded(text: &str, at: usize, pasted: &str) -> Option<String> {
+    let line = text[..at].rfind('\n').map_or(0, |feed| feed + 1);
+    let before = text[line..at].trim_start_matches([' ', '-']);
+    let after = text[at..].lines().next().unwrap_or_default();
+    if !before.is_empty() || !after.trim().is_empty() || text[line..at].ends_with('-') {
+        return None;
+    }
+    let pasted = pasted.trim();
+    let end = pasted.find([':', '=', ' ', '\n']).unwrap_or(pasted.len());
+    let (way, rest) = pasted.split_at(end);
+    let is_a_key = |key: &str| {
+        let is_of_it = |sign: char| sign.is_alphanumeric() || matches!(sign, '-' | '_');
+        !key.is_empty() && key.chars().all(is_of_it) && !key.starts_with('-')
+    };
+    let keys: Vec<&str> = way.split('.').collect();
+    let is_a_way = keys.len() > 1 && keys.iter().all(|key| is_a_key(key));
+    // `1.2.3` is a version.
+    let has_letters = keys.iter().any(|key| key.contains(char::is_alphabetic));
+    let value = match rest.strip_prefix([':', '=']) {
+        Some(value) if !value.starts_with('/') => value.trim(),
+        None if rest.is_empty() => "",
+        _ => return None,
+    };
+    if !is_a_way || !has_letters || value.contains('\n') {
+        return None;
+    }
+    let column = at - line;
+    let last = keys.len() - 1;
+    let lines = keys.iter().enumerate().map(|(depth, key)| {
+        let indent = if depth == 0 { 0 } else { column + 2 * depth };
+        let value = if depth == last {
+            format!(" {value}")
+        } else {
+            String::new()
+        };
+        format!("{}{key}:{value}", " ".repeat(indent))
+    });
+    Some(lines.collect::<Vec<_>>().join("\n"))
+}
+
 fn without_quotes(text: &str, range: &Range<usize>) -> (Range<usize>, Option<char>) {
     let own = &text[range.clone()];
     let quote = own

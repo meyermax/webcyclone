@@ -45,6 +45,8 @@ use crate::{
 
 pub const PLUGIN: &str = "data-files";
 const PROVIDER: &str = "data-files.documents";
+/// Whether `a.b.c` that is pasted into a file of YAML becomes keys in each other.
+pub const EXPAND_KEYS: &str = "data-files.expand-pasted-keys";
 const LANGUAGES: [&str; 3] = ["json", "jsonc", YAML];
 const YAML: &str = "yaml";
 const TRIGGERS: [&str; 3] = ["\"", ":", " "];
@@ -146,6 +148,15 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        Setting {
+            key: EXPAND_KEYS.into(),
+            kind: ValueKind::Boolean,
+            default: Of::Boolean(true),
+            description_key: "editor.data.settings.expand_keys".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
         Setting {
             key: NETWORK.into(),
             kind: ValueKind::Text,

@@ -103,6 +103,7 @@ pub fn paste(editor: &mut Editor, id: u64, content: &str) -> bool {
         return false;
     };
     let content = http::pasted(here.language, &content).into_owned();
+    let content = data::pasted(&here, &content).unwrap_or(content);
     let as_lines = (kind == Some(Kind::Lines)).then(|| {
         let goes = LineGoes::of(&here.choice(PASTE_COPIED_LINE));
         clipboard::paste_lines(here.text, &here.carets, &content, goes)

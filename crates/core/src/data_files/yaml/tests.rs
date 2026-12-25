@@ -321,3 +321,31 @@ fn l4_pf1_a_long_or_a_deep_file_is_read() {
         .collect();
     let _ = parse(&deep);
 }
+
+/// LG-063: a way to a key becomes keys in each other where a key may begin.
+#[test]
+fn l4_lg063_a_way_to_a_key_is_expanded() {
+    let pasted = |marked: &str, way: &str| {
+        let at = marked.find('|').unwrap();
+        expanded(&marked.replacen('|', "", 1), at, way)
+    };
+    let of = |text: &str| Some(text.to_owned());
+    assert_eq!(pasted("|", "a.b-c.d"), of("a:\n  b-c:\n    d: "));
+    assert_eq!(pasted("x:\n  |\n", "a.b"), of("a:\n    b: "));
+    assert_eq!(pasted("- |", "a.b"), of("a:\n    b: "));
+    assert_eq!(pasted("|", "a.b=http://c"), of("a:\n  b: http://c"));
+    assert_eq!(pasted("|", "a.b: 1\n"), of("a:\n  b: 1"));
+    for (place, other) in [
+        ("x: |", "a.b"),
+        ("|x", "a.b"),
+        ("-|", "a.b"),
+        ("|", "a"),
+        ("|", "1.2.3"),
+        ("|", "a..b"),
+        ("|", "a.b c"),
+        ("|", "a.b://c"),
+        ("|", "a.b:\n  c: 1"),
+    ] {
+        assert_eq!(pasted(place, other), None, "{place} {other}");
+    }
+}

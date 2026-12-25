@@ -24,6 +24,7 @@ title = "JSON and YAML"
 add_missing = "Add missing properties: %{keys}"
 
 [editor.data.settings]
+expand_keys = "Expand a path such as a.b.c that is pasted into YAML into keys in each other"
 network = "Whether the schemas of JSON and YAML that are not on this computer come from the network: they say which keys a file has"
 ask = "Ask for each file"
 always = "Download"
