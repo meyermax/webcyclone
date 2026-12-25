@@ -2184,9 +2184,10 @@ fn g10_gt73_the_pointer_and_the_keys_select_several_commits() {
     window.press(&[Key::Down]);
     assert_eq!(window.all_selected(), [1]);
 
-    // The branch of the tree is one.
+    // In the tree the commands get a branch, which is one.
     window.press_shift(Key::Down);
-    window.click(&branch_key(MAIN));
+    focus(&mut window.rt, BRANCHES);
+    window.settle();
     assert!(window.rt.state.view.elements().is_empty());
     assert_eq!(window.all_selected(), [1, 2], "they stay selected");
 }

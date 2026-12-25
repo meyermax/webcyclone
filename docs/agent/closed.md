@@ -230,6 +230,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
 | `git.choose-reset` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
 | `git.reset-hard` | asks the person to confirm that the changes of files are thrown away | ask the person to do it in WebCyclone |
+| `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
+| `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |

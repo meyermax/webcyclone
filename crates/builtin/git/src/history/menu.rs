@@ -523,6 +523,12 @@ mod tests {
     /// them nothing is picked or reverted.
     #[test]
     fn g10_the_menu_of_several_commits() {
+        let read = |count, has_merge| -> Vec<String> {
+            let lines = read(&menu_of_several(count, has_merge)).into_iter();
+            // None of them has arguments.
+            let lines = lines.map(|line| line.replace("  ", " ").trim_end().to_owned());
+            lines.collect()
+        };
         let expected = [
             "copy-revisions",
             "cherry-pick",
@@ -531,9 +537,9 @@ mod tests {
             "—",
             "revert-several",
         ];
-        assert_eq!(read(&menu_of_several(2, false)), expected);
+        assert_eq!(read(2, false), expected);
         let grays = |count, has_merge| {
-            let lines = read(&menu_of_several(count, has_merge)).into_iter();
+            let lines = read(count, has_merge).into_iter();
             let grays = lines.filter(|line| line.ends_with("(gray)"));
             grays.collect::<Vec<_>>()
         };
