@@ -906,9 +906,12 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "git.task-query",
         "which issues of Jira are in the list of the tasks (R33)",
     ),
+    ("lsp.eslint-files", "the masks of the files of ESLint (L6)"),
     (
-        "lsp.eslint-files",
         "lsp.eslint-severity",
+        "how the problems of ESLint are marked (L6)",
+    ),
+    (
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
     ),
