@@ -26,7 +26,7 @@ use crate::{
     Git,
     diff::{DiffKey, Difference},
     failure::{Failure, Reason},
-    repository::{Head, Operation},
+    repository::{Head, Operation, Snapshot},
     run::{Access, GitRun, Target, WriteTurn},
 };
 
@@ -361,7 +361,8 @@ impl Commit {
             return None;
         }
         let mut state = self.lock();
-        let there = plan.files.iter().filter(|planned| {
+        let elsewhere = plan.others.iter().flat_map(|other| &other.files);
+        let there = plan.files.iter().chain(elsewhere).filter(|planned| {
             let change = &planned.change;
             !change.path.ends_with('/') && !matches!(change.kind, Kind::Deleted | Kind::Conflicted)
         });
@@ -491,13 +492,18 @@ impl Git {
     }
 
     /// What is known before git is asked for anything: what the core found, and that the commit is on no branch.
-    pub(super) async fn found_before(&self, plan: &Plan) -> Vec<Finding> {
+    /// `snapshot` is of the repository of the plan.
+    pub(super) async fn found_before(
+        &self,
+        plan: &Plan,
+        snapshot: Option<&Snapshot>,
+    ) -> Vec<Finding> {
         if plan.anyway {
             return Vec::new();
         }
         let mut found = Vec::new();
         if self.warns(WARN_NO_BRANCH) && !plan.files.is_empty() {
-            let head = self.snapshot().map(|snapshot| snapshot.head);
+            let head = snapshot.map(|snapshot| &snapshot.head);
             let what = match (plan.operation, head) {
                 (Some(Operation::Rebase), _) => Some(What::InRebase),
                 (None, Some(Head::Detached { .. })) => Some(What::NoBranch),

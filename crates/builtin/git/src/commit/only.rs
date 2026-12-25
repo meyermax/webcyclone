@@ -27,10 +27,13 @@ impl Commit {
     /// and only the unversioned files are chosen.
     pub(crate) fn choose_only(&self, paths: &[String]) -> bool {
         let chosen = self.changes_of(paths);
-        let Some(first) = chosen.first() else {
+        let mut state = self.lock();
+        // The files of another repository are chosen as well (G51).
+        let elsewhere = state.first_elsewhere(paths);
+        let Some(first) = chosen.first().cloned().or(elsewhere) else {
             return false;
         };
-        let mut state = self.lock();
+        state.choose_elsewhere(paths);
         let tree = state.tree.clone().unwrap_or_default();
         let locked = state.is_locked();
         for change in tree.changes() {
@@ -38,7 +41,9 @@ impl Commit {
                 state.choice.set(change, chosen.contains(change));
             }
         }
-        for parent in tree.parents_of(&first.in_project) {
+        let repository = state.repository_of(&first.in_project);
+        let parents = tree.parents_of(&first.in_project).into_iter();
+        for parent in parents.chain(repository) {
             state.collapsed.remove(&parent);
         }
         state.cursor = Some(tree::file_id(&first.in_project));
