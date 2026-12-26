@@ -23,6 +23,9 @@ mod shell;
 mod shell_refusal;
 #[path = "../startup/main.rs"]
 mod startup;
+// What the tests share: once, with `use crate::support;` in the directories.
+#[path = "../support/mod.rs"]
+mod support;
 // The view of the terminal is of its plugin: a build without it does not build its tests (AR-1).
 #[cfg(feature = "builtin-terminal")]
 #[path = "../terminal/main.rs"]

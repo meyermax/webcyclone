@@ -14,7 +14,7 @@ mod frames;
 mod host;
 mod keeping;
 mod output;
-mod played;
+pub(crate) mod played;
 mod runs;
 mod scroll_bar;
 mod sessions;
