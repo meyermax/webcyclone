@@ -3,7 +3,7 @@
 use rust_i18n::t;
 use webcyclone_core::{
     api::diagnostics::Severity,
-    data_files::{Wrong, schema::What, store::Reason},
+    data_files::{Wrong, pipelines::Fault, schema::What, store::Reason},
 };
 
 pub fn severity_of(wrong: &Wrong) -> Severity {
@@ -71,6 +71,24 @@ pub fn of_a_flaw(what: &What) -> String {
         What::Forbidden => t!("editor.data.flaw.forbidden"),
         What::Deprecated(None) => t!("editor.data.flaw.deprecated"),
         What::Deprecated(Some(words)) => t!("editor.data.flaw.deprecated_because", words = words),
+    }
+    .into_owned()
+}
+
+/// What is wrong with a name of a pipeline (G53).
+pub fn of_a_fault(fault: &Fault) -> String {
+    match fault {
+        Fault::NoStage(name) => t!("editor.data.pipeline.no_stage", name = name),
+        Fault::NoJob(name) => t!("editor.data.pipeline.no_job", name = name),
+        Fault::LaterStage(name) => t!("editor.data.pipeline.later_stage", name = name),
+        Fault::Circle(names) => t!("editor.data.pipeline.circle", names = names),
+        Fault::NoScript(name) => t!("editor.data.pipeline.no_script", name = name),
+        Fault::NoRunner(name) => t!("editor.data.pipeline.no_runner", name = name),
+        Fault::NotNeeded(name) => t!("editor.data.pipeline.not_needed", name = name),
+        Fault::NoStep(name) => t!("editor.data.pipeline.no_step", name = name),
+        Fault::SameStep(name) => t!("editor.data.pipeline.same_step", name = name),
+        Fault::NoValueOfTheMatrix(name) => t!("editor.data.pipeline.no_matrix", name = name),
+        Fault::NoInput(name) => t!("editor.data.pipeline.no_input", name = name),
     }
     .into_owned()
 }

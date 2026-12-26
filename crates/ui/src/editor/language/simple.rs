@@ -69,7 +69,7 @@ pub trait Rules: Send + Sync + 'static {
         Box::pin(std::future::ready(in_the_file(path, text, places)))
     }
     /// The name at a byte that may have another one, with every place it stands at; the first is the one at the byte.
-    fn name_at(&self, _text: &str, _at: usize) -> Option<Vec<Bytes>> {
+    fn name_at(&self, _path: &str, _text: &str, _at: usize) -> Option<Vec<Bytes>> {
         None
     }
     /// What may be done about a part of the text.
@@ -269,7 +269,7 @@ impl<R: Rules> LanguageHandler for Simple<R> {
             let at = positions::offset(&text, place.position);
             let own = self
                 .0
-                .name_at(&text, at)
+                .name_at(&place.document.path, &text, at)
                 .unwrap_or_default()
                 .into_iter()
                 .next();
@@ -291,7 +291,8 @@ impl<R: Rules> LanguageHandler for Simple<R> {
         Box::pin(async move {
             let text = self.0.text_of(&place.document.path).unwrap_or_default();
             let at = positions::offset(&text, place.position);
-            let places = self.0.name_at(&text, at).unwrap_or_default().into_iter();
+            let places = self.0.name_at(&place.document.path, &text, at);
+            let places = places.unwrap_or_default().into_iter();
             let edits: Vec<TextEdit> = places
                 .map(|own| TextEdit {
                     range: range_of(&text, &own),
