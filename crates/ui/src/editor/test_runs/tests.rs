@@ -511,8 +511,10 @@ fn r13_rn68_a_line_has_one_arrow() {
         "it('one', () => {}); it('two', () => {});\nit('three', () => {});\n",
     );
     let mut rt = window(&project, true);
+    let says = element(&rt, &mark_key(0)).label.unwrap_or_default();
+    assert!(says.contains("one"), "{says}");
     click(&mut rt, &mark_key(0));
-    assert_eq!(until_over(&mut rt, 0).title, "one");
+    assert_eq!(until_over(&mut rt, 0).title, "one", "what the arrow says");
 }
 
 /// RN-82: the lines have a strip each after a run with coverage; an edit takes them away, as nobody knows them any more.
