@@ -469,6 +469,7 @@ const PLACES: &[(&str, &[Group])] = &[
             (
                 "tabs-appearance",
                 &[
+                    "editor.tabs-placement",
                     "editor.tabs-layout",
                     "editor.tabs-pinned-row",
                     "editor.tabs-icons",

@@ -20,6 +20,10 @@ toggle_preview = "Enable Preview Tab"
 
 [editor.tab.settings]
 layout = "Tabs that do not fit into the bar of an editor"
+placement = "Where the tabs of an editor are"
+at_the_top = "At the top"
+at_the_bottom = "At the bottom"
+nowhere = "No tabs"
 scroll = "One row, scroll the tabs"
 squeeze = "One row, squeeze the tabs"
 rows = "Multiple rows"
