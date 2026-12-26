@@ -17,11 +17,13 @@ use std::{
 
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{BoxFuture, Host, errors::ApiError, storage::Store};
+use webcyclone_view_api::WindowButtons;
 
 use crate::{
     Git,
     repository::Head,
     review::{accounts::address_of, server::Trouble},
+    run::{Access, GitRun},
 };
 
 pub mod commands;
@@ -191,9 +193,12 @@ struct State {
     /// The branch that the server was asked about last.
     branch: Option<Option<String>>,
     /// What the task has to do.
+    looks: bool,
     reads: bool,
     places: Places,
     only_new: bool,
+    /// A file of the project says that it is on a server.
+    is_named: bool,
     /// The files that have issues in the editor, with the lines of them there by their keys.
     placed: BTreeMap<String, BTreeMap<String, u32>>,
 }
@@ -201,6 +206,8 @@ struct State {
 /// The account and what the server said last.
 pub struct Sonar {
     host: Host,
+    /// Whether the window has its button; none without the views.
+    buttons: Option<WindowButtons>,
     state: Mutex<State>,
 }
 
@@ -230,12 +237,30 @@ fn project_of(directory: &str, text: &str) -> Option<Project> {
     Some(Project { key, directory })
 }
 
+/// Whether a file, by its path, says which project of the server the repository is.
+pub(crate) fn names_a_project(path: &str) -> bool {
+    path == SHARED || path.rsplit('/').next() == Some(PROPERTIES)
+}
+
 impl Sonar {
-    pub(crate) fn new(host: Host) -> Arc<Self> {
-        Arc::new(Self {
+    pub(crate) fn new(host: Host, buttons: Option<WindowButtons>) -> Arc<Self> {
+        let sonar = Self {
             host,
+            buttons,
             state: Mutex::default(),
-        })
+        };
+        sonar.show_the_button();
+        Arc::new(sonar)
+    }
+
+    /// The window has a button at the edge where it says something: to whoever logged in to a server, and in a project that
+    /// is on one. Elsewhere it is one more picture that means nothing.
+    fn show_the_button(&self) {
+        if let Some(buttons) = &self.buttons {
+            let is_named = self.state().is_named;
+            let is_wanted = is_named || self.account().is_some() || self.chosen().is_some();
+            buttons.set(commands::WINDOW, is_wanted);
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -330,25 +355,52 @@ impl Sonar {
 }
 
 impl Git {
+    /// The files of the repository that the scanner reads: the path of each in the repository and in the project.
+    async fn files_of_the_scanner(&self) -> Vec<(String, String)> {
+        let (Some(target), Some(location)) = (self.target(), self.location()) else {
+            return Vec::new();
+        };
+        // Git looks for them: the list of all the files of a big repository is long. Nobody asked for it.
+        let anywhere = format!(":(glob)**/{PROPERTIES}");
+        let list = ["ls-files", "-z", "--", anywhere.as_str()];
+        let listed = self
+            .queue
+            .run(&target, GitRun::new(Access::Read, list).silently());
+        let listed = listed.await.map(|done| done.stdout).unwrap_or_default();
+        let files = listed.split(|byte| *byte == 0);
+        let files = files.filter_map(|file| std::str::from_utf8(file).ok());
+        let files = files.filter_map(|file| Some((file.to_owned(), location.in_project(file)?)));
+        files.take(MOST_PROJECTS).collect()
+    }
+
+    /// Whether a file of the project says that it is on a server, for the button of the window: the task finds out.
+    pub(crate) fn look_for_the_names_of_sonar(&self) {
+        self.sonar().state().looks = true;
+        // Without it the button stays as it is.
+        let _ = self.host.background.start(commands::TASK.into());
+    }
+
+    /// The file is enough, also one whose key only a build knows: the project is analysed.
+    async fn find_the_names_of_sonar(&self) {
+        let documents = &self.host.documents;
+        let mut is_named = false;
+        // The ones at the root also before git knows them, and without git.
+        for path in [PROPERTIES, SHARED] {
+            is_named = is_named || documents.read(path.into()).await.is_ok();
+        }
+        let is_named = is_named || !self.files_of_the_scanner().await.is_empty();
+        self.sonar().state().is_named = is_named;
+        self.sonar().show_the_button();
+    }
+
     /// The projects of the server that the repository is: the one that a person chose, else the ones that the files name.
     async fn projects_of_sonar(&self) -> Vec<Project> {
         if let Some(chosen) = self.sonar().chosen() {
             return vec![chosen];
         }
         let documents = &self.host.documents;
-        let files = self.read_git(&["ls-files", "-z"]).await.unwrap_or_default();
-        let files = files.split(|byte| *byte == 0);
-        let files = files.filter_map(|file| std::str::from_utf8(file).ok());
-        let is_one = |file: &&str| file.rsplit('/').next() == Some(PROPERTIES);
-        let files: Vec<String> = files.filter(is_one).map(str::to_owned).collect();
-        let Some(location) = self.location() else {
-            return Vec::new();
-        };
         let mut projects = Vec::new();
-        for file in files.into_iter().take(MOST_PROJECTS) {
-            let Some(path) = location.in_project(&file) else {
-                continue;
-            };
+        for (file, path) in self.files_of_the_scanner().await {
             let Ok(text) = documents.read(path).await else {
                 continue;
             };
@@ -388,6 +440,7 @@ impl Git {
     /// Looks whether the branch is another one now; `again`: also when it is the same. Without an account nothing is asked.
     pub(crate) fn look_at_sonar(&self, again: bool) {
         let sonar = self.sonar();
+        sonar.show_the_button();
         if sonar.account().is_none() {
             let had = std::mem::replace(&mut sonar.state().known, Known::NoAccount);
             // Whoever never logged in has nothing to forget, and a window that is shown asks by itself.
@@ -419,11 +472,15 @@ impl Git {
     /// The task, until nothing more is wanted.
     pub(crate) async fn work_for_sonar(&self) -> Result<(), ApiError> {
         loop {
-            let (reads, places) = {
+            let (looks, reads, places) = {
                 let state = &mut *self.sonar().state();
+                let looks = std::mem::take(&mut state.looks);
                 let reads = std::mem::take(&mut state.reads);
-                (reads, std::mem::take(&mut state.places))
+                (looks, reads, std::mem::take(&mut state.places))
             };
+            if looks {
+                self.find_the_names_of_sonar().await;
+            }
             if reads {
                 self.read_sonar().await;
             }

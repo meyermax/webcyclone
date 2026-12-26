@@ -198,12 +198,12 @@ pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
 /// The plugin, its handle and its views.
 pub fn with_views(host: Host) -> (Plugin, Arc<Git>, NativeViews) {
     let mut views = NativeViews::new();
-    let (plugin, git) = made(host, Some(views.main_thread()));
+    let (plugin, git) = made(host, Some(&views));
     views::add(&mut views, git.clone());
     (plugin, git, views)
 }
 
-fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git>) {
+fn made(host: Host, views: Option<&NativeViews>) -> (Plugin, Arc<Git>) {
     let (project, settings) = (host.project.clone(), host.settings.clone());
     let queue = Queue::new(
         host.processes.clone(),
@@ -215,7 +215,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
     );
     let accounts = review::accounts::Accounts::new(host.clone());
     let jira = jira::Jira::new(host.clone());
-    let sonar = sonar::Sonar::new(host.clone());
+    let sonar = sonar::Sonar::new(host.clone(), views.map(NativeViews::buttons));
     let git = Arc::new(Git {
         host,
         queue,
@@ -242,7 +242,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
         pasted: diff::three::Pasted::default(),
-        main_thread,
+        main_thread: views.map(NativeViews::main_thread),
         log: log::LogState::new(),
         writing_the_message: commit::by_an_agent::Writing::default(),
         reviews: Arc::default(),
@@ -688,6 +688,7 @@ impl Git {
                 self.read_steps();
                 self.read_previews();
                 self.discover().await;
+                self.look_for_the_names_of_sonar();
                 // Each repository has its own (G51).
                 self.read_lists();
                 self.state().discovered = true;
@@ -1177,6 +1178,9 @@ impl ProjectHandler for Git {
                     paths().for_each(|path| self.changes.file(path));
                     self.files_of_the_mode(paths());
                     self.files_of_sonar(paths());
+                    if paths().any(sonar::names_a_project) {
+                        self.look_for_the_names_of_sonar();
+                    }
                 }
                 ProjectEvent::Rescan(_) => {
                     self.changes.everything();

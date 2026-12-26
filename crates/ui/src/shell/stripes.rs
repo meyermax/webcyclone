@@ -9,6 +9,9 @@
 //! height for are not drawn — the last ones of the bottom group first, then of the top group — and are reached from
 //! that list, by their commands and their keys.
 //!
+//! A built-in plugin may say that one of its windows has no button for now (`webcyclone_view_api::WindowButtons`), such as
+//! SonarQube before there is a server: the window is reached the same ways as one without the room.
+//!
 //! A button runs the command its window names (`tool-window.toggle-command`): the button, a shortcut and Find Action
 //! do the same. Its tooltip has the title and the shortcut. It says how its window is: the one with the focus has the
 //! accent of the theme, the one that is shown without the focus the color of a selected row, a hidden one none; a
@@ -27,7 +30,7 @@ use webcyclone_view_api::{Measures, Says as _};
 
 use super::{
     history, moving,
-    places::{Half, Places, Slot},
+    places::{Half, Slot},
 };
 use crate::{
     icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
@@ -219,7 +222,9 @@ fn buttons(s: &State, project: &Project, dock: Dock) -> Vec<Button> {
 
 fn buttons_of(s: &State, project: &Project, slot: Slot) -> Vec<Button> {
     let keymap = project.keymap.keymap();
-    let windows = s.shell.places.windows(slot).iter().filter_map(|window| {
+    let windows = s.shell.places.windows(slot).iter();
+    let windows = windows.filter(|window| s.tool_windows.has_button(&window.id));
+    let windows = windows.filter_map(|window| {
         let entry = project.registry.find::<ToolWindow>(&window.id)?;
         let title = project
             .registry
@@ -306,8 +311,15 @@ fn groups(s: &State, project: &Project, side: Dock) -> (Vec<Button>, Vec<Button>
 }
 
 /// Whether the column at the right has a button.
-pub(super) fn has_right(places: &Places) -> bool {
-    places.has_windows(Dock::Right) || !places.windows(Slot::second(Dock::Bottom)).is_empty()
+pub(super) fn has_right(s: &State) -> bool {
+    let slots = [
+        Slot::first(Dock::Right),
+        Slot::second(Dock::Right),
+        Slot::second(Dock::Bottom),
+    ];
+    let windows = slots.iter().flat_map(|slot| s.shell.places.windows(*slot));
+    let mut ids = windows.map(|window| &window.id);
+    ids.any(|id| s.tool_windows.has_button(id))
 }
 
 /// The ids of the tool windows whose buttons a column of `height` has no room for (UI-19): they are reached from More

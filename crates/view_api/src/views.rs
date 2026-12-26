@@ -12,6 +12,7 @@ use rune::{El, TextEdit, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
 
 use crate::{
+    buttons::{ButtonChanges, WindowButtons, window_buttons},
     host::ViewHost,
     main_thread::{MainThreadCommands, MainThreadRequests, main_thread_commands},
     theme::Look,
@@ -182,6 +183,8 @@ pub struct NativeViews {
     factories: BTreeMap<String, Factory>,
     main_thread: MainThreadCommands,
     requests: Option<MainThreadRequests>,
+    buttons: WindowButtons,
+    button_changes: Option<ButtonChanges>,
 }
 
 impl Default for NativeViews {
@@ -193,10 +196,13 @@ impl Default for NativeViews {
 impl NativeViews {
     pub fn new() -> Self {
         let (main_thread, requests) = main_thread_commands();
+        let (buttons, button_changes) = window_buttons();
         Self {
             factories: BTreeMap::new(),
             main_thread,
             requests: Some(requests),
+            buttons,
+            button_changes: Some(button_changes),
         }
     }
 
@@ -213,6 +219,16 @@ impl NativeViews {
     /// the view this way.
     pub fn main_thread(&self) -> MainThreadCommands {
         self.main_thread.clone()
+    }
+
+    /// For the plugin: which of its tool windows have a button at the edge of the window now.
+    pub fn buttons(&self) -> WindowButtons {
+        self.buttons.clone()
+    }
+
+    /// For the window: the news of [`Self::buttons`], once.
+    pub fn take_button_changes(&mut self) -> Option<ButtonChanges> {
+        self.button_changes.take()
     }
 
     /// For the window: the factory of a contribution.

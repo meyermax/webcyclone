@@ -10,6 +10,7 @@ use webcyclone_builtin_git::{
 use webcyclone_core::api::{commands::Argument, diagnostics::Severity};
 use webcyclone_ui::{
     State,
+    shell::stripes::button_key,
     testing::{TestProject, click, open_file, settle},
     tool_windows::{row_key, rows_key},
 };
@@ -24,6 +25,7 @@ use crate::git_views::{
 
 const SECRET: &str = "token-of-the-test";
 const WINDOW: &str = "git.sonarqube";
+const PROPERTIES: &str = "sonar-project.properties";
 
 fn issue(key: &str, line: u32, severity: &str) -> Value {
     json!({
@@ -80,11 +82,7 @@ fn sonar(commit: &str) -> Server {
 fn project() -> TestProject {
     let project = repository();
     trusted(&project);
-    write(
-        &project,
-        "sonar-project.properties",
-        "sonar.projectKey=shop\n",
-    );
+    write(&project, PROPERTIES, "sonar.projectKey=shop\n");
     let root = project.root();
     git(root, &["add", "."]);
     git(root, &["commit", "-qm", "Sonar"]);
@@ -194,6 +192,47 @@ fn l30_lg104_the_issues_of_the_merge_request() {
     execute(&mut rt, LOG_OUT, Vec::new());
     wait_for(&mut rt, "nothing is left", |rt| issues(rt).is_empty());
     assert!(has(&rt, &row_key(WINDOW, "log-in")));
+}
+
+/// L30, UI-2: the window has its button at the edge where SonarQube says something: after the login, and in a project that a
+/// file puts on a server. Elsewhere the command opens the window all the same.
+#[test]
+fn l30_ui2_the_button_comes_with_the_server() {
+    let project = repository();
+    trusted(&project);
+    let server = sonar(&commit(&project));
+    let mut rt = window(&project);
+    let button = button_key(WINDOW);
+    execute(&mut rt, TOGGLE, Vec::new());
+    wait_for(&mut rt, "nobody is logged in", |rt| {
+        has(rt, &row_key(WINDOW, "log-in"))
+    });
+    assert!(!has(&rt, &button), "nobody uses SonarQube here");
+
+    log_in(&mut rt, &server);
+    wait_for(&mut rt, "the button after the login", |rt| has(rt, &button));
+    execute(&mut rt, LOG_OUT, Vec::new());
+    wait_for(&mut rt, "it goes with the account", |rt| !has(rt, &button));
+
+    write(&project, PROPERTIES, "sonar.projectKey=shop\n");
+    wait_for(&mut rt, "the project is on a server", |rt| has(rt, &button));
+    std::fs::remove_file(project.root().join(PROPERTIES)).expect("removed");
+    wait_for(&mut rt, "it is not any more", |rt| !has(rt, &button));
+}
+
+/// L30, UI-2: a package of the repository that is on a server is enough, also with a key that only its build knows.
+#[test]
+fn l30_ui2_a_package_that_is_on_a_server() {
+    let project = repository();
+    trusted(&project);
+    let root = project.root();
+    let package = format!("packages/site/{PROPERTIES}");
+    std::fs::create_dir_all(root.join("packages/site")).expect("a directory");
+    write(&project, &package, "sonar.projectKey=${CI_NAME}\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "Sonar"]);
+    let mut rt = window(&project);
+    wait_for(&mut rt, "the button", |rt| has(rt, &button_key(WINDOW)));
 }
 
 /// L30: only the new code, another project of the server, a branch that was not analysed, and a server that does not answer.

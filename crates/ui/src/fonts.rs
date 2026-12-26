@@ -77,15 +77,7 @@ const LINE_SPACINGS: RangeInclusive<f64> = 0.6..=3.0;
 /// setting takes any family of the computer, as in `main`. The first call of the process asks the system, some
 /// milliseconds: not on the thread that draws.
 pub fn code_families() -> Vec<String> {
-    let installed = rune::text::installed_families().iter();
-    let monospaced = installed
-        .filter(|family| family.monospace() && !CARRIED.contains(&family.name()))
-        .map(|family| family.name().to_owned());
-    CARRIED
-        .map(str::to_owned)
-        .into_iter()
-        .chain(monospaced)
-        .collect()
+    Families::of_the_computer().code
 }
 
 /// What the fonts of the settings window are chosen from.
@@ -107,12 +99,24 @@ impl Families {
     /// The ones of the computer too, as [`code_families`] says it. A family whose name begins with a dot is one of the
     /// system, which Font Book does not show either.
     pub fn of_the_computer() -> Self {
-        let others = installed().into_iter();
-        let others = others.filter(|name| name != UI_FAMILY && !name.starts_with('.'));
-        Self {
-            code: code_families(),
-            interface: [UI_FAMILY.to_owned()].into_iter().chain(others).collect(),
+        let installed = rune::text::installed_families().iter();
+        let installed = installed.map(|family| (family.name(), family.monospace()));
+        Self::with(&installed.collect::<Vec<_>>())
+    }
+
+    /// The ones the program carries and the installed ones, each with whether its letters are of one width. A family that
+    /// the program carries may be installed too: it is one line of the list.
+    fn with(installed: &[(&str, bool)]) -> Self {
+        let mut families = Self::carried();
+        for (name, is_monospaced) in installed {
+            if *is_monospaced && !CARRIED.contains(name) {
+                families.code.push((*name).to_owned());
+            }
+            if *name != UI_FAMILY && !name.starts_with('.') {
+                families.interface.push((*name).to_owned());
+            }
         }
+        families
     }
 }
 

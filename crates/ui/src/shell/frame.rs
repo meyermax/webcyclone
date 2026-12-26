@@ -112,7 +112,7 @@ pub fn room(size: (f32, f32), stripes: f32, measures: &Measures) -> Room {
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
     let has_stripes = stripes::are_there(s);
-    let right_stripe = has_stripes && stripes::has_right(places);
+    let right_stripe = has_stripes && stripes::has_right(s);
     let size = cx.window_size();
     // What the tabs of the system and the navigation bar take of the window is not the room of the islands.
     let above = s.projects.tab_bar().unwrap_or_default() + crate::navigation_bar::height(s);
