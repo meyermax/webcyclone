@@ -344,6 +344,8 @@ const CODE: &[Entry] = &[
     Do("editor.move-line-down"),
     Line,
     Do("editor.inspect-code"),
+    Do("editor.code-cleanup"),
+    Do("editor.silent-code-cleanup"),
     Do("editor.configure-inlay-hints"),
 ];
 

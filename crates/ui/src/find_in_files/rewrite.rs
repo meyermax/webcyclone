@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// Edits of a text: ranges of its bytes, in order and apart, and what is put there.
-type Edits = Vec<(Offsets<usize>, String)>;
+pub type Edits = Vec<(Offsets<usize>, String)>;
 
 /// What takes the place of the matches.
 #[derive(Clone, Debug)]
@@ -156,6 +156,17 @@ pub struct Back {
 }
 
 impl Back {
+    /// From one text to another; `edits` are the ones of the text before.
+    pub fn of(path: &str, before: &str, edits: &Edits) -> Self {
+        let (after, back) = rewritten(before, edits);
+        Self {
+            path: path.to_owned(),
+            was: disk::hash(before.as_bytes()),
+            is: disk::hash(after.as_bytes()),
+            edits: at_positions(&after, back),
+        }
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -259,7 +270,7 @@ impl Files {
         })
     }
 
-    fn is_read_only(&self, path: &str) -> bool {
+    pub fn is_read_only(&self, path: &str) -> bool {
         let file = self.paths.absolute(path);
         file.is_ok_and(|file| lock::is_read_only(&file).unwrap_or(false))
     }
@@ -294,13 +305,7 @@ pub async fn make(files: Files, rewrite: Rewrite, places: Places) -> Result<Made
             continue;
         }
         made.matches += edits.len();
-        let (after, back) = rewritten(&text, &edits);
-        made.files.push(Back {
-            path: path.clone(),
-            was: disk::hash(text.as_bytes()),
-            is: disk::hash(after.as_bytes()),
-            edits: at_positions(&after, back),
-        });
+        made.files.push(Back::of(&path, &text, &edits));
         all.push(DocumentEdits {
             path,
             version,
