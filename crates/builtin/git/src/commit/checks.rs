@@ -427,6 +427,19 @@ impl Commit {
         waiting.map(|waiting| waiting.push)
     }
 
+    /// Jump to Source of the file goes to a line, from one, the next time.
+    pub fn go_to_a_line(&self, path: &str, line: usize) {
+        self.lock().line_of_a_finding = Some((path.to_owned(), line.saturating_sub(1)));
+    }
+
+    /// The line that somebody asked for, from zero; the first one of a file nobody asked about.
+    pub(super) fn take_the_line(&self, path: &str) -> usize {
+        let asked = self.lock().line_of_a_finding.take();
+        asked
+            .filter(|(of, _)| of == path)
+            .map_or(0, |(_, line)| line)
+    }
+
     /// The commit was refused for what the checks found: whether it was to be pushed.
     fn refused_by_the_checks(&self) -> Option<bool> {
         let state = self.lock();

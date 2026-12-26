@@ -25,6 +25,7 @@ use crate::{
         SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
         ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
         commands::{CHANGES_KEY, SHELF_KEY},
+        selected::SHOW_HISTORY,
     },
     failure::{Failure, Reason},
     merge::commands::RESOLVE,
@@ -573,7 +574,7 @@ fn rs12_ui27_the_words_have_the_color_of_a_tool_window() {
     assert_eq!(text_color(&window.rt, "Before the release"), of_the_window);
 }
 
-/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve, Show Ignored Files and
+/// UI-27, G38: the menu of the right button of a row has Show Diff, Jump to Source, Show History, Rollback, Shelve, Show Ignored Files and
 /// Refresh, gray where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its
 /// own. The row is selected and the focus is in the list, where the commands of the menu look for it.
 #[test]
@@ -607,11 +608,12 @@ fn rs2_ui27_the_menu_of_a_row() {
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu
     };
-    let of = |on: [bool; 5]| -> Vec<(String, bool)> {
-        let on = [on[0], on[1], on[2], on[3], true, on[4]];
+    let of = |on: [bool; 6]| -> Vec<(String, bool)> {
+        let on = [on[0], on[1], on[2], on[3], on[4], true, on[5]];
         let commands = [
             SHOW_COMMIT_DIFF,
             JUMP_TO_SOURCE,
+            SHOW_HISTORY,
             ROLLBACK,
             SHELVE,
             SHOW_IGNORED,
@@ -621,11 +623,11 @@ fn rs2_ui27_the_menu_of_a_row() {
         commands.zip(on).collect()
     };
     let menu = menu_of(&mut window, "file:src/core/b.ts");
-    assert_eq!(menu, of([true, true, true, true, true]));
+    assert_eq!(menu, of([true, true, true, true, true, true]));
     let menu = menu_of(&mut window, "file:README.md");
-    assert_eq!(menu, of([true, false, true, true, true]));
+    assert_eq!(menu, of([true, false, true, true, true, true]));
     let menu = menu_of(&mut window, "section:untracked");
-    assert_eq!(menu, of([false, false, false, true, true]));
+    assert_eq!(menu, of([false, false, false, false, true, true]));
     assert!(window.host.take_ran().is_empty(), "a menu runs nothing");
 }
 

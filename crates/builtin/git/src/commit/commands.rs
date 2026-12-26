@@ -693,8 +693,9 @@ impl Git {
             .filter(|change| !change.in_project.ends_with('/') && change.kind != Kind::Deleted);
         match change {
             Some(change) => {
+                let line = self.commit.take_the_line(&change.in_project);
                 let key = DiffKey::for_commit(change.in_project);
-                self.jump_to_source(&key, 0).await
+                self.jump_to_source(&key, line).await
             }
             None => self.say("git.no-source"),
         }

@@ -101,6 +101,26 @@ fn g7_gt46_a_merge_has_the_message_of_git() {
     assert_eq!(message(&running), "");
 }
 
+/// GT-46: the comments of git begin with the sign that the repository says; a line with `#` is a line of the message then.
+#[test]
+fn g7_gt46_the_comments_begin_with_the_sign_of_the_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("sign");
+    fixture.git(&root, &["config", "core.commentChar", ";"]);
+    fixture.git(&root, &["switch", "-q", "-c", "topic"]);
+    write(&root.join("a.txt"), "one\nTOPIC\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "Picked\n\n#7 is done"]);
+    fixture.git(&root, &["switch", "-q", "main"]);
+    write(&root.join("a.txt"), "one\nMAIN\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "main"]);
+    let picked = fixture.git_output(&root, &["cherry-pick", "topic"]);
+    assert!(!picked.status.success());
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Conflicted"]);
+    running.settled();
+    assert_eq!(message(&running), "Picked\n\n#7 is done");
+}
+
 /// GT-46: a merge that is aborted takes its message with it.
 #[test]
 fn g7_gt46_an_aborted_cherry_pick_takes_its_message() {
