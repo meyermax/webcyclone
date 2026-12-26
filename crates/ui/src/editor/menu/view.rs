@@ -56,6 +56,12 @@ const WHOSE: Whose = Whose {
     },
     choose,
     close: |s, _| s.editor.parts.menu.open = None,
+    names: |_| Names {
+        menu: MENU.into(),
+        submenu: SUBMENU.into(),
+        item: item_key(""),
+        theme: submenu_key(""),
+    },
     is_modal: false,
 };
 
@@ -237,16 +243,11 @@ pub(in crate::editor) fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let (Some(open), Some(front)) = (&s.editor.parts.menu.open, s.editor.front) else {
         return Vec::new();
     };
-    let names = Names {
-        menu: MENU.into(),
-        submenu: SUBMENU.into(),
-        item: item_key(""),
-        theme: submenu_key(""),
-    };
     let (side, align) = (Side::Bottom, Align::Start);
-    view::overlay(&open.menu, &names, WIDTH, WHOSE, &s.look, |menu| {
+    let height = cx.window_size().1;
+    view::overlay(s, &open.menu, WHOSE, WIDTH, height, |menu| {
         match (open.at, open.over) {
-            (Some((x, y)), _) => menu.anchored_rect([x, y, 0., 0.], side, align, 0.),
+            (Some(at), _) => view::under_the_pointer(menu, &open.menu, at, height),
             (None, Some(over)) => menu.anchored(over, Side::Top, Align::End, GAP),
             (None, None) => match cx.caret(&text_key(front)) {
                 Some(caret) => menu.anchored_rect(caret, side, align, GAP),
