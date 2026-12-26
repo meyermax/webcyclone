@@ -462,6 +462,8 @@ fn e33_ed63_the_middle_button_scrolls_at_the_edge() {
     rt.pointer_move(to.0, top + height - 2.);
     settle(&mut rt, 90);
     rt.button_up(to.0, top + height - 2., PointerButton::Middle);
+    // The last move is heard in the frame after it.
+    settle(&mut rt, 2);
     let lines = selections(&rt);
     assert!(
         lines.lines().count() > in_sight + 10,
