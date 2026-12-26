@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn r30_rn107_the_containers() {
         let said = concat!(
-            r#"{"ID":"a1","Names":"shop-api-1,shop/api","Image":"shop-api","State":"running","Status":"Up 3 minutes (healthy)","Ports":"0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp, 9229/tcp","Labels":"com.docker.compose.service=api,com.docker.compose.project=shop,com.docker.compose.project.config_files=/w/compose.yaml,/w/compose.dev.yaml,x=1"}"#,
+            r#"{"ID":"a1","Names":"shop-api-1,shop/api","Image":"shop-api","State":"running","Status":"Up 3 minutes (healthy)","Ports":"0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp, 9229/tcp","Labels":"com.docker.compose.service=api,com.docker.compose.project=shop,com.docker.compose.project.config_files=/w/compose.yaml,/w/compose.dev.yaml,/w/a=b/more.yaml,x=1"}"#,
             "\n\nWARNING: something\n",
             r#"{"ID":"b2","Names":"old","Image":"nginx","State":"exited","Status":"Exited (0) 2 days ago","Ports":"","Labels":""}"#,
             "\n",
@@ -196,7 +196,10 @@ mod tests {
             (compose.project.as_str(), compose.service.as_str()),
             ("shop", "api")
         );
-        assert_eq!(compose.files, ["/w/compose.yaml", "/w/compose.dev.yaml"]);
+        assert_eq!(
+            compose.files,
+            ["/w/compose.yaml", "/w/compose.dev.yaml", "/w/a=b/more.yaml"]
+        );
         let others = all[1..]
             .iter()
             .map(|it| (it.state, it.ports.clone(), it.compose.is_none()));

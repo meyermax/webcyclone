@@ -807,7 +807,33 @@ function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd
         let settings = &rt.state.project.as_ref().unwrap().settings;
         let off = settings.set(SettingsLayer::User, SPELLING, false).unwrap();
         off.detach();
-        wait_until(&mut rt, "nothing is looked at", |s| typos(s).is_empty());
+        // The window is built again when the waves go, and not after that.
+        let mut has_changed = false;
+        for _ in 0..2_000 {
+            has_changed |= poll(&mut rt.state);
+            if typos(&rt.state).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(typos(&rt.state).is_empty() && has_changed);
+        assert!(!poll(&mut rt.state));
+    }
+
+    /// L47, LG-108: the code in a text of Markdown is no sentence: what stands twice in it is not wrong, and the sentences
+    /// around it are looked through.
+    #[test]
+    fn l47_lg108_the_code_between_the_sentences() {
+        let text = "Call the `go go` twice. Then open the the file.\n";
+        let (_project, mut rt) = started("a.md", text, "");
+        let flaws = |s: &State| -> Vec<Range<usize>> {
+            let flaws = s.editor.front().unwrap().parts.spelling.flaws.iter();
+            flaws.map(|flaw| flaw.range.clone()).collect()
+        };
+        wait_until(&mut rt, "the flaw", |s| !flaws(s).is_empty());
+        let at = text.find("the the").unwrap();
+        let flaws = flaws(&rt.state);
+        assert_eq!((flaws.len(), &flaws[0]), (1, &(at..at + 7)));
     }
 
     /// L47, LG-108: what is wrong in a sentence has a wave and a row that puts it right; a code has none, and the switch

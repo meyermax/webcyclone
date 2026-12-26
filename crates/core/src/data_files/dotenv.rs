@@ -187,6 +187,21 @@ mod tests {
     }
 
     #[test]
+    fn l24_lg070_the_names_of_the_files() {
+        for (path, expected) in [
+            (".env", true),
+            ("api/.env.staging.local", true),
+            ("api\\.env", true),
+            (".envrc", false),
+            (".environment", false),
+            ("shop.env", false),
+            (".env/a.txt", false),
+        ] {
+            assert_eq!(is_one(path), expected, "{path}");
+        }
+    }
+
+    #[test]
     fn l24_lg070_the_places_of_a_code_that_ask_for_a_variable() {
         let name = |marked: &str| {
             let at = marked.find('|').unwrap();
