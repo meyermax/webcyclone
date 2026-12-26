@@ -75,6 +75,8 @@ dash = "An item of a list has to be on a line of its own"
 behind_the_value = "Nothing may stand behind the value on its line"
 indent = "The line stands neither in the column of the keys above nor under one of them"
 tab = "YAML has no tabs at the beginning of a line"
+no_equals = "NAME=value is expected"
+same_variable = "The file has %{key} above: only one of them counts"
 unknown_alias = "There is no anchor &%{name} above"
 
 [editor.data.flaw]

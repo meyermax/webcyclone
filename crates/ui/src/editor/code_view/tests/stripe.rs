@@ -382,13 +382,18 @@ fn e17_e26_each_half_has_its_corner() {
 /// E17: a file that nobody checks has no corner: the check would not be true.
 #[test]
 fn e17_a_file_nobody_checks_has_no_corner() {
-    let project = TestProject::new().file("a.txt", "TODO a\n");
+    let project = TestProject::new()
+        .file("a.txt", "TODO a\n")
+        .file("a.ts", "process.env.A;\n");
     let mut rt = window(&project);
-    open(&mut rt, "a.txt");
-    settle(&mut rt, 3);
-    let id = rt.state.editor.front().unwrap().id;
-    assert!(rt.presented(&widget_key(id)).is_none());
-    assert!(rt.presented(STRIPE).is_some());
+    // Without a server of the language, the way from a variable to its `.env` is no check (L24).
+    for file in ["a.txt", "a.ts"] {
+        open(&mut rt, file);
+        settle(&mut rt, 3);
+        let id = rt.state.editor.front().unwrap().id;
+        assert!(rt.presented(&widget_key(id)).is_none(), "{file}");
+        assert!(rt.presented(STRIPE).is_some(), "{file}");
+    }
 }
 
 /// E17, ED-109: with the setting the next problem is the next of the most severe ones.
