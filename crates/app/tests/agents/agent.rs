@@ -1163,8 +1163,14 @@ fn l10_lg134_a_reference_goes_into_the_prompt() {
 /// What the person says to Claude Code in [`heard`].
 const MESSAGE: &str = "Fix the sum\nin src/sum.ts";
 
-/// What the hook of the folder of the session prints, run by `sh` as Claude Code does.
+/// What Claude Code hears with a message of the person.
 fn heard(faces: &Faces, profile: &Profile) -> String {
+    let event = json!({ "prompt": MESSAGE });
+    heard_of(faces, profile, "UserPromptSubmit", event)
+}
+
+/// What the hook of the folder of the session prints, run by `sh` as Claude Code does.
+fn heard_of(faces: &Faces, profile: &Profile, hook: &str, mut event: Value) -> String {
     // The root as the program was given it.
     let folder = claude_session::folder_of(
         Paths::new(profile.settings().parent().unwrap()).data_dir(),
@@ -1172,10 +1178,10 @@ fn heard(faces: &Faces, profile: &Profile) -> String {
     );
     let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
     let hooks: Value = serde_json::from_str(&text).unwrap();
-    let command = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"];
+    let command = &hooks["hooks"][hook][0]["hooks"][0]["command"];
     let command = command.as_str().unwrap().to_owned();
     let input = folder.join("input-of-the-test.json");
-    let event = json!({ "hook_event_name": "UserPromptSubmit", "prompt": MESSAGE });
+    event["hook_event_name"] = hook.into();
     std::fs::write(&input, event.to_string()).unwrap();
     let answer = faces.api.through(move || {
         let output = Command::new("/bin/sh")
@@ -1420,6 +1426,40 @@ fn l38_lg138_the_window_of_the_sessions() {
     let mut words = command.arguments.windows(2);
     assert!(words.any(|two| two == ["--resume", ID]), "{command:?}");
     assert_ne!(tab_of(&command), tab.to_string());
+}
+
+/// L38, LG-138: the hooks themselves say how the session is, as Claude Code runs them: a helper of the agent that goes on says
+/// nothing of the question of another one, and a message ends with its answer, with an error of the server or with Esc.
+#[test]
+fn l38_lg138_the_hooks_say_how_the_session_is() {
+    use webcyclone_builtin_agent::{SESSIONS, TOGGLE_SESSIONS};
+    const ID: &str = "11111111-aaaa-4aaa-8aaa-111111111111";
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    running.execute_by_person(TOGGLE_SESSIONS, Vec::new());
+    let says = |hook: &str, mut event: Value, state: &str| {
+        event["session_id"] = ID.into();
+        assert_eq!(heard_of(&faces, &profile, hook, event), "", "{hook}");
+        settle_a_while(&running);
+        running.until(&format!("{hook}: {state}"), |running| {
+            let rows = running.update(|s| s.tool_windows.rows(SESSIONS));
+            rows.iter()
+                .map(|row| row.trim())
+                .eq([format!("Fix the sum · {state}")])
+        });
+    };
+    let message = || json!({ "prompt": "Fix the sum" });
+    says("UserPromptSubmit", message(), "works");
+    says("Notification", json!({}), "asks you");
+    says("PostToolBatch", json!({ "agent_id": "a1" }), "asks you");
+    says("PostToolBatch", json!({}), "works");
+    for end in ["Stop", "StopFailure", "Interrupt"] {
+        says("UserPromptSubmit", message(), "works");
+        says(end, json!({}), "waits for a message");
+    }
 }
 
 /// L35, LG-125, LG-126: a request about the selected code stands in the prompt of Claude Code and waits for the person to send
