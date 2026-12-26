@@ -306,3 +306,29 @@ fn u12_the_bell_has_a_picture_for_the_stripe() {
             == 2
     );
 }
+
+/// R27, R31: the files of requests and of images have drawings of our own, each for both themes, and Rune draws them.
+#[test]
+fn r27_r31_requests_and_images_have_pictures_of_their_own() {
+    for (names, light, dark) in [
+        (["api.http", "src/API.REST"], HTTP, HTTP_DARK),
+        (
+            ["Dockerfile", "a/Containerfile"],
+            DOCKERFILE,
+            DOCKERFILE_DARK,
+        ),
+        (
+            ["Dockerfile.dev", "web.dockerfile"],
+            DOCKERFILE,
+            DOCKERFILE_DARK,
+        ),
+    ] {
+        for name in names {
+            let picture = file_picture(name);
+            assert_eq!(picture.path_for(false, ICON_SIZE), light, "{name}");
+            assert_eq!(picture.path_for(true, ICON_SIZE), dark, "{name}");
+        }
+        assert!([light, dark].iter().all(|path| loaded(path).is_some()));
+    }
+    assert_eq!(file_picture("dockerfiles.md"), file_picture("a.md"));
+}
