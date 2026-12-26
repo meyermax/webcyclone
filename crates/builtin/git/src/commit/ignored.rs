@@ -168,6 +168,11 @@ mod tests {
         assert_eq!(commit.lock().rows().chosen, 1, "nothing to choose there");
         commit.set_all_expanded(false);
         assert_eq!(ids(&commit), ["section:changes", "section:ignored"]);
+        assert!(commit.lock().shows_ignored());
+        // Without one there is no section, and the window says that nothing changed.
+        commit.set_outside(outside(&[]));
+        assert!(!commit.lock().shows_ignored());
+        assert_eq!(ids(&commit), ["section:changes"]);
     }
 
     /// G6: a path is ignored itself or by a directory above it, not by a name that begins so; what a row is about.

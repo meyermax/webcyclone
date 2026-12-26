@@ -360,10 +360,20 @@ mod tests {
         let commit = Commit::new();
         commit.set_message_of_git(of_git("Merge a"));
         assert_eq!(message(&commit), "Merge a");
+        // Every status says it again: the field and the caret in it are left alone.
+        let version = commit.lock().message_version;
+        commit.set_message_of_git(of_git("Merge a"));
+        assert_eq!(commit.lock().message_version, version);
         commit.set_message_of_git(of_git("Merge b"));
         assert_eq!(message(&commit), "Merge b", "another one waits now");
         commit.set_message_of_git(None);
         assert_eq!(message(&commit), "");
+
+        commit.set_message_of_git(of_git("Merge a"));
+        commit.set_message(String::new());
+        commit.set_message_of_git(of_git("Merge a"));
+        assert_eq!(message(&commit), "", "the person took it away");
+        commit.set_message_of_git(None);
 
         commit.set_message_of_git(of_git("Merge a"));
         let version = commit.lock().message_version;
