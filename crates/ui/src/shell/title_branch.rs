@@ -53,9 +53,7 @@ pub(super) fn view(s: &State) -> Option<El> {
         .keyboard_focus_only()
         // The focus of before is what the list gives back.
         .preserve_focus_on_press(true);
-    if let Some(tooltip) = &item.tooltip
-        && !super::has_a_list(s)
-    {
+    if let Some(tooltip) = &item.tooltip {
         button = button.help(tooltip.clone());
     }
     if let Some(command) = item.command.clone() {

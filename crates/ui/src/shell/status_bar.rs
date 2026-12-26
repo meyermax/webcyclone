@@ -460,7 +460,8 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
             });
         }
     }
-    if super::has_a_list(s) {
+    // A list stands at the button that opened it: the words about the button would lie over its rows.
+    if s.editor.parts.menu.open.is_some() {
         items.iter_mut().for_each(|item| item.tooltip = None);
     }
     // From the edge: the left side from the left, the right one from the right.
