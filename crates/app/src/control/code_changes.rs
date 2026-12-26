@@ -1,6 +1,8 @@
 //! `code.rename` and `code.format` (L13, LG-146, docs/decisions/0212, section 10): what the agent wants is found, the person
 //! is asked ([`super::asking`]), and it is done in one step of undo, only while the texts are the ones the person agreed to.
 
+use std::{path::PathBuf, sync::Arc};
+
 use rust_i18n::t;
 use webcyclone_control_api::{
     Handlers,
@@ -16,6 +18,7 @@ use webcyclone_control_api::{
 use webcyclone_core::{
     ErrorCode, ProjectPaths,
     api::{errors::ApiError, secret_files::is_secret},
+    documents::DocumentService,
 };
 use webcyclone_ui::{
     State,
@@ -40,14 +43,14 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             let place = (input.path, input.line, input.name, input.character);
             let asked = asked(cx, &call, method, place)?;
             let changes = changes(cx, &app)?;
-            Ok((app, asking, asked, changes, to))
+            Ok((Here::from(&app), asking, asked, changes, to))
         });
         answered(
             cx,
             call,
             wanted,
-            |(app, asking, asked, changes, to)| async move {
-                rename(&app, &asking, asked, &changes, to).await
+            |(here, asking, asked, changes, to)| async move {
+                rename(&here, &asking, asked, &changes, to).await
             },
         )
     });
@@ -56,12 +59,34 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
         let wanted = trusted(cx, &call, method).and_then(|(app, asking)| {
             let paths = files_of(&app, method, &input.paths)?;
             let changes = changes(cx, &app)?;
-            Ok((app, asking, changes, paths))
+            Ok((Here::from(&app), asking, changes, paths))
         });
-        answered(cx, call, wanted, |(app, asking, changes, paths)| async move {
-            format(&app, &asking, &changes, paths).await
-        })
+        answered(
+            cx,
+            call,
+            wanted,
+            |(here, asking, changes, paths)| async move {
+                format(&here, &asking, &changes, paths).await
+            },
+        )
     });
+}
+
+/// What the work needs of the project, off the main thread.
+struct Here {
+    paths: Arc<ProjectPaths>,
+    documents: DocumentService,
+    root: PathBuf,
+}
+
+impl From<&Application> for Here {
+    fn from(app: &Application) -> Self {
+        Self {
+            paths: app.paths.clone(),
+            documents: app.documents.clone(),
+            root: app.root.clone(),
+        }
+    }
 }
 
 fn changes(cx: &State, app: &Application) -> Result<Changes, ApiError> {
@@ -121,7 +146,7 @@ async fn make(changes: &Changes, method: &'static str, plan: Plan) -> Result<Mad
 }
 
 async fn rename(
-    app: &Application,
+    here: &Here,
     asking: &Asking,
     mut asked: Asked,
     changes: &Changes,
@@ -146,7 +171,7 @@ async fn rename(
         // It has this name already.
         true => Made::default(),
         false => {
-            are_ours(&app.paths, method, &names_of(&plan))?;
+            are_ours(&here.paths, method, &names_of(&plan))?;
             let (places, files) = plan.count();
             let what = t!(
                 "agent_asks.rename",
@@ -159,7 +184,7 @@ async fn rename(
                 let places = document.changes.len();
                 t!("agent_asks.file", path = document.name, places = places).into_owned()
             });
-            let difference = difference(&plan, &app.documents);
+            let difference = difference(&plan, &here.documents);
             asking.allowed(&what, lines.collect(), difference).await?;
             make(changes, method, plan).await?
         }
@@ -175,16 +200,16 @@ async fn rename(
 }
 
 async fn format(
-    app: &Application,
+    here: &Here,
     asking: &Asking,
     changes: &Changes,
     paths: Vec<String>,
 ) -> Result<CodeFormatAnswer, ApiError> {
     let method = CodeFormat::METHOD.name;
-    are_ours(&app.paths, method, &paths)?;
+    are_ours(&here.paths, method, &paths)?;
     // How each file is formatted is known on the main thread.
     let ways = |paths: Vec<String>| {
-        let (changes, root) = (changes.clone(), app.root.clone());
+        let (changes, root) = (changes.clone(), here.root.clone());
         let found = asking
             .main
             .update(move |s, _| changes.files(&s.editor, paths));
