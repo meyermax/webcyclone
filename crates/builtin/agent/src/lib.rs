@@ -45,12 +45,15 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
+    listeners::ProjectListener,
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem},
     notifications::{Notification, NotificationAction},
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
     processes::{EnvironmentVariable, Process},
+    project::ProjectEvent,
+    project_handler::ProjectHandler,
     search::CommandTarget,
     settings::Setting,
     status_bar::{Side, Status, StatusItem, StatusLevel},
@@ -65,6 +68,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+mod elsewhere;
 pub mod inline;
 mod others;
 mod reference;
@@ -110,6 +114,12 @@ pub const SHARE_SELECTION: &str = "agent.share-selection";
 /// The window with the sessions of Claude Code (L38).
 pub const SESSIONS: &str = "agent.sessions";
 pub const TOGGLE_SESSIONS: &str = "agent.toggle-sessions";
+/// Starts Claude Code in a new working tree of the repository (LG-140): the plugin git makes the tree and opens it.
+pub const START_IN_WORKTREE: &str = "agent.start-in-worktree";
+const NEW_WORKTREE: &str = "git.new-worktree-for-an-agent";
+/// The project that opens in the directory begins with a session ([`elsewhere`]): the plugin git says so of the new tree.
+pub const BEGIN_IN: &str = "agent.begin-in-directory";
+const DIRECTORY: &str = "directory";
 /// These are about a row of it (`element`), else about the selected one.
 pub const OPEN_SESSION: &str = "agent.open-session";
 pub const FORGET_SESSION: &str = "agent.forget-session";
@@ -153,6 +163,10 @@ const WATCH: &str = "agent.watch";
 /// The task that writes the folder of the session and starts the run: a folder the system refused is written again
 /// for up to minutes (docs/decisions/0114), longer than a command may take.
 const STARTING: &str = "agent.starting";
+/// The task of a project that has opened: whether it is to begin with a session.
+const BEGIN: &str = "agent.begin";
+/// The words of the plugin of the other project may come so much later than the project itself.
+const LATE_MILLISECONDS: u32 = 2_000;
 /// Commands of the core the cards offer.
 const TRUST: &str = "app.trust-project";
 const OPEN_SETTINGS: &str = "ui.open-settings";
@@ -179,6 +193,7 @@ pub fn plugin(host: Host) -> Plugin {
             command_handler: Some(agent.clone()),
             pick_list_handler: Some(agent.clone()),
             tool_window_handler: Some(agent.clone()),
+            project_handler: Some(agent.clone()),
             background_handler: Some(agent),
             ..Handlers::default()
         },
@@ -300,6 +315,16 @@ fn contributions() -> Vec<Contribution> {
             at_start: false,
         }
         .into(),
+        BackgroundTask {
+            id: BEGIN.into(),
+            at_start: true,
+        }
+        .into(),
+        // Of the trust that the person gives.
+        ProjectListener {
+            file_changes: false,
+        }
+        .into(),
         card(
             UNTRUSTED,
             Severity::Warning,
@@ -385,6 +410,14 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         // L38 (docs/decisions/0212).
         command(TOGGLE_SESSIONS, "sessions.title"),
+        command(START_IN_WORKTREE, "commands.start-in-worktree"),
+        Command {
+            id: BEGIN_IN.into(),
+            title_key: "commands.begin-in-directory".into(),
+            condition: None,
+            parameters: vec![parameter(DIRECTORY, ValueKind::Text, true)],
+        }
+        .into(),
         of_a_row(OPEN_SESSION, "commands.open-session"),
         of_a_row(FORGET_SESSION, "commands.forget-session"),
         Command {
@@ -411,6 +444,10 @@ fn contributions() -> Vec<Contribution> {
                 WindowAction {
                     command: START.into(),
                     icon: Icon::Action(ActionIcon::Add),
+                },
+                WindowAction {
+                    command: START_IN_WORKTREE.into(),
+                    icon: Icon::Action(ActionIcon::Branch),
                 },
                 WindowAction {
                     command: FORGET_SESSION.into(),
@@ -564,6 +601,20 @@ impl Agent {
         }
         *lock(&self.first) = first;
         self.host.background.start(STARTING.into())
+    }
+
+    /// The project has opened: it begins with a session when one was asked for in its directory. Until the person trusts it
+    /// the card says why nothing starts, and [`ProjectHandler`] goes on.
+    async fn begin(&self) -> Result<(), ApiError> {
+        let root = self.host.project.root().await;
+        if !elsewhere::is_wanted(&root) {
+            self.host.background.sleep(LATE_MILLISECONDS).await;
+        }
+        match self.host.project.is_trusted() {
+            true if elsewhere::take(&root) => self.start_with(Vec::new()),
+            false if elsewhere::is_wanted(&root) => self.tell(UNTRUSTED, Vec::new()),
+            _ => Ok(()),
+        }
     }
 
     /// Goes to the Claude Code that runs, or starts one.
@@ -885,6 +936,16 @@ impl CommandHandler for Agent {
                     None => Ok(()),
                 },
                 TOGGLE_SESSIONS => self.host.tool_windows.toggle(SESSIONS.into()),
+                START_IN_WORKTREE => {
+                    let commands = &self.host.commands;
+                    commands.execute(NEW_WORKTREE.into(), Vec::new())
+                }
+                BEGIN_IN => {
+                    if let Some(directory) = text(DIRECTORY) {
+                        elsewhere::want(&directory);
+                    }
+                    Ok(())
+                }
                 OPEN_SESSION => {
                     self.remember_the_sessions();
                     row().map_or(Ok(()), |id| self.open_session(&id))
@@ -1041,6 +1102,21 @@ impl ToolWindowHandler for Agent {
     }
 }
 
+impl ProjectHandler for Agent {
+    fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            if event != ProjectEvent::TrustChanged(true) {
+                return Ok(());
+            }
+            let root = self.host.project.root().await;
+            match elsewhere::take(&root) {
+                true => self.start_with(Vec::new()),
+                false => Ok(()),
+            }
+        })
+    }
+}
+
 impl BackgroundHandler for Agent {
     fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
@@ -1056,6 +1132,7 @@ impl BackgroundHandler for Agent {
                 }
                 STARTING => self.start_now().await,
                 inline::TASK => self.edit_now().await,
+                BEGIN => self.begin().await,
                 _ => Err(unexpected("background task", &task)),
             }
         })
