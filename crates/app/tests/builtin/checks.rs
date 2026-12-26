@@ -684,3 +684,22 @@ fn l6_the_settings_of_eslint_work_at_once() {
     settings.set("lsp.eslint-files", masks("packages/**"));
     eventually(|| played.problems(A).len() == 3);
 }
+
+/// U57, UI-85: in Power Save Mode a linter looks at a file when it opens and when it is saved, not at every change.
+#[test]
+fn u57_a_linter_waits_for_a_save_in_power_save_mode() {
+    let played = Played::new(checks);
+    played.host.trust.set(true);
+    played.host.settings.set("ui.power-save", true);
+    played.host.documents.open(A);
+    eventually(|| played.problems(A).len() == 3);
+    let looks = played.asked().len();
+    played
+        .host
+        .documents
+        .type_after(A, "var a = 1;\n", "var c = 1;\n");
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(played.asked().len(), looks, "a change is not looked at");
+    played.host.documents.save(A);
+    eventually(|| played.asked().len() > looks && played.problems(A).len() == 4);
+}
