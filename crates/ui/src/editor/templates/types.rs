@@ -58,7 +58,7 @@ pub fn expected(text: &str, start: usize) -> Option<Expected> {
 /// Where the value starts whose member the word is: `user.pet?.` before it. Without a dot it is the word itself.
 fn chain_start(text: &str, start: usize) -> usize {
     let before = text.get(..start).unwrap_or_default().trim_end();
-    let value = before.strip_suffix('.').filter(|it| !it.ends_with('.'));
+    let value = before.strip_suffix('.');
     let value = value.map(|value| value.strip_suffix('?').unwrap_or(value).trim_end());
     let chain = value.and_then(|value| scan::chain(text, value.len()));
     chain.map_or(start, |chain| chain.start)
@@ -174,11 +174,10 @@ fn code_of(words: &str) -> Option<&str> {
 /// What the name of a type stands for, in what the provider says of it: `type Id = string | number`. `None`: it is a class
 /// or an interface, or it has parameters.
 pub fn meaning(words: &str, name: &str) -> Option<String> {
-    let (before, meaning) = code_of(words)?.split_once(&format!("type {name} ="))?;
-    let is_said_of_it = before.is_empty() || before.ends_with([' ', '\n']);
+    let (_, meaning) = code_of(words)?.split_once(&format!("type {name} ="))?;
     // A name that is imported has its import under it.
     let meaning = meaning.split("\nimport ").next()?.trim();
-    (is_said_of_it && !meaning.is_empty()).then(|| meaning.to_owned())
+    (!meaning.is_empty()).then(|| meaning.to_owned())
 }
 
 /// The types that the language has itself: nobody declares them.
