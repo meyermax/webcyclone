@@ -19,6 +19,7 @@ use super::{
     shared::Shared,
 };
 use crate::{
+    dates,
     diff::Problem,
     lines_history::{Entry, Lines, LinesSource, VIEW},
 };
@@ -272,9 +273,7 @@ fn commits(core: &Rc<Core>, inner: &Inner, entries: Rc<Vec<Entry>>, look: &Look)
     let (pressed, on_key, look) = (core.clone(), core.clone(), look.clone());
     let build = move |at: usize, focused: bool| {
         let entry = &entries[at];
-        let time = jiff::Timestamp::from_second(entry.time).unwrap_or_default();
-        let time = jiff::tz::TimeZone::system().to_datetime(time);
-        let time = time.strftime("%Y-%m-%d %H:%M").to_string();
+        let time = dates::of_a_commit(entry.time);
         let core = pressed.clone();
         rows::Row {
             spoken: format!("{}, {}, {time}", entry.summary, entry.author),

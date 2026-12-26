@@ -389,8 +389,17 @@ impl Settings for MemorySettings {
         if let Some(value) = self.values.lock().unwrap().get(&key) {
             return Ok(value.clone());
         }
+        // Of a plugin that the test has not: the store says so too.
         let entry = self.calls.registry().find::<Setting>(&key);
-        Ok(entry.expect("a registered setting").value.default.clone())
+        let entry = entry.ok_or_else(|| {
+            ErrorCode::SettingsUnknown.error(
+                format!("setting {key}"),
+                "there is no such setting",
+                "the key of a registered setting",
+                "register the plugin that has the setting",
+            )
+        })?;
+        Ok(entry.value.default.clone())
     }
 }
 

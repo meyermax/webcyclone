@@ -105,12 +105,15 @@ fn lost(repository: &gix::Repository, order: &Order) -> Read<Option<Lost>> {
     let Some(there) = there(repository, &order.target)? else {
         return Ok(None);
     };
-    let tip = repository
-        .find_reference(format!("{LOCAL}{}", order.branch).as_str())
-        .map_err(ReadError::of)?
-        .peel_to_id()
-        .map_err(ReadError::of)?
-        .detach();
+    let tip = match order.up_to {
+        Some(commit) => commit,
+        None => repository
+            .find_reference(format!("{LOCAL}{}", order.branch).as_str())
+            .map_err(ReadError::of)?
+            .peel_to_id()
+            .map_err(ReadError::of)?
+            .detach(),
+    };
     let (commits, _) = outgoing(repository, there, vec![tip])?;
     Ok((!commits.is_empty()).then(|| Lost {
         seen: Seen { there, tip },
@@ -231,7 +234,7 @@ impl Git {
             value,
         };
         let texts = vec![
-            given("branch", order.branch.clone()),
+            given("branch", order.shown()),
             given("target", order.target.shown.clone()),
             given("count", lost.subjects.len().to_string()),
             given("commits", named(&lost.subjects)),

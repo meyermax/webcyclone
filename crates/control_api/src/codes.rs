@@ -917,8 +917,13 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::DocumentsNotText,
-        meaning: "the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark, or a link out of the project",
-        fix: "pass the path of a text file of the project; convert the file to UTF-8 with another program",
+        meaning: "the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark nor in the encoding the settings name, or a link out of the project",
+        fix: "pass the path of a text file of the project; name its encoding in the setting `editor.file-encodings`, or convert the file to UTF-8",
+    },
+    CoreCode {
+        code: ErrorCode::DocumentsNoLetter,
+        meaning: "the text has a letter that the encoding of the file, such as windows-1251, has no byte for; the file was not written",
+        fix: "leave the letter out, or ask the person to convert the file to UTF-8 by its encoding in the status bar",
     },
     CoreCode {
         code: ErrorCode::DocumentsTooBig,

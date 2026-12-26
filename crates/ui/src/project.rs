@@ -413,6 +413,8 @@ pub fn open(
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
+    editor::background::check_values(&settings);
+    editor::code_view::encodings::follow(&project_paths, &settings);
     let store = DocumentStore::new();
     let documents = DocumentService::new(
         store,
@@ -608,6 +610,9 @@ pub fn open(
         window,
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let of_encodings =
+        editor::code_view::encodings::register(&registry, &host, &project_paths, &settings);
+    problems.extend(of_encodings.err());
     let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
         host: registry.host_of(&host, crate::file_templates::PLUGIN),
         calls: calls.clone(),
@@ -641,6 +646,16 @@ pub fn open(
         runtime.clone(),
         current_platform(),
         paths.as_ref().map(Paths::keymap),
+    );
+    crate::own_menus::plugin::start(
+        crate::own_menus::plugin::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            settings: settings.clone(),
+            keymap: keymap.clone(),
+            messages: messages.clone(),
+        },
+        &runtime,
     );
     let (watcher, watching) = match watch_the_disk {
         true => ProjectWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),

@@ -11,7 +11,10 @@ use webcyclone_core::{
 };
 
 use super::*;
-use crate::projects::plugin::{Scope, plugin as app};
+use crate::{
+    own_menus,
+    projects::plugin::{Scope, plugin as app},
+};
 
 /// The commands of the program, and some of the editor: one works in an editor only, one asks for an argument.
 fn registry(scope: Scope) -> Registry {
@@ -78,6 +81,7 @@ struct Given {
     context: ContextKeys,
     marks: HashMap<&'static str, bool>,
     recent: Vec<PathBuf>,
+    own: Own,
 }
 
 fn made(of: Of, given: Given) -> Vec<Item> {
@@ -94,6 +98,7 @@ fn made(of: Of, given: Given) -> Vec<Item> {
         context: &given.context,
         marks: &given.marks,
         recent: &given.recent,
+        own: &given.own,
     })
 }
 
@@ -210,6 +215,59 @@ fn u42_what_is_on_has_a_check_mark() {
         );
         assert_eq!(find(&items, "editor.find").unwrap().is_on, None);
     }
+}
+
+/// U57, UI-20: a command that the person hid has no item in any menu, and one they added is at the end of its menu, after a
+/// line; one that nobody has, or that asks for an argument, is not there.
+#[test]
+fn u57_ui20_the_menus_are_as_the_person_wants_them() {
+    let settings = |added: &[&str], hidden: &[&str]| {
+        let added = added.iter().map(|line| own_menus::added_of(line).unwrap());
+        let hidden = hidden.iter().map(|&command| command.to_owned());
+        Own::new(added.collect(), hidden.collect())
+    };
+    let added = [
+        "help: editor.save-all",
+        "help: editor.reload-from-disk",
+        "git: acme.none",
+        "refactor: editor.find",
+    ];
+    let own = settings(&added, &["editor.save-all", "editor.toggle-soft-wrap"]);
+    let items = made(
+        Of::Project,
+        Given {
+            own,
+            ..Given::default()
+        },
+    );
+    let all = paths(&items);
+    assert!(
+        !all.iter().any(|path| path.ends_with("editor.save-all")),
+        "hidden everywhere"
+    );
+    assert!(
+        !all.iter().any(|path| path.contains("Active Editor")),
+        "an empty submenu"
+    );
+    assert!(
+        all.contains(&"Refactor > editor.find".to_owned()),
+        "{all:?}"
+    );
+    assert!(!all.iter().any(|path| path.starts_with("Git")), "{all:?}");
+    let own = settings(&added, &[]);
+    let items = made(
+        Of::Project,
+        Given {
+            own,
+            ..Given::default()
+        },
+    );
+    let of_help = paths(&items).into_iter();
+    let of_help: Vec<String> = of_help.filter(|path| path.starts_with("Help")).collect();
+    assert_eq!(
+        of_help[of_help.len() - 2..],
+        ["Help > -", "Help > editor.save-all"]
+    );
 }
 
 /// U41, UI-93: the last projects by their names, the ones of one name with what tells them apart, as many as a menu can

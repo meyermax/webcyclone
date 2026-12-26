@@ -112,7 +112,7 @@ pub(super) struct Model {
 
 impl Model {
     /// `families` and `schemes`: what the font and the colors of the code are chosen from.
-    pub(super) fn read(project: &Project, families: &[String], schemes: &[String]) -> Self {
+    pub(super) fn read(project: &Project, families: &fonts::Families, schemes: &[String]) -> Self {
         let (registry, settings) = (&project.registry, &project.settings);
         let locale = rust_i18n::locale();
         let locale: &str = &locale;
@@ -166,7 +166,10 @@ impl Model {
                     is_of_a_program: setting.program,
                 };
                 if row.key == fonts::FONT_FAMILY_SETTING {
-                    choose_the_font(&mut row, families);
+                    choose_the_font(&mut row, &families.code, fonts::FAMILIES.1);
+                }
+                if row.key == fonts::UI_FONT_SETTING {
+                    choose_the_font(&mut row, &families.interface, fonts::FAMILIES.0);
                 }
                 if row.key == color_schemes::SETTING {
                     choose_the_scheme(&mut row, schemes);
@@ -215,14 +218,14 @@ fn tree(rows: &[SettingRow], title: &dyn Fn(&Page) -> String) -> Vec<PageRow> {
     pages.into_iter().map(row).collect()
 }
 
-/// RS-3: the family of the font of the code is chosen from a list. The empty value is the standard family; a family of the
-/// computer that is not in the list — a proportional one — was written into the file by the person and stays in the list
+/// RS-3: the family of a font is chosen from a list. The empty value is the standard family; a family of the computer that
+/// is not in the list — a proportional one for the code — was written into the file by the person and stays in the list
 /// while it is the value.
-fn choose_the_font(row: &mut SettingRow, families: &[String]) {
-    row.default = fonts::CODE_FAMILY.to_owned();
+fn choose_the_font(row: &mut SettingRow, families: &[String], standard: &str) {
+    row.default = standard.to_owned();
     let current = match &row.value {
         Value::Text(family) if !family.trim().is_empty() => family.trim().to_owned(),
-        _ => fonts::CODE_FAMILY.to_owned(),
+        _ => standard.to_owned(),
     };
     // The file may have the name as the person writes it, `menlo`.
     let same = |family: &&String| family.eq_ignore_ascii_case(&current);

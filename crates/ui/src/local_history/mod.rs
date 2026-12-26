@@ -545,14 +545,15 @@ impl Handler {
         })
     }
 
-    /// The text of a state; `Err`: it is not kept, or it is no text.
-    fn read(&self, was: Was) -> Result<Option<String>, ()> {
+    /// The text of a state of the file `path`; `Err`: it is not kept, or it is no text.
+    fn read(&self, was: Was, path: &str) -> Result<Option<String>, ()> {
         match was {
             Was::Absent => Ok(None),
             Was::NotKept => Err(()),
             Was::Text(id) => {
                 let bytes = self.history.text(id).map_err(|_| ())?;
-                let file = text_file::decode(&bytes).map_err(|_| ())?;
+                let encoding = self.parts.paths.encoding_of(path);
+                let file = text_file::decode_wanted(&bytes, encoding).map_err(|_| ())?;
                 Ok(Some(file.text))
             }
         }
@@ -634,7 +635,7 @@ impl Handler {
         let Some((path, old_path, was, at)) = self.state_of(about, node) else {
             return Ok(());
         };
-        let Ok(old) = self.read(was) else {
+        let Ok(old) = self.read(was, &path) else {
             self.say(NO_TEXT, Vec::new());
             return Ok(());
         };
@@ -657,7 +658,8 @@ impl Handler {
         let Some((record, change)) = self.change_of(about, node) else {
             return Ok(());
         };
-        let (Ok(before), Ok(after)) = (self.read(change.before), self.read(change.after)) else {
+        let read = |was| self.read(was, &change.path);
+        let (Ok(before), Ok(after)) = (read(change.before), read(change.after)) else {
             self.say(NO_TEXT, Vec::new());
             return Ok(());
         };
@@ -916,7 +918,7 @@ impl Handler {
                     states.truncate(STATES_OF_A_SELECTION);
                     let texts = states
                         .iter()
-                        .map(|state| self.read(state.was).ok().flatten());
+                        .map(|state| self.read(state.was, &about.path).ok().flatten());
                     let texts: Vec<Option<String>> = texts.collect();
                     let mut changed = selection::changed_at(&text, lines, &texts).into_iter();
                     states.retain(|_| changed.next() == Some(true));

@@ -93,6 +93,8 @@ pub enum Request {
         to: Where,
         answer: Answer<()>,
     },
+    /// `editor.open-file` of a text in an encoding that nobody named: the person chooses it (U57).
+    InWhichEncoding { name: String, answer: Answer<()> },
     /// `editor.open-file` of a picture (E49).
     Picture {
         opened: Box<viewer::Opened>,

@@ -57,7 +57,8 @@ fn group_of(s: &State, cx: &Cx<State>, group: &Group, key: String, height: f32) 
             .label(t!("editor.empty").into_owned())
             .w_full()
             .h_full()
-            .fill(look.color(ColorRole::TabBarBackground));
+            .fill(look.color(ColorRole::TabBarBackground))
+            .children(super::background::view(s));
     };
     let mut editors = col().key(key).w_full().h_full().children(tabs_of(s, group));
     if let Some(bar) = question(s, editor, front) {

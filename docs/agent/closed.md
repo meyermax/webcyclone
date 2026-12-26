@@ -359,6 +359,16 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
+| `ui.set-background-picture` | opens a list where a person chooses | settings.set of `ui.background-picture` |
+| `own-menus.new-list` | opens a field where a person types | settings.set of `ui.quick-lists` |
+| `own-menus.make-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.add-to-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.choose-action` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.put` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.add-to-toolbar` | opens a list where a person chooses | settings.set of `ui.toolbar-items` |
+| `own-menus.add-to-menu` | opens a list where a person chooses | settings.set of `ui.added-menu-items` |
+| `own-menus.hide-item` | opens a list where a person chooses | settings.set of `ui.hidden-menu-items` |
+| `own-menus.toggle-item` | opens a list where a person chooses | settings.set of `ui.hidden-menu-items` |
 | `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
 | `ui.export-settings` | asks the person where the file with their settings goes | settings.list |
@@ -445,7 +455,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
 | `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
 | `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
-| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-push-up-to-here` | shows the person the window where a part of the branch is pushed | ask the person to do it in WebCyclone |
 | `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
 | `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
 | `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
@@ -669,6 +679,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.save-layout-as` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.rename-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.delete-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+
+And every command `quick-lists.open-…`, which opens a quick list of the person: run the command itself: the setting `ui.quick-lists` has the lists.
 
 ### While a document is not saved: `dialogs.not-asked`
 

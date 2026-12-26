@@ -4,6 +4,7 @@
 
 pub mod disk;
 pub mod editorconfig;
+mod one_byte;
 mod service;
 mod store;
 pub mod text_file;

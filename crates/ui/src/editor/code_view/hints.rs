@@ -43,6 +43,7 @@ use crate::{
         words,
     },
     settings_window::pages::Page,
+    shell::power,
     window::State,
 };
 
@@ -193,13 +194,15 @@ fn is_a_parameter(kind: InlayHintKind) -> bool {
 /// Whether there is a kind that a person wants to see.
 fn is_any_wanted(settings: &SettingsStore) -> bool {
     let kinds = [PARAMETERS, TYPES, VALUES];
-    choice(settings, HINTS) != NEVER && kinds.iter().any(|kind| is_on(settings, kind))
+    let may = choice(settings, HINTS) != NEVER && !power::is_saved(settings);
+    may && kinds.iter().any(|kind| is_on(settings, kind))
 }
 
 impl Wanted {
     fn of(settings: &SettingsStore, is_held: bool, style: TextStyle) -> Self {
         let is_seen = match choice(settings, HINTS).as_str() {
             NEVER => false,
+            _ if power::is_saved(settings) => false,
             WHILE_HELD => is_held,
             _ => true,
         };
