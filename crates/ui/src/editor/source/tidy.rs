@@ -308,11 +308,39 @@ pub(super) fn acted(services: &tools::Services, record: &Record, step: &Step) ->
             // A language server has others of this kind, which nobody asked for.
             actions.retain(|action| action.value.preferred && action.value.kind == kind);
         }
-        organized(&services, &record, actions).await
+        match is_fix {
+            true => corrected(&services, &record, actions?).await,
+            false => organized(&services, &record, actions).await,
+        }
     }))
 }
 
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
+
+/// What each linter corrects in this document: a project may have two of them (L46). All of them say it of one text, so an
+/// edit that touches one of another linter is left for the next save.
+async fn corrected(
+    services: &tools::Services,
+    record: &Record,
+    actions: Vec<Answered<CodeAction>>,
+) -> Result<Vec<Edit>, ApiError> {
+    let mut all: Vec<Edit> = Vec::new();
+    for action in actions {
+        let edits = organized(services, record, Ok(vec![action])).await?;
+        let touches = |edit: &Edit| {
+            let mut others = all.iter();
+            others.any(|other| {
+                edit.range.start <= other.range.end && other.range.start <= edit.range.end
+            })
+        };
+        // The corrections of one linter belong together.
+        if !edits.iter().any(touches) {
+            all.extend(edits);
+        }
+    }
+    all.sort_by_key(|edit| edit.range.start);
+    Ok(all)
+}
 
 /// The edits of the first action in this document.
 async fn organized(

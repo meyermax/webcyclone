@@ -12,9 +12,11 @@ use webcyclone_ui::{
 };
 
 /// The plugins of the core and the built-in ones of a full build.
-const PLUGINS: [&str; 9] = [
+const PLUGINS: [&str; 11] = [
     "ui",
+    "biome",
     "lsp",
+    "oxlint",
     "project-tree",
     "search",
     "themes",

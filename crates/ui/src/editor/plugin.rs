@@ -28,6 +28,7 @@ use webcyclone_core::{
 };
 
 use super::{
+    code_style,
     code_view::encodings,
     files::{self, Files},
     http::language::HttpLanguage,
@@ -278,6 +279,7 @@ fn manifest() -> Manifest {
             in_editor,
             Vec::new(),
         ),
+        code_style::contribution(),
         command(UNDO, "editor.actions.undo", with_undo, Vec::new()),
         command(REDO, "editor.actions.redo", in_editor, Vec::new()),
         command(
@@ -509,6 +511,7 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE | OPEN_IN_RIGHT_SPLIT => self.open_file(&command, args).await,
+                code_style::TAKE => code_style::take(&self.files.settings, &args).await,
                 toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
                 in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");

@@ -12,8 +12,14 @@ use webcyclone_view_api::NativeViews;
 type BuiltIn = (&'static str, fn(Host) -> Plugin);
 
 const PLUGINS: &[BuiltIn] = &[
+    // Before `lsp`: who formats a file is asked in the order of the plugins, and Biome of a project comes before Prettier and
+    // TypeScript (L46, docs/decisions/0209).
+    #[cfg(feature = "builtin-lsp")]
+    ("biome", webcyclone_builtin_lsp::biome),
     #[cfg(feature = "builtin-lsp")]
     ("lsp", webcyclone_builtin_lsp::plugin),
+    #[cfg(feature = "builtin-lsp")]
+    ("oxlint", webcyclone_builtin_lsp::oxlint),
     #[cfg(feature = "builtin-project-tree")]
     ("project-tree", webcyclone_builtin_project_tree::plugin),
     #[cfg(feature = "builtin-search")]

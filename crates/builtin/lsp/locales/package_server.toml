@@ -1,0 +1,8 @@
+
+# Of a server that comes with a package of the project (L46, docs/decisions/0209), after the texts of every server.
+[settings]
+run = "Whether %{name} of the project looks at the open files while you type: the one of the nearest node_modules, for the files with a configuration of it above them. A project without it has none"
+
+[choices]
+automatic = "Automatic"
+off = "Off"

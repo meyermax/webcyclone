@@ -23,6 +23,7 @@ use crate::{
     checkers::{Keys, Tool},
     live, prettier, project_errors,
     status::{Shown, shorten},
+    style,
 };
 
 /// The command and the list have one name.
@@ -184,6 +185,10 @@ impl Lsp {
             row.detail = Some(config.clone()).filter(|config| config != name);
             items.push(row);
         }
+        if tool == Tool::Eslint && !is_off && config.is_some() {
+            let words = Message::new("services.take-code-style");
+            items.push(item(group, words, style::TAKE, Vec::new()));
+        }
         items.push(settings(group, keys.page, is_off));
         items
     }
@@ -244,6 +249,9 @@ impl SettingsHandler for Lsp {
     fn changed(&self, key: String, _value: SettingValue) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let key = key.as_str();
+            if self.own().is_some() {
+                return self.package_switched();
+            }
             let is_of = |tool: &Tool| {
                 let Keys {
                     when,
