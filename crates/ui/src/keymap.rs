@@ -14,7 +14,11 @@ use crate::editor::code_view::settings::choice;
 pub(crate) fn setting() -> Setting {
     let choice = |scheme: KeymapScheme| SettingChoice {
         value: scheme.id().into(),
-        title_key: format!("keymaps.{}", scheme.id()),
+        title_key: match scheme {
+            KeymapScheme::Default => "keymaps.default".into(),
+            KeymapScheme::VsCode => "keymaps.vscode".into(),
+            KeymapScheme::Sublime => "keymaps.sublime".into(),
+        },
     };
     Setting {
         key: KEYMAP_SETTING.into(),

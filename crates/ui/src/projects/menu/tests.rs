@@ -132,6 +132,7 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
         plugin::TRUST_PROJECT,
         plugin::RELOAD_ALL,
         plugin::RENAME,
+        plugin::SAVE_TEMPLATE,
         "editor.save-all",
     ]);
     assert_eq!(enabled(&made(Of::Welcome, Given::default())), always);
@@ -158,10 +159,13 @@ fn u42_an_item_is_there_when_its_command_is() {
     assert_eq!(
         paths(&items),
         [
+            "File > New Project…",
             "File > Open…",
             "File > Open Project…",
             "File > Clone Repository…",
             "File > Recent Projects > All Recent Projects…",
+            "File > Rename Project…",
+            "File > Save Project as Template…",
             "File > Close Project",
             "File > Close All Projects",
             "File > Close Other Projects",

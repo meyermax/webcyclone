@@ -473,13 +473,14 @@ fn u59_ui128_the_person_is_asked_before_the_program_quits() {
         settle(&mut rt, 3);
         assert!(!asks(&rt) && !rt.state.projects.let_go);
     }
-    let answer = rt.request_quit(QuitReason::SessionEnd);
-    assert_eq!(answer, QuitResponse::Quit);
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
     settle(&mut rt, 3);
     click(&mut rt, questions::QUIT_ID);
     wait(&mut rt, "the program quits", quits);
     assert!(rt.state.projects.let_go);
+    let mut rt = opened(&project);
+    let answer = rt.request_quit(QuitReason::SessionEnd);
+    assert_eq!(answer, QuitResponse::Quit);
 
     let mut rt = opened(&project);
     rt.update(|s, _| mark(s, Some("vim")));

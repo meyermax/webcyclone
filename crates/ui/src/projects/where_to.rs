@@ -82,13 +82,21 @@ fn whole(written: &str, home: Option<&Path>) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+/// The settings that this window knows: the ones of its project, with the ones of the person in them; without a project the ones of
+/// the person, which are read by then.
+pub(super) fn settings_of(s: &Window) -> Option<&SettingsStore> {
+    match &s.project {
+        Some(project) => Some(&project.settings),
+        None => s.projects.of_the_person().map(|(_, settings)| settings),
+    }
+}
+
 /// Opens a project that the person chose in this window.
 pub(crate) fn open(s: &mut Window, path: PathBuf) {
     let Some(program) = s.projects.program.clone() else {
         return;
     };
-    let settings = s.projects.of_the_person().map(|(_, settings)| settings);
-    let wanted = settings.map(|settings| choice(settings, SETTING));
+    let wanted = settings_of(s).map(|settings| choice(settings, SETTING));
     let is_open = program.open_projects().iter().any(|open| open.root == path);
     // A window without a project gives its place anyway.
     let has_a_place = s.project.is_some() && !s.projects.is_welcome() && !is_open;

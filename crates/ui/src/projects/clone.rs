@@ -219,7 +219,7 @@ pub(super) fn where_projects_are(s: &Window) -> PathBuf {
     let recent = (s.projects.program.as_ref()).map(|program| program.recent().0);
     let last = recent.and_then(|recent| recent.into_iter().next());
     let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
-    let settings = s.projects.of_the_person().map(|(_, settings)| settings);
+    let settings = super::where_to::settings_of(s);
     let own = settings.and_then(super::where_to::directory_of_projects);
     own.or(beside)
         .or_else(std::env::home_dir)

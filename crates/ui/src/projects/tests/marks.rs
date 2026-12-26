@@ -23,7 +23,8 @@ fn right_click(desk: &mut Desk, key: &str) {
     let (x, y) = (x + w / 2., y + h / 2.);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
-    desk.settle(2);
+    // The menu comes to its size: a press before that is beside its line.
+    desk.settle(30);
 }
 
 fn choose(desk: &mut Desk, name: &str) {
