@@ -12,7 +12,10 @@ use rune_kit::{Markdown, MarkdownStyle, MissingImage};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
-use super::{super::code, documentation};
+use super::{
+    super::{code, markdown::diagrams},
+    documentation,
+};
 use crate::window::State;
 
 /// Between two paragraphs, as between the other parts of a popup.
@@ -42,6 +45,7 @@ fn of(markdown: &str) -> Markdown {
     Markdown::new(shown_part(markdown))
         .html_as_text(true)
         .missing_image(MissingImage::AltText)
+        .renderers(diagrams::none())
         .wrap_anywhere(true)
 }
 

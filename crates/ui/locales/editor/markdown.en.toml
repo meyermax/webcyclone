@@ -60,6 +60,15 @@ bullets = "Bulleted List"
 numbers = "Numbered List"
 tasks = "Task List"
 
+# What stands over the text of a diagram that is not drawn (L26).
+[editor.markdown.diagram]
+empty = "The diagram is empty"
+unknown = "Diagrams of the kind %{kind} are not drawn"
+big = "The diagram is too big to be drawn"
+slow = "The diagram takes too long to draw"
+line = "Line %{line} of the diagram is not read: %{words}"
+not_read = "Nothing in the diagram is read"
+
 # The handles of a table and their menus.
 [editor.markdown.table]
 column = "Column: press for what can be done, drag to move"
