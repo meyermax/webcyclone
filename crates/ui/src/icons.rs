@@ -795,6 +795,7 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::Rerun => Picture::mask(RERUN, Tone::Green),
         Glyph::Stop => picture(&Icon::Action(ActionIcon::Stop)),
         Glyph::Pin => pin(),
+        Glyph::Recent => clock(),
         Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),
     }
 }

@@ -36,7 +36,7 @@ enum Filling {
     Files(Vec<u8>),
 }
 
-pub(super) fn nul_separated(paths: &[String]) -> Vec<u8> {
+pub(crate) fn nul_separated(paths: &[String]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for path in paths {
         bytes.extend_from_slice(path.as_bytes());
