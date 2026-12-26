@@ -69,6 +69,15 @@ impl SettingRow {
         })
     }
 
+    /// Whether the query is about its name, its heading or its key, and not only about what is said of it.
+    pub(super) fn is_named(&self, query: &str) -> bool {
+        let heading = self.group.as_deref().unwrap_or_default();
+        let own = [heading, &self.name, &self.key].join(" ").to_lowercase();
+        let query = query.to_lowercase();
+        let mut words = query.split_whitespace().filter(|word| *word != CHANGED);
+        words.all(|word| own.contains(word))
+    }
+
     /// Whether a person may set it for the project (UI-125): the file of a project comes with its repository, so it names
     /// no program.
     pub(super) fn may_be_of_a_project(&self) -> bool {
