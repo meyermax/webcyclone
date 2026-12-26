@@ -1,5 +1,6 @@
 //! What an arrow before a line starts (R2, R4, RN-25, docs/decisions/0201), a test (`test_runs::margin`) or a script of a
-//! `package.json`, whose arrows are here: a press runs it, the right button has the rest.
+//! `package.json`, whose arrows are here, or a whole script of the shell, with one before its first line (L25): a press runs
+//! it, the right button has the rest.
 
 use std::{ops::RangeInclusive, rc::Rc};
 
@@ -24,6 +25,7 @@ use crate::{
             rows::Rows,
         },
         run_marks::lines_of,
+        shell::plugin as shell,
         splits::view::enter_tab,
         test_runs::{
             margin::{look_of, said},
@@ -49,7 +51,7 @@ pub fn mark_key(line: usize) -> String {
 /// What the window keeps for the tab of a document.
 #[derive(Default)]
 pub struct InTab {
-    /// The scripts of a `package.json`, each with its line from zero.
+    /// The scripts of a `package.json`, each with its line from zero, or the file itself.
     scripts: Rc<Vec<(usize, String)>>,
     /// The version of the text that they are of.
     version: Option<u32>,
@@ -116,14 +118,25 @@ pub(super) fn follow(tabs: &mut [Tab]) -> bool {
     let mut is_news = false;
     for tab in tabs {
         let own = &mut tab.parts.runs;
-        if !code::is_a_manifest(&tab.name) || own.version == Some(tab.version) {
+        let is_of_the_shell = tab.language == shell::LANGUAGE;
+        let has_scripts = code::is_a_manifest(&tab.name) || is_of_the_shell;
+        if !has_scripts || own.version == Some(tab.version) {
             continue;
         }
         own.version = Some(tab.version);
-        let scripts = code::scripts(&tab.snapshot);
-        let lines = lines_of(&tab.snapshot, scripts.iter().map(|script| script.at.start));
-        let names = scripts.into_iter().map(|script| script.name);
-        let scripts: Vec<_> = lines.into_iter().zip(names).collect();
+        let scripts: Vec<_> = match is_of_the_shell {
+            // The settings of a shell, such as `.bashrc`, are no file that runs.
+            true => {
+                let run = code::of_a_file(&tab.name).into_iter();
+                run.map(|run| (0, run.name)).collect()
+            }
+            false => {
+                let scripts = code::scripts(&tab.snapshot);
+                let lines = lines_of(&tab.snapshot, scripts.iter().map(|script| script.at.start));
+                let names = scripts.into_iter().map(|script| script.name);
+                lines.into_iter().zip(names).collect()
+            }
+        };
         is_news |= *own.scripts != scripts;
         own.scripts = Rc::new(scripts);
     }
@@ -221,11 +234,16 @@ pub(in crate::editor) fn view(
         in_sight.contains(line) && !rows.is_hidden(*line) && before.replace(*line) != Some(*line)
     });
     let marks = seen.map(|(line, name)| {
-        let run = code::of_a_script(&tab.name, name);
+        let run = match code::is_a_manifest(&tab.name) {
+            true => Some(code::of_a_script(&tab.name, name)),
+            false => code::of_a_file(&tab.name),
+        };
         let last = launches.all().iter().rev().find(|launch| {
-            // Whatever the person added to it, it is this script.
-            let own = code::script_of(&launch.run.kind);
-            own.is_some() && own == code::script_of(&run.kind)
+            run.as_ref().is_some_and(|run| {
+                // Whatever the person added to it, it is this script.
+                let own = code::script_of(&launch.run.kind);
+                launch.run.kind == run.kind || own.is_some() && own == code::script_of(&run.kind)
+            })
         });
         let state = last.map(how_it_went);
         arrow(tab.id, rows, look, lane, *line, state, name)

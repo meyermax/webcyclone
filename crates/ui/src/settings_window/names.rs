@@ -238,6 +238,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.markdown-scroll-together" => {
             t!("settings_names.editor_markdown_scroll_together")
         }
+        "shell.check" => t!("settings_names.shell_check"),
+        "shell.shellcheck-path" => t!("settings_names.shell_shellcheck_path"),
+        "shell.shfmt-path" => t!("settings_names.shell_shfmt_path"),
         "editor.markdown-size" => t!("settings_names.editor_markdown_size"),
         "editor.markdown-lists" => t!("settings_names.editor_markdown_lists"),
         "editor.markdown-tables" => t!("settings_names.editor_markdown_tables"),

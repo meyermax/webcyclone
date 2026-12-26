@@ -349,6 +349,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `docker.show-log` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
 | `docker.inspect` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
 | `docker.open-in-browser` | opens the browser of the person | ask the person to do it in WebCyclone |
+| `shell.explain` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
