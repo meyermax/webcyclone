@@ -22,7 +22,7 @@ use super::{
         super::{
             jira::card,
             log::write_date,
-            parts::{BOX, Given, SMALL_TEXT, bar_height, checkbox, flag, of_change, small},
+            parts::{BOX, Given, SMALL_TEXT, bar_height, checkbox, flag, of_change, ring, small},
             rows::{Arrow, List, Row},
         },
         draw::{plate, pressed},
@@ -522,6 +522,7 @@ fn fields_of_the_merge(
         .clip_rounded(controls::RADIUS)
         .fill(look.field())
         .border(1., look.field_border())
+        .focus_within_ring(2., 0., ring(look))
         .scroll(rune::ScrollSpec::default())
         .child(input);
     let flags = line()

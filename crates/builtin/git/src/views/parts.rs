@@ -45,6 +45,12 @@ const LOW_GLYPH: f32 = 12.;
 pub(super) const BOX: f32 = 14.;
 pub(super) const SMALL_BOX: f32 = 12.;
 
+/// The ring around a field while the person writes in it: `focus_within_ring(2., 0., ring(look))`, as the fields of the core
+/// have.
+pub(super) fn ring(look: &Look) -> Color {
+    look.color(ColorRole::FocusBorder).alpha(0.5)
+}
+
 /// What a view has from the window: the texts of its plugin and the host. Both come once the view is made.
 #[derive(Clone, Default)]
 pub(super) struct Given {

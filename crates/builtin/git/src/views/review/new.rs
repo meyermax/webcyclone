@@ -27,7 +27,7 @@ use webcyclone_view_api::{
 use super::{
     super::{
         alarm::Alarm,
-        parts::{BOX, Given, SMALL_TEXT, checkbox, flag, small},
+        parts::{BOX, Given, SMALL_TEXT, checkbox, flag, ring, small},
     },
     draw::pressed,
     page::Part,
@@ -727,7 +727,8 @@ impl Drawing<'_> {
             .shrink_by(0.)
             .radius(controls::RADIUS)
             .fill(look.field())
-            .border(1., look.field_border());
+            .border(1., look.field_border())
+            .focus_within_ring(2., 0., ring(look));
         match is_title {
             true => place,
             false => given.scroll_bar(place, false, look),
