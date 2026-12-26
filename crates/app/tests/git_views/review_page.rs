@@ -643,7 +643,8 @@ fn g28_gt184_the_conflicts_are_resolved_here() {
     assert!(merged.contains("<<<<<<<"), "{merged}");
 }
 
-/// GT-190: work that is not committed is not lost: git refuses the checkout, and the window says why.
+/// GT-190: work that is not committed is not lost: git refuses the checkout, and the window says why; Smart Checkout takes the
+/// work along (G2).
 #[test]
 fn g28_gt190_a_checkout_does_not_take_local_changes() {
     let told = told();
@@ -652,8 +653,13 @@ fn g28_gt190_a_checkout_does_not_take_local_changes() {
     let mut rt = page(&told);
     click(&mut rt, &button_key(CHECKOUT));
     wait_for(&mut rt, "the refusal", |rt| {
-        webcyclone_ui::testing::tree_text(rt).contains("Your local changes would be overwritten")
+        let words = "card is not checked out: it would overwrite your changes in";
+        webcyclone_ui::testing::tree_text(rt).contains(words)
     });
     assert!(is_on_the_disk(&told.project, FILE, "mine\n"));
     assert_eq!(current_branch(root), "main");
+    execute(&mut rt, "git.smart-checkout", Vec::new());
+    wait_for(&mut rt, "the branch", |_| current_branch(root) == "card");
+    let upstream = git(root, &["rev-parse", "--abbrev-ref", "card@{upstream}"]);
+    assert_eq!(upstream.trim(), "origin/card");
 }
