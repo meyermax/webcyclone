@@ -609,6 +609,10 @@ mod tests {
             old[name] = one()[name].clone();
         }
         assert!(detail_of(&old, None, &Value::Null).unwrap().can_merge);
+        old["user"]["can_merge"] = false.into();
+        let forbidden = detail_of(&old, None, &Value::Null).unwrap();
+        assert!(!forbidden.can_merge, "the person may not");
+        old["user"]["can_merge"] = true.into();
         old["merge_status"] = "cannot_be_merged".into();
         assert!(!detail_of(&old, None, &Value::Null).unwrap().can_merge);
     }
@@ -658,6 +662,17 @@ mod tests {
         let spot = said.spot.unwrap();
         assert_eq!((spot.new_line, spot.old_line), (Some(11), None));
         assert_eq!(spot.revisions.head, "h1");
+
+        // Some servers write the note a moment after they have made it.
+        let edited = |updated: &str, resolvable: bool| {
+            let mut value = note("Why?", false);
+            value["resolvable"] = resolvable.into();
+            value["updated_at"] = updated.into();
+            super::note(&value).unwrap().is_edited
+        };
+        assert!(!edited("2026-12-20T10:00:40Z", false));
+        assert!(edited("2026-12-20T10:05:00Z", false));
+        assert!(!edited("2026-12-20T10:05:00Z", true), "it may be resolved");
 
         let mut event = note("added **2 commits**\n\n<ul><li>…</li></ul>", false);
         event["system"] = true.into();
