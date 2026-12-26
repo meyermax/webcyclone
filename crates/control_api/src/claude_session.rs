@@ -356,11 +356,14 @@ fn hooks_json(session: &Session) -> String {
         command.push_str(&format!(" --project {project}"));
     }
     let hooks = hook::HOOKS.iter().map(|(of_claude, kinds, event)| {
-        let hook = json!({
+        let mut hook = json!({
             "type": "command",
             "command": format!("{command} hook {event}"),
             "timeout": hook::timeout_of(event),
         });
+        if hook::is_in_the_background(event) {
+            hook["async"] = true.into();
+        }
         let mut group = json!({ "hooks": [hook] });
         if let Some(kinds) = kinds {
             group["matcher"] = (*kinds).into();

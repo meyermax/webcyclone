@@ -155,8 +155,12 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         icons::markdown_heading(),
         lists::level_of(text, range.start) > 0,
     )
-    .help(t!("editor.markdown.buttons.heading").into_owned())
     .on_press(|s: &mut State, _: &mut Tx| headings(s));
+    // The words would stay over the menu.
+    let heading = match s.editor.parts.code_view.menu.is_some() {
+        true => heading,
+        false => heading.help(t!("editor.markdown.buttons.heading").into_owned()),
+    };
     let bar = card(KEY, look)
         .role("toolbar")
         .label(t!("editor.markdown.buttons.bar").into_owned())
@@ -243,7 +247,7 @@ fn headings(s: &mut State) {
             act: Act::Command(command),
         })
     });
-    let menu = Menu::new(Place::Under(HEADING.into()), lines.collect());
+    let menu = Menu::new(Place::Below(HEADING.into()), lines.collect());
     s.editor.parts.markdown.toolbar.stays = true;
     s.editor.parts.code_view.menu = Some(menu);
 }

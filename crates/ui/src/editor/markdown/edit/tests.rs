@@ -145,6 +145,9 @@ fn l27_lg078_ed147_the_buttons_over_a_selection() {
     settle(&mut rt, 2);
     let lines = &menu::opened(&rt.state).expect("the menu").lines;
     assert_eq!(lines.len(), 7);
+    // From the left edge of the button, not over what is at the left of the editor.
+    let (first, button) = (rect(&rt, &menu::item_key(0)), rect(&rt, HEADING));
+    assert!(first[0] >= button[0] && first[1] >= button[1] + button[3]);
     click(&mut rt, &menu::item_key(2));
     settle(&mut rt, 2);
     assert_eq!(shown(&rt), "one\n\n## two «three»\n");
@@ -206,12 +209,15 @@ fn l27_lg079_ed146_the_handles_of_a_table() {
     let (_project, mut rt) = with("a.md", TABLE, "");
     let column = rect(&rt, handles::COLUMN);
     let row = rect(&rt, handles::ROW);
-    assert!(row[1] > column[1] && row[0] < column[0] + column[2]);
+    assert!(row[1] > column[1]);
+    // The handle of the row does not lie on the first bar.
+    assert!(row[0] + row[2] < column[0] - 4., "{row:?} {column:?}");
 
     click(&mut rt, handles::COLUMN);
     settle(&mut rt, 2);
     let menu = menu::opened(&rt.state).expect("the menu of the column");
-    assert_eq!(menu.items().count(), 9);
+    // Two to insert, one to the right, four sides and Delete Column: the first one has no way to the left.
+    assert_eq!(menu.items().count(), 8);
     // Insert Column to the Right.
     click(&mut rt, &menu::item_key(1));
     settle(&mut rt, 2);

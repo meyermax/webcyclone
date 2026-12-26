@@ -59,31 +59,48 @@ pub(in crate::review) async fn timeline(
     Ok(entries)
 }
 
+/// The names of the number of a comment: GitHub takes the second one out of its schema, an older server of a company knows
+/// only that one.
+const NUMBERS: [&str; 2] = ["fullDatabaseId", "databaseId"];
+
 /// Without the answer the threads are there, but nothing says whether they are resolved.
 async fn threads(server: &Server, project: &str, number: u64) -> Threads {
-    let (owner, name) = project.split_once('/').unwrap_or((project, ""));
-    let question = json!({
-        "query": "query($owner: String!, $name: String!, $number: Int!) { \
-                  repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
-                  reviewThreads(first: 100) { nodes { id isResolved \
-                  comments(first: 1) { nodes { databaseId } } } } } } }",
-        "variables": {"owner": owner, "name": name, "number": number},
-    });
-    match server.graph(&question).await {
-        Ok(answer) => threads_of(&answer),
-        Err(_) => Threads::new(),
+    for name in NUMBERS {
+        let Ok(answer) = server.graph(&of_threads(project, number, name)).await else {
+            break;
+        };
+        // A server that does not know the name answers the whole question with an error.
+        if let Some(threads) = threads_of(&answer, name) {
+            return threads;
+        }
     }
+    Threads::new()
 }
 
-fn threads_of(answer: &Value) -> Threads {
+fn of_threads(project: &str, number: u64, name_of_number: &str) -> Value {
+    let (owner, name) = project.split_once('/').unwrap_or((project, ""));
+    json!({
+        "query": format!(
+            "query($owner: String!, $name: String!, $number: Int!) {{ \
+             repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ \
+             reviewThreads(first: 100) {{ nodes {{ id isResolved \
+             comments(first: 1) {{ nodes {{ {name_of_number} }} }} }} }} }} }} }}"
+        ),
+        "variables": {"owner": owner, "name": name, "number": number},
+    })
+}
+
+/// `None`: the answer has no threads at all, not even an empty list of them.
+fn threads_of(answer: &Value, name_of_number: &str) -> Option<Threads> {
     let threads = &answer["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"];
-    let threads = threads.as_array().into_iter().flatten();
-    let threads = threads.filter_map(|thread| {
-        let first = thread["comments"]["nodes"][0]["databaseId"].as_u64()?;
+    let threads = threads.as_array()?.iter().filter_map(|thread| {
+        let first = &thread["comments"]["nodes"][0][name_of_number];
+        // The number is longer than the ones of GraphQL are: it comes as a string.
+        let first = first.as_u64().or_else(|| first.as_str()?.parse().ok())?;
         let is_resolved = thread["isResolved"].as_bool()?;
         Some((first, (thread["id"].as_str()?.to_owned(), is_resolved)))
     });
-    threads.collect()
+    Some(threads.collect())
 }
 
 fn note(value: &Value) -> Option<Note> {
@@ -408,12 +425,40 @@ mod tests {
         })
     }
 
+    fn answer_with(name: &str, number: &Value) -> Value {
+        json!({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [
+            {"id": "PRRT_a-b", "isResolved": true, "comments": {"nodes": [{name: number}]}},
+        ]}}}}})
+    }
+
+    #[test]
+    fn g54_gt196_the_number_of_a_comment_has_two_names() {
+        let expected = Threads::from([(1 << 40, ("PRRT_a-b".to_owned(), true))]);
+        let long = json!((1_u64 << 40).to_string());
+        let of = |name: &str, number: &Value| threads_of(&answer_with(name, number), name);
+        assert_eq!(of("fullDatabaseId", &long), Some(expected.clone()));
+        assert_eq!(of("databaseId", &json!(1_u64 << 40)), Some(expected));
+        // An older server: the whole question is an error, and the other name is tried.
+        let unknown = json!({"errors": [{"message": "Field 'fullDatabaseId' doesn't exist"}]});
+        assert_eq!(threads_of(&unknown, "fullDatabaseId"), None);
+        let nothing = json!({"data": {"repository": {"pullRequest": {"reviewThreads": {
+            "nodes": [],
+        }}}}});
+        assert_eq!(threads_of(&nothing, "fullDatabaseId"), Some(Threads::new()));
+        for name in NUMBERS {
+            let asked = of_threads("owner/shop", 12, name);
+            let words = asked["query"].as_str().unwrap();
+            assert!(words.contains(&format!("nodes {{ {name} }}")), "{words}");
+            assert_eq!(words.matches('{').count(), words.matches('}').count());
+            let expected = json!({"owner": "owner", "name": "shop", "number": 12});
+            assert_eq!(asked["variables"], expected);
+        }
+    }
+
     #[test]
     fn g54_gt196_the_threads_at_the_lines() {
-        let answer = json!({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [
-            {"id": "PRRT_a-b", "isResolved": true, "comments": {"nodes": [{"databaseId": 1}]}},
-        ]}}}}});
-        let threads = threads_of(&answer);
+        let answer = answer_with("fullDatabaseId", &json!("1"));
+        let threads = threads_of(&answer, "fullDatabaseId").unwrap();
         let comments = [comment(1, None), comment(2, None), comment(3, Some(1))];
         let found = conversations(&comments, &threads);
         let [Entry::Conversation(one), Entry::Conversation(other)] = &found[..] else {
