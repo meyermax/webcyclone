@@ -42,7 +42,8 @@ pub const SHOW: &str = "service-tree.show-output";
 /// The run in Run/Debug Configurations.
 pub const EDIT: &str = "service-tree.edit-configuration";
 
-const IN_WINDOW: &str = "tool-window == services.window";
+/// Where the commands work: [`WINDOW`] has the focus.
+const IN_WINDOW: &str = "tool-window == service-tree.window";
 
 /// The menu of the rows: the commands with their groups. The ones of Docker are of its own plugin.
 const MENU: [(&str, i32); 11] = [
