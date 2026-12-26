@@ -1,10 +1,11 @@
-//! The plugin `data-files` (L3, docs/decisions/0207): what is wrong in a file of JSON, its keys for Structure, and what its
-//! schema says: the completion, the words under the pointer, the values that cannot be. The rules are in
-//! `webcyclone_core::data_files`.
+//! The plugin `data-files` (L3, L4, docs/decisions/0207): what is wrong in a file of JSON or of YAML, its keys for Structure,
+//! and what its schema says: the completion, the words under the pointer, the values that cannot be, the keys that are
+//! missing. An alias of YAML leads to its anchor. The rules are in `webcyclone_core::data_files`.
 
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc};
 
 use regex::Regex;
+use rust_i18n::t;
 use webcyclone_core::{
     SettingsStore,
     api::{
@@ -15,7 +16,7 @@ use webcyclone_core::{
         errors::ApiError,
         languages::{
             CompletionEdit, CompletionItem, DocumentSymbol, Feature, HoverText, LanguageProvider,
-            SymbolKind,
+            SymbolKind, Target,
         },
         listeners::{DocumentListener, ProjectListener},
         manifest::{Contribution, Manifest, StringResource},
@@ -27,22 +28,28 @@ use webcyclone_core::{
         values::{Value as Of, ValueKind},
     },
     data_files::{
-        Id, LONGEST, Parsed, Tree, Value, complete, json,
+        Id, LONGEST, Problem, Tree, Value, complete,
+        fixes::{self, Form},
+        json, names,
         schema::Described,
         store::{ALWAYS, ASK, NETWORK, NEVER, Schemas},
+        yaml::{self, Yaml},
     },
 };
 
 use super::words;
 use crate::{
     bell::Bell,
-    editor::language::simple::{Rules, Simple},
+    editor::language::simple::{Fix, Rules, Simple},
     projects,
 };
 
 pub const PLUGIN: &str = "data-files";
 const PROVIDER: &str = "data-files.documents";
-const LANGUAGES: [&str; 2] = ["json", "jsonc"];
+/// Whether `a.b.c` that is pasted into a file of YAML becomes keys in each other.
+pub const EXPAND_KEYS: &str = "data-files.expand-pasted-keys";
+const LANGUAGES: [&str; 3] = ["json", "jsonc", YAML];
+const YAML: &str = "yaml";
 const TRIGGERS: [&str; 3] = ["\"", ":", " "];
 /// More of them nobody reads.
 const MOST_SYMBOLS: usize = 5_000;
@@ -131,6 +138,10 @@ fn contributions() -> Vec<Contribution> {
             features: vec![
                 Feature::Completion,
                 Feature::Hover,
+                Feature::Declaration,
+                Feature::Usages,
+                Feature::Rename,
+                Feature::CodeActions,
                 Feature::DocumentSymbols,
             ],
             completion_triggers: TRIGGERS.map(str::to_owned).into(),
@@ -143,6 +154,15 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        Setting {
+            key: EXPAND_KEYS.into(),
+            kind: ValueKind::Boolean,
+            default: Of::Boolean(true),
+            description_key: "editor.data.settings.expand_keys".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
         Setting {
             key: NETWORK.into(),
             kind: ValueKind::Text,
@@ -159,11 +179,46 @@ fn contributions() -> Vec<Contribution> {
     ]
 }
 
-/// The text of a document as a tree; `None`: it is of another language.
-fn parsed(language: &str, text: &str) -> Option<Parsed> {
-    match language {
-        "json" | "jsonc" => Some(json::parse(text, language == "jsonc")),
-        _ => None,
+/// A file that was read.
+enum File {
+    Json(Tree),
+    Yaml(Yaml),
+}
+
+impl File {
+    /// With what is wrong in the text; `None`: it is of another language.
+    fn read(language: &str, text: &str) -> Option<(Self, Vec<Problem>)> {
+        match language {
+            "json" | "jsonc" => {
+                let parsed = json::parse(text, language == "jsonc");
+                Some((Self::Json(parsed.tree), parsed.problems))
+            }
+            YAML => {
+                let mut file = yaml::parse(text);
+                let problems = std::mem::take(&mut file.problems);
+                Some((Self::Yaml(file), problems))
+            }
+            _ => None,
+        }
+    }
+
+    fn trees(&self) -> Vec<&Tree> {
+        match self {
+            Self::Json(tree) => vec![tree],
+            Self::Yaml(file) => file
+                .documents
+                .iter()
+                .map(|document| &document.tree)
+                .collect(),
+        }
+    }
+
+    /// The address of a schema that a comment has.
+    fn named<'a>(&self, text: &'a str) -> Option<&'a str> {
+        match self {
+            Self::Json(_) => None,
+            Self::Yaml(_) => yaml::schema_in_a_comment(text),
+        }
     }
 }
 
@@ -199,26 +254,38 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
     let Some(text) = text.filter(|text| text.text.len() <= LONGEST) else {
         return;
     };
-    let Some(parsed) = parsed(&document.language, &text.text) else {
+    let Some((file, problems)) = File::read(&document.language, &text.text) else {
         return;
     };
+    let source = if document.language == YAML {
+        "YAML"
+    } else {
+        "JSON"
+    };
     let lines = Lines::new(&text.text);
-    let of_the_text = parsed.problems.iter().map(|problem| Diagnostic {
+    let of_the_text = problems.iter().map(|problem| Diagnostic {
         range: lines.range(&text.text, problem.range.clone()),
         severity: words::severity_of(&problem.wrong),
-        message: words::of(&problem.wrong),
+        message: words::of(&problem.wrong, document.language == YAML),
         code: None,
-        source: Some("JSON".into()),
+        source: Some(source.into()),
         tags: Vec::new(),
         related: Vec::new(),
     });
     let mut found: Vec<Diagnostic> = of_the_text.take(MOST_PROBLEMS).collect();
-    if let Some((address, library)) = schemas.for_file(&document.path, &parsed.tree)
-        && let Some(schema) = Described::new(&library, &address, &parsed.tree, matches)
-    {
+    let trees = file.trees();
+    let named = file.named(&text.text);
+    let of_the_documents = schemas.for_file(&document.path, trees.iter().copied(), named);
+    for (tree, schema) in trees.into_iter().zip(of_the_documents) {
+        let Some((address, library)) = schema else {
+            continue;
+        };
+        let Some(schema) = Described::new(&library, &address, tree, matches) else {
+            continue;
+        };
         let flaws = schema.flaws().into_iter();
         found.extend(flaws.map(|flaw| Diagnostic {
-            range: lines.range(&text.text, flaw.range(&parsed.tree)),
+            range: lines.range(&text.text, flaw.range(tree)),
             severity: Severity::Warning,
             message: words::of_a_flaw(&flaw.what),
             code: None,
@@ -298,18 +365,48 @@ struct DataRules {
 }
 
 impl DataRules {
-    /// What a question about a place of a file needs: its tree and its schema.
+    /// The items for the parts of a file of YAML that may be named at a byte.
+    fn names(&self, path: &str, text: &str, at: usize) -> Vec<CompletionItem> {
+        if self.language_of(path).as_deref() != Some(YAML) {
+            return Vec::new();
+        }
+        let file = yaml::parse(text);
+        let document = file.at(at);
+        let found = document.and_then(|document| complete::names_in_yaml(path, text, document, at));
+        found
+            .map(|found| items(text, at, found))
+            .unwrap_or_default()
+    }
+
+    fn language_of(&self, path: &str) -> Option<String> {
+        let mut open = self.host.documents.open_documents().into_iter();
+        let document = open.find(|document| document.path == path)?;
+        Some(document.language)
+    }
+
+    /// Asks the schema of the document of a file that a byte is in.
     fn with_the_schema<T>(
         &self,
         path: &str,
         text: &str,
-        answer: impl FnOnce(&Tree, &Described<'_>) -> Option<T>,
+        at: usize,
+        answer: impl FnOnce(&File, usize, &Described<'_>) -> Option<T>,
     ) -> Option<T> {
-        let mut open = self.host.documents.open_documents().into_iter();
-        let document = open.find(|document| document.path == path)?;
-        let tree = parsed(&document.language, text)?.tree;
-        let (address, library) = self.schemas.for_file(path, &tree)?;
-        answer(&tree, &Described::new(&library, &address, &tree, matches)?)
+        let (file, _) = File::read(&self.language_of(path)?, text)?;
+        let number = match &file {
+            File::Json(_) => 0,
+            File::Yaml(file) => {
+                let mut documents = file.documents.iter().rev();
+                let after = documents.position(|document| document.range.start <= at)?;
+                file.documents.len() - 1 - after
+            }
+        };
+        let trees = file.trees();
+        let named = file.named(text);
+        let found = self.schemas.for_file(path, trees.iter().copied(), named);
+        let (address, library) = found.into_iter().nth(number)??;
+        let schema = Described::new(&library, &address, trees[number], matches)?;
+        answer(&file, number, &schema)
     }
 }
 
@@ -325,27 +422,94 @@ impl Rules for DataRules {
         text: &'a str,
         at: usize,
     ) -> BoxFuture<'a, Vec<CompletionItem>> {
-        let found = self.with_the_schema(path, text, |tree, schema| {
-            complete::in_json(text, tree, at, schema)
+        let found = self.with_the_schema(path, text, at, |file, number, schema| match file {
+            File::Json(tree) => complete::in_json(text, tree, at, schema),
+            File::Yaml(file) => complete::in_yaml(text, &file.documents[number], at, schema),
         });
-        let items = found
+        let mut items = found
             .map(|found| items(text, at, found))
             .unwrap_or_default();
+        // The parts of the file itself come before the words of the schema.
+        items.splice(..0, self.names(path, text, at));
+        for (number, item) in items.iter_mut().enumerate() {
+            item.sort_text = Some(format!("{number:04}"));
+        }
         Box::pin(std::future::ready(items))
     }
 
-    fn symbols(&self, text: &str) -> Vec<DocumentSymbol> {
-        // With comments: Structure shows a file with a mistake too.
-        symbols(text, &json::parse(text, true).tree)
+    fn symbols(&self, path: &str, text: &str) -> Vec<DocumentSymbol> {
+        let language = self.language_of(path).unwrap_or_default();
+        let Some((file, _)) = File::read(&language, text) else {
+            return Vec::new();
+        };
+        let lines = Lines::new(text);
+        let mut found = Vec::new();
+        for tree in file.trees() {
+            if let Some(root) = tree.root() {
+                add_symbols(text, &lines, tree, (root, 0), &mut found);
+            }
+        }
+        found
     }
 
     fn hover(&self, path: &str, text: &str, at: usize) -> Option<HoverText> {
-        let said = self.with_the_schema(path, text, |tree, schema| {
-            complete::said_at(tree, at, schema)
+        let said = self.with_the_schema(path, text, at, |file, number, schema| {
+            complete::said_at(file.trees()[number], at, schema)
         });
         let (contents, range) = said?;
         let range = Some(Lines::new(text).range(text, range));
         Some(HoverText { contents, range })
+    }
+
+    /// An alias leads to its anchor, an anchor to its aliases, the name of a job or of a service to itself.
+    fn places(
+        &self,
+        path: &str,
+        text: &str,
+        at: usize,
+        target: Target,
+    ) -> Vec<std::ops::Range<usize>> {
+        let file = yaml::parse(text);
+        let Some(named) = file.named_at(at) else {
+            let document = file.at(at).filter(|_| target == Target::Declaration);
+            let part = document.and_then(|document| names::part_at(path, &document.tree, at));
+            return part.into_iter().collect();
+        };
+        let anchor = file.anchor_of(named).unwrap_or(named);
+        let aliases = file.aliases_of(anchor).map(|alias| alias.range.clone());
+        match target {
+            Target::Usages => std::iter::once(anchor.range.clone())
+                .chain(aliases)
+                .collect(),
+            _ => vec![anchor.range.clone()],
+        }
+    }
+
+    fn name_at(&self, text: &str, at: usize) -> Option<Vec<std::ops::Range<usize>>> {
+        let file = yaml::parse(text);
+        let named = file.named_at(at)?;
+        let anchor = file.anchor_of(named).unwrap_or(named);
+        let mut places = vec![anchor.range.clone()];
+        places.extend(file.aliases_of(anchor).map(|alias| alias.range.clone()));
+        let own = places.iter().position(|place| *place == named.range)?;
+        places.swap(0, own);
+        Some(places)
+    }
+
+    fn fixes(&self, path: &str, text: &str, part: std::ops::Range<usize>) -> Vec<Fix> {
+        let at = part.start;
+        let added = self.with_the_schema(path, text, at, |file, number, schema| {
+            let form = match file {
+                File::Json(_) => Form::Json,
+                File::Yaml(_) => Form::Yaml,
+            };
+            fixes::missing(form, text, file.trees()[number], at, schema)
+        });
+        let fix = added.map(|added| Fix {
+            title: t!("editor.data.add_missing", keys = added.keys.join(", ")).into_owned(),
+            edits: vec![(added.range, added.text)],
+        });
+        fix.into_iter().collect()
     }
 }
 
@@ -381,15 +545,6 @@ fn items(text: &str, at: usize, found: complete::Choices) -> Vec<CompletionItem>
 }
 
 /// The keys with what is in them; an item of a list is a symbol when it has keys of its own.
-fn symbols(text: &str, tree: &Tree) -> Vec<DocumentSymbol> {
-    let lines = Lines::new(text);
-    let mut symbols = Vec::new();
-    if let Some(root) = tree.root() {
-        add_symbols(text, &lines, tree, (root, 0), &mut symbols);
-    }
-    symbols
-}
-
 fn add_symbols(
     text: &str,
     lines: &Lines,
@@ -418,10 +573,12 @@ fn add_symbols(
     };
     match &tree.nodes[id].value {
         Value::Object(properties) => {
-            for property in properties
-                .iter()
-                .filter(|property| !property.key.is_empty())
-            {
+            let node = &tree.nodes[id].range;
+            // The ones that `<<` brings are symbols where they are written.
+            let own = properties.iter().filter(|property| {
+                !property.key.is_empty() && node.contains(&property.key_range.start)
+            });
+            for property in own {
                 add(
                     property.key.clone(),
                     property.value,
@@ -475,7 +632,9 @@ mod unit {
     #[test]
     fn l3_l23_lg061_the_symbols_of_json() {
         let text = "{\"name\": \"a\", \"on\": {\"push\": [1, {\"name\": \"b\", \"x\": null}, [2]]}, \"\": 1,";
-        let found = symbols(text, &json::parse(text, true).tree);
+        let tree = json::parse(text, true).tree;
+        let mut found = Vec::new();
+        add_symbols(text, &Lines::new(text), &tree, (0, 0), &mut found);
         let found: Vec<_> = found
             .iter()
             .map(|symbol| (symbol.name.as_str(), symbol.detail.as_deref(), symbol.depth))

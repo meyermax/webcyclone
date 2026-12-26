@@ -3,10 +3,13 @@
 //! the path of a key, the schemas — is about the tree and does not know which of the two it is.
 
 pub mod complete;
+pub mod fixes;
 pub mod json;
 pub mod known;
+pub mod names;
 pub mod schema;
 pub mod store;
+pub mod yaml;
 
 use std::ops::Range;
 
@@ -23,6 +26,8 @@ const DEEPEST: usize = 200;
 pub struct Tree {
     /// A node comes before what is in it.
     pub nodes: Vec<Node>,
+    /// The values that a program makes something else of, by a tag of YAML of its own: no schema says anything of them.
+    pub loose: Vec<Id>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,8 +126,14 @@ pub enum Wrong {
     Comment,
     /// The same key stands in the object before.
     SameKey(String),
-    /// Something stands after the only value of the file.
+    /// Something stands after the only value of the file, or behind a value on its line.
     AfterTheEnd,
+    /// A line of YAML stands neither in the column of the ones before it nor deeper than its key.
+    Indent,
+    /// A tab before the first word of a line of YAML.
+    Tab,
+    /// `*name` without an anchor `&name` before it.
+    UnknownAlias(String),
 }
 
 /// A text that was read.

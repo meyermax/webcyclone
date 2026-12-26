@@ -730,7 +730,13 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     (
         "data-files",
-        &[("", &["data-files.schemas-from-the-network"])],
+        &[(
+            "",
+            &[
+                "data-files.schemas-from-the-network",
+                "data-files.expand-pasted-keys",
+            ],
+        )],
     ),
     (
         "markdown",

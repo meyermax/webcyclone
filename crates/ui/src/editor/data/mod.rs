@@ -22,6 +22,8 @@ use webcyclone_core::{
 pub use languages::{contributions, lexer_of};
 use own_type::OwnType;
 
+use super::typing::commands::Here;
+
 /// What the person says of the files, for the places that have neither a registry nor a window at hand: a row of what a
 /// search found, the colors that the views of plugins ask for. The types are read from one file for all windows, and so
 /// are the patterns of the settings of the person; the ones of a project hold there until another window is asked.
@@ -42,6 +44,17 @@ pub fn says(names: Associations, types: Vec<Arc<OwnType>>) {
 pub fn own_type(language: &str) -> Option<Arc<OwnType>> {
     let said = SAID.read().unwrap_or_else(PoisonError::into_inner);
     said.types.iter().find(|own| own.id == language).cloned()
+}
+
+/// What is pasted into a file of YAML: a way to a key becomes keys in each other (L4). `None`: as it is.
+pub fn pasted(here: &Here<'_>, content: &str) -> Option<String> {
+    let [caret] = here.carets.as_slice() else {
+        return None;
+    };
+    let is_for_it = here.language == "yaml" && caret.is_empty();
+    (is_for_it && here.is_on(plugin::EXPAND_KEYS))
+        .then(|| webcyclone_core::data_files::yaml::expanded(here.text, caret.focus, content))
+        .flatten()
 }
 
 /// The language of a file by its name where no registry is at hand: what the person says, the built-in ones and the ones

@@ -368,11 +368,12 @@ pub(crate) fn is_part_of_a_name(character: char) -> bool {
 }
 
 /// The same in a language: `background-color`, `@media` and `%card` are names of a style sheet; a key and a value of JSON
-/// have their quotes, and signs such as the ones of `"@types/node"` in them.
+/// have their quotes, and signs such as the ones of `"@types/node"` in them, and one of YAML the ones of `runs-on`.
 pub(crate) fn is_part_of_a_name_in(language: &str, character: char) -> bool {
     let others = match language {
         "css" | "scss" => "-@%",
         "json" | "jsonc" => "\"-@/.",
+        "yaml" => "-./",
         _ => "",
     };
     is_part_of_a_name(character) || others.contains(character)
