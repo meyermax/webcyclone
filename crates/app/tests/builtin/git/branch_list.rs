@@ -15,6 +15,13 @@ fn go_to(running: &Running, typed: &str) {
     running.command(NAMED, typed).unwrap();
 }
 
+/// The rows of the group Recent.
+fn recent(running: &Running) -> Vec<String> {
+    let picks = running.picks(None).into_iter();
+    let recent = picks.filter_map(|pick| Some(pick.strip_prefix("[Recent] ")?.to_owned()));
+    recent.collect()
+}
+
 /// G1: the branches the person was on are in Recent, the last one first, without the current one, without the ones that
 /// are gone and each of them once; no more than five.
 #[test]
@@ -29,15 +36,27 @@ fn g1_the_recent_branches_are_the_ones_of_the_log_of_head() {
     }
     fixture.git(&root, &["branch", "-q", "-D", "gone"]);
     let running = start_in(&fixture, &root, Start::default());
-    let recent = |running: &Running| {
-        let picks = running.picks(None).into_iter();
-        let recent = picks.filter_map(|pick| Some(pick.strip_prefix("[Recent] ")?.to_owned()));
-        recent.collect::<Vec<_>>()
-    };
     assert_eq!(recent(&running), ["c", "f", "e", "d", "b"]);
     let checkout = vec![Argument::new("branch", "refs/heads/never")];
     running.command("git.checkout", checkout).unwrap();
     assert_eq!(recent(&running), ["main — ★", "c", "f", "e", "d"]);
+}
+
+/// G1: HEAD goes to another branch without a checkout too, as at the end of a rebase: the branch that the last checkout
+/// came to is before the one it left.
+#[test]
+fn g1_a_branch_that_was_come_to_is_before_the_one_that_was_left() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("moved");
+    for name in ["a", "b", "c"] {
+        fixture.git(&root, &["branch", name]);
+    }
+    for name in ["a", "b"] {
+        fixture.git(&root, &["switch", "-q", name]);
+    }
+    fixture.git(&root, &["symbolic-ref", "HEAD", "refs/heads/c"]);
+    let running = start_in(&fixture, &root, Start::default());
+    assert_eq!(recent(&running), ["b", "a", "main — ★"]);
 }
 
 /// G1: a repository without a commit has a list too: its actions.
