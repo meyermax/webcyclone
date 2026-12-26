@@ -331,7 +331,7 @@ fn l46_lg101_biome_formats() {
     let (provider, edits) = played.formatted().expect("a formatter");
     assert_eq!((provider.as_str(), edits.len()), ("biome.server", 1));
     let whole = Range::new(Position::new(0, 0), Position::new(2, 0));
-    let off = TextEdit::new(whole, "// off\n".into());
+    let off = TextEdit::new(whole, "// off\n");
     played.host.documents.edit(&document.path, &[off]);
     let of_another = played.formatted().map(|(provider, _)| provider);
     assert_ne!(of_another.as_deref(), Some("biome.server"));

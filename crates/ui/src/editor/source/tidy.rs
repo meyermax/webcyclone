@@ -583,7 +583,7 @@ mod tests {
     fn l46_the_corrections_of_two_linters() {
         let edit = |line: u32, new: &str| {
             let place = Place::new(Position::new(line, 0), Position::new(line, 3));
-            Edit::new(place, new.into())
+            Edit::new(place, new)
         };
         let lines = |of_each: Vec<Vec<Edit>>| -> Vec<(u32, String)> {
             let all = together(of_each).into_iter();
