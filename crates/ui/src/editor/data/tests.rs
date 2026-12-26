@@ -272,7 +272,8 @@ fn l3_lg062_the_bar_in_a_narrow_window() {
     // Nobody asks the network before a press.
     let text = "{\"$schema\": \"https://json.schemastore.org/a.json\"}\n";
     let project = TestProject::new().file("a.json", text);
-    for width in [1400., 860.] {
+    // No tool window is open: the bar is almost as wide as the window.
+    for width in [1400., 560.] {
         let state = State::opening(project.startup(), None);
         let app = crate::window::app(state);
         let mut rt = app.headless_runtime((width, 700.), rune::Env::new(false, 2.));
@@ -287,7 +288,7 @@ fn l3_lg062_the_bar_in_a_narrow_window() {
         let bar = rect(&rt, BAR);
         let buttons = [DOWNLOAD_ID, ALWAYS_ID, NEVER_ID, HIDE_ID].map(|key| rect(&rt, key));
         let is_beside = buttons[0][1] < says[1] + says[3];
-        assert_eq!(is_beside, width > 1000., "{width}: {says:?} {buttons:?}");
+        assert_eq!(is_beside, width > 700., "{width}: {says:?} {buttons:?}");
         assert!(says[2] > 200., "{width}: the words are whole, {says:?}");
         let mut last = if is_beside { says[0] + says[2] } else { bar[0] };
         for button in buttons {
