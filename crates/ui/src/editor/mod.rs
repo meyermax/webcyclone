@@ -40,6 +40,7 @@ use crate::{
 };
 
 mod autosave;
+pub mod background;
 pub(crate) mod beside;
 pub mod blame;
 pub mod carets;

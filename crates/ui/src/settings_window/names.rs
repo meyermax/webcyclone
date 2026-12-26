@@ -26,6 +26,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "ui.system-notifications" => t!("settings_names.ui_system_notifications"),
         "ui.hidden-status-widgets" => t!("settings_names.ui_hidden_status_widgets"),
         "ui.navigation-bar" => t!("settings_names.ui_navigation_bar"),
+        "ui.background-picture" => t!("settings_names.ui_background_picture"),
+        "ui.background-strength" => t!("settings_names.ui_background_strength"),
         "ui.date-format" => t!("settings_names.ui_date_format"),
         "ui.toolbar" => t!("settings_names.ui_toolbar"),
         "ui.toolbar-items" => t!("settings_names.ui_toolbar_items"),

@@ -473,6 +473,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if options::is_command(command) => options::run(s, command),
         _ if status_widgets::run(s, command, tx) || title_menu::run(s, command) => None,
+        _ if crate::editor::background::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
             return Done::Did(Ok(()));
         }

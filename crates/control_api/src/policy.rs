@@ -1070,6 +1070,11 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "settings.set of `ui.hidden-status-widgets`",
     ),
+    asks(
+        "ui.set-background-picture",
+        CHOOSE,
+        "settings.set of `ui.background-picture`",
+    ),
     asks("own-menus.new-list", TYPE, THE_QUICK_LISTS),
     asks("own-menus.make-list", CHOOSE, THE_QUICK_LISTS),
     asks("own-menus.add-to-list", CHOOSE, THE_QUICK_LISTS),

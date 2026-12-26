@@ -368,6 +368,8 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
             "ui.theme",
             "ui.zoom",
             "ui.font-family",
+            "ui.background-picture",
+            "ui.background-strength",
             "ui.compact-mode",
             "ui.project-gradient",
             "ui.tool-window-names",

@@ -1007,6 +1007,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the kinds of notifications that have no card (U40)",
     ),
     ("ui.font-family", "the font of the interface (U58)"),
+    (
+        "ui.background-picture",
+        "a picture that is only drawn (U58)",
+    ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (
         "debugger.stop-on-errors-named",

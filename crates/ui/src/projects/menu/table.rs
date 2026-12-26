@@ -205,6 +205,8 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.status-bar-widgets"),
     Named("ui.toggle-toolbar", || t!("menu.toolbar")),
     Under(|| t!("menu.menus_and_toolbars"), MENUS_AND_TOOLBARS),
+    Do("ui.set-background-picture"),
+    Do("ui.remove-background-picture"),
     Under(|| t!("menu.navigation_bar"), NAVIGATION_BAR),
     Named("ui.toggle-presentation-assistant", || {
         t!("menu.presentation_assistant")

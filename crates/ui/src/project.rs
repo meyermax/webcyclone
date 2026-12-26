@@ -413,6 +413,7 @@ pub fn open(
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
+    editor::background::check_values(&settings);
     editor::code_view::encodings::follow(&project_paths, &settings);
     let store = DocumentStore::new();
     let documents = DocumentService::new(

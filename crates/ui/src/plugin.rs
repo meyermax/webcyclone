@@ -22,6 +22,7 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use crate::{
+    editor::background,
     key_contexts,
     palettes::text_options,
     schemes,
@@ -340,6 +341,7 @@ pub fn plugin(
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
         .chain(title_menu::contributions())
+        .chain(background::contributions())
         .chain(crate::own_menus::contributions())
         .chain(crate::navigation_bar::contributions())
         .chain(moving::contributions())
@@ -413,6 +415,7 @@ impl CommandHandler for Ui {
                         || schemes::COMMANDS.contains(&command)
                         || status_widgets::COMMANDS.contains(&command)
                         || command == title_menu::TOGGLE_TOOLBAR
+                        || background::COMMANDS.contains(&command)
                         || moving::is_command(command)
                         || away::is_command(command)
                         || options::is_command(command)

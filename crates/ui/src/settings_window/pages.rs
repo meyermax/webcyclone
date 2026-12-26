@@ -238,6 +238,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "ui.theme",
                     "ui.zoom",
                     "ui.font-family",
+                    "ui.background-picture",
+                    "ui.background-strength",
                     "ui.compact-mode",
                     "ui.project-gradient",
                 ],

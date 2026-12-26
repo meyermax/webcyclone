@@ -353,6 +353,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
+| `ui.set-background-picture` | opens a list where a person chooses | settings.set of `ui.background-picture` |
 | `own-menus.new-list` | opens a field where a person types | settings.set of `ui.quick-lists` |
 | `own-menus.make-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
 | `own-menus.add-to-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
