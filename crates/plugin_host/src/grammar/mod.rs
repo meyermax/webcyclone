@@ -481,7 +481,7 @@ impl GrammarShared {
             Ok(loaded) => {
                 self.host.live.fetch_add(1, Ordering::SeqCst);
                 self.host.made.fetch_add(1, Ordering::SeqCst);
-                let outcome = self.run(&loaded, &jobs);
+                let outcome = self.run(&loaded, &jobs, &ended);
                 self.host.live.fetch_sub(1, Ordering::SeqCst);
                 outcome.err()
             }
@@ -497,7 +497,12 @@ impl GrammarShared {
     }
 
     /// One instance, from the queries to the end of stdin.
-    fn run(&self, loaded: &Loaded, jobs: &async_channel::Receiver<Job>) -> Result<(), ApiError> {
+    fn run(
+        &self,
+        loaded: &Loaded,
+        jobs: &async_channel::Receiver<Job>,
+        ended: &Mutex<Option<ApiError>>,
+    ) -> Result<(), ApiError> {
         let (engine, ticker) = self
             .host
             .engine()
@@ -643,22 +648,22 @@ impl GrammarShared {
             },
         };
         let running = lock(&running).take();
-        match (error, running) {
-            (None, None | Some(Running::Start)) => Ok(()),
+        let (error, reply) = match (error, running) {
+            (None, None | Some(Running::Start)) => return Ok(()),
             (None, Some(Running::Colour { reply, .. })) => {
                 let error = self.error(Code::Failed, "the grammar ended before it answered");
-                let _ = reply.try_send(Err(error.clone()));
-                self.failed(error.clone(), false);
-                Err(error)
+                (error, Some(reply))
             }
-            (Some(error), running) => {
-                if let Some(Running::Colour { reply, .. }) = running {
-                    let _ = reply.try_send(Err(error.clone()));
-                }
-                self.failed(error.clone(), false);
-                Err(error)
-            }
+            (Some(error), Some(Running::Colour { reply, .. })) => (error, Some(reply)),
+            (Some(error), _) => (error, None),
+        };
+        // Written down before the answer: whoever gets it may ask at once what became of the grammar.
+        self.failed(error.clone(), false);
+        *lock(ended) = Some(error.clone());
+        if let Some(reply) = reply {
+            let _ = reply.try_send(Err(error.clone()));
         }
+        Err(error)
     }
 
     fn stopped(&self, stopped: Stopped, stderr: &[u8], limits: GrammarLimits) -> ApiError {

@@ -338,9 +338,11 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     finds(&language, Target::Implementation, places);
     press_on(&mut rt, "user.им", cmd());
     is_front(&mut rt, OTHER);
-    // The first one is about the name under the pointer, for its underline.
+    // Two questions apart: one is about the name under the pointer, for its underline.
+    let mut asked = locates(&language);
+    asked.sort_unstable();
     let underline = "locate 2:5 Declaration";
-    assert_eq!(locates(&language), [underline, "locate 2:7 Declaration"]);
+    assert_eq!(asked, [underline, "locate 2:7 Declaration"]);
     is_at(&mut rt, "export const x = user;", 13);
 
     open_file(&mut rt, FILE);

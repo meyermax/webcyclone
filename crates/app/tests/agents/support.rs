@@ -407,9 +407,22 @@ impl Running {
         )
     }
 
-    /// The person allows a plugin what it asks for.
+    /// The person allows a plugin what it asks for. The answer is written on another thread, and the plugin asks until then.
     pub fn allow(&self, plugin: &str) {
+        let asks = |running: &Self| {
+            let statuses = running.app.plugins.statuses().into_iter();
+            let asked = statuses.filter(|status| status.id == plugin);
+            asked
+                .map(|it| format!("{:?}", it.asking))
+                .collect::<String>()
+        };
+        let before = asks(self);
         self.update(|s| webcyclone_app::permissions::answer(s, plugin, true));
+        if before.contains("Some") {
+            self.until("the answer of the person", |running| {
+                asks(running) != before
+            });
+        }
         self.settle();
     }
 

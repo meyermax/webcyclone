@@ -375,20 +375,30 @@ fn rs3_rel3_after_a_crash_the_last_written_is_opened() {
 #[test]
 fn rs3_rel3_the_tabs_open_after_the_settings_are_read() {
     let person = Person::new();
-    let [a, _, _] = three();
-    let mut desk = Desk::start(&person, Some(a.root()));
-    desk.open_file("f.ts");
-    desk.quit();
-    // A long file takes its time to read; the tab is there long before.
-    let lines = (0..8_000).map(|line| format!("key-{line} = {line}\n"));
-    let person = person.settings(&format!("[notes]\n{}", lines.collect::<String>()));
-    let mut desk = Desk::start(&person, None);
+    let project = Directory::new("a").file("f.ts", "let a;\n");
+    let mut desk = Desk::start(&person, Some(project.root()));
+    let key = desk.key_of(project.root());
+    let mut left = desk.program.project(&key).unwrap().1;
+    left.tabs.tabs = vec![file::TabPlace {
+        path: "f.ts".into(),
+        caret: Position::new(0, 0),
+        scroll: (0., 0.),
+        is_pinned: false,
+    }];
+    // The settings are read when the test says so.
+    let (reading, read) = async_channel::bounded(1);
+    desk.front().rt.update(move |s, _| {
+        s.project.as_mut().unwrap().configuration_read = read;
+        here::put_back(s, left);
+    });
+    for _ in 0..100 {
+        desk.frame();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(desk.front().rt.state.editor.tabs.is_empty());
+    drop(reading);
     desk.wait("its tab", |desk| {
-        let state = &desk.front().rt.state;
-        let is_open = !state.editor.tabs.is_empty();
-        let project = state.project.as_ref().unwrap();
-        assert!(!is_open || project.configuration_read.is_closed());
-        is_open
+        !desk.front().rt.state.editor.tabs.is_empty()
     });
 }
 

@@ -38,7 +38,7 @@ use super::{
     activation::{self, LanguageWatch},
     found,
     frozen::{self, FROZEN, FROZEN_TOML, Material},
-    global::{Changed, folders},
+    global::{Changed, changed_since, folders},
     in_thread,
     lazy::{Context, Lazy, Source},
 };
@@ -116,6 +116,8 @@ pub(super) struct Project {
     told: Mutex<BTreeMap<(String, Origin), (ApiError, u64)>>,
     /// How many times the folder of a plugin was read: for the tests of the watchers.
     looks: AtomicU64,
+    /// Before the folders of the plugins were read the first time.
+    since: SystemTime,
 }
 
 /// A plugin found in a folder.
@@ -135,6 +137,8 @@ enum Job {
     FirstFrame,
     /// Paths of the project that changed, relative to its root.
     Files(Vec<String>),
+    /// The system watches the project from now, and tells nothing of what was before.
+    Watched,
     /// `--safe-mode`: the plugins are listed, the user is told.
     SafeMode,
     /// A person answered about permissions: every plugin is decided again.
@@ -198,6 +202,7 @@ impl ProjectPlugins {
             fall_backs: Arc::default(),
         });
         let (jobs, received) = async_channel::unbounded();
+        let since = SystemTime::now();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
             let opened = weak.clone();
             let languages = LanguageWatch::new(
@@ -224,6 +229,7 @@ impl ProjectPlugins {
                 asked: AtomicBool::new(false),
                 told: Mutex::default(),
                 looks: AtomicU64::new(0),
+                since,
             }
         });
 
@@ -232,6 +238,8 @@ impl ProjectPlugins {
             let _ = jobs.try_send(Job::SafeMode);
             return Self(project);
         }
+        // Before the folder is read: what comes meanwhile is told (webcyclone-6rp).
+        let global = process.watcher().map(|folder| folder.subscribe());
         let _ = jobs.try_send(Job::Scan(Origin::Global));
         let _ = jobs.try_send(Job::Scan(Origin::Project));
         // An answer of a person, also given in another project of the process (PL-15).
@@ -265,7 +273,7 @@ impl ProjectPlugins {
                 }
             }
         }));
-        if let Some(changes) = process.watcher().map(|folder| folder.subscribe()) {
+        if let Some(changes) = global {
             let to_global = jobs.clone();
             runtime.spawn(Box::pin(async move {
                 while let Ok(Changed {
@@ -296,6 +304,11 @@ impl ProjectPlugins {
             let to_files = jobs.clone();
             runtime.spawn(Box::pin(async move {
                 while let Some(changed) = changes.next().await {
+                    // Watched since before the first reading, it told of everything.
+                    let is_late = changed.begins.is_some_and(|begins| begins >= since);
+                    if is_late && to_files.try_send(Job::Watched).is_err() {
+                        return;
+                    }
                     let mut paths: Vec<String> =
                         changed.files.iter().map(|file| file.path.clone()).collect();
                     paths.extend(changed.rescan.iter().cloned());
@@ -1243,6 +1256,7 @@ impl Project {
             // is woken (review B, finding 4).
             Job::FirstFrame => self.wake_what_activation_says(None),
             Job::Files(paths) => self.files_changed(paths),
+            Job::Watched => self.catch_up(),
             Job::SafeMode => self.safe_mode(),
             Job::Answers => self.decide_again(),
             Job::Act(act) => act(self),
@@ -1306,6 +1320,20 @@ impl Project {
         ids.extend(known);
         for id in ids {
             self.refresh(&id, origin);
+        }
+    }
+
+    /// Reads again the plugins of the project that changed since they were read and before the system watched.
+    fn catch_up(&self) {
+        let Some(folder) = self.folder(Origin::Project) else {
+            return;
+        };
+        let missed = changed_since(&folder, self.since);
+        if missed.everything {
+            return self.scan(Origin::Project);
+        }
+        for id in missed.ids {
+            self.refresh(&id, Origin::Project);
         }
     }
 

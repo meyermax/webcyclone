@@ -1045,6 +1045,8 @@
                                               "actions": [
                                                 "scroll-up",
                                                 "scroll-down",
+                                                "scroll-left",
+                                                "scroll-right",
                                                 "set-scroll-offset"
                                               ],
                                               "states": [
