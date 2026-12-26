@@ -1479,7 +1479,7 @@ fn l35_lg126_an_output_of_the_terminal_is_explained() {
     let profile = Profile::new();
     let running = at_the_code(&profile);
     let _faces = Faces::start(&profile, &running);
-    running.execute_by_person("terminal.new-tab", Vec::new());
+    running.execute_by_person("terminal.toggle", Vec::new());
     running.until("the shell", |running| tabs(running).len() == 1);
     played().say("\r\nFAIL sum.test.ts\r\n  expected 2");
     settle_a_while(&running);
