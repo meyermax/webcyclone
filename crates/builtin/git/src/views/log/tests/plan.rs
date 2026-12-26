@@ -94,6 +94,38 @@ fn g11_gt103_the_message_is_written_in_a_tab() {
     assert_eq!(window.chosen(), (Some(0), Vec::new()));
 }
 
+/// G11, G12: a window as low as it opens has the buttons, and the last line of the message above them; what has no room is
+/// reached by scrolling.
+#[test]
+fn g11_g12_the_buttons_stay_in_a_low_window() {
+    let message = planned(Kind::Message, &[("One", Act::Reword)]);
+    let list = planned(
+        Kind::List,
+        &[
+            ("One", Act::Reword),
+            ("Two!", Act::Pick),
+            ("Three", Act::Pick),
+        ],
+    );
+    let (width, height) = (800., 196.);
+    for (plan, has_a_list) in [(message, false), (list, true)] {
+        let mut window = open_with(5, (width, height), false);
+        window.source.state.ask_rewrite(plan);
+        window.settle();
+        for key in [START, CLOSE] {
+            let [_, top, _, high] = window.rect(key);
+            assert!(high > 10. && top + high <= height, "{key}: {top} {high}");
+        }
+        let start = window.rect(START)[1];
+        let [_, top, _, high] = window.rect(PLAN_MESSAGE);
+        assert!(high > 40., "two lines are seen: {high}");
+        match has_a_list {
+            false => assert!(top + high <= start, "{top} {high} above {start}"),
+            true => assert!(window.rect(PLAN)[3] > 40., "two commits are seen"),
+        }
+    }
+}
+
 /// G11: commits that a server has are told about; Cancel leaves everything as it is.
 #[test]
 fn g11_the_pushed_commits_and_cancel() {
