@@ -15,7 +15,7 @@ use std::{
 use async_channel::{Receiver, Sender};
 
 use super::{
-    Keymap, Keys, Trial,
+    Keymap, Keys, Scheme, Trial,
     edit::{self, Edit, NewBinding},
     file::{self, KeymapFile, ParsedFile},
     resolve::{self, Layers, default_keymap},
@@ -47,6 +47,8 @@ struct Inner {
     default: KeymapFile,
     /// A defect of the application.
     default_errors: Vec<ApiError>,
+    /// The ready keymap that the person chose, and its bindings.
+    scheme: Mutex<(Scheme, KeymapFile)>,
     user_path: Option<PathBuf>,
     user: Mutex<User>,
     /// Held while a keymap is resolved, so the last one to finish has seen the last change.
@@ -88,6 +90,7 @@ impl KeymapStore {
             platform,
             default: default.file.unwrap_or_default(),
             default_errors: default.errors,
+            scheme: Mutex::default(),
             user_path: user_file,
             user: Mutex::default(),
             resolving: Mutex::default(),
@@ -114,6 +117,21 @@ impl KeymapStore {
             }
         }));
         store
+    }
+
+    /// Puts a ready keymap over the default one (UI-134), in the background.
+    pub fn choose(&self, scheme: Scheme) {
+        {
+            let mut chosen = lock(&self.0.scheme);
+            if chosen.0 == scheme {
+                return;
+            }
+            *chosen = (scheme, scheme.file().file.unwrap_or_default());
+        }
+        let inner = self.0.clone();
+        self.0
+            .runtime
+            .spawn(Box::pin(async move { inner.update() }));
     }
 
     /// The bindings in force.
@@ -374,9 +392,11 @@ impl Inner {
             let user = lock(&self.user);
             (user.file.clone().unwrap_or_default(), user.errors.clone())
         };
+        let scheme = lock(&self.scheme).1.clone();
         let layers = Layers {
             platform: self.platform,
             default: &self.default,
+            scheme: &scheme,
             user: &user,
             user_file: &self.user_file(),
         };

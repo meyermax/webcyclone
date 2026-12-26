@@ -92,6 +92,8 @@ reopen_closed_tab = "Reopen Closed Tab"
 
 open_settings = "Settings"
 open_keymap_file = "Open Keymap File"
+keymap_sheet = "Keyboard Shortcuts Sheet"
+changed_settings = "Show Changed Settings"
 open_settings_file = "Open Settings File"
 export_settings = "Export Settings…"
 import_settings = "Import Settings…"
@@ -149,10 +151,13 @@ show_cut = "Show Cut File"
 # The commands of the set of projects (UI-8, docs/decisions/0038).
 quit = "Quit"
 trust_project = "Trust Project"
+rename_project = "Rename Project…"
 open = "Open…"
 open_project = "Open Project…"
 open_directory = "Open Directory as Project"
 clone_repository = "Clone Repository…"
+new_project = "New Project…"
+save_as_template = "Save Project as Template…"
 recent_projects = "Recent Projects"
 close_project = "Close Project"
 close_all_projects = "Close All Projects"
@@ -190,6 +195,8 @@ size_of_each_tool_window = "Every tool window has a size of its own; without it 
 compact_mode = "Compact Mode: lower rows, bars and titles, smaller buttons and gaps"
 system_notifications = "Whether the system shows a notification when work that took longer than 10 seconds ends while WebCyclone is not in front"
 quiet_notifications = "The kinds of notifications that are no cards: `git.pushed: window` is only in the window Notifications, `git.pushed: off` nowhere. The tab Kinds of that window chooses it too"
+keymap = "The keys that the actions have before you change any: the ones of WebCyclone, or the best known ones of another editor. Your own keys stay"
+abbreviations = "Words that bring an action to the top of its lists: `gp = git.push; pl = git.pull`. A double click on a row below gives them too"
 power_save = "What the editor does by itself while you type waits until you ask for it: completion, inlay hints, code vision, spelling. Linters look at a file when it is saved"
 background_picture = "A picture behind the code: the whole path of a file, or one from `~/`"
 background_strength = "How much of the picture behind the code is seen, in percent"
@@ -213,6 +220,10 @@ text_in_search_everywhere = "Look for the text in the files too when Search Ever
 git_in_search_everywhere = "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes"
 search_everywhere_preview = "Show the code of the highlighted file, symbol or line under the list of Search Everywhere"
 tabs_of_branches = "Each branch has open tabs of its own: they come back with the branch. A branch you were not on before leaves the tabs as they are, and a file with changes that are not saved stays open"
+open_projects_in = "Where a project opens that is chosen in the window of another one"
+confirm_quit = "Ask each time before WebCyclone quits, also when nothing is lost by it"
+stop_programs_at_close = "Stop the programs of the terminals and of the runs without a question when their project closes or WebCyclone quits. What changes the files of the project, such as a commit, is waited for all the same"
+projects_directory = "The directory of your projects: the dialogs begin there, and new projects are made there; empty: beside the last project"
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
@@ -511,6 +522,32 @@ top = "Top"
 hidden = "Don't Show"
 nothing = "Nothing here"
 
+# Where a project opens (U53, UI-06).
+# The ready keymaps (U59, UI-134).
+[keymaps]
+default = "WebCyclone"
+vscode = "VS Code"
+sublime = "Sublime Text"
+
+[where_to_open]
+question = "Where should “%{name}” open?"
+detail = "Settings | Project | Open projects in keeps the answer."
+new_window = "New Window"
+this_window = "This Window"
+ask = "Ask each time"
+cancel = "Cancel"
+
+[rename_project]
+placeholder = "The name of the directory"
+
+# The other words are in new_project.en.toml.
+[project_template]
+placeholder = "The name of the template"
+taken = "There is a template with this name already, or the name is empty"
+too_big = "The project has more than 5000 files or 100 MB without what Git ignores: this is too much for a template"
+not_saved = "The template is not saved: %{reason}"
+saved = "The project is the template “%{name}” now. It is in File | New Project…, below the ones of WebCyclone"
+
 [title_menu]
 # What a screen reader says of the two menus of the title bar; the first one is the tooltip of the gear too.
 gear = "Settings and more"
@@ -518,6 +555,7 @@ project = "The look of the project"
 colors = "Change Project Color"
 color_of_the_name = "By the Name"
 set_icon = "Set Custom Project Icon…"
+rename = "Rename Project…"
 remove_icon = "Remove Custom Project Icon"
 gradient = "Show Project Gradient"
 
@@ -874,6 +912,8 @@ finishing_quit_title = "Waiting before the application quits"
 finishing_close_title = "Waiting before the project closes"
 finishing = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
 quit_now = "Quit Now"
+confirm_title = "Quit %{name}?"
+confirm = "Settings | System Settings turns this question off."
 close_now = "Close Now"
 
 [unwritten]
@@ -907,7 +947,7 @@ as_the_theme = "As the Theme"
 title = "Settings"
 # The value was not written and is taken back (docs/decisions/0047).
 unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fix}."
-search_placeholder = "Search settings"
+search_placeholder = "Search settings, or @changed"
 back = "Back"
 forward = "Forward"
 # Whose settings the window changes: the ones of the person, or the ones in the file of the project.
@@ -966,6 +1006,8 @@ conflicts_other = "%{count} conflicts"
 title = "Keymap"
 search_placeholder = "Search by action or shortcut"
 problems_only = "Only problems"
+by_menus = "By menus"
+sheet = "Keyboard Shortcuts"
 action = "Action"
 shortcut = "Shortcut"
 context = "Where"
@@ -993,6 +1035,8 @@ none = "No shortcut yet"
 yours = "Yours"
 remove = "Remove %{keys}"
 field = "Press the new shortcut, or click with a modifier held"
+abbreviation = "Abbreviation"
+abbreviation_hint = "Finds the action at once in Search Everywhere"
 second = "Second keystroke"
 bound = "These keys run the command already."
 taken = "Now they run: %{commands}."
