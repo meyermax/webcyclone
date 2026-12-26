@@ -6,7 +6,7 @@ use webcyclone_core::api::icons::Icon;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    BAR, LIST, List, MENU, NavigationBar, Row, STATUS_BAR, Step, TOP, TYPED, WHOSE, Walk, What,
+    BAR, LIST, List, NavigationBar, Row, STATUS_BAR, Step, TOP, TYPED, WHOSE, Walk, What,
     close_menu, key_of_the_bar, key_of_the_list, label, leave, lost_the_focus, open_menu, place,
     press, row_key, step_key, steps,
 };
