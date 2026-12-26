@@ -317,6 +317,7 @@ keys = "ctrl-shift-j"
 [[bindings]]
 command = "editor.toggle-case"
 keys = "cmd-shift-u"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, code.startNewLineBefore (see NOTICE).
 [[bindings]]
@@ -448,7 +449,7 @@ keys = "f12"
 [[bindings]]
 command = "editor.go-to-declaration"
 keys = "cmd-b"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.implementation (see NOTICE).
 [[bindings]]
@@ -460,7 +461,7 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-super-method"
 keys = "cmd-u"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).
 [[bindings]]
@@ -932,7 +933,7 @@ context = "editor"
 [[bindings]]
 command = "editor.copy-path"
 keys = "cmd-shift-c"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 [[bindings]]
 command = "editor.copy-reference"
@@ -1340,3 +1341,36 @@ keys = "button5"
 command = "ui.navigation-bar"
 keys = "cmd-up"
 context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"
+
+# --- Markdown (docs/decisions/0208): the marks around words. What these keys do in the other texts is not for this one:
+# their bindings above say so.
+
+[[bindings]]
+command = "editor.markdown-bold"
+keys = "cmd-b"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-italic"
+keys = "cmd-i"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-strikethrough"
+keys = "cmd-shift-s"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-code"
+keys = "cmd-shift-c"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-link"
+keys = "cmd-shift-u"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-image"
+keys = "cmd-u"
+context = "editor && editor-language == markdown"

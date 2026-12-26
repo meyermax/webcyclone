@@ -780,6 +780,37 @@
                                                 }
                                               ],
                                               "key": "editor-scroll-1-scroll-area"
+                                            },
+                                            {
+                                              "actions": [
+                                                "context-menu"
+                                              ],
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "click"
+                                                  ],
+                                                  "role": "button",
+                                                  "children": [
+                                                    {
+                                                      "role": "label",
+                                                      "name": "⋮"
+                                                    }
+                                                  ],
+                                                  "key": "problems-widget-menu",
+                                                  "name": "Highlighting level"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click"
+                                                  ],
+                                                  "role": "button",
+                                                  "key": "problems-widget-counts",
+                                                  "name": "No problems found"
+                                                }
+                                              ],
+                                              "key": "problems-widget-1"
                                             }
                                           ],
                                           "key": "editor-body"

@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -291,6 +291,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `manifest.unknown-value`: a value in plugin.toml is not one of the cases its key takes. Fix: write one of the values the message lists, such as `location = "bottom"`.
 - `manifest.unsupported-implementation`: `implementation` names a language WebCyclone does not run plugins in yet. Fix: write the plugin in TypeScript with `implementation = "ts"`.
 - `manifest.wrong-type`: a value in plugin.toml is of another type than its key takes, an integer is out of range, or a case lacks the value it needs. Fix: write the value the message expects, such as a string, an array or `{ case = … }`.
+
+## `markdown` — Markdown
+
+- `markdown.unexpected-call`: the help in Markdown was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `native-views` — Views of built-in plugins
 
