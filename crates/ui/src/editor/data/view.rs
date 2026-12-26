@@ -1,7 +1,7 @@
 //! The bar over a file whose schema is not on this computer (L3, docs/decisions/0207): the person lets it come from the
 //! network, for this file or for all of them, or does not.
 
-use rune::{Cursor, El, Tx, row, text};
+use rune::{Cursor, El, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsLayer,
@@ -73,6 +73,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             .role("button")
             .label(title.clone())
             .h(22.)
+            .shrink_by(0.)
             .px(8.)
             .center()
             .radius(4.)
@@ -87,6 +88,11 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
     let words = match &failed {
         Some(reason) => words::of_a_reason(reason),
         None => t!("editor.data.schema.not_here").into_owned(),
+    };
+    // The words are cut where the window is narrow: whole they are under the pointer.
+    let help = match &failed {
+        Some(_) => words.clone(),
+        None => t!("editor.data.schema.not_here_help").into_owned(),
     };
     let color = match failed {
         Some(_) => look.color(ColorRole::Error),
@@ -109,11 +115,13 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             text(words)
                 .key("schema-says")
                 .role("status")
+                .help(help)
                 .truncate()
-                .grow(1.)
                 .min_w(0.)
+                .shrink()
                 .color(color),
         )
+        .child(el().grow(1.))
         .child(button(
             DOWNLOAD_ID,
             download,

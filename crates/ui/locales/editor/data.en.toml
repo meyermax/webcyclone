@@ -43,7 +43,8 @@ never = "Do not download"
 
 # Over the text of a file whose schema is not on this computer.
 [editor.data.schema]
-not_here = "The schema of this file is not on this computer: without it there are no hints about its keys."
+not_here = "The schema of this file is not here yet"
+not_here_help = "The schema says which keys and values the file may have. It is not on this computer: without it there are no hints about them."
 download = "Download from %{host}"
 always = "Always Download"
 never = "Never"

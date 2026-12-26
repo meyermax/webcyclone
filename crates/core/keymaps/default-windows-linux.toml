@@ -309,6 +309,7 @@ keys = "ctrl-shift-j"
 [[bindings]]
 command = "editor.toggle-case"
 keys = "ctrl-shift-u"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, code.startNewLineBefore (see NOTICE).
 [[bindings]]
@@ -412,7 +413,7 @@ keys = "f12"
 [[bindings]]
 command = "editor.go-to-declaration"
 keys = "ctrl-b"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.implementation (see NOTICE).
 [[bindings]]
@@ -424,7 +425,7 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-super-method"
 keys = "ctrl-u"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).
 [[bindings]]
@@ -858,7 +859,7 @@ context = "editor"
 [[bindings]]
 command = "editor.copy-path"
 keys = "ctrl-shift-c"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 [[bindings]]
 command = "editor.copy-reference"
@@ -985,7 +986,7 @@ context = "editor && !tool-window"
 [[bindings]]
 command = "editor.implement-members"
 keys = "ctrl-i"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, OverrideMethods (see NOTICE).
 [[bindings]]
@@ -1255,3 +1256,36 @@ keys = "button5"
 command = "ui.navigation-bar"
 keys = "alt-home"
 context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"
+
+# --- Markdown (docs/decisions/0208): the marks around words. What these keys do in the other texts is not for this one:
+# their bindings above say so.
+
+[[bindings]]
+command = "editor.markdown-bold"
+keys = "ctrl-b"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-italic"
+keys = "ctrl-i"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-strikethrough"
+keys = "ctrl-shift-s"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-code"
+keys = "ctrl-shift-c"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-link"
+keys = "ctrl-shift-u"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-image"
+keys = "ctrl-u"
+context = "editor && editor-language == markdown"
