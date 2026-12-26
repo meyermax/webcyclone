@@ -39,6 +39,13 @@ impl History {
         if has_moved {
             self.sent = None;
         }
+        // To the side only (R6): the screen may be somewhere else by now, and goes on following the output.
+        let is_sideways = before.is_some_and(|before| {
+            before.offset[0] != at.offset[0] && before.offset[1] == at.offset[1]
+        });
+        if is_sideways {
+            return None;
+        }
         let is_by_a_person = match at.source {
             ScrollSource::Direct | ScrollSource::Momentum => true,
             // A screen reader scrolls as the view itself does, and as the layout that keeps the viewport within its lines
@@ -52,6 +59,11 @@ impl History {
             _ => false,
         };
         is_by_a_person.then(|| line_at(offset, line_height, shown.history))
+    }
+
+    /// How far to the right the viewport stands.
+    pub fn sideways(&self) -> f32 {
+        self.stood.map_or(0., |at| at.offset[0])
     }
 
     /// How far the viewport has to be scrolled when it does not show the line that the screen does.
@@ -131,5 +143,28 @@ mod tests {
         history.moved(at(509., ScrollSource::Direct), 20., &more);
         assert_eq!(history.behind(20., &back), None, "between two lines");
         assert_eq!(history.behind(20., &more), Some(2200.), "to the end again");
+    }
+
+    /// R6: a move to the side is none of the screen, whatever came meanwhile, and the viewport stays there when it goes after
+    /// the output.
+    #[test]
+    fn r6_rn31_a_move_to_the_side_leaves_the_screen() {
+        let mut history = History::default();
+        let screen = shown(100, 0);
+        assert_eq!(history.sideways(), 0.);
+        let _ = history.moved(at(2000., ScrollSource::Direct), 20., &screen);
+        let mut aside = at(2000., ScrollSource::Direct);
+        aside.offset[0] = 300.;
+        let more = shown(130, 0);
+        assert_eq!(history.moved(aside, 20., &more), None);
+        assert_eq!(history.sideways(), 300.);
+        assert_eq!(
+            history.behind(20., &more),
+            Some(2600.),
+            "it follows the end"
+        );
+        let mut both = aside;
+        both.offset = [310., 1000.];
+        assert_eq!(history.moved(both, 20., &more), Some(50));
     }
 }
