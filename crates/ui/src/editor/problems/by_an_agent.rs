@@ -5,14 +5,16 @@
 use std::{sync::Arc, time::Duration};
 
 use webcyclone_core::{
-    BackgroundTasks, Runtime,
-    api::{commands::Argument, values::Value},
+    BackgroundTasks, Runtime, TrustLevel,
+    api::{
+        commands::{Argument, Command},
+        errors::ApiError,
+        values::Value,
+    },
+    for_agent,
 };
 
-use super::{
-    ask_plugins,
-    inspection::{ANEW, INSPECT_CODE, PATHS},
-};
+use super::inspection::{ANEW, INSPECT_CODE, PATHS};
 use crate::{editor::language::windows::Shared, project::Project};
 
 /// The task of a plugin that looks through files has such a name, `<plugin>.inspection`.
@@ -42,12 +44,39 @@ impl Checks {
         let paths = Argument::new(PATHS, paths.join("\n"));
         let anew = Argument::new(ANEW, Value::Boolean(true));
         // Who cannot begin says so again below.
-        ask_plugins(&self.shared, INSPECT_CODE, vec![paths.clone(), anew]).await;
+        self.ask(vec![paths.clone(), anew]).await;
         while self.background.is_running(|task| task.ends_with(TASK)) {
             self.runtime.timer(OFTEN).await;
         }
-        let refused = ask_plugins(&self.shared, INSPECT_CODE, vec![paths]).await;
-        let refused = refused.into_iter();
+        let refused = self.ask(vec![paths]).await.into_iter();
         refused.map(|(by, error)| (by, error.message)).collect()
+    }
+
+    /// Runs the command of every plugin that looks through files. The person agreed to the linters of the project, which the
+    /// plugin of the core runs; what the code of a third-party plugin does then is the agent's (docs/decisions/0102).
+    async fn ask(&self, args: Vec<Argument>) -> Vec<(String, ApiError)> {
+        let calls = &self.shared.calls;
+        let registry = calls.registry();
+        let mut refused = Vec::new();
+        for command in registry.all::<Command>() {
+            let id = command.value.id.as_str();
+            if !id.ends_with(INSPECT_CODE) || id.starts_with("editor.") {
+                continue;
+            }
+            let plugin = registry.plugin(command.plugin.as_str());
+            let run = || calls.run_command(id, args.clone());
+            let started = match plugin.is_some_and(|it| it.trust == TrustLevel::BuiltIn) {
+                true => run(),
+                false => for_agent(run),
+            };
+            let answer = match started {
+                Ok(call) => call.await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = answer {
+                refused.push((id.to_owned(), error));
+            }
+        }
+        refused
     }
 }

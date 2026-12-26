@@ -336,6 +336,8 @@ fn l13_lg146_files_are_formatted_when_the_person_agrees() {
         ..Answers::default()
     });
     let running = &started.running;
+    // The server of TypeScript is not there and would say so first.
+    running.app.registry.unregister("lsp").unwrap();
     running.open_file(CART);
     running.select(0..0);
     running.type_text("// Mine\n");

@@ -1,5 +1,8 @@
 //! `code.rename` and `code.format` (L13, LG-146, docs/decisions/0212, section 10): what the agent wants is found, the person
 //! is asked ([`super::asking`]), and it is done in one step of undo, only while the texts are the ones the person agreed to.
+//!
+//! All of it is the agent's ([`ForAgent`], docs/decisions/0102): a file that is shown to the servers for a while and a text
+//! that changes are events that the code of third-party plugins hears.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -17,7 +20,7 @@ use webcyclone_control_api::{
     table::Spec,
 };
 use webcyclone_core::{
-    DiagnosticsStore, ErrorCode, ProjectPaths,
+    DiagnosticsStore, ErrorCode, ForAgent, ProjectPaths,
     api::{errors::ApiError, secret_files::is_secret},
     documents::DocumentService,
 };
@@ -47,14 +50,9 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             let changes = changes(cx, &app)?;
             Ok((Here::from(&app), asking, asked, changes, to))
         });
-        answered(
-            cx,
-            call,
-            wanted,
-            |(here, asking, asked, changes, to)| async move {
-                rename(&here, &asking, asked, &changes, to).await
-            },
-        )
+        answered(cx, call, wanted, |(here, asking, asked, changes, to)| {
+            ForAgent::new(async move { rename(&here, &asking, asked, &changes, to).await })
+        })
     });
     handlers.long::<CodeCheck>(|cx, call, input: CodeCheckInput| {
         let method = CodeCheck::METHOD.name;
@@ -80,14 +78,9 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             let changes = changes(cx, &app)?;
             Ok((Here::from(&app), asking, changes, paths))
         });
-        answered(
-            cx,
-            call,
-            wanted,
-            |(here, asking, changes, paths)| async move {
-                format(&here, &asking, &changes, paths).await
-            },
-        )
+        answered(cx, call, wanted, |(here, asking, changes, paths)| {
+            ForAgent::new(async move { format(&here, &asking, &changes, paths).await })
+        })
     });
 }
 

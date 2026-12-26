@@ -208,7 +208,7 @@ impl Changes {
     }
 
     /// Makes the changes in all of the files or in none, and saves the open ones that had nothing unsaved. It goes on to the
-    /// end, also when nobody waits for it any more.
+    /// end, as the agent's, also when nobody waits for it any more.
     pub async fn make(&self, plan: Plan) -> Result<Made, ApiError> {
         let changes = self.clone();
         let (told, heard) = async_channel::bounded(1);

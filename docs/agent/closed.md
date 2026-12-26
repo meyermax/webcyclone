@@ -686,7 +686,6 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
 | `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
-| `ui.go-to-agent-question` | takes the keyboard from what the person types | ask the person to do it in WebCyclone |
 | `ui.close-first-notification` | closes a card a person may not have read | ask the person to do it in WebCyclone |
 | `ui.close-all-notifications` | closes the cards a person may not have read | ask the person to do it in WebCyclone |
 | `ui.layouts` | opens a list where a person chooses | ask the person to do it in WebCyclone |

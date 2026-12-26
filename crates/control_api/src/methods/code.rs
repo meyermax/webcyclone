@@ -187,7 +187,6 @@ pub struct CodeRenameAnswer {
 #[serde(deny_unknown_fields)]
 pub struct CodeFormatInput {
     /// Files of the project, relative to its root with `/`, or absolute; 100 at most.
-    #[schemars(length(min = 1, max = 100))]
     pub paths: Vec<String>,
 }
 
@@ -212,7 +211,6 @@ pub struct CodeFormatAnswer {
 #[serde(deny_unknown_fields)]
 pub struct CodeCheckInput {
     /// Files of the project, relative to its root with `/`, or absolute; 100 at most.
-    #[schemars(length(min = 1, max = 100))]
     pub paths: Vec<String>,
 }
 
