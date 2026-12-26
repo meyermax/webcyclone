@@ -218,6 +218,8 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
     assert_eq!(*asked.lock().unwrap(), ["/main.json", "/ports.json"]);
     settle(&mut rt, 3);
     assert!(rt.presented(BAR).is_none());
+    let is_in_the_text = rt.state.editor.front().unwrap().edit.focused;
+    assert!(is_in_the_text, "the keys are of the text still");
 
     // The list of the values, in the quotes that are there.
     put_caret(&mut rt, text.find("quick").unwrap());
