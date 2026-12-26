@@ -186,6 +186,7 @@ pub struct OfWindow {
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
+    pub data: data::InWindow,
     pub debugger: debugger::InWindow,
     pub find: find::InWindow,
     pub docker: docker::InWindow,
