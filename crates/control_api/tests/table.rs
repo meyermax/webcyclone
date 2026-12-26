@@ -383,9 +383,10 @@ fn ag6_ag1_a_number_outside_the_range_its_schema_names_is_refused() {
         }
     }
     assert_eq!(
-        ranges, 10,
+        ranges, 18,
         "the ranges of diagnostics.list, plugins.log, changes.list, tool-windows.content (first, count), \
-         search.results (limit, seconds), notifications.list and window.elements (first, count)"
+         search.results (limit, seconds), notifications.list, window.elements (first, count), code.symbol (line, \
+         character), code.usages and code.calls (line, character, limit)"
     );
     // As the handler reads it.
     use webcyclone_control_api::changes::ChangesListInput;

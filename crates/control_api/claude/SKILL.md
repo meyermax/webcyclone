@@ -21,6 +21,14 @@ Both reach this WebCyclone and this project. Configure no other server.
 5. `plugins.reload`, then check what it does: `commands.execute`, `plugins.log`, `plugins.list`, and what the person sees — `tool-windows.content`, `notifications.list`, `status-bar.items`, `search.results`.
 6. Tell the person what you made, how you checked it, what only they can do, and that `changes.rollback` takes it all back.
 
+## The code of the project
+
+Ask WebCyclone about names instead of looking for them in the text: it knows imports, types and names that are called the same.
+
+- `search.results` with the source `lsp.symbols` finds a function, a class or another name in the whole project; `search.files` finds files, `search.text` lines.
+- `code.symbol` says what a name is and where it is declared, `code.usages` where it is used, `code.calls` who calls a function or whom it calls. Each takes a file, a line from zero and the name.
+- `diagnostics.list` gives the errors and warnings the editor shows.
+
 ## A port to Rust
 
 A frozen plugin whose own code is slow can get a version in Rust: `plugins.port` begins it — `rust/src/lib.rs`, the start, and the file of the task, TASK.md in `rust/` of the folder of the plugin — and answers the task. If the person ran Port Plugin to Rust in WebCyclone, the port is begun already and your first message is its task: read its TASK.md first. The order of the work, the rules and what the replay compares are in `${CLAUDE_PLUGIN_ROOT}/docs/port.md`; how a plugin is written in Rust in `${CLAUDE_PLUGIN_ROOT}/docs/rust-sdk.md`, every service in Rust in `${CLAUDE_PLUGIN_ROOT}/docs/rust-api.md`, the whole of it on a small plugin in `${CLAUDE_PLUGIN_ROOT}/docs/recipes/port-to-rust.md`. Check the sources and turn the port on with the methods `next` of the task names; only the person allows the download of the compiler of Rust.

@@ -5,10 +5,12 @@
 //! Rune now: `crates/builtin/git/src/views` and `tests/git_views`.
 
 mod against;
+mod agent_message;
 mod base;
 mod blame;
 mod branch_list;
 mod branch_tree;
+mod branches_together;
 mod branching;
 mod checks;
 mod commit;
@@ -54,3 +56,4 @@ mod support;
 mod tags;
 mod trust;
 mod ways;
+mod worktrees;

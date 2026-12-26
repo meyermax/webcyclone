@@ -21,7 +21,7 @@ use webcyclone_view_api::{Glyph, Look, MenuLine};
 use super::{
     super::{
         jira::card,
-        parts::{Given, SMALL_TEXT, Tool, of_change, small},
+        parts::{Given, SMALL_TEXT, Tool, bar_height, of_change, small},
         rows::{Arrow, Form, List, Row},
     },
     BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon, links,
@@ -152,7 +152,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("log.panel-bar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(4.)
         .gap(2.)
@@ -203,6 +203,7 @@ fn files(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         label: given.text("log.files-label"),
         contexts,
         place: &model.files,
+        look,
     };
     let count = model.shown().map_or(0, |shown| shown.visible.len());
     let (rows, keys) = (log.clone(), log.clone());

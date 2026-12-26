@@ -264,6 +264,7 @@ fn commits(core: &Rc<Core>, inner: &Inner, entries: Rc<Vec<Entry>>, look: &Look)
         label: given.text("lines.commits"),
         contexts: Vec::new(),
         place: &core.place,
+        look,
     };
     let version = (inner.seen, inner.selected, look.id.clone(), look.dark);
     let (selected, count) = (inner.selected, entries.len());

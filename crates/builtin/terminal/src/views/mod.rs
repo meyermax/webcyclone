@@ -1285,6 +1285,9 @@ impl Terminal {
                         }
                     }
                 }
+                Request::Ring(run) => self.is_rung(run),
+                Request::ShowRun(run) => self.go_to_the_run(run, None),
+                Request::TypeIntoRun(run, text) => self.go_to_the_run(run, Some(text)),
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
                 Request::ShellIn(directory) => {
@@ -1301,6 +1304,61 @@ impl Terminal {
             }
         }
         asked
+    }
+
+    /// The tab of a run gets the mark of a bell, here or among the editors (L38).
+    fn is_rung(&mut self, run: u32) {
+        let is_wanted = self.shared.settings().bell;
+        let marks = |tabs: &mut [Tab]| {
+            let of_the_run = tabs.iter_mut().find(|tab| tab.run == Some(run));
+            of_the_run.is_some_and(|tab| {
+                tab.rang |= is_wanted;
+                true
+            })
+        };
+        if marks(&mut self.tabs) {
+            self.changed = true;
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            if let Ok(mut editor) = editor.try_borrow_mut()
+                && marks(&mut editor.tabs)
+            {
+                editor.changed = true;
+                return;
+            }
+        }
+    }
+
+    /// The tab of a run comes to the front, here or among the editors, and its program gets the text (L10).
+    fn go_to_the_run(&mut self, run: u32, text: Option<String>) {
+        if self.take_to_the_run(run, text.as_deref()) {
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            let Ok(mut editor) = editor.try_borrow_mut() else {
+                continue;
+            };
+            if editor.take_to_the_run(run, text.as_deref()) {
+                if let Home::Editor(key) = editor.home.clone() {
+                    let _ = (self.host.native_views).open(EDITOR_TAB.into(), key, true);
+                }
+                return;
+            }
+        }
+    }
+
+    /// `false`: the run is not in this view, or it is over.
+    fn take_to_the_run(&mut self, run: u32, text: Option<&str>) -> bool {
+        let of_the_run = |tab: &&Tab| tab.run == Some(run) && tab.ended.is_none();
+        let Some(id) = self.tabs.iter().find(of_the_run).map(|tab| tab.id) else {
+            return false;
+        };
+        self.bring(id);
+        if let Some(text) = text {
+            self.pasted(text.to_owned());
+        }
+        true
     }
 
     /// A run of the window Run: in the tab that the last run of the name has, when that is over and nobody pinned it; else in

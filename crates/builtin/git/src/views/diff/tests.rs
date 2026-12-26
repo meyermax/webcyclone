@@ -75,6 +75,9 @@ struct Fake {
     reviews: Mutex<Option<Arc<ReviewState>>>,
     said: Mutex<Vec<Say>>,
     refused: Mutex<Option<Trouble>>,
+    /// Whether an agent reads the notes, and how many times it got them (L37).
+    has_an_agent: AtomicBool,
+    sent: AtomicUsize,
     /// What happens at the end of the next reading.
     at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -110,6 +113,8 @@ impl Fake {
             reviews: Mutex::default(),
             said: Mutex::default(),
             refused: Mutex::default(),
+            has_an_agent: AtomicBool::new(false),
+            sent: AtomicUsize::new(0),
             at_the_end: Mutex::default(),
         })
     }
@@ -219,6 +224,15 @@ impl DiffSource for Fake {
 
     fn reviews(&self) -> Option<Arc<ReviewState>> {
         self.reviews.lock().unwrap().clone()
+    }
+
+    fn has_an_agent(&self) -> bool {
+        self.has_an_agent.load(Ordering::SeqCst)
+    }
+
+    fn send_the_notes(&self) -> Result<(), ApiError> {
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 
     fn say(&self, _: &Talk, say: Say) -> BoxFuture<'static, Result<(), Trouble>> {

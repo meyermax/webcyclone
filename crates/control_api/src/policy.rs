@@ -171,9 +171,14 @@ const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TRY_IT_YOURSELF: &str = "try the regular expression yourself";
 const TYPE: &str = "opens a field where a person types";
+const DO_IT_YOURSELF: &str = "you are an agent: do it yourself, or ask the person";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
+/// The working trees (G26).
+const ANOTHER_PROJECT: &str = "opens a window with another project in front of the person";
+const MAKE_A_TREE: &str =
+    "run `git worktree list` or `git worktree add` in the directory of the project";
 /// Tags (G46).
 const MAKE_A_TAG: &str = "git.make-tag with `tag`, `commit` and `text`, the message or nothing";
 const SENDS_A_TAG: &str = "sends a tag to the server, where other people see it";
@@ -316,6 +321,108 @@ pub const CLOSED: &[Closed] = &[
         "you are connected already; ask the person if another session is needed",
     ),
     person(
+        "agent.open-claude-code",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.insert-reference",
+        "writes into the prompt of Claude Code, where a person writes",
+        "documents.list says which file and lines the person is at",
+    ),
+    // The message of a commit (L36).
+    person(
+        "git.write-commit-message",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The other agents (L39).
+    person("agent.start-an-agent", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.start-other",
+        "starts an agent, a program, in a tab of the terminal",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "app.copy-mcp-settings",
+        "writes the clipboard of the system",
+        "docs.get with port.md says how an agent is connected",
+    ),
+    // The answers to the edits of Claude Code (L11).
+    person(
+        "app.accept-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "app.reject-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("app.reject-agent-edit-with", TYPE, ASK),
+    person(
+        "app.reject-agent-edit-saying",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    // The window with the sessions of Claude Code (L38).
+    person(
+        "agent.open-session",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.forget-session",
+        "is about the list of the person",
+        ASK,
+    ),
+    // The requests of a person about the code (L35).
+    person("agent.actions", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.ask",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.fix-problem",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The notes of the person about the changes (L37).
+    person(
+        "agent.tell",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "git.send-notes-to-the-agent",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The edit of the code where it stands (L34).
+    person("agent.edit-here", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.edit-here-as",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.accept-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "agent.discard-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("agent.ask-for-the-edit-again", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.stop-edit",
+        "stops what the person asked an agent for",
+        ASK,
+    ),
+    person(
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
@@ -408,6 +515,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     person(
         "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-turn",
         "writes over the files of the project with what they were",
         "write the text you want into the file",
     ),
@@ -629,6 +741,17 @@ pub const CLOSED: &[Closed] = &[
     person(
         "terminal.new-ssh-session",
         "connects to a server with the keys of the person",
+        RUN_IT_YOURSELF,
+    ),
+    // Of the plugin that ran a program there (L10).
+    person(
+        "terminal.show-run",
+        "takes the focus of the person to a program",
+        IN_THE_TERMINAL,
+    ),
+    person(
+        "terminal.type-into-run",
+        "writes to a program that the person works with",
         RUN_IT_YOURSELF,
     ),
     // A window for a person.
@@ -1262,6 +1385,21 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
+    // The working trees (G26, docs/decisions/0195).
+    asks("app.open-directory", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree-of-branch", ANOTHER_PROJECT, ASK),
+    asks("git.make-worktree", ANOTHER_PROJECT, MAKE_A_TREE),
+    asks("git.worktrees", CHOOSE, MAKE_A_TREE),
+    asks("git.worktree-actions", CHOOSE, MAKE_A_TREE),
+    asks("git.new-worktree", TYPE, MAKE_A_TREE),
+    asks("git.new-worktree-named", TYPE, MAKE_A_TREE),
+    asks("git.branch-new-worktree", TYPE, MAKE_A_TREE),
+    asks(
+        "git.delete-worktree",
+        "asks the person to confirm that a directory goes with its files",
+        ASK,
+    ),
     // Tags (G46, docs/decisions/0195).
     asks("git.new-tag", TYPE, MAKE_A_TAG),
     asks("git.new-tag-named", TYPE, MAKE_A_TAG),

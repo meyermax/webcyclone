@@ -110,6 +110,8 @@ pub enum What {
     },
     /// A name that the person gave to a moment.
     Label(String),
+    /// The person sent a message to an agent, whose work is what changed since (L37): how the message begins.
+    Turn(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,6 +212,7 @@ fn line_of_a_record(record: &Record) -> Vec<u8> {
             json!({ "at": at, "closed": while_closed, "files": changes.collect::<Vec<_>>() })
         }
         What::Label(name) => json!({ "at": at, "label": name }),
+        What::Turn(words) => json!({ "at": at, "turn": words }),
     })
 }
 
@@ -294,8 +297,14 @@ impl Store {
             return Some(0);
         }
         let at = line.get("at")?.as_u64()?;
-        let what = match (line.get("label"), line.get("files")) {
-            (Some(name), _) => What::Label(name.as_str()?.to_owned()),
+        let what = match (line.get("label").or(line.get("turn")), line.get("files")) {
+            (Some(name), _) => {
+                let name = name.as_str()?.to_owned();
+                match line.get("turn") {
+                    Some(_) => What::Turn(name),
+                    None => What::Label(name),
+                }
+            }
             (None, Some(changes)) => {
                 let changes = changes.as_array()?.iter().map(|change| {
                     let [path, before, after] = change.as_array()?.as_slice() else {
@@ -566,7 +575,7 @@ const LINE_OF_A_TEXT: u64 = 60;
 fn texts_of(record: &Record) -> impl Iterator<Item = Was> {
     let changes = match &record.what {
         What::Files { changes, .. } => changes.as_slice(),
-        What::Label(_) => &[],
+        What::Label(_) | What::Turn(_) => &[],
     };
     changes
         .iter()
@@ -658,6 +667,7 @@ mod tests {
         store
             .add(9, What::Label("before the merge".into()))
             .unwrap();
+        store.add(10, What::Turn("Fix the sum".into())).unwrap();
         let (records, files) = (store.records().to_vec(), store.known().clone());
         assert_eq!(files.len(), 2);
         drop(store);

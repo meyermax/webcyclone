@@ -21,7 +21,7 @@ use webcyclone_core::{
         },
         documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
-        languages::{Feature, SymbolKind},
+        languages::{Feature, SymbolKind, Target},
         search::{SearchKind, SearchOptions, SearchTarget},
         text::{Position, Range},
     },
@@ -537,6 +537,54 @@ fn api_n28_the_calls_of_a_function() {
         let item = &played.asked(method)[0]["item"];
         assert_eq!(*item, function("area", 5, json!({"id": 7})));
     }
+}
+
+/// L12: an agent asks about a file that no editor has: the server gets its text for the question and forgets it after the
+/// answer; a file that is open is not given again.
+#[test]
+fn l12_a_question_about_a_file_that_is_not_open() {
+    fn script(method: &str, _params: &Value) -> Value {
+        match method {
+            "textDocument/definition" => json!([{"uri": URI, "range": span(1, 6, 12)}]),
+            _ => Value::Null,
+        }
+    }
+    let (played, open) = Played::typescript(script);
+    let closed = "src/closed.ts";
+    played.host.documents.add_file(closed, "new Circle();\n");
+    let ask = |document: &Document| {
+        let place = Position::new(0, 4);
+        let calls = &played.host.calls;
+        let found = calls.locate(document, place, Target::Declaration).unwrap();
+        wait(found).unwrap().unwrap().value
+    };
+    let opened = |path: &str| {
+        let opened = played.asked("textDocument/didOpen").into_iter();
+        let texts = opened.map(|params| params["textDocument"].clone());
+        let of = texts.filter(|text| text["uri"].as_str().unwrap().ends_with(path));
+        of.collect::<Vec<Value>>()
+    };
+    let document = Document {
+        path: closed.into(),
+        version: 0,
+        ..open.clone()
+    };
+    for times in 1..=2 {
+        assert_eq!(ask(&document)[0].path, SHAPES);
+        let given = opened("closed.ts");
+        assert_eq!(given.len(), times, "again for each question");
+        assert_eq!(given[0]["text"], "new Circle();\n");
+        eventually(|| played.asked("textDocument/didClose").len() == times);
+    }
+    ask(&open);
+    assert_eq!(played.asked("textDocument/didOpen").len(), 3);
+    let missing = Document {
+        path: "src/missing.ts".into(),
+        ..document
+    };
+    let calls = &played.host.calls;
+    let found = calls.locate(&missing, Position::new(0, 0), Target::Declaration);
+    assert!(wait(found.unwrap()).is_err());
 }
 
 /// N28: a server that a plugin describes is asked for the trees it says it has, and for no others.
