@@ -369,6 +369,8 @@ impl Git {
         let listed = listed.await.map(|done| done.stdout).unwrap_or_default();
         let files = listed.split(|byte| *byte == 0);
         let files = files.filter_map(|file| std::str::from_utf8(file).ok());
+        // After the last one is an empty name.
+        let files = files.filter(|file| names_a_project(file));
         let files = files.filter_map(|file| Some((file.to_owned(), location.in_project(file)?)));
         files.take(MOST_PROJECTS).collect()
     }
