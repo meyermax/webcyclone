@@ -960,7 +960,9 @@ fn e53_ed14_there_is_no_list_without_its_button() {
             let link = s.editor.link.as_ref();
             link.and_then(|link| link.settings.get(key.into()).ok()) == Some(chosen.clone())
         });
-        // The window is drawn again, as a press in the settings does it.
+        // In a wider window the tabs of the new bar go over the end of the row from before.
+        let (across, down) = crate::window::SIZE;
+        rt.set_viewport((across + 300., down), 2.);
         rt.update(|s, _| s.editor.touched());
         nothing_opens(&mut rt, value);
     }
