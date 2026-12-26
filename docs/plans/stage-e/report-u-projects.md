@@ -16,6 +16,8 @@
 
 **Не сделано.** UI-02: вкладок Customize, Plugins, Learn и Remote на начальном экране нет. Плагины и страницы настроек живут в открытом проекте, без проекта их некому показать; уроков и удалённой разработки в программе нет совсем.
 
+**Проверено на настоящей программе.** Шаблоны Node.js и Node.js с TypeScript: Node.js 26 запускает оба (`npm start`, `npm test`).
+
 **Не проверено.** Настоящие `create-vite`, `create-next-app`, `nest`, `express-generator`: они скачиваются из npm, а скачивать на этом этапе нельзя. Строки взяты из их документации.
 
 **Проверки.** `u53_ui04_…`, `u53_ui05_…`, `u53_ui06_…`, `u53_ui10_…`: `crates/core/src/project_templates.rs`, `crates/ui/src/projects/tests/{new,where_to,marks}.rs`.
