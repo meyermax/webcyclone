@@ -73,6 +73,17 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
             contrast(look.selected_row(), bar) >= 1.2,
             "{id}: the shown button on the stripe"
         );
+        // A switch that is on, on what a bar with switches may lie on: it was all but the ground itself in the dark theme.
+        for ground in [
+            ColorRole::Background,
+            ColorRole::PanelBackground,
+            ColorRole::PopupBackground,
+        ] {
+            assert!(
+                contrast(look.button_on(), look.color(ground)) >= 1.3,
+                "{id}: a switch that is on, on {ground:?}"
+            );
+        }
         assert!(
             contrast(look.text(), look.popup()) >= 4.5,
             "{id}: the text of a card"

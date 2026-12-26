@@ -55,7 +55,7 @@ pub fn icon_of(kind: &Kind) -> Icon {
         Kind::Npm { .. } => Icon::Action(ActionIcon::Package),
         Kind::Tests(_) => Icon::Action(ActionIcon::Run),
         Kind::Command { .. } => Icon::Action(ActionIcon::Terminal),
-        Kind::Compound { .. } => Icon::Directory,
+        Kind::Compound { .. } => Icon::File(icons::OF_A_COMPOUND.into()),
     }
 }
 
