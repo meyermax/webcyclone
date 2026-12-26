@@ -181,6 +181,53 @@ fn ui27_shelve_puts_away_the_checked_files() {
     );
 }
 
+/// UI-27, G41: what `git rm` and `git mv` did goes into the shelf as well as everything else, with a new file and without
+/// one, and comes back: git itself takes no name that its index does not have.
+#[test]
+fn g41_ui27_shelve_puts_away_a_deletion_that_is_staged() {
+    for with_a_new_file in [false, true] {
+        let fixture = Fixture::new();
+        let root = fixture.repository("shelve-staged");
+        fixture.commit(&root, "b.txt", "b\n", "b");
+        fixture.commit(&root, "c.txt", "c\nc\nc\n", "c");
+        fixture.git(&root, &["rm", "-q", "b.txt"]);
+        fixture.git(&root, &["mv", "c.txt", "d.txt"]);
+        write(&root.join("a.txt"), "one\nTWO\nthree\n");
+        write(&root.join("n.txt"), "new\n");
+        let running = start_in(&fixture, &root, Start::default());
+        let all = [
+            "a.txt Modified",
+            "b.txt Deleted",
+            "d.txt Renamed { from: \"c.txt\" }",
+            "n.txt Untracked",
+        ];
+        changes_become(&running, &all);
+        let commit = running.git.commit();
+        if with_a_new_file {
+            commit.toggle("file:n.txt");
+        }
+        commit.set_message("The staged".into());
+        running.command(SHELVE, Vec::new()).unwrap();
+        let told = running.the_told();
+        assert!(told.starts_with("git.stashed: "), "{told}");
+        let left: &[&str] = match with_a_new_file {
+            true => &[],
+            false => &["n.txt Untracked"],
+        };
+        running.settled();
+        changes_become(&running, left);
+        assert_eq!(in_the_stash(&running), 1);
+        assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), "b\n");
+        assert!(root.join("c.txt").exists() && !root.join("d.txt").exists());
+
+        fixture.git(&root, &["stash", "pop", "-q"]);
+        assert!(!root.join("b.txt").exists() && !root.join("c.txt").exists());
+        let moved = std::fs::read_to_string(root.join("d.txt")).unwrap();
+        assert_eq!(moved, "c\nc\nc\n");
+        assert!(root.join("n.txt").exists());
+    }
+}
+
 /// UI-27 (decision 56): the actions of the selected entry of the shelf: Unshelve applies it and keeps it, Unshelve and
 /// Drop applies it and drops it, Drop asks first and drops it; a row of a file shows its difference against the commit
 /// it was shelved on; without a row nothing is done. A conflict of an apply is told as Unstash tells it.

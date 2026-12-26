@@ -12,8 +12,8 @@ pub mod places;
 pub mod results;
 pub mod source;
 
-pub use events::{Failure, State, Values, without_escapes};
-pub use folder::{Folder, Package, Reader, settings_near};
+pub use events::{Attachment, Failure, State, Values, without_escapes};
+pub use folder::{Folder, Package, Reader, Report, settings_near};
 pub use frameworks::{
     Chosen, Extra, Framework, MEASURERS, Scope, arguments, framework_of, measured, words,
 };

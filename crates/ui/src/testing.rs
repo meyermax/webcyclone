@@ -483,10 +483,9 @@ pub fn sample_views(
             SAMPLE_TITLE.into()
         }
 
-        fn view(&self, look: &webcyclone_view_api::Look) -> rune::El {
-            rune::text(SAMPLE_TITLE)
-                .key("sample-view")
-                .color(look.text())
+        /// A word without a color of its own.
+        fn view(&self, _look: &webcyclone_view_api::Look) -> rune::El {
+            rune::text(SAMPLE_TITLE).key("sample-view")
         }
     }
 
