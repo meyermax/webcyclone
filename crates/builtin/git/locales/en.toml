@@ -1953,10 +1953,8 @@ files-many = "%{count} files"
 renamed-from = "from %{path}"
 # The date of a commit in the time zone of the user: in the list, and in the panel of the commit. The list writes
 # today and yesterday in words (UI-26).
-date = "%{year}-%{month}-%{day} %{hour}:%{minute}"
-date-today = "Today %{hour}:%{minute}"
-date-yesterday = "Yesterday %{hour}:%{minute}"
-date-long = "%{year}-%{month}-%{day} %{hour}:%{minute}"
+date-today = "Today %{time}"
+date-yesterday = "Yesterday %{time}"
 # The bar of the filters (UI-26).
 bar = "Filters of the log"
 search = "Text or hash"

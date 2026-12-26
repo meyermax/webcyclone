@@ -276,6 +276,7 @@ impl State {
         self.font = Some(font);
         self.code_font = fonts::CodeFont::read(&project.settings);
         self.interface_family = fonts::interface_family(&project.settings);
+        fonts::choose_dates(&project.settings);
         self.font_to_put = true;
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
@@ -502,13 +503,14 @@ fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
 /// The fonts of the code and of the interface follow their settings, in every place that has them (UI-15, U58).
 fn follow_font(s: &mut State, tx: &mut Tx) -> bool {
     let heard = s.font.as_ref().is_some_and(fonts::FontChanges::changed);
+    let mut changed = false;
     if heard && let Some(project) = &s.project {
+        changed |= fonts::choose_dates(&project.settings);
         let font = fonts::CodeFont::read(&project.settings);
         let family = fonts::interface_family(&project.settings);
         s.font_to_put |= font != s.code_font || family != s.interface_family;
         (s.code_font, s.interface_family) = (font, family);
     }
-    let mut changed = false;
     if std::mem::take(&mut s.font_to_put) {
         fonts::put(&s.interface_family, &s.code_font, tx);
         changed = true;

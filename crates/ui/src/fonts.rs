@@ -20,6 +20,8 @@ use webcyclone_core::{
     api::{settings::Settings as _, values::Value},
 };
 
+use webcyclone_view_api::dates;
+
 use crate::bell::{Bell, Inbox, forward};
 
 /// The files, for `AppSpec::fonts`.
@@ -207,6 +209,14 @@ fn shown(value: &Value) -> String {
     }
 }
 
+/// The dates are written as the settings say from now on; whether they were written otherwise.
+pub fn choose_dates(settings: &SettingsStore) -> bool {
+    match settings.get(dates::SETTING.into()) {
+        Ok(Value::Text(format)) => dates::choose(&format),
+        _ => false,
+    }
+}
+
 /// The family of the interface, as the settings give it.
 pub fn interface_family(settings: &SettingsStore) -> String {
     family_of(settings, UI_FONT_SETTING, UI_FAMILY)
@@ -301,7 +311,7 @@ impl CodeFont {
     }
 }
 
-/// Hears of the changes of the settings of the fonts.
+/// Hears of the changes of the settings of the fonts, and of the one of the dates ([`dates`]).
 pub struct FontChanges(Inbox<SettingChange>);
 
 impl FontChanges {
@@ -311,12 +321,13 @@ impl FontChanges {
         }))
     }
 
-    /// Whether one of the settings of the fonts changed since the last call.
+    /// Whether one of these settings changed since the last call.
     pub fn changed(&self) -> bool {
         let changes = self.0.drain();
         changes.iter().any(|change| {
             let key = change.key.as_str();
-            FONT_SETTINGS.contains(&key) || [LIGATURES_SETTING, UI_FONT_SETTING].contains(&key)
+            FONT_SETTINGS.contains(&key)
+                || [LIGATURES_SETTING, UI_FONT_SETTING, dates::SETTING].contains(&key)
         })
     }
 }
