@@ -184,7 +184,7 @@ fn top(s: &State, list: &ShowUsages) -> El {
         .pr(6.)
         .gap(8.)
         .center_y()
-        .border_sides([0., 0., 1., 0.], look.border())
+        .border_sides([0., 0., 1., 0.], look.line_on(look.popup()))
         .child(name)
         .child(says)
         .child(el().grow(1.))

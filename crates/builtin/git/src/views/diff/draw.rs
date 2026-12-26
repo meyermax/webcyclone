@@ -241,7 +241,8 @@ pub(super) fn layouts((given, look, root): (&Given, &Look, &'static str), split:
 
 /// The bar of the reference (UI-28): the previous and the next difference, Jump to Source, the previous and the next file
 /// of the list with their count, Collapse Unchanged Fragments; at the right what the bar has to say, how many differences
-/// there are (and how many are in the commit) and the two layouts.
+/// there are (and how many are in the commit) and the two layouts. What is at the right goes to a line of its own when the tab is
+/// too narrow for both: no button is behind the edge.
 fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let given = &inner.given;
     let groups = inner.groups().len();
@@ -254,7 +255,8 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("diff.toolbar"))
         .w_full()
-        .h(bar_height(look, BAR))
+        .min_h(bar_height(look, BAR))
+        .flex_wrap()
         .px(8.)
         .gap(2.)
         .center_y()
@@ -379,33 +381,41 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             Some(inner.by_lines),
         ));
     }
-    bar = bar.child(el().grow(1.));
+    let mut right = row()
+        .key("diff-toolbar-right")
+        // Not `shrink`: a group that may shrink to nothing lies over the buttons instead of going to the next line.
+        .grow(1.)
+        .max_w_frac(1.)
+        .gap(2.)
+        .center_y()
+        .justify_end();
     if let Some(hint) = inner.hint() {
         let color = look.color(ColorRole::Info);
-        bar = bar.child(small(hint, color).key("diff-hint").role("status").px(8.));
+        right = right.child(small(hint, color).key("diff-hint").role("status").px(8.));
     }
     if let Some(note) = &inner.note {
         let color = look.color(ColorRole::Error);
         let note = small(note.clone(), color).key("diff-note").role("alert");
-        bar = bar.child(note.px(8.).truncate().shrink());
+        right = right.child(note.px(8.).truncate().shrink());
     }
     if let Some(differences) = core.differences_text() {
-        bar = bar.child(
+        right = right.child(
             small(differences, look.muted())
                 .key("diff-differences")
                 .px(8.),
         );
     }
-    if is_one {
-        return bar;
+    if !is_one {
+        right = right
+            .children(layouts(place, inner.split))
+            .child(lists::options_button(
+                core,
+                inner,
+                look,
+                command(given, ROOT, SHOW_OPTIONS),
+            ));
     }
-    bar.children(layouts(place, inner.split))
-        .child(lists::options_button(
-            core,
-            inner,
-            look,
-            command(given, ROOT, SHOW_OPTIONS),
-        ))
+    bar.child(right)
 }
 
 /// Two columns side by side, or one column with lines: the pictures of the switch of the layout.

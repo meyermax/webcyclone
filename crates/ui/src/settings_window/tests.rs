@@ -934,6 +934,33 @@ fn rs3_ui1_the_keymap_page_lists_the_actions_and_their_keys() {
     assert!(window.rt.find(&keymap_row_key(rows.len() - 1)).is_some());
 }
 
+/// UI-1, UI-6: who finds the page by its name sees all the keys; words that an action has show only the ones with them. In the
+/// smallest window the buttons of the page are whole.
+#[test]
+fn u59_ui1_the_name_of_the_page_hides_no_keys() {
+    let mut window = Window::over(TestProject::new());
+    window.rt.set_viewport(crate::window::MIN_SIZE, 2.);
+    window.open();
+    window.page("Keymap");
+    let all = window.view().bindings();
+    window.search("find action");
+    let some = window.view().bindings();
+    assert!(!some.is_empty() && some.len() < all.len(), "{some:?}");
+    window.search("abbreviations");
+    assert_eq!(window.view().bindings(), all, "a setting of the page");
+
+    let card = element(&window.rt, SETTINGS_WINDOW_ID).rect;
+    let (width, height) = crate::window::MIN_SIZE;
+    assert!(card[0] > 0. && card[0] + card[2] < width, "{card:?}");
+    assert!(card[1] > 0. && card[1] + card[3] < height, "{card:?}");
+    window.search("");
+    let button = format!("button-{}", crate::plugin::OPEN_KEYMAP_FILE);
+    let button = element(&window.rt, &button).rect;
+    assert!(button[0] + button[2] < card[0] + card[2], "{button:?}");
+    window.search("@changed");
+    assert!(window.view().bindings().is_empty(), "none is changed");
+}
+
 /// UI-1: a conflict is seen on both bindings and in the list of pages; only what is wrong can be shown. A row with
 /// something wrong is higher by its line.
 #[test]
@@ -1472,6 +1499,14 @@ fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
     // The words are on other pages before it too: the page of this name is meant.
     window.search("file types");
     assert_eq!(window.view().page(), Some(&Page::Own("file-types")));
+    // So are the words about Power Save Mode, on a page before it: the page with a setting of this name is meant.
+    window.search("spelling");
+    let languages = Page::Own("natural-languages");
+    assert_eq!(window.view().page(), Some(&languages));
+    assert_eq!(window.view().shown()[0], "editor.spelling");
+    // Words that are in no name are looked for in what is said of the settings.
+    window.search("inlay hints, code vision, spelling.");
+    assert!(window.view().shown().contains(&"ui.power-save".to_owned()));
     window.search("ligatures");
     window.search("zzz");
     assert!(window.tree().is_empty());

@@ -1,6 +1,6 @@
 //! The tests of Quick Documentation beyond the answer of the language (N29, NV-23, NV-24, NV-26, docs/decisions/0186).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::PhysicalInput;
 use webcyclone_core::{SettingsLayer, api::languages::Target};
@@ -308,9 +308,12 @@ fn npm(answer: &str) -> tempfile::TempDir {
 
     let directory = tempfile::tempdir().unwrap();
     let (program, asked) = (directory.path().join("npm"), directory.path().join("asked"));
-    let asked = asked.display();
-    let script =
-        format!("#!/bin/sh\necho \"$@\" >> '{asked}'\ncat <<'END'\n{answer}\nEND\nexit 1\n");
+    let environment = directory.path().join("environment");
+    let (asked, environment) = (asked.display(), environment.display());
+    let of_corepack = "$COREPACK_ENABLE_NETWORK $COREPACK_ENABLE_DOWNLOAD_PROMPT";
+    let script = format!(
+        "#!/bin/sh\necho \"{of_corepack}\" > '{environment}'\necho \"$@\" >> '{asked}'\ncat <<'END'\n{answer}\nEND\nexit 1\n"
+    );
     std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     directory
@@ -377,10 +380,61 @@ fn n29_nv26_the_latest_version_of_a_package() {
     std::thread::sleep(Duration::from_millis(100));
     settle(&mut rt, 2);
     assert_eq!(calls_of(&npm), ["outdated --json"], "once");
+    // Corepack, which may stand for the manager, brings none that the person has not.
+    let environment = std::fs::read_to_string(npm.path().join("environment")).unwrap();
+    assert_eq!(environment, "0 0\n");
     let settings = &rt.state.project.as_ref().unwrap().settings;
     let off = settings.set(SettingsLayer::User, latest::SETTING, false);
     off.unwrap().detach();
     wait_until(&mut rt, "nothing is said", |s| !known(s, "react"));
+}
+
+/// N29, SEC-2: a manager that is asked again and again is not asked any more once the trust of the project is taken back, or
+/// the setting is off; both let it be asked again. So long as three questions took, none comes.
+#[test]
+fn n29_sec2_nobody_is_asked_without_trust_or_against_the_setting() {
+    let npm = npm("{}");
+    let (_project, mut rt, _language) = with_packages(&npm, Duration::from_millis(20));
+    let set = |rt: &Runtime<State>, is_on: bool| {
+        let settings = &rt.state.project.as_ref().unwrap().settings;
+        let set = settings.set(SettingsLayer::User, latest::SETTING, is_on);
+        set.unwrap().detach();
+    };
+    trust(&rt, true);
+    for what in ["trust", "setting"] {
+        let switch = |rt: &Runtime<State>, is_on: bool| match what {
+            "trust" => trust(rt, is_on),
+            _ => set(rt, is_on),
+        };
+        let (began, before) = (Instant::now(), calls_of(&npm).len());
+        wait_until(&mut rt, "it is asked again and again", |_| {
+            calls_of(&npm).len() > before + 3
+        });
+        let took = began.elapsed().max(Duration::from_millis(100));
+        switch(&rt, false);
+        // The one that was under way ends.
+        std::thread::sleep(took);
+        settle(&mut rt, 2);
+        let count = calls_of(&npm).len();
+        std::thread::sleep(took * 2);
+        settle(&mut rt, 2);
+        assert_eq!(calls_of(&npm).len(), count, "without the {what}");
+        switch(&rt, true);
+    }
+}
+
+/// N29: a check that failed is not made again before the next day.
+#[test]
+fn n29_nv26_a_check_that_failed_waits_for_the_next_day() {
+    let npm = npm("npm error code ENOTFOUND");
+    let (_project, mut rt, _language) = with_packages(&npm, Duration::from_secs(3600));
+    let began = Instant::now();
+    trust(&rt, true);
+    wait_until(&mut rt, "the check", |_| !calls_of(&npm).is_empty());
+    // Whether it is due is looked at every few milliseconds.
+    std::thread::sleep(began.elapsed().max(Duration::from_millis(100)) * 3);
+    settle(&mut rt, 2);
+    assert_eq!(calls_of(&npm).len(), 1);
 }
 
 /// N29: the next check is a day later, also when there was no answer; then the documentation has the installed version, as

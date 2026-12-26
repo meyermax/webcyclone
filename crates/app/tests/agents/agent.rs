@@ -660,10 +660,10 @@ fn l38_lg140_a_session_begins_in_a_new_worktree() {
         together.desk().titles().len() == 2
     });
     let trees = git(&["worktree", "list", "--porcelain"]);
-    let of_the_tree = trees
+    let mut of_the_tree = trees
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "));
-    let tree = of_the_tree.last().unwrap().to_owned();
+    let tree = of_the_tree.next_back().unwrap().to_owned();
     assert!(tree.ends_with(".worktrees/card"), "{trees}");
     // It is not trusted yet: nothing has started.
     let of_the_window = |together: &Together| {

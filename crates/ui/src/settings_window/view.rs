@@ -137,6 +137,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
         .label(title)
         .size(SIZE.0, SIZE.1)
         .max_w_frac(0.96)
+        .max_h_frac(0.96)
         .shrink()
         .modal_tx(true, leave)
         .child(head)
@@ -183,7 +184,12 @@ fn search_field(
     if is_first {
         input = input.autofocus();
     }
-    small_field(look, false).w(320.).child(input)
+    // In a narrow window the buttons beside it stay whole.
+    small_field(look, false)
+        .w(320.)
+        .min_w(120.)
+        .shrink()
+        .child(input)
 }
 
 /// The box of a field of a row or of a toolbar.

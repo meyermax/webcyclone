@@ -125,6 +125,15 @@ impl Look {
         self.color(ColorRole::Border)
     }
 
+    /// A line that is seen on this ground. The border of a dark theme is the color of its popups: a line on them, and the
+    /// edge of them, have the border of a field.
+    pub fn line_on(&self, ground: Color) -> Color {
+        match self.border() == ground.alpha(1.) {
+            true => self.field_border(),
+            false => self.border(),
+        }
+    }
+
     pub fn hover(&self) -> Color {
         self.color(ColorRole::RowHoverBackground)
     }
@@ -160,11 +169,11 @@ impl Look {
         self.color(ColorRole::InputBorder)
     }
 
-    /// The ground of a switch of a bar that is on. The theme has no role for it: `main` leaves the color of gpui-kit, the
-    /// same in every theme of an appearance (docs/decisions/0173).
+    /// The ground of a switch of a bar that is on. The theme has no role for it: it is the same in every theme of an appearance
+    /// (docs/decisions/0173), a grey that is seen on the grounds of the bars.
     pub fn button_on(&self) -> Color {
         match self.dark {
-            true => Color::srgba_u8(0x21, 0x21, 0x21, 255),
+            true => Color::srgba_u8(0x43, 0x45, 0x4a, 255),
             false => Color::srgba_u8(0xd4, 0xd4, 0xd4, 255),
         }
     }
@@ -289,6 +298,22 @@ mod tests {
         let light = Look::of(&theme(Appearance::Light, &colors));
         assert_eq!((light.field(), light.button_hover()), (gray(50), gray(60)));
         assert_eq!(light.field_border(), gray(40));
+    }
+
+    /// RS-12: the lines of a menu are seen in a theme whose border is the ground of its popups, and are the border in
+    /// every other one.
+    #[test]
+    fn rs12_a_line_is_seen_on_its_ground() {
+        let gray = |value: u8| Color::srgba_u8(value, value, value, 255);
+        let colors = [
+            (ColorRole::Border, 38),
+            (ColorRole::PopupBackground, 38),
+            (ColorRole::InputBorder, 64),
+        ];
+        let look = Look::of(&theme(Appearance::Dark, &colors));
+        assert_eq!(look.line_on(look.popup()), gray(64));
+        assert_eq!(look.line_on(look.popup().alpha(0.4)), gray(64));
+        assert_eq!(look.line_on(gray(30)), gray(38));
     }
 
     /// RU-3: the islands take the colors of the roles of the theme, and a role the theme does not list has the color

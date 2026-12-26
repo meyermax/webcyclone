@@ -31,6 +31,19 @@ const OWN: &[(&str, &str)] = &[
     (TSX_DARK, include_str!("../assets/icons/file-tsx_dark.svg")),
     (JSX, include_str!("../assets/icons/file-jsx.svg")),
     (JSX_DARK, include_str!("../assets/icons/file-jsx_dark.svg")),
+    (HTTP, include_str!("../assets/icons/file-http.svg")),
+    (
+        HTTP_DARK,
+        include_str!("../assets/icons/file-http_dark.svg"),
+    ),
+    (
+        DOCKERFILE,
+        include_str!("../assets/icons/file-dockerfile.svg"),
+    ),
+    (
+        DOCKERFILE_DARK,
+        include_str!("../assets/icons/file-dockerfile_dark.svg"),
+    ),
     (SCSS, include_str!("../assets/icons/file-scss.svg")),
     (
         SCSS_DARK,
@@ -106,6 +119,7 @@ const OWN: &[(&str, &str)] = &[
         MUTE_BREAKPOINTS,
         include_str!("../assets/icons/mute-breakpoints.svg"),
     ),
+    (COMPOUND, include_str!("../assets/icons/compound.svg")),
     (DEBUG, include_str!("../assets/icons/debug.svg")),
     (MORE, include_str!("../assets/icons/more.svg")),
     (RERUN, include_str!("../assets/icons/rerun.svg")),
@@ -159,6 +173,11 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
+// The files of requests and of images (docs/decisions/0205).
+const HTTP: &str = "webcyclone/icons/file-http.svg";
+const HTTP_DARK: &str = "webcyclone/icons/file-http_dark.svg";
+const DOCKERFILE: &str = "webcyclone/icons/file-dockerfile.svg";
+const DOCKERFILE_DARK: &str = "webcyclone/icons/file-dockerfile_dark.svg";
 // What the log and the console draw where `main` has icons of gpui-kit (docs/decisions/0163).
 const DELETE: &str = "webcyclone/icons/delete.svg";
 // What the log and the console of the window Git draw (docs/decisions/0167).
@@ -176,6 +195,11 @@ const STEP_OUT: &str = "webcyclone/icons/step-out.svg";
 const RESUME: &str = "webcyclone/icons/resume.svg";
 const PAUSE: &str = "webcyclone/icons/pause.svg";
 const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
+// Several runs that start together (docs/decisions/0201): the contract has no such picture.
+const COMPOUND: &str = "webcyclone/icons/compound.svg";
+/// The name of a file that has the picture of several runs that start together: a row of a tree and of a palette take their pictures
+/// from the contract.
+pub const OF_A_COMPOUND: &str = "webcyclone.compound-run";
 // Debug beside Run, and what else can be done with a run (docs/decisions/0201).
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
@@ -628,11 +652,15 @@ pub fn file_picture(name: &str) -> Picture {
         ".gitignore" | ".npmignore" | ".dockerignore" | ".prettierignore" | ".eslintignore"
         | ".stylelintignore" => return colors!("fileTypes/ignored"),
         ".editorconfig" => return colors!("fileTypes/editorConfig"),
+        OF_A_COMPOUND => return Picture::mask(COMPOUND, Tone::Plain),
         ".npmrc" | ".yarnrc" | ".nvmrc" | ".prettierrc" | ".eslintrc" | ".babelrc"
         | ".browserslistrc" | ".stylelintrc" | ".gitattributes" | ".env" => {
             return colors!("fileTypes/config");
         }
         name if name.starts_with(".env.") => return colors!("fileTypes/config"),
+        name if name == "containerfile" || name.split('.').next() == Some("dockerfile") => {
+            return Picture::colors(DOCKERFILE, Some(DOCKERFILE_DARK));
+        }
         _ => {}
     }
     let extension = name
@@ -648,6 +676,8 @@ pub fn file_picture(name: &str) -> Picture {
         // The reference draws CSS with the same colors in both themes.
         Some("css") => Picture::colors(expui!("fileTypes/css.svg"), None),
         Some("scss" | "sass") => Picture::colors(SCSS, Some(SCSS_DARK)),
+        Some("http" | "rest") => Picture::colors(HTTP, Some(HTTP_DARK)),
+        Some("dockerfile") => Picture::colors(DOCKERFILE, Some(DOCKERFILE_DARK)),
         Some("html" | "htm" | "xhtml") => colors!("fileTypes/html"),
         Some("md" | "markdown" | "mdx") => colors!("fileTypes/markdown"),
         Some("yaml" | "yml") => colors!("fileTypes/yaml"),

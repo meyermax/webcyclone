@@ -18,13 +18,17 @@ use webcyclone_ui::{
 use crate::git_views::kit::{git, words};
 
 const BOTH: &str = "both.ts";
+/// In both branches, open on `main` only.
+const NOTES: &str = "notes.ts";
 const OF_MAIN: &str = "main.ts";
 const OF_OTHER: &str = "other.ts";
 
-/// `main` with [`BOTH`] and [`OF_MAIN`], `other` with [`OF_OTHER`] instead of the second one; the project is trusted.
+/// `main` with [`BOTH`], [`NOTES`] and [`OF_MAIN`], `other` with [`OF_OTHER`] instead of the last one; the project
+/// is trusted.
 fn repository(person: &Person) -> Directory {
     let project = Directory::new("work")
         .file(BOTH, "let both;\n")
+        .file(NOTES, "let notes;\n")
         .file(OF_MAIN, "let main;\n");
     let root = project.root();
     git(root, &["init", "-q", "-b", "main"]);
@@ -130,8 +134,14 @@ fn g35_gt20_each_branch_has_its_tabs() {
     goes_to(&mut again, &project, "main", &of_main);
     again.open_file(BOTH);
     type_text(&mut again.front().rt, "// mine\n");
-    goes_to(&mut again, &project, "other", &of_other);
-    let tab = &again.front().rt.state.editor;
-    assert!(tab.named(BOTH).expect("the tab").is_modified());
+    again.open_file(NOTES);
+    type_text(&mut again.front().rt, "// mine\n");
+    // `other` never had the notes open: only the edit keeps them.
+    let with_notes = ["*other.ts", "both.ts", "notes.ts"];
+    goes_to(&mut again, &project, "other", &with_notes);
+    let editor = &again.front().rt.state.editor;
+    for name in [BOTH, NOTES] {
+        assert!(editor.named(name).expect("the tab").is_modified(), "{name}");
+    }
     again.crashes();
 }

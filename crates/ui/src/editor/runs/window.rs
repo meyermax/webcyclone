@@ -621,6 +621,8 @@ pub fn view(s: &State) -> Option<El> {
     .role("dialog")
     .label(title.clone())
     .size(SIZE.0, SIZE.1)
+    .max_w_frac(0.96)
+    .max_h_frac(0.96)
     .padding(16.)
     .gap(12.)
     .modal_tx(true, close_it)

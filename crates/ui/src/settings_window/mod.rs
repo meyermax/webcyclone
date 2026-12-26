@@ -461,13 +461,23 @@ impl Open {
         pages.filter(move |row| row.page.parent().as_ref() == Some(page))
     }
 
+    /// What the search of the window looks for among the actions. Words that no action has, such as the name of the page or of
+    /// a setting on it, hide none of them.
+    fn query_of_the_keys(&self) -> &str {
+        let query = self.query();
+        let mut rows = self.model.keymap.iter();
+        let is_of_an_action =
+            query.contains(CHANGED) || rows.any(|row| row.keys.is_some() && row.matches(query));
+        if is_of_an_action { query } else { "" }
+    }
+
     /// The numbers of the bindings that are shown: by the search of the window and by the one of the page.
     fn bindings(&self) -> Vec<usize> {
         if !self.shows_keymap() {
             return Vec::new();
         }
         let rows = self.model.keymap.iter().enumerate();
-        let query = self.query();
+        let query = self.query_of_the_keys();
         let shown = rows.filter(|(_, row)| {
             (query.is_empty() || row.keys.is_some() && row.matches(query))
                 && row.matches(&self.keymap_search.text)
@@ -487,7 +497,7 @@ impl Open {
                 .collect();
         }
         keymap_page::by_sections(&self.model.keymap, &mut shown);
-        let is_searched = !self.query().is_empty()
+        let is_searched = !self.query_of_the_keys().is_empty()
             || !self.keymap_search.text.trim().is_empty()
             || self.problems_only;
         let (mut lines, mut sections, mut bindings) = (Vec::new(), 0, 0);
@@ -515,8 +525,8 @@ impl Open {
         lines
     }
 
-    /// The query is another one: the page stays when something is found on it, else the first page with something is
-    /// shown. The first setting of the page that is found, to scroll to.
+    /// The query is another one: a page with a setting of this name is shown, else one where the words are said of a
+    /// setting; the page that is shown stays when it is such a one, else it is the first. The setting to scroll to.
     fn follow_the_search(&mut self) -> Option<String> {
         if self.looked_for == self.query() {
             return None;
@@ -531,17 +541,28 @@ impl Open {
         let named = named.find(|row| row.name.to_lowercase() == query);
         let named = named.filter(|row| self.count(&row.page) > 0);
         let named = named.map(|row| row.page.clone());
-        if named.is_some() || self.count(&self.pages.page) == 0 {
-            let mut pages = self.model.pages.iter().map(|row| &row.page);
-            let first = || pages.find(|page| self.count(page) > 0).cloned();
-            let page = named.or_else(first)?;
+        let found = self.found();
+        let first = |is_meant: &dyn Fn(&Page) -> bool| {
+            let pages = self.model.pages.iter().map(|row| &row.page);
+            let mut pages = std::iter::once(&self.pages.page).chain(pages);
+            pages.find(|page| is_meant(page)).cloned()
+        };
+        let has_its_name = |page: &Page| {
+            let mut rows = found.iter().filter(|row| row.page == *page);
+            rows.any(|row| row.is_named(&query))
+        };
+        let page = named
+            .or_else(|| first(&has_its_name))
+            .or_else(|| first(&|page: &Page| self.count(page) > 0))?;
+        if page != self.pages.page {
             self.pages.turn_to(page);
             // What was found is what the page is scrolled to.
             self.pages.comes_back = false;
         }
-        let mut rows = self.settings().into_iter();
-        let found = rows.find(|row| row.matches(&self.looked_for))?;
-        Some(setting_key(&found.key))
+        let rows = self.settings().into_iter();
+        let rows: Vec<_> = rows.filter(|row| row.matches(&query)).collect();
+        let named = rows.iter().find(|row| row.is_named(&query));
+        Some(setting_key(&named.or(rows.first())?.key))
     }
 
     fn is_there(&self, page: &Page) -> bool {

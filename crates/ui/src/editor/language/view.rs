@@ -368,7 +368,7 @@ fn hint_view(is_open: bool, look: &Look) -> El {
         .pl(8.)
         .gap(8.)
         .center_y()
-        .border_sides([1., 0., 0., 0.], look.border())
+        .border_sides([1., 0., 0., 0.], look.line_on(look.popup()))
         .child(
             text(hint)
                 .font(TextStyle::new(11., 420.))

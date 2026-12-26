@@ -451,6 +451,11 @@ uid:u::::1700000000::HASH::Reads <reads@example.com>::::::::::0:
             owner: "Ann: A <ann@example.com>".into(),
         };
         assert_eq!(keys_of(output), [ann]);
+        // Out of date, taken back or switched off, whatever the key could do.
+        for letter in ["e", "r", "d", "i"] {
+            let dead = output.replace("sec:u:", &format!("sec:{letter}:"));
+            assert_eq!(keys_of(&dead), [], "{letter}");
+        }
         assert_eq!(keys_of(""), []);
     }
 

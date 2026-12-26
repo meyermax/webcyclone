@@ -43,7 +43,7 @@ pub fn card(ground: Color, look: &Look) -> El {
         .radius(RADIUS)
         .clip_rounded(RADIUS)
         .fill(ground.alpha(1.))
-        .border(1., look.border())
+        .border(1., look.line_on(ground))
         .box_shadow(shadow(20., 25., -5.))
         .box_shadow(shadow(8., 10., -6.))
 }
@@ -86,7 +86,7 @@ pub fn query_row(input: El, look: &Look) -> El {
         .px(12.)
         .gap(8.)
         .center_y()
-        .border_sides([0., 0., 1., 0.], look.border())
+        .border_sides([0., 0., 1., 0.], look.line_on(look.popup()))
         .child(lens.a11y_hidden())
         .child(input)
 }

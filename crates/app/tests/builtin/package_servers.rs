@@ -267,14 +267,10 @@ fn l46_sec2_the_package_of_a_trusted_project() {
     played.host.documents.open(A);
     thread::sleep(WHILE);
     assert!(played.started().is_empty());
-    let trusts = |is_trusted: bool| {
-        played.host.trust.set(is_trusted);
-        let event = ProjectEvent::TrustChanged(is_trusted);
-        played.host.calls.project_event(event);
-    };
-    trusts(true);
+    // The plugins hear of it by themselves.
+    played.host.trust.set(true);
     eventually(|| played.problems().len() == 2);
-    trusts(false);
+    played.host.trust.set(false);
     eventually(|| played.problems().is_empty() && played.item("biome").is_none());
     assert_eq!(played.started().len(), 1);
 }
