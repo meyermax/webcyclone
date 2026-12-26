@@ -8,6 +8,9 @@ reformat_files = "Reformat Files of the Project…"
 reformat_with_prettier = "Reformat with Prettier"
 reformat_files_with_prettier = "Reformat Files of the Project with Prettier…"
 optimize_imports_in_files = "Optimize Imports in Files of the Project…"
+code_cleanup = "Code Cleanup…"
+silent_code_cleanup = "Silent Code Cleanup"
+undo_code_cleanup = "Undo Code Cleanup"
 prepare_files = "Prepare Files for a Commit"
 implement_members = "Implement Members…"
 override_methods = "Override Methods…"
@@ -63,6 +66,21 @@ stale = "the file changed meanwhile"
 done = "Files changed: %{changed} of %{total}"
 more = "and %{count} more"
 stop = "Stop"
+
+# Code Cleanup: the linters correct many files, then they are formatted.
+[editor.source.cleanup]
+title = "Code Cleanup"
+about = "The linters of the project correct what they can correct by themselves, then the files are formatted."
+scope = "What to clean up"
+files_one = "1 file"
+files_other = "%{count} files"
+found = "%{files} will be looked through"
+run = "Clean Up"
+read_only = "the file is read-only"
+said = "%{done}"
+cleaned = "Code Cleanup changed %{changed} of %{files}"
+clean = "Code Cleanup: there is nothing to change in %{files}"
+undo = "Undo"
 
 # The files of a commit, before it is made.
 [editor.source.prepared]

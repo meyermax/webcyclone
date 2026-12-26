@@ -88,7 +88,7 @@ fn pl20_the_global_plugin_is_taken_over_the_one_of_the_project_with_its_id() {
         world.log(),
         ["refresh top acme.same", "refresh ran acme.same.go global"]
     );
-    assert!(world.told_codes().contains(&"plugin.duplicate".to_owned()));
+    world.hears_of("plugin.duplicate");
 
     std::fs::remove_dir_all(world.global().join("acme.same")).unwrap();
     eventually(|| world.status("acme.same", Origin::Global).is_none());
@@ -283,7 +283,7 @@ fn pl2_ag6_what_cannot_be_registered_is_told_with_its_place() {
     ] {
         assert!(!world.registered(id), "{id}");
     }
-    let mut told = world.told_codes();
+    let mut told = world.hears_codes(4);
     told.sort();
     assert_eq!(
         told,

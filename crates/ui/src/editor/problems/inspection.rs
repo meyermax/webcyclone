@@ -258,7 +258,7 @@ fn open_menu(s: &mut State) {
 }
 
 /// The files with changes that are on the disk.
-fn uncommitted(editor: &Editor) -> Vec<String> {
+pub(in crate::editor) fn uncommitted(editor: &Editor) -> Vec<String> {
     let Some(link) = &editor.link else {
         return Vec::new();
     };

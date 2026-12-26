@@ -67,7 +67,7 @@ fn pl21_an_edit_of_the_source_is_the_new_behaviour_without_a_restart() {
         problem.source.as_ref().unwrap().to_string(),
         "src/main.ts:2:25"
     );
-    assert!(world.told_codes().contains(&"typescript.syntax".to_owned()));
+    world.hears_of("typescript.syntax");
     world.run("acme.edit.go").unwrap();
     assert_eq!(world.log(), ["refresh ran acme.edit.go 2"]);
 
@@ -156,7 +156,7 @@ fn pl2_pl20_the_folders_and_the_manifests_are_followed_without_a_restart() {
             .is_some(),
         "the manifest before works on"
     );
-    assert_eq!(world.told_codes(), ["manifest.missing-key"]);
+    assert_eq!(world.hears_codes(1), ["manifest.missing-key"]);
 
     std::fs::remove_dir_all(world.of_project().join("acme.new")).unwrap();
     eventually(|| world.status("acme.new", Origin::Project).is_none());

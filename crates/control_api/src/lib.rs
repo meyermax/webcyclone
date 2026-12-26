@@ -57,7 +57,7 @@ pub use handler::{
 };
 pub use methods::{
     app, changes, code, commands, contract, diagnostics, docs, documents, keymap, notifications,
-    plugins, recording, search, settings, status_bar, tool_windows, window,
+    plugins, recording, runs, search, settings, status_bar, tool_windows, window,
 };
 pub use not_yet::{NOT_YET, Waiting, is_waiting, step_of};
 pub use table::{API_VERSION, Effect, Kind, Method, Runs, Scope, Source, Spec};

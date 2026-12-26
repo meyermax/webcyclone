@@ -6,11 +6,15 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use rune::{Align, El, HasPopup, ScrollPos, Side, Tx, row};
+use rune::{Align, El, HasPopup, ScrollPos, ScrollSpec, Side, Tx, col, row};
 use rust_i18n::t;
 use webcyclone_core::api::{settings::Settings as _, values::Value};
 
-use super::{menu, pins, popup::Popup};
+use super::{
+    menu, pins,
+    placement::{self, Placement},
+    popup::Popup,
+};
 use crate::{
     editor::{Editor, bar::tab_key, splits::layout::GroupId},
     icons, look,
@@ -137,6 +141,27 @@ pub fn rows(tabs: Vec<(u64, El)>, inset: f32, height: f32) -> El {
     row().w_full().pl(inset).flex_wrap().children(tabs)
 }
 
+/// The tabs of a bar at a side of the text, one under another: what does not fit scrolls (ED-14).
+pub fn column(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> El {
+    let height = s.look.measures().title;
+    let tabs = tabs.into_iter();
+    let tabs = tabs.map(|(id, tab)| placed(id, tab.w_full().h(height).shrink_by(0.)));
+    col()
+        .key(row_key(bar))
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .scroll(ScrollSpec::default())
+        .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+            let before = s.editor.parts.tabs.room.rows.insert(bar, rect);
+            match before {
+                Some(before) if before[3] != rect[3] => reveal_the_front(s, bar),
+                _ => tx.live_only(),
+            }
+        })
+        .child(col().w_full().pt(inset).children(tabs))
+}
+
 /// The tabs of a bar in their room, and the button when they need more. `inset`: before the first tab.
 pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
     let layout = layout(&s.editor);
@@ -235,6 +260,10 @@ fn button(s: &State, bar: Bar) -> El {
 
 /// Opens the list of the tabs of a bar that are out of sight; nothing without any.
 pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
+    // A bar at a side has no such button: all of it scrolls. Without a bar there is the switcher.
+    if !matches!(placement::of(&s.editor), Placement::Top | Placement::Bottom) {
+        return;
+    }
     let parts = &s.editor.parts;
     let Some(group) = parts.splits.layout().group(bar) else {
         return;

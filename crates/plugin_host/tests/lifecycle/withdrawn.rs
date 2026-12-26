@@ -44,7 +44,7 @@ fn ag6_pl18_an_error_of_a_version_is_taken_back_when_the_next_one_loads_without_
     eventually(|| {
         !problems(&world, "acme.first").is_empty() && !problems(&world, "acme.second").is_empty()
     });
-    let first_told = world.told();
+    let first_told = world.hears(2);
     assert_eq!(
         first_told.len(),
         2,
@@ -60,11 +60,11 @@ fn ag6_pl18_an_error_of_a_version_is_taken_back_when_the_next_one_loads_without_
         !now.is_empty() && now != before
     });
     assert_eq!(
-        world.withdrawn(),
+        world.takes_back(before.len()),
         before,
         "the error of the version before is taken back"
     );
-    let second_told = world.told();
+    let second_told = world.hears(1);
     assert_eq!(
         second_told,
         problems(&world, "acme.first"),
@@ -75,7 +75,7 @@ fn ag6_pl18_an_error_of_a_version_is_taken_back_when_the_next_one_loads_without_
     write(&main("acme.first"), &tracing("acme.first", "2"));
     eventually(|| problems(&world, "acme.first").is_empty());
     assert_eq!(
-        world.withdrawn(),
+        world.takes_back(second_told.len()),
         second_told,
         "the fixed one's error is taken back"
     );
@@ -105,7 +105,7 @@ fn ag6_an_error_of_a_manifest_is_taken_back_when_it_is_fixed() {
     let failed = world.wait_for("acme.texts", Origin::Global, |state| {
         matches!(state, PluginState::Failed(_))
     });
-    let told = world.told();
+    let told = world.hears(1);
     assert!(!told.is_empty(), "the error is told: {failed:?}");
     write(
         &world.global().join("acme.texts/plugin.toml"),
@@ -115,5 +115,6 @@ fn ag6_an_error_of_a_manifest_is_taken_back_when_it_is_fixed() {
     world.wait_for("acme.texts", Origin::Global, |state| {
         *state == PluginState::Registered
     });
-    assert_eq!(world.withdrawn(), told, "taken back when it is fixed");
+    let taken_back = world.takes_back(told.len());
+    assert_eq!(taken_back, told, "taken back when it is fixed");
 }

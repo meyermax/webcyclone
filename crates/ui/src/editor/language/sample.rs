@@ -45,6 +45,8 @@ pub struct Answers {
     /// By the `data` of the item.
     pub details: BTreeMap<String, CompletionDetails>,
     pub hover: Option<HoverText>,
+    /// By the position of the name, before [`Self::hover`].
+    pub hover_at: BTreeMap<String, HoverText>,
     pub signatures: Option<SignatureHelp>,
     pub places: Vec<(Target, Vec<Location>)>,
     pub rename_check: Option<RenameCheck>,
@@ -333,7 +335,8 @@ impl LanguageHandler for SampleLanguage {
         place: Place,
     ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
         self.answer(format!("hover {}", at(&place)), |answers| {
-            answers.hover.clone()
+            let here = answers.hover_at.get(&place.position.to_string());
+            here.cloned().or_else(|| answers.hover.clone())
         })
     }
 

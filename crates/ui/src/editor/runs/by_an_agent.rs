@@ -11,7 +11,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     api::{BoxFuture, errors::ApiError, processes::ProcessCommand},
     run_configurations::{Configuration, Kind, List, Step, Tests, script_of},
-    test_runs::{Shows, State},
+    test_runs::Shows,
 };
 
 use super::{

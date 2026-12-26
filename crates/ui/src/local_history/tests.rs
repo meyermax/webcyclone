@@ -401,15 +401,10 @@ fn u18_ui159_the_history_is_cleared_after_a_question() {
     });
     assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("two"));
 
-    // As the person does it: the program turns the history on by the settings a while after the start, which a busy computer
-    // makes long.
+    // By the setting, as a person does: the history reads it a little after the project is open, whatever it was told before.
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
-    let off = settings.set(SettingsLayer::User, ENABLED, Value::Boolean(false));
-    off.unwrap().detach();
-    wait_until(&mut rt, "it is off", |s| {
-        let project = s.project.as_ref().unwrap();
-        project.local_history.condition() == Condition::Off
-    });
+    let set = settings.set(SettingsLayer::User, super::ENABLED, false);
+    block_on(set.unwrap()).unwrap();
     run(&mut rt, SHOW_PROJECT, &[]);
     wait_until(&mut rt, "it says that it is off", |s| {
         rows(s)

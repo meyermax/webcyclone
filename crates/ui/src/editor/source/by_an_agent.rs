@@ -184,6 +184,7 @@ impl Changes {
     }
 
     async fn formatted(&self, path: &str, way: Way) -> Result<(Arc<str>, Vec<Change>), String> {
+        let changed = || "the file changed while it was formatted".to_owned();
         let edits = match way {
             Way::Not(why) => return Err(why),
             Way::Open(record) => {
@@ -193,12 +194,23 @@ impl Changes {
                     Ok(edits) => edits.await,
                     Err(error) => Err(error),
                 };
-                answer.map_err(|error| error.message)?.unwrap_or_default()
+                let edits = answer.map_err(|error| error.message)?;
+                let version = self.store.get(path).map(|open| open.document.version);
+                if version != Some(record.version) {
+                    return Err(changed());
+                }
+                edits.unwrap_or_default()
             }
-            Way::Closed(work) => match work.done(path).await? {
-                Some(ready) => ready.edits,
-                None => Vec::new(),
-            },
+            Way::Closed(work) => {
+                let ready = work.done(path).await?;
+                let now = self.documents().read(path.to_owned()).await;
+                let now = now.map_err(|error| error.message)?;
+                match ready {
+                    Some(ready) if !ready.is_for(&now) => return Err(changed()),
+                    Some(ready) => ready.edits,
+                    None => Vec::new(),
+                }
+            }
         };
         let text = self.documents().read(path.to_owned()).await;
         let text: Arc<str> = text.map_err(|error| error.message)?.into();

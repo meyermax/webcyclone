@@ -20,7 +20,7 @@ use crate::{
         code_view::settings,
         language::tools,
         source::{
-            self, Background, aligning, bulk,
+            self, Background, aligning, bulk, cleanup,
             generate::{self, parents::Which},
             go_to_test, imports, prepared, prettier, reformat_file, saving, tidy,
         },
@@ -43,6 +43,8 @@ pub struct InWindow {
     pub choosing: Option<generate::choose::Choosing>,
     /// Reformat Code and Optimize Imports of many files (N52).
     pub bulk: bulk::Window,
+    /// Code Cleanup (N58).
+    pub cleanup: cleanup::Window,
     /// The files of a commit on their way (G40).
     pub prepared: prepared::InWindow,
     /// The last copy, for the imports a paste of it needs (N24).
@@ -71,6 +73,7 @@ pub(super) const PART: Part = Part {
         layers.extend(reformat_file::view(s));
         layers.extend(generate::choose::view(s));
         layers.extend(bulk::view(s));
+        layers.extend(cleanup::view(s));
         layers
     },
     ..Part::NONE
@@ -281,6 +284,7 @@ fn contributions() -> Vec<Contribution> {
     let settings = switches.into_iter().chain(choices).chain([files]);
     let commands = commands.into_iter().chain(of_files);
     let commands = commands.chain([prepared::contribution()]);
+    let commands = commands.chain(cleanup::contributions());
     commands.chain(settings).collect()
 }
 
@@ -290,6 +294,9 @@ fn run(
     args: &[Argument],
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
+    if let Some(done) = cleanup::run_command(s, command, args) {
+        return Some(done);
+    }
     match command {
         prettier::REFORMAT => prettier::reformat(&mut s.editor),
         bulk::REFORMAT | bulk::OPTIMIZE | prettier::REFORMAT_FILES => {

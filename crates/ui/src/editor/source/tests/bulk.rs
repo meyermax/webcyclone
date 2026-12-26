@@ -42,7 +42,7 @@ const ORGANIZED: &str = "import a\nimport b\nlet x=1\n";
 pub(super) const BOTH: &str = "import a\nimport b\nlet x = 1\n";
 
 /// The files with the text, and others that nobody formats.
-const FILES: [&str; 4] = ["src/a.ts", "src/b.ts", "src/deep/c.ts", "lib/d.ts"];
+pub(super) const FILES: [&str; 4] = ["src/a.ts", "src/b.ts", "src/deep/c.ts", "lib/d.ts"];
 const OTHERS: [&str; 2] = ["src/node_modules/e.ts", "src/notes.txt"];
 
 pub(super) struct Desk {
@@ -114,7 +114,7 @@ impl Desk {
     }
 
     /// The files that have this text on the disk.
-    fn with(&self, text: &str) -> Vec<&'static str> {
+    pub(super) fn with(&self, text: &str) -> Vec<&'static str> {
         let files = FILES.into_iter().chain(OTHERS);
         files.filter(|path| self.on_disk(path) == text).collect()
     }
@@ -139,7 +139,7 @@ impl Desk {
     }
 
     /// Version control with changes of these files.
-    fn has_changes(&self, files: &[(&str, FileState)]) {
+    pub(super) fn has_changes(&self, files: &[(&str, FileState)]) {
         let project = self.rt.state.project.as_ref().expect("a project");
         let provider = webcyclone_core::testing::vcs_provider(VCS);
         let plugin = Plugin {
@@ -303,7 +303,7 @@ fn n52_stop_writes_nothing() {
 }
 
 /// Whether a line of the window starts with these words.
-fn named(desk: &Desk, said: &str) -> bool {
+pub(super) fn named(desk: &Desk, said: &str) -> bool {
     let elements = desk.rt.elements().into_iter();
     let mut texts = elements.filter_map(|element| element.text);
     texts.any(|text| text.starts_with(said))

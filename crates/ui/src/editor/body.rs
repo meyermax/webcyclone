@@ -490,6 +490,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     };
     let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);
     let editor = super::markdown::edit::dropped::takes(tab, editor);
+    let editor = super::carets::rectangle::with_the_middle_button(editor, id);
     let editor = match wrapped {
         Some(width) => editor.w(width).shrink_by(0.),
         None => editor.grow(1.).min_w(0.),
@@ -550,6 +551,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);
+    let viewport = super::carets::rectangle::scrolls_at_its_edges(tab, viewport);
     // The marks at the right edge keep their presses: the bar stands before them.
     scroll_bars::both(viewport, stripe::WIDTH, look)
 }
