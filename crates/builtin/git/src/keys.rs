@@ -372,7 +372,8 @@ pub(crate) const KEYS: &[Keys] = &[
         "vcs.commitAndPush",
         &["alt-cmd-k"],
         &["ctrl-alt-k"],
-        None,
+        // In an editor they write a reference to the code into the prompt of an agent (L10, docs/decisions/0212).
+        Some(NOT_IN_AN_EDITOR),
     ),
     keys(
         actions::PUSH,

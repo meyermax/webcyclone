@@ -54,14 +54,16 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Source::Registry => 3,
             Source::Documents => 4,
             Source::Diagnostics => 5,
-            Source::Plugins => 6,
-            Source::History => 7,
-            Source::Recordings => 8,
+            // The task L12 of the list of the owner: an agent asks the program about the code (docs/decisions/0212).
+            Source::Code => 6,
+            Source::Plugins => 7,
+            Source::History => 8,
+            Source::Recordings => 9,
             // Decision of the owner 0106, question 5: what the plugins show the person (docs/decisions/0107).
-            Source::Shown => 9,
+            Source::Shown => 10,
             // The requirement RS-4 of stage S: the elements and a picture of the window (docs/decisions/0165), a question
             // to the owner in its report.
-            Source::Window => 10,
+            Source::Window => 11,
         }
     }
     fn effect_index(effect: Effect) -> usize {
@@ -112,6 +114,7 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "Registry",
             "Documents",
             "Diagnostics",
+            "Code",
             "Plugins",
             "History",
             "Recordings",

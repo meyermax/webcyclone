@@ -676,7 +676,10 @@ fn ag6_sec1_what_is_no_window_of_a_third_party_plugin_is_refused() {
 /// opens as data, nothing opened —, by each face; an unknown source with the nearest, one of WebCyclone, nothing typed.
 #[test]
 fn ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open() {
-    use webcyclone_core::{TrustLevel, api::search::SearchSource};
+    use webcyclone_core::{
+        TrustLevel,
+        api::search::{SearchKind, SearchSource},
+    };
     let (profile, running) = start();
     let api = api(&profile, &running);
     let before = running.state();
@@ -716,9 +719,10 @@ fn ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open() {
     assert_eq!(unknown.code, "search.unknown", "{unknown:?}");
     assert!(unknown.fix.contains(SOURCE), "the nearest: {unknown:?}");
     let sources = running.app.registry.all::<SearchSource>();
+    // The ones that look through the project are the agent's (`l12_…`), the one of the commits is not.
     let built_in = sources.iter().find(|entry| {
         let info = running.app.registry.plugin(entry.plugin.as_str()).unwrap();
-        info.trust == TrustLevel::BuiltIn
+        info.trust == TrustLevel::BuiltIn && entry.value.kind == SearchKind::Actions
     });
     if let Some(built_in) = built_in {
         let refused = api.refused(

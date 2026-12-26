@@ -1,4 +1,4 @@
-# Methods of the control API 0.11.0
+# Methods of the control API 0.12.0
 
 <!-- Generated from the table of methods of WebCyclone; do not edit. -->
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.11.0",
+  "api_version": "0.12.0",
   "contract_version": "0.4.2",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.11.0"
+      "title": "Methods of the control API 0.12.0"
     }
   ]
 }
@@ -1281,6 +1281,695 @@ Answer:
     "truncated"
   ],
   "title": "DiagnosticsListAnswer",
+  "type": "object"
+}
+```
+
+### `code.symbol`
+
+What a name in the code is: its type, its documentation and where it is declared.
+
+Give the file, the line from zero and the `name` as it stands there, or `character` in UTF-16 code units. The file does not have to be open; of an open one the text of the editor is meant, with what is not saved. The answer comes from the language server of the project, so it knows imports, types and shadowed names, which a search in the text does not. `outside` counts the declarations that are not in the project. To find a name without a place, call search.results with the source `lsp.symbols`. `project.opening`: the servers are starting, call again in a moment. Reading changes nothing.
+
+- Kind: reads the code of the project.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 60 s.
+- Since: 0.12.0.
+- Errors: `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`, `control.answer-too-large`.
+
+Example: `webcyclone ctl code.symbol --json '{"path":"src/cart.ts","line":4,"name":"total"}'` answers
+
+```json
+{
+  "declarations": [
+    {
+      "path": "src/total.ts",
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 2
+        },
+        "start": {
+          "character": 16,
+          "line": 2
+        }
+      },
+      "text": "export function total(items: Item[]): number {"
+    }
+  ],
+  "documentation": "```ts\nfunction total(items: Item[]): number\n```",
+  "outside": 0
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A name in a file of the project.",
+  "properties": {
+    "character": {
+      "default": null,
+      "description": "A place in the name: UTF-16 code units from the start of the line.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "The line of the name, from zero, in the text of the editor when the file is open there.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": null,
+      "description": "The name as it stands in the line: its first place there that is a whole word. Or give `character`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, or absolute. The file does not have to be open.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line"
+  ],
+  "title": "CodeSymbolInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a name is.",
+  "properties": {
+    "declarations": {
+      "description": "Where it is declared.",
+      "items": {
+        "description": "A place in the code of the project.",
+        "properties": {
+          "path": {
+            "description": "Relative to the root of the project with `/`.",
+            "type": "string"
+          },
+          "range": {
+            "additionalProperties": false,
+            "description": "From `start` up to and not including `end`.",
+            "properties": {
+              "end": {
+                "additionalProperties": false,
+                "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                "properties": {
+                  "character": {
+                    "description": "UTF-16 code units from the start of the line.",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "line",
+                  "character"
+                ],
+                "type": "object"
+              },
+              "start": {
+                "additionalProperties": false,
+                "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                "properties": {
+                  "character": {
+                    "description": "UTF-16 code units from the start of the line.",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "line",
+                  "character"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "text": {
+            "description": "The line where it begins, without the spaces around it; a part of a long one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "range",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "documentation": {
+      "description": "Its type and its documentation, Markdown, as the editor shows them under the pointer.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outside": {
+      "description": "How many of its declarations are outside of the project, such as in the library of the language.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "declarations",
+    "outside"
+  ],
+  "title": "CodeSymbolAnswer",
+  "type": "object"
+}
+```
+
+### `code.usages`
+
+Where a name is used in the whole project, with the line of each place.
+
+As Find Usages of the editor: the uses of this very name, through imports and renames, and not of other things that are called the same. The place is given as in code.symbol. The declaration is among them. The first question about a big project takes as long as its server needs to load it. `truncated` says that `limit` cut the list. Uses outside of the project, and in files with passwords and keys, are not given. Reading changes nothing.
+
+- Kind: reads the code of the project.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 60 s.
+- Since: 0.12.0.
+- Errors: `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`, `control.answer-too-large`.
+
+Example: `webcyclone ctl code.usages --json '{"path":"src/total.ts","line":2,"name":"total"}'` answers
+
+```json
+{
+  "truncated": false,
+  "usages": [
+    {
+      "path": "src/cart.ts",
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 4
+        },
+        "start": {
+          "character": 9,
+          "line": 4
+        }
+      },
+      "text": "return total(items);"
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "character": {
+      "default": null,
+      "description": "A place in the name: UTF-16 code units from the start of the line.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "limit": {
+      "default": null,
+      "description": "At most this many places: 200 without it, at most 2000.",
+      "maximum": 2000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "The line of the name, from zero, in the text of the editor when the file is open there.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": null,
+      "description": "The name as it stands in the line: its first place there that is a whole word. Or give `character`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, or absolute. The file does not have to be open.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line"
+  ],
+  "title": "CodeUsagesInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "truncated": {
+      "description": "There were more: `limit` or the size of the answer cut the list.",
+      "type": "boolean"
+    },
+    "usages": {
+      "description": "By path and place, the declaration too.",
+      "items": {
+        "description": "A place in the code of the project.",
+        "properties": {
+          "path": {
+            "description": "Relative to the root of the project with `/`.",
+            "type": "string"
+          },
+          "range": {
+            "additionalProperties": false,
+            "description": "From `start` up to and not including `end`.",
+            "properties": {
+              "end": {
+                "additionalProperties": false,
+                "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                "properties": {
+                  "character": {
+                    "description": "UTF-16 code units from the start of the line.",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "line",
+                  "character"
+                ],
+                "type": "object"
+              },
+              "start": {
+                "additionalProperties": false,
+                "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                "properties": {
+                  "character": {
+                    "description": "UTF-16 code units from the start of the line.",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "line",
+                  "character"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "text": {
+            "description": "The line where it begins, without the spaces around it; a part of a long one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "range",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "usages",
+    "truncated"
+  ],
+  "title": "CodeUsagesAnswer",
+  "type": "object"
+}
+```
+
+### `code.calls`
+
+Who calls a function, or whom it calls, in the whole project.
+
+One level of the tree of calls: ask about a function of the answer to go on, by its `declaration`. The place is given as in code.symbol. With `direction` `outgoing` the functions that it calls, and `calls` are the places in the file asked about. What is not a function has none. Functions outside of the project are not given. Reading changes nothing.
+
+- Kind: reads the code of the project.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 60 s.
+- Since: 0.12.0.
+- Errors: `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`, `control.answer-too-large`.
+
+Example: `webcyclone ctl code.calls --json '{"path":"src/total.ts","line":2,"name":"total","direction":"incoming"}'` answers
+
+```json
+{
+  "functions": [
+    {
+      "calls": [
+        {
+          "end": {
+            "character": 14,
+            "line": 4
+          },
+          "start": {
+            "character": 9,
+            "line": 4
+          }
+        }
+      ],
+      "declaration": {
+        "path": "src/cart.ts",
+        "range": {
+          "end": {
+            "character": 24,
+            "line": 3
+          },
+          "start": {
+            "character": 16,
+            "line": 3
+          }
+        },
+        "text": "export function checkout(items: Item[]) {"
+      },
+      "name": "checkout"
+    }
+  ],
+  "truncated": false
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "character": {
+      "default": null,
+      "description": "A place in the name: UTF-16 code units from the start of the line.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "direction": {
+      "default": null,
+      "description": "`incoming`, who calls the function — so without it —, or `outgoing`, whom it calls.",
+      "enum": [
+        "incoming",
+        "outgoing",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "limit": {
+      "default": null,
+      "description": "At most this many functions: 200 without it, at most 2000.",
+      "maximum": 2000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "The line of the name of the function, from zero, in the text of the editor when the file is open there.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": null,
+      "description": "The name as it stands in the line: its first place there that is a whole word. Or give `character`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, or absolute. The file does not have to be open.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line"
+  ],
+  "title": "CodeCallsInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "functions": {
+      "description": "The functions, of the project only.",
+      "items": {
+        "description": "A function that calls the one that was asked about, or that it calls.",
+        "properties": {
+          "calls": {
+            "description": "Where the calls are: of `incoming` in the file of this function, of `outgoing` in the file asked about.",
+            "items": {
+              "additionalProperties": false,
+              "description": "From `start` up to and not including `end`.",
+              "properties": {
+                "end": {
+                  "additionalProperties": false,
+                  "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                  "properties": {
+                    "character": {
+                      "description": "UTF-16 code units from the start of the line.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "line": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "character"
+                  ],
+                  "type": "object"
+                },
+                "start": {
+                  "additionalProperties": false,
+                  "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                  "properties": {
+                    "character": {
+                      "description": "UTF-16 code units from the start of the line.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "line": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "character"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "declaration": {
+            "description": "Its name where it is declared.",
+            "properties": {
+              "path": {
+                "description": "Relative to the root of the project with `/`.",
+                "type": "string"
+              },
+              "range": {
+                "additionalProperties": false,
+                "description": "From `start` up to and not including `end`.",
+                "properties": {
+                  "end": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  },
+                  "start": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "type": "object"
+              },
+              "text": {
+                "description": "The line where it begins, without the spaces around it; a part of a long one.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "range",
+              "text"
+            ],
+            "type": "object"
+          },
+          "detail": {
+            "description": "Its class or its module, in the words of the provider.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "declaration",
+          "calls"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "truncated": {
+      "description": "There were more: `limit` or the size of the answer cut the list.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "functions",
+    "truncated"
+  ],
+  "title": "CodeCallsAnswer",
   "type": "object"
 }
 ```
@@ -7780,11 +8469,11 @@ Answer:
 
 ### `search.results`
 
-What a search source of a third-party plugin gives Search Everywhere for a text, and what each result opens.
+Finds files, symbols and text in a project, or asks a search source of a third-party plugin.
 
-Asks the source for `text` as Search Everywhere does on the tab of its kind (Find in Files for the kind `text`, with its options) — `search` of its `searchHandler`, with `limit` results at most — and answers the results in the order the palette shows them: the bigger `rank` first, labels cut past 500 UTF-16 code units. `target` is what choosing the result does — the file, the place in it, or the command with its arguments — as data: nothing is opened or run. The code of the source searches up to `seconds`; one still searching then is cancelled, as when the person types on, and `ended` is false. `plugin_error` is the error the source ended with; the results before it are kept, as the palette keeps them. Only a source of a third-party plugin of the project: the sources of WebCyclone, which search the files of the person, are `plugin.built-in`. The search runs as your call: the code gets neither the clipboard nor the secrets. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`). Opens no palette and changes nothing.
+Asks the source for `text` as Search Everywhere does on the tab of its kind (Find in Files for the kind `text`, with its options) — `search` of its `searchHandler`, with `limit` results at most — and answers the results in the order the palette shows them: the bigger `rank` first, labels cut past 500 UTF-16 code units. `target` is what choosing the result does — the file, the place in it, or the command with its arguments — as data: nothing is opened or run. The code of the source searches up to `seconds`; one still searching then is cancelled, as when the person types on, and `ended` is false. `plugin_error` is the error the source ended with; the results before it are kept, as the palette keeps them. The sources of WebCyclone that look through the project are `search.files` (files by a part of their names), `lsp.symbols` (functions, classes and other names of the whole project, by the language server) and `search.text` (lines of the files); a file outside of the project, or with passwords and keys, is not among their results. Its other sources are `plugin.built-in`. The search runs as your call: the code gets neither the clipboard nor the secrets. A plugin that waits for permissions, for the window or loads is refused as its command is (`plugin.not-now`, `plugin.loading`). Opens no palette and changes nothing.
 
-- Kind: reads what the third-party plugins show the person.
+- Kind: reads what the third-party plugins show the person, the code of the project.
 - Scope: of a project.
 - Limits: request 4 KiB, answer 1 MiB, 70 s.
 - Since: 0.8.0.

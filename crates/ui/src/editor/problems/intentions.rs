@@ -9,11 +9,13 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls,
     api::{
+        commands::{Argument, Command},
         diagnostics::Diagnostic,
         documents::{Document as Record, DocumentEdits, Documents as _},
         languages::{CodeAction, CodeActionKind},
         text::{Position, Range, TextEdit as Edit},
         themes::ColorRole,
+        values::Value,
     },
     line_changes,
 };
@@ -38,6 +40,10 @@ use crate::{
 
 /// Whether the list shows what its chosen row changes.
 pub const PREVIEW: &str = "editor.intention-preview";
+
+/// The commands of the plugin of the agent.
+const AI_ACTIONS: &str = "agent.actions";
+const FIX_PROBLEM: &str = "agent.fix-problem";
 
 /// The most problems that one row fixes.
 const MOST_AT_ONCE: usize = 200;
@@ -135,7 +141,33 @@ pub(in crate::editor) fn entries(
         Row::Command(refactoring) => Entry::Refactoring(refactoring),
     }));
     entries.extend(suppressions(&tab.record(), &tab.snapshot, &found, range));
+    entries.extend(of_an_agent(editor, &found, range));
     entries
+}
+
+/// What an agent can be asked for here, in a build that has one (L35): the first problem of the place, and the list of the
+/// requests about the code. They are the last ones: they answer after a while.
+fn of_an_agent(editor: &Editor, found: &[&Diagnostic], range: Range) -> Vec<Entry> {
+    let has = |command: &str| {
+        let link = editor.link.as_ref();
+        link.is_some_and(|link| link.calls.registry().find::<Command>(command).is_some())
+    };
+    let mut rows = Vec::new();
+    if let Some(problem) = found.iter().find(|problem| touches(problem, range))
+        && has(FIX_PROBLEM)
+    {
+        let args = vec![
+            Argument::new("problem", problem.message.clone()),
+            Argument::new("line", Value::Integer(problem.range.start.line.into())),
+        ];
+        let title = t!("editor.problems.fix_with_ai").into_owned();
+        rows.push(Refactoring::new(title, FIX_PROBLEM, args));
+    }
+    if has(AI_ACTIONS) {
+        let title = t!("editor.problems.ai_actions").into_owned();
+        rows.push(Refactoring::new(title, AI_ACTIONS, Vec::new()));
+    }
+    rows.into_iter().map(Entry::Refactoring).collect()
 }
 
 /// The problems of the document in front.
