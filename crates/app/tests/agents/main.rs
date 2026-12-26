@@ -15,10 +15,7 @@
 
 mod support;
 mod together;
-/// The commands that the parts of the editors bring.
-#[path = "../support/waiting.rs"]
-#[allow(dead_code)]
-mod waiting;
+use crate::support::waiting;
 
 mod acceptance;
 mod acceptance_6;
@@ -31,11 +28,8 @@ mod control;
 mod control_actions;
 mod control_calls;
 mod faces;
-// The tests of the terminal use the rest of it.
 #[cfg(feature = "builtin-terminal")]
-#[allow(dead_code)]
-#[path = "../terminal/played.rs"]
-mod played;
+use crate::terminal::played;
 mod port_check;
 mod port_fallback;
 mod port_gate;

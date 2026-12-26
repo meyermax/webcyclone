@@ -2,8 +2,7 @@
 //! build — their tool windows on their stripes with their icons, the colors of the built-in themes the stripes and the
 //! cards are drawn with. The rules of the shell itself are tested in `crates/ui/src/shell` on a plugin of the tests.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 #[cfg(feature = "builtin-themes")]
 mod themes;
