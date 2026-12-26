@@ -269,10 +269,11 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
-        bar = bar.child(options(s, panel));
     }
     bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
+    // The button of the menu is the last one before the one that minimizes the window, whatever stands there.
+    bar = bar.children(panel.map(|panel| options(s, panel)));
     crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
 }
 
@@ -737,6 +738,8 @@ fn element_row(
     // The label keeps its width up to the whole row, the gray text gets what is left.
     let mut label = label_of(element, searched, look)
         .key(format!("{key}/label"))
+        // Under the pointer a text that is cut off is whole.
+        .help_when_truncated(element.label.to_string())
         .truncate()
         .max_w_full();
     if let Some(state) = state {
@@ -762,6 +765,7 @@ fn element_row(
         plate = plate.child(
             text(words.clone())
                 .key(format!("{key}/{KIND_ID}"))
+                .help_when_truncated(words.clone())
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
@@ -772,6 +776,7 @@ fn element_row(
         plate = plate.child(
             text(detail.to_string())
                 .key(format!("{key}/{DETAIL_ID}"))
+                .help_when_truncated(detail.to_string())
                 .color(look.muted())
                 .ml(8.)
                 .max_w(DETAIL_WIDTH)
@@ -836,7 +841,8 @@ pub(crate) fn check_box(checked: bool, look: &Look) -> El {
             if checked {
                 look.accent()
             } else {
-                look.border()
+                // The line between two parts of a window is too faint for an empty box.
+                look.field_border()
             },
         );
     if checked {

@@ -79,12 +79,18 @@ pub fn named_in(tree: &Tree) -> Option<&str> {
 }
 
 /// The files known by their names, each with the address of its schema: what a person chooses from.
-pub fn names() -> impl Iterator<Item = (&'static str, String)> {
+pub fn names() -> impl Iterator<Item = (String, String)> {
     BY_NAME.iter().map(|(patterns, address)| {
-        // `package.json`, `.eslintrc`: the first pattern says it, without its letters for a machine.
+        // `package.json`, `compose.yml`, `.github/workflows`: the first pattern says it, as the name of a file.
         let name = patterns[0].trim_start_matches("**/");
-        let name = name.split(".{").next().unwrap_or(name);
-        let name = name.trim_end_matches("/*");
+        let name = match (name.split_once("/*"), name.split_once(".{")) {
+            (Some((directory, _)), _) => directory.to_owned(),
+            (None, Some((name, endings))) => {
+                let first = endings.split([',', '}']).next().unwrap_or_default();
+                format!("{name}.{first}")
+            }
+            (None, None) => name.to_owned(),
+        };
         (name, whole(address))
     })
 }
@@ -405,7 +411,14 @@ mod tests {
         assert_eq!(mapped_with(&one, "a.json", Some(NONE)), ["/a.json = none"]);
         assert_eq!(mapped_with(&one, "a.json", None), [""; 0]);
         assert_eq!(short("https://a.b/c/d.json#/e"), "d.json");
-        assert!(names().any(|(name, _)| name == "package.json"));
+        for known in [
+            "package.json",
+            "compose.yml",
+            ".mocharc.json",
+            ".github/workflows",
+        ] {
+            assert!(names().any(|(name, _)| name == known), "{known}");
+        }
         assert!(names().all(|(name, _)| !name.contains(['{', '*']) || name.starts_with("*.")));
     }
 }

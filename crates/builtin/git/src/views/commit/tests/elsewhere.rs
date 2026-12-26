@@ -4,12 +4,16 @@ use super::*;
 use crate::commit::elsewhere::Elsewhere;
 
 fn library() -> Elsewhere {
+    let in_it = |path: &str, kind| Change {
+        path: path.into(),
+        ..change(&format!("ui/{path}"), kind)
+    };
     Elsewhere {
         place: "ui".into(),
         name: "ui".into(),
         changes: vec![
-            change("ui/src/b.ts", Kind::Modified),
-            change("ui/new.ts", Kind::Untracked),
+            in_it("src/b.ts", Kind::Modified),
+            in_it("new.ts", Kind::Untracked),
         ],
         waits: false,
     }
@@ -29,8 +33,8 @@ fn g51_gt179_the_sections_of_the_repositories() {
             "[x] Changes · 1 file, shop",
             "  [x] a.ts",
             "[ ] ui · 2 files",
-            "  [ ] b.ts · ui/src",
-            "  [ ] new.ts · ui",
+            "  [ ] b.ts · src",
+            "  [ ] new.ts",
         ]
     );
     commit.set_cursor(Some("file:ui/src/b.ts".into()));

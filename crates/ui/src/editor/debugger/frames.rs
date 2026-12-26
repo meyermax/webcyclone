@@ -261,8 +261,9 @@ fn calls(s: &State) -> El {
             .role("status")
             .font(TEXT)
             .color(look.muted())
+            .w_full()
             .wrap();
-        return list.child(el().padding(10.).child(words));
+        return list.child(el().w_full().padding(10.).child(words));
     };
     let mut rows = vec![why(&standing.stop.why, look)];
     let mut hidden = 0;

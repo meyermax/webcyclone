@@ -154,11 +154,16 @@ pub fn field_box(is_wrong: bool, look: &Look) -> El {
 
 /// The controls of rune-kit in the colors of the theme, for what lies on a card.
 pub fn kit(look: &Look) -> Kit {
-    Kit::from_palette(PaletteSeed {
+    let mut kit = Kit::from_palette(PaletteSeed {
         bg: look.popup(),
         fg: look.popup_text(),
         accent: look.accent(),
-    })
+    });
+    if !look.dark {
+        // The palette gives the knob of a switch the color of the text: a black one in a light theme.
+        (kit.c.knob, kit.c.knob_on) = (Color::WHITE, Color::WHITE);
+    }
+    kit
 }
 
 /// The cross in the corner of a dialog.
@@ -186,6 +191,18 @@ mod tests {
     use webcyclone_view_api::Look;
 
     use super::*;
+
+    /// RS-12: the knob of a switch is light in both themes, on and off, as the ones of the system are.
+    #[test]
+    fn rs12_the_knob_of_a_switch_is_light() {
+        for dark in [false, true] {
+            let kit = kit(&Look::standard(dark));
+            for knob in [kit.c.knob, kit.c.knob_on] {
+                let [red, green, blue] = [knob.r, knob.g, knob.b];
+                assert!(red.min(green).min(blue) > 0.5, "dark: {dark}, {knob:?}");
+            }
+        }
+    }
 
     /// RS-12: what lies over the window is opaque, whatever the theme gives, and the window under it is dimmed as in
     /// `main`: by a twentieth of black in a light theme, by a fifth in a dark one.
