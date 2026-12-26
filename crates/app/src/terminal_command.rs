@@ -596,6 +596,24 @@ mod tests {
         }
     }
 
+    /// U20: it is the first of a group of its own, so Ctrl+C in the terminal does not end it.
+    #[test]
+    fn u20_the_program_is_in_a_group_of_its_own() {
+        let program = Program {
+            binary: "/usr/bin/yes".into(),
+            data: PathBuf::new(),
+            answers: true,
+        };
+        let mut child = program.start().spawn().unwrap();
+        let number = child.id().to_string();
+        let mut look = Command::new("/bin/ps");
+        let group = look.args(["-o", "pgid=", "-p", &number]).output();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let group = String::from_utf8(group.unwrap().stdout).unwrap();
+        assert_eq!(group.trim(), number);
+    }
+
     /// U20: with the control API off a program that is not installed cannot be told: the person reads which setting.
     #[test]
     fn u20_without_the_control_api_the_person_is_told() {
