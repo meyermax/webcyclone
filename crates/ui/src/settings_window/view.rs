@@ -567,7 +567,10 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             comment.color(look.muted()).a11y_hidden()
         }))
         .child(
+            // A value that is too long to stand beside the name goes under it: the name is whole.
             row()
+                .w_full()
+                .flex_wrap()
                 .gap(8.)
                 .center_y()
                 .child(
@@ -575,8 +578,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
                         .font(SMALL)
                         .color(look.muted())
                         .truncate()
-                        // The value gives its room up before the name does.
-                        .shrink_by(0.01),
+                        .shrink(),
                 )
                 .child(small(default.into_owned()).truncate().shrink())
                 .children(mark),
