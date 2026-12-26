@@ -407,6 +407,13 @@ pub fn carry(text: &str, caret: &Caret, is_a_row: bool, to: usize) -> Option<Cha
     Some(put(text, &table, &grid, cell))
 }
 
+/// The row and the column of the caret, and how many of both the table has.
+pub fn place(text: &str, caret: &Caret) -> Option<[(usize, usize); 2]> {
+    let table = at(text, caret.focus)?;
+    let (row, column) = table.cell(text, caret.focus);
+    Some([(row, table.rows.len()), (column, table.sides.len())])
+}
+
 /// The side of the column of the caret.
 pub fn side(text: &str, caret: &Caret) -> Option<Side> {
     let table = at(text, caret.focus)?;
@@ -624,6 +631,7 @@ mod tests {
         assert_eq!((to(true, 0), to(true, 3), to(false, 2)), (None, None, None));
         let (text, carets) = marked::read(HERE);
         assert_eq!(side(&text, &carets[0]), Some(Side::Right));
+        assert_eq!(place(&text, &carets[0]), Some([(1, 3), (1, 2)]));
         let head = "| a‸ |\n|---|\n| b |";
         for what in [Act::RowUp, Act::RowDown, Act::RowGoes, Act::ColumnGoes] {
             assert_eq!(made(head, |text, caret| act(text, caret, what)), None);

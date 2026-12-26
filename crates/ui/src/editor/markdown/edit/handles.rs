@@ -1,6 +1,8 @@
 //! The handles of a table (L27, LG-079, ED-146, docs/decisions/0208): one over the column of the caret, one at the left of
 //! its row. A press opens the menu of what can be done, a drag carries the column or the row to another place.
 
+use std::borrow::Cow;
+
 use rune::{Align, Cursor, Cx, Drag, El, Phase, Side as Beside, Tx, el};
 use rust_i18n::t;
 
@@ -89,10 +91,13 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         Some((at, x, x + width))
     });
     let columns: Vec<(usize, f32, f32)> = columns.collect();
-    let (Some(head), Some(own)) = (
-        place(0, column.min(columns.len().max(1) - 1)),
-        place(row, 0),
-    ) else {
+    let first = table.rows.get(row).and_then(|cells| cells.first());
+    let own = first.and_then(|cell| {
+        let bar = usize::from(text[..cell.whole.start].ends_with('|'));
+        place_of(s, cx, cell.whole.start - bar..cell.whole.end)
+    });
+    let head = place(0, column.min(columns.len().max(1) - 1));
+    let (Some(head), Some(own)) = (head, own) else {
         return Vec::new();
     };
     let Some([_, top, _, height]) = cx.window_layout(&editor_view::scroll_key(tab.id)) else {
@@ -113,8 +118,8 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             parts: columns.clone(),
         };
         let name = t!("editor.markdown.table.column").into_owned();
-        let handle = handle(s, COLUMN, name, way).size(head[2], THICK);
-        let [x, y, width, _] = head;
+        let [x, y, width, line] = head;
+        let handle = handle(s, COLUMN, name, way, [x, y + line + GAP]).size(width, THICK);
         over.push(handle.anchored_rect([x, y, width, 0.], Beside::Top, Align::Start, GAP));
     }
     if is_in_sight(own) {
@@ -125,8 +130,8 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             parts: if row > 0 { rows.collect() } else { Vec::new() },
         };
         let name = t!("editor.markdown.table.row").into_owned();
-        let handle = handle(s, ROW, name, way).size(THICK, line);
         let [x, y, ..] = own;
+        let handle = handle(s, ROW, name, way, [x, y + line + GAP]).size(THICK, line);
         over.push(handle.anchored_rect([x, y, 0., line], Beside::Left, Align::Start, GAP));
     }
     let carried = s.editor.parts.markdown.carried;
@@ -166,12 +171,13 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     over
 }
 
-fn handle(s: &State, key: &'static str, name: String, way: Way) -> El {
+/// `below` is the corner of its menu.
+fn handle(s: &State, key: &'static str, name: String, way: Way, below: [f32; 2]) -> El {
     let look = &s.look;
-    el().key(key)
+    let handle = el()
+        .key(key)
         .role("button")
         .label(name.clone())
-        .help(name)
         .radius(THICK / 2.)
         .fill(look.border())
         .hover(look.accent())
@@ -189,12 +195,17 @@ fn handle(s: &State, key: &'static str, name: String, way: Way) -> El {
                 }
                 Phase::Up => match carried.take() {
                     Some(carried) if !drag.escaped => put(s, carried),
-                    None if !drag.escaped => open(s, key, way.is_a_row),
+                    None if !drag.escaped => open(s, way.is_a_row, below),
                     _ => {}
                 },
                 _ => {}
             }
-        })
+        });
+    // The words would stay over the menu.
+    match s.editor.parts.code_view.menu.is_some() {
+        true => handle,
+        false => handle.help(name),
+    }
 }
 
 /// The part comes to the place it was let go at.
@@ -211,100 +222,129 @@ fn put(s: &mut State, Carried { is_a_row, to }: Carried) {
     }
 }
 
-/// The menu of a handle.
-fn open(s: &mut State, key: &str, is_a_row: bool) {
+/// The menu of a handle, under the head or the row.
+fn open(s: &mut State, is_a_row: bool, [x, y]: [f32; 2]) {
     let Some(tab) = s.editor.front() else {
         return;
     };
     let carets = tab.edit.carets();
-    let side = carets
-        .first()
-        .and_then(|caret| tables::side(&tab.edit.text, caret));
-    let line = |command: &'static str, title: std::borrow::Cow<'_, str>, of: Option<Side>| {
-        Line::Item(Item {
-            title: title.into_owned(),
-            is_checked: of.is_some() && of == side,
-            act: Act::Command(command),
-        })
+    let caret = carets.first();
+    let place = caret.and_then(|caret| tables::place(&tab.edit.text, caret));
+    let side = caret.and_then(|caret| tables::side(&tab.edit.text, caret));
+    let Some([row, column]) = place else {
+        return;
     };
     let lines = match is_a_row {
-        true => vec![
-            line(
-                commands::ROW_ABOVE,
-                t!("editor.markdown.table.row_above"),
-                None,
-            ),
-            line(
-                commands::ROW_BELOW,
-                t!("editor.markdown.table.row_below"),
-                None,
-            ),
-            Line::Separator,
-            line(commands::ROW_UP, t!("editor.markdown.table.row_up"), None),
-            line(
-                commands::ROW_DOWN,
-                t!("editor.markdown.table.row_down"),
-                None,
-            ),
-            Line::Separator,
-            line(
-                commands::ROW_GOES,
-                t!("editor.markdown.table.row_goes"),
-                None,
-            ),
-        ],
-        false => vec![
-            line(
-                commands::COLUMN_BEFORE,
-                t!("editor.markdown.table.column_before"),
-                None,
-            ),
-            line(
-                commands::COLUMN_AFTER,
-                t!("editor.markdown.table.column_after"),
-                None,
-            ),
-            Line::Separator,
-            line(
-                commands::COLUMN_LEFT,
-                t!("editor.markdown.table.column_left"),
-                None,
-            ),
-            line(
-                commands::COLUMN_RIGHT,
-                t!("editor.markdown.table.column_right"),
-                None,
-            ),
-            Line::Separator,
-            line(
-                commands::ALIGN_NONE,
-                t!("editor.markdown.table.align_none"),
-                Some(Side::None),
-            ),
-            line(
-                commands::ALIGN_LEFT,
-                t!("editor.markdown.table.align_left"),
-                Some(Side::Left),
-            ),
-            line(
-                commands::ALIGN_CENTER,
-                t!("editor.markdown.table.align_center"),
-                Some(Side::Center),
-            ),
-            line(
-                commands::ALIGN_RIGHT,
-                t!("editor.markdown.table.align_right"),
-                Some(Side::Right),
-            ),
+        true => of_a_row(row),
+        false => of_a_column(column, side.unwrap_or_default()),
+    };
+    s.editor.parts.code_view.menu = Some(Menu::new(Place::At(x, y), lines));
+}
+
+fn line(command: &'static str, title: Cow<'_, str>) -> Line {
+    line_of_a_choice(command, title, false)
+}
+
+fn line_of_a_choice(command: &'static str, title: Cow<'_, str>, is_checked: bool) -> Line {
+    Line::Item(Item {
+        title: title.into_owned(),
+        is_checked,
+        act: Act::Command(command),
+    })
+}
+
+/// What can be done to a row of so many: the head stays where it is, and is there always.
+fn of_a_row((row, rows): (usize, usize)) -> Vec<Line> {
+    let below = line(commands::ROW_BELOW, t!("editor.markdown.table.row_below"));
+    if row == 0 {
+        return vec![below];
+    }
+    let mut lines = vec![
+        line(commands::ROW_ABOVE, t!("editor.markdown.table.row_above")),
+        below,
+        Line::Separator,
+    ];
+    if row > 1 {
+        lines.push(line(commands::ROW_UP, t!("editor.markdown.table.row_up")));
+    }
+    if row + 1 < rows {
+        lines.push(line(
+            commands::ROW_DOWN,
+            t!("editor.markdown.table.row_down"),
+        ));
+    }
+    if rows > 2 {
+        lines.push(Line::Separator);
+    }
+    lines.push(line(
+        commands::ROW_GOES,
+        t!("editor.markdown.table.row_goes"),
+    ));
+    lines
+}
+
+/// What can be done to a column of so many: the only one stays.
+fn of_a_column((column, columns): (usize, usize), side: Side) -> Vec<Line> {
+    let mut lines = vec![
+        line(
+            commands::COLUMN_BEFORE,
+            t!("editor.markdown.table.column_before"),
+        ),
+        line(
+            commands::COLUMN_AFTER,
+            t!("editor.markdown.table.column_after"),
+        ),
+        Line::Separator,
+    ];
+    if column > 0 {
+        lines.push(line(
+            commands::COLUMN_LEFT,
+            t!("editor.markdown.table.column_left"),
+        ));
+    }
+    if column + 1 < columns {
+        lines.push(line(
+            commands::COLUMN_RIGHT,
+            t!("editor.markdown.table.column_right"),
+        ));
+    }
+    if columns > 1 {
+        lines.push(Line::Separator);
+    }
+    let sides = [
+        (
+            commands::ALIGN_NONE,
+            t!("editor.markdown.table.align_none"),
+            Side::None,
+        ),
+        (
+            commands::ALIGN_LEFT,
+            t!("editor.markdown.table.align_left"),
+            Side::Left,
+        ),
+        (
+            commands::ALIGN_CENTER,
+            t!("editor.markdown.table.align_center"),
+            Side::Center,
+        ),
+        (
+            commands::ALIGN_RIGHT,
+            t!("editor.markdown.table.align_right"),
+            Side::Right,
+        ),
+    ];
+    let sides = sides.into_iter();
+    lines.extend(sides.map(|(command, title, of)| line_of_a_choice(command, title, of == side)));
+    if columns > 1 {
+        lines.extend([
             Line::Separator,
             line(
                 commands::COLUMN_GOES,
                 t!("editor.markdown.table.column_goes"),
-                None,
             ),
-        ],
-    };
-    s.editor.parts.code_view.menu = Some(Menu::new(Place::Under(key.into()), lines));
+        ]);
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -328,5 +368,51 @@ mod tests {
             parts: Vec::new(),
         };
         assert_eq!(head.to(50.), 0);
+    }
+
+    fn commands_of(lines: &[Line]) -> Vec<&'static str> {
+        let commands = lines.iter().filter_map(|line| match line {
+            Line::Item(item) => match item.act {
+                Act::Command(command) => Some(command),
+                _ => None,
+            },
+            _ => None,
+        });
+        commands.collect()
+    }
+
+    /// L27, LG-079: the menu has only what does something at the place of the row and of the column.
+    #[test]
+    fn l27_lg079_the_menu_has_what_can_be_done() {
+        use commands::{
+            COLUMN_GOES, COLUMN_LEFT, COLUMN_RIGHT, ROW_ABOVE, ROW_BELOW, ROW_DOWN, ROW_GOES,
+            ROW_UP,
+        };
+        for (row, has) in [
+            ((0, 4), vec![ROW_BELOW]),
+            ((1, 2), vec![ROW_ABOVE, ROW_BELOW, ROW_GOES]),
+            ((1, 4), vec![ROW_ABOVE, ROW_BELOW, ROW_DOWN, ROW_GOES]),
+            (
+                (2, 4),
+                vec![ROW_ABOVE, ROW_BELOW, ROW_UP, ROW_DOWN, ROW_GOES],
+            ),
+            ((3, 4), vec![ROW_ABOVE, ROW_BELOW, ROW_UP, ROW_GOES]),
+        ] {
+            assert_eq!(commands_of(&of_a_row(row)), has, "{row:?}");
+        }
+        for (column, has) in [
+            ((0, 1), [false, false, false]),
+            ((0, 3), [false, true, true]),
+            ((1, 3), [true, true, true]),
+            ((2, 3), [true, false, true]),
+        ] {
+            let lines = of_a_column(column, Side::Center);
+            let commands = commands_of(&lines);
+            let there = [COLUMN_LEFT, COLUMN_RIGHT, COLUMN_GOES].map(|one| commands.contains(&one));
+            assert_eq!(there, has, "{column:?}");
+            let is_an_edge = |line: &Line| matches!(line, Line::Separator);
+            assert!(!lines.last().is_some_and(is_an_edge));
+            assert!(!lines.windows(2).any(|two| two.iter().all(is_an_edge)));
+        }
     }
 }
