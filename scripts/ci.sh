@@ -297,9 +297,21 @@ rust_modules() {
 # The modules of grammars that the tests of the host of plugins run are built by the script of the SDK from grammars
 # of crates.io (docs/decisions/0080). A test of webcyclone-plugin-host compares the fingerprints of their inputs on
 # every machine; where wasi-sdk and the target wasm32-wasip1 are, they are built again here and their bytes compared.
+# A crate with a Cargo.lock of its own, which ships inside the product as a module of WASM: the graph of the workspace
+# does not have it. It is looked at for the target of the module and for this computer, where its build scripts run;
+# deny.toml has the targets of the application.
+deny_module() { # <directory> <target of the module>
+    printf '\n%s\n' "$1"
+    cargo deny --target "$2" --target "$(rustc -vV | sed -n 's/^host: //p')" --manifest-path "$1/Cargo.toml" \
+        --config deny.toml --locked check
+}
 # One after the other: cargo-deny locks the database of advisories, and one that waits for another gives up after a time.
+# The test qa3_the_dependency_policy_covers_every_lock_of_the_product looks for a lock that is not here.
 dependency_policy() {
-    cargo deny --locked check && sh scripts/build-grammar-modules.sh --deny
+    cargo deny --locked check &&
+        deny_module crates/plugin_engine wasm32-wasip2 &&
+        deny_module crates/plugin_typescript/guest wasm32-wasip1 &&
+        sh scripts/build-grammar-modules.sh --deny
 }
 grammar_modules() {
     if [ -x "$wasi_sdk/bin/clang" ] && has_target wasm32-wasip1; then
@@ -355,7 +367,7 @@ if [ -z "$quick" ]; then
 fi
 step "format" cargo fmt --all --check
 if [ -z "$quick" ]; then
-    step_beside "dependency policy, of the grammar modules too (QA-3, PL-11)" dependency_policy
+    step_beside "dependency policy, of the modules of the plugins too (QA-3, PL-11)" dependency_policy
     step_beside "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
     step_beside "the module of the converter of TypeScript (PL-1)" typescript_module
     step_beside "engine module of the plugins (PL-17, QA-3)" engine_module
