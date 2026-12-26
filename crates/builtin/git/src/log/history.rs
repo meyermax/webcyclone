@@ -8,18 +8,25 @@
 //! stops when nobody waits for it.
 
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
-use gix::bstr::ByteSlice as _;
+use gix::{bstr::ByteSlice as _, revision::walk::Info};
 
 use super::{
-    Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, TextFilter,
-    graph::Layout,
+    ChangeKind, Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, RootOf,
+    TextFilter, details::changed_files, graph::Layout, select,
 };
-use crate::repository::{Read, ReadError};
+use crate::{
+    repository::{Read, ReadError},
+    signatures::is_signed,
+};
 
 /// The rows of the first part: what fills the window at once.
 pub const FIRST_PART: usize = 100;
@@ -96,20 +103,181 @@ pub fn refs(repository: &gix::Repository) -> Read<References> {
     Ok(refs)
 }
 
+/// A repository that a reading goes through, and its number among the ones of the project (G51).
+pub struct Root {
+    pub number: u8,
+    pub repository: gix::Repository,
+}
+
+/// The references of the repositories of `roots` together (G51), the one the window works with first; `all` are the ones
+/// of the project by their numbers, none of them for the only one. A repository that cannot be read has nothing, unless it
+/// is the first one.
+pub fn refs_of(roots: &[Root], all: Vec<RootOf>) -> Read<(References, Vec<References>)> {
+    let mut each = Vec::new();
+    for (at, root) in roots.iter().enumerate() {
+        each.push(match refs(&root.repository) {
+            Ok(refs) => refs,
+            Err(error) if at == 0 => return Err(error),
+            Err(_) => References::default(),
+        });
+    }
+    if all.is_empty() {
+        return Ok((each.first().cloned().unwrap_or_default(), each));
+    }
+    let mut together = References {
+        head: each.first().and_then(|refs| refs.head),
+        roots: all,
+        ..References::default()
+    };
+    for (root, refs) in roots.iter().zip(&each) {
+        if let Some(of) = together.roots.get_mut(usize::from(root.number)) {
+            let mut labels = refs.labels.values().flatten();
+            let current = labels.find(|label| label.kind == LabelKind::Current);
+            of.current = current.map(|label| label.name.clone());
+            of.head = refs.head;
+        }
+        together.names.extend(refs.names.iter().cloned());
+        for (id, labels) in &refs.labels {
+            let known = together.labels.entry(*id).or_default();
+            // Two clones of one repository have the same commits.
+            let new = labels.iter().filter(|label| !known.contains(label));
+            let new: Vec<Label> = new.cloned().collect();
+            known.extend(new);
+        }
+    }
+    Ok((together, each))
+}
+
 /// Reads the log of `filter` into `feed` by parts until it ends or `stop` is set. Gives [`Fed::Start`] first. `now` is
 /// the time of the reading in seconds since 1970-01-01 UTC: the last days of the filter of the date count from it.
 pub fn read(
-    mut repository: gix::Repository,
+    repository: gix::Repository,
     filter: &Filter,
     zone: jiff::tz::TimeZone,
     now: i64,
     feed: &Feed,
     stop: &AtomicBool,
 ) -> Read<Vec<String>> {
+    let roots = vec![Root {
+        number: 0,
+        repository,
+    }];
+    read_roots(roots, Vec::new(), filter, None, (zone, now), feed, stop)
+}
+
+/// The walk through the commits of one repository.
+struct Trail<'a> {
+    number: u8,
+    repository: &'a gix::Repository,
+    commits: Box<dyn Iterator<Item = Read<Info<'a>>> + 'a>,
+    /// The commits of the current branch that come next (G45).
+    of_the_branch: HashSet<ObjectId>,
+    paths: Option<Paths<'a>>,
+    /// The commit that is next, and when it was made: of several walks the one with the newest commit goes on.
+    next: Option<(i64, Info<'a>)>,
+}
+
+impl<'a> Trail<'a> {
+    /// `None`: the filter Branch names nothing of this repository.
+    fn new(
+        root: &'a Root,
+        refs: &References,
+        filter: &Filter,
+        file: Option<&'a FileHistory>,
+    ) -> Read<Option<Self>> {
+        let repository = &root.repository;
+        let tips = match file.and_then(|file| file.from) {
+            Some(from) => vec![from],
+            None => refs.tips(filter.branch.as_deref()),
+        };
+        if tips.is_empty() {
+            return Ok(None);
+        }
+        let mut walk = repository
+            .rev_walk(tips)
+            .sorting(gix::revision::walk::Sorting::TopoOrder)
+            .with_hidden(hidden(repository, refs, filter.branch.as_deref()));
+        if filter.first_parent {
+            walk = walk.first_parent_only();
+        }
+        let commits = walk.all().map_err(ReadError::of)?;
+        Ok(Some(Self {
+            number: root.number,
+            repository,
+            commits: Box::new(commits.map(|info| info.map_err(ReadError::of))),
+            of_the_branch: refs.head.into_iter().collect(),
+            paths: filter.path.as_deref().map(|path| match file {
+                Some(file) => Paths::Followed(FileChanges::new(path, file)),
+                None => Paths::Named(select::values(path).map(PathChanges::new).collect()),
+            }),
+            next: None,
+        }))
+    }
+
+    /// The next commit is looked up, with its time unless the walk is `alone`.
+    fn go_on(&mut self, alone: bool) -> Read<()> {
+        self.next = match self.commits.next().transpose()? {
+            Some(info) if alone => Some((0, info)),
+            Some(info) => Some((made_at(&info)?, info)),
+            None => None,
+        };
+        Ok(())
+    }
+
+    /// Whether the commit changed what the filter Paths names.
+    fn takes(&mut self, id: ObjectId, tree: ObjectId, parents: &[ObjectId]) -> Read<bool> {
+        match &mut self.paths {
+            Some(Paths::Named(paths)) => {
+                // Each of them is asked: it keeps what it finds for the parents.
+                let mut is_changed = false;
+                for path in paths {
+                    is_changed |= path.changed(self.repository, id, tree, parents)?;
+                }
+                Ok(is_changed)
+            }
+            Some(Paths::Followed(file)) => file.changed(self.repository, id, tree, parents),
+            None => Ok(true),
+        }
+    }
+}
+
+/// When a commit was made, in seconds since 1970-01-01 UTC.
+fn made_at(info: &Info<'_>) -> Read<i64> {
+    let commit = info.object().map_err(ReadError::of)?;
+    let decoded = commit.decode().map_err(ReadError::of)?;
+    let committer = decoded.committer().map_err(ReadError::of)?;
+    Ok(committer.time().map_or(0, |time| time.seconds))
+}
+
+/// The walk whose next commit is the newest one; of equal ones the first.
+fn newest(walks: &[Trail<'_>]) -> Option<usize> {
+    let waiting = walks.iter().enumerate();
+    let waiting = waiting.filter_map(|(at, walk)| Some((walk.next.as_ref()?.0, Reverse(at))));
+    waiting.max().map(|(_, Reverse(at))| at)
+}
+
+/// The same for every repository of `roots`, the one the window works with first, as one list (G51): a commit stands
+/// before the ones it was made after, whichever repository has them, and after its children. `all` are the repositories of
+/// the project. With `file` it is the history of one file (G15): the path of the filter is followed through its renames.
+pub(crate) fn read_roots(
+    mut roots: Vec<Root>,
+    all: Vec<RootOf>,
+    filter: &Filter,
+    file: Option<&FileHistory>,
+    (zone, now): (jiff::tz::TimeZone, i64),
+    feed: &Feed,
+    stop: &AtomicBool,
+) -> Read<Vec<String>> {
     let began = Instant::now();
-    repository.object_cache_size_if_unset(OBJECT_CACHE);
-    let refs = std::sync::Arc::new(refs(&repository)?);
-    let tips = refs.tips(filter.branch.as_deref());
+    for root in &mut roots {
+        root.repository.object_cache_size_if_unset(OBJECT_CACHE);
+    }
+    let (refs, each) = refs_of(&roots, all)?;
+    let refs = Arc::new(refs);
+    let tips = match file.and_then(|file| file.from) {
+        Some(from) => vec![from],
+        None => refs.tips(filter.branch.as_deref()),
+    };
     let selection = match Selection::new(filter, now, &zone) {
         Ok(selection) => selection,
         Err(reason) => {
@@ -120,59 +288,85 @@ pub fn read(
             return Ok(Vec::new());
         }
     };
-    feed.send(Fed::Start {
-        refs: refs.clone(),
-        tips: tips.clone(),
-        zone,
-    });
-    let mut reader = Reader::new(filter);
-    let mut paths = filter.path.as_deref().map(PathChanges::new);
-    // The commits the walk went through.
+    feed.send(Fed::Start { refs, tips, zone });
+    let mut reader = Reader::new(file.is_some());
+    let first = roots.first().map_or(0, |root| root.number);
+    let mut walks = Vec::new();
+    let mut mailmaps = Vec::new();
+    for (root, refs) in roots.iter().zip(&each) {
+        match Trail::new(root, refs, filter, file) {
+            Ok(Some(walk)) => {
+                walks.push(walk);
+                mailmaps.push(root.repository.open_mailmap());
+            }
+            Ok(None) => {}
+            Err(error) if root.number == first => return Err(error),
+            Err(_) => {}
+        }
+    }
+    // A repository inside of the project that cannot be read has no more commits; without the first one there is no log.
+    let alone = walks.len() == 1;
+    let go_on = |walk: &mut Trail<'_>| match walk.go_on(alone) {
+        Err(error) if walk.number == first => Err(error),
+        _ => Ok(()),
+    };
+    for walk in &mut walks {
+        go_on(walk)?;
+    }
+    // The commits the walks went through.
     let mut walked = 0_usize;
-    if !tips.is_empty() {
-        let mailmap = repository.open_mailmap();
-        let hidden = hidden(&repository, &refs, filter.branch.as_deref());
-        let walk = repository
-            .rev_walk(tips)
-            .sorting(gix::revision::walk::Sorting::TopoOrder)
-            .with_hidden(hidden)
-            .all()
-            .map_err(ReadError::of)?;
-        for info in walk {
-            if stop.load(Ordering::Relaxed) {
-                return Ok(Vec::new());
-            }
-            let info = info.map_err(ReadError::of)?;
-            let parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
-            let commit = info.object().map_err(ReadError::of)?;
-            let decoded = commit.decode().map_err(ReadError::of)?;
-            let author = decoded.author().map_err(ReadError::of)?;
-            let name = match mailmap.try_resolve_ref(author).and_then(|found| found.name) {
-                Some(name) => name.to_str_lossy().into_owned(),
-                None => author.name.trim().to_str_lossy().into_owned(),
-            };
-            let time = author.time().map_or(0, |time| time.seconds);
-            reader.saw(&name);
-            let shown = selection.takes(&info.id, &name, time, decoded.message)
-                && match &mut paths {
-                    Some(paths) => paths.changed(&repository, info.id, decoded.tree(), &parents)?,
-                    None => true,
-                };
-            walked += 1;
-            if reader.flat
-                && walked.is_multiple_of(FOUND_EVERY)
-                && let Some(part) = reader.rest()
-            {
-                feed.send(Fed::Part(part));
-            }
-            if !shown {
-                continue;
-            }
-            let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
-            let subject = subject.to_str_lossy().into_owned().into_boxed_str();
-            if let Some(part) = reader.take(info.id, &parents, name, time, subject) {
-                feed.send(Fed::Part(part));
-            }
+    while let Some(at) = newest(&walks) {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
+        let (walk, mailmap) = (&mut walks[at], &mailmaps[at]);
+        let Some((_, info)) = walk.next.take() else {
+            break;
+        };
+        go_on(walk)?;
+        let mut parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
+        if filter.first_parent {
+            parents.truncate(1);
+        }
+        let is_current = walk.of_the_branch.remove(&info.id);
+        if is_current {
+            walk.of_the_branch.extend(&parents);
+        }
+        let commit = info.object().map_err(ReadError::of)?;
+        let decoded = commit.decode().map_err(ReadError::of)?;
+        // By the commit itself: the walk may give the first parent alone.
+        let is_merge = decoded.parents.len() > 1;
+        let author = decoded.author().map_err(ReadError::of)?;
+        let name = match mailmap.try_resolve_ref(author).and_then(|found| found.name) {
+            Some(name) => name.to_str_lossy().into_owned(),
+            None => author.name.trim().to_str_lossy().into_owned(),
+        };
+        let time = author.time().map_or(0, |time| time.seconds);
+        reader.saw(&name);
+        let shown = !(filter.no_merges && is_merge)
+            && selection.takes(&info.id, &name, time, decoded.message)
+            && walk.takes(info.id, decoded.tree(), &parents)?;
+        walked += 1;
+        if !filter.has_graph()
+            && walked.is_multiple_of(FOUND_EVERY)
+            && let Some(part) = reader.rest()
+        {
+            feed.send(Fed::Part(part));
+        }
+        let id = (walk.number, info.id);
+        if !shown {
+            reader.leave_out(id, &parents);
+            continue;
+        }
+        let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
+        let subject = subject.to_str_lossy().into_owned().into_boxed_str();
+        let marks = Marks {
+            is_merge,
+            is_current,
+            is_signed: is_signed(&decoded),
+        };
+        if let Some(part) = reader.take(id, &parents, name, time, subject, marks) {
+            feed.send(Fed::Part(part));
         }
     }
     if let Some(part) = reader.rest() {
@@ -185,20 +379,24 @@ pub fn read(
 }
 
 /// What the walk of a comparison `<one>...<other>` does not go into: their merge bases and what is below them, the
-/// commits both have (UI-24, decision 46 of docs/plans/stage-6b.md). Nothing for any other filter.
+/// commits both have (UI-24, decision 46 of docs/plans/stage-6b.md); and into the branches that are left out (G44).
 fn hidden(repository: &gix::Repository, refs: &References, branch: Option<&str>) -> Vec<ObjectId> {
-    let Some((one, other)) = branch.and_then(|branch| branch.split_once("...")) else {
+    let Some(branch) = branch else {
         return Vec::new();
     };
-    let (one, other) = (refs.tips(Some(one)), refs.tips(Some(other)));
-    let (Some(one), Some(other)) = (one.first(), other.first()) else {
-        return Vec::new();
-    };
-    let bases = repository.merge_bases_many(*one, &[*other]);
-    bases.map_or_else(
-        |_| Vec::new(),
-        |bases| bases.into_iter().map(|base| base.detach()).collect(),
-    )
+    let mut hidden = select::left_out(branch, refs);
+    for part in select::parts(branch) {
+        let select::Part::Either { one, other } = part else {
+            continue;
+        };
+        let (one, other) = (refs.tips(Some(one)), refs.tips(Some(other)));
+        if let (Some(one), Some(other)) = (one.first(), other.first())
+            && let Ok(bases) = repository.merge_bases_many(*one, &[*other])
+        {
+            hidden.extend(bases.into_iter().map(|base| base.detach()));
+        }
+    }
+    hidden
 }
 
 /// What the filters but the branch take (UI-26, docs/decisions/0151): an author, a text or the start of an id, a time.
@@ -239,7 +437,7 @@ impl Selection {
         if self
             .author
             .as_deref()
-            .is_some_and(|wanted| wanted != author)
+            .is_some_and(|wanted| select::values(wanted).all(|wanted| wanted != author))
         {
             return false;
         }
@@ -297,6 +495,116 @@ impl Text {
     }
 }
 
+/// How a reading looks at the path of its filter.
+enum Paths<'a> {
+    Named(Vec<PathChanges>),
+    Followed(FileChanges<'a>),
+}
+
+/// What the history of one file starts at, and what it learns (G15, docs/decisions/0197).
+#[derive(Default)]
+pub(crate) struct FileHistory {
+    /// The commit it starts at; without one the branch of the filter says it.
+    pub(crate) from: Option<ObjectId>,
+    /// The names the file had in the commits of its history.
+    names: Mutex<HashMap<ObjectId, Arc<str>>>,
+}
+
+impl FileHistory {
+    pub(crate) fn starting_at(from: Option<ObjectId>) -> Self {
+        Self {
+            from,
+            ..Self::default()
+        }
+    }
+
+    /// What the file was called in a commit of its history.
+    pub(crate) fn name_in(&self, commit: &ObjectId) -> Option<Arc<str>> {
+        let names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        names.get(commit).cloned()
+    }
+}
+
+/// What a path names in the tree of a commit: the object and its mode, none when it is not there.
+type Entry = Option<(ObjectId, gix::object::tree::EntryMode)>;
+
+fn entry_at(repository: &gix::Repository, tree: ObjectId, path: &str) -> Read<Entry> {
+    let tree = repository.find_tree(tree).map_err(ReadError::of)?;
+    let entry = tree.lookup_entry_by_path(path).map_err(ReadError::of)?;
+    Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+}
+
+/// Whether a commit changed a file (G15), as `git log --follow` has it: a merge that has the file of one of its parents
+/// did not, and before a commit that renamed the file it is looked for under its earlier name. In the order of the walk a
+/// child comes before its parents and tells them the name; of several children the first one does.
+struct FileChanges<'a> {
+    path: Arc<str>,
+    history: &'a FileHistory,
+    /// The name of the file in the commits that were named as parents, and what it names there when it was looked up.
+    waiting: HashMap<ObjectId, (Arc<str>, Option<Entry>)>,
+}
+
+impl<'a> FileChanges<'a> {
+    fn new(path: &str, history: &'a FileHistory) -> Self {
+        Self {
+            path: path.trim_matches('/').into(),
+            history,
+            waiting: HashMap::new(),
+        }
+    }
+
+    fn changed(
+        &mut self,
+        repository: &gix::Repository,
+        id: ObjectId,
+        tree: ObjectId,
+        parents: &[ObjectId],
+    ) -> Read<bool> {
+        let (name, known) = match self.waiting.remove(&id) {
+            Some(waiting) => waiting,
+            None => (self.path.clone(), None),
+        };
+        let own = match known {
+            Some(entry) => entry,
+            None => entry_at(repository, tree, &name)?,
+        };
+        let mut is_changed = !parents.is_empty() || own.is_some();
+        for parent in parents {
+            let commit = repository.find_commit(*parent).map_err(ReadError::of)?;
+            let tree = commit.tree_id().map_err(ReadError::of)?.detach();
+            let before = entry_at(repository, tree, &name)?;
+            is_changed &= before != own;
+            let named = match (before, own) {
+                (None, Some(_)) => match renamed_from(repository, id, *parent, &name)? {
+                    Some(old) => (old, None),
+                    None => (name.clone(), Some(None)),
+                },
+                _ => (name.clone(), Some(before)),
+            };
+            self.waiting.entry(*parent).or_insert(named);
+        }
+        if is_changed {
+            let names = self.history.names.lock();
+            let mut names = names.unwrap_or_else(PoisonError::into_inner);
+            names.insert(id, name);
+        }
+        Ok(is_changed)
+    }
+}
+
+/// The name in the parent of a file that the commit renamed.
+fn renamed_from(
+    repository: &gix::Repository,
+    commit: ObjectId,
+    parent: ObjectId,
+    name: &str,
+) -> Read<Option<Arc<str>>> {
+    let commit = repository.find_commit(commit).map_err(ReadError::of)?;
+    let files = changed_files(repository, &commit, Some(parent))?.into_iter();
+    let mut renamed = files.filter(|file| file.kind == ChangeKind::Renamed && file.path == name);
+    Ok(renamed.next().and_then(|file| file.old_path).map(Arc::from))
+}
+
 /// Whether a commit changed a folder or a file (UI-26): `git log --full-history -- <path>` without parent rewriting
 /// takes a commit when what the path names in its tree differs from what it names in the tree of a parent — a change,
 /// an addition, a removal; so a merge that brings a change of one side is taken, and one that has the path of both
@@ -304,8 +612,7 @@ impl Text {
 /// the row of the parent: in the order of the walk every child comes before its parents.
 struct PathChanges {
     path: String,
-    /// What the path names in the tree of a commit: the object and its mode, none when it is not there.
-    entries: HashMap<ObjectId, Option<(ObjectId, gix::object::tree::EntryMode)>>,
+    entries: HashMap<ObjectId, Entry>,
 }
 
 impl PathChanges {
@@ -316,19 +623,11 @@ impl PathChanges {
         }
     }
 
-    fn entry_in_tree(
-        &self,
-        repository: &gix::Repository,
-        tree: ObjectId,
-    ) -> Read<Option<(ObjectId, gix::object::tree::EntryMode)>> {
+    fn entry_in_tree(&self, repository: &gix::Repository, tree: ObjectId) -> Read<Entry> {
         if self.path.is_empty() {
             return Ok(Some((tree, gix::object::tree::EntryKind::Tree.into())));
         }
-        let tree = repository.find_tree(tree).map_err(ReadError::of)?;
-        let entry = tree
-            .lookup_entry_by_path(&self.path)
-            .map_err(ReadError::of)?;
-        Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+        entry_at(repository, tree, &self.path)
     }
 
     fn changed(
@@ -365,14 +664,25 @@ impl PathChanges {
     }
 }
 
+/// What a row says of its commit beside the words.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    is_merge: bool,
+    is_current: bool,
+    is_signed: bool,
+}
+
+/// A commit of the repository with this number: two clones of one repository have the same commits (G51).
+type Key = (u8, ObjectId);
+
 /// Makes the rows and the parts of the commits as they come.
 struct Reader {
-    /// Some commits are left out: a flat list without a graph.
+    /// The history of one file: a flat list without a graph.
     flat: bool,
     layout: Layout,
     /// The keys of the commits the layout knows and waits for: a commit is named by its key from the time a
     /// commit above it names it as a parent, until its own row; then nothing names it again.
-    keys: HashMap<ObjectId, u32>,
+    keys: HashMap<Key, u32>,
     next_key: u32,
     /// The authors by name, the number of each in the order they came.
     authors: HashMap<String, u32>,
@@ -384,9 +694,9 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(filter: &Filter) -> Self {
+    fn new(flat: bool) -> Self {
         Self {
-            flat: !filter.has_graph(),
+            flat,
             layout: Layout::default(),
             keys: HashMap::new(),
             next_key: 0,
@@ -405,7 +715,7 @@ impl Reader {
         }
     }
 
-    fn key(&mut self, id: ObjectId) -> u32 {
+    fn key(&mut self, id: Key) -> u32 {
         *self.keys.entry(id).or_insert_with(|| {
             self.next_key += 1;
             self.next_key
@@ -415,18 +725,20 @@ impl Reader {
     /// Adds a commit that the filters took; a part when it is full.
     fn take(
         &mut self,
-        id: ObjectId,
+        id: Key,
         parents: &[ObjectId],
         name: String,
         time: i64,
         subject: Box<str>,
+        marks: Marks,
     ) -> Option<Part> {
         if !self.flat {
             let key = self.keys.remove(&id).unwrap_or_else(|| {
                 self.next_key += 1;
                 self.next_key
             });
-            let parents: Vec<u32> = parents.iter().map(|parent| self.key(*parent)).collect();
+            let parents = parents.iter().map(|parent| self.key((id.0, *parent)));
+            let parents: Vec<u32> = parents.collect();
             self.layout.push(key, &parents);
         }
         let count = self.authors.len() as u32;
@@ -435,17 +747,32 @@ impl Reader {
             count
         });
         self.rows.push(Commit {
-            id,
+            id: id.1,
+            root: id.0,
             subject,
             author,
             time,
-            merge: parents.len() > 1,
+            merge: marks.is_merge,
+            is_current: marks.is_current,
+            signed: marks.is_signed,
         });
         if self.rows.len() < self.size {
             return None;
         }
         self.size = PART;
         self.rest()
+    }
+
+    /// A commit that the filters leave out: the lines go past it (G45).
+    fn leave_out(&mut self, id: Key, parents: &[ObjectId]) {
+        if self.flat {
+            return;
+        }
+        // Nothing waits for it: a branch that is left out has no line.
+        if let Some(key) = self.keys.remove(&id) {
+            let parent = parents.first().map(|parent| self.key((id.0, *parent)));
+            self.layout.skip(key, parent);
+        }
     }
 
     /// The rows not given yet.
@@ -483,7 +810,7 @@ mod tests {
     /// came first; the keys of the commits that the layout no longer waits for are forgotten.
     #[test]
     fn git6_the_rows_go_by_parts_with_their_graph() {
-        let mut reader = Reader::new(&Filter::default());
+        let mut reader = Reader::new(false);
         let mut parts = Vec::new();
         let count = FIRST_PART + PART + 5;
         for index in 0..count {
@@ -495,7 +822,8 @@ mod tests {
             let this = id(index as u32);
             let author = format!("author {}", index % 3);
             reader.saw(&author);
-            parts.extend(reader.take(this, &parents, author, index as i64, "s".into()));
+            let marks = Marks::default();
+            parts.extend(reader.take((0, this), &parents, author, index as i64, "s".into(), marks));
         }
         parts.extend(reader.rest());
         let sizes: Vec<usize> = parts.iter().map(|part| part.commits.len()).collect();
@@ -515,7 +843,7 @@ mod tests {
     /// [`read`] does: the subjects of the rows, and whether they have a graph.
     fn shown(filter: &Filter, now: i64, commits: &[(&str, i64, &str)]) -> (Vec<String>, bool) {
         let selection = Selection::new(filter, now, &jiff::tz::TimeZone::UTC).unwrap();
-        let mut reader = Reader::new(filter);
+        let mut reader = Reader::new(false);
         let mut parts = Vec::new();
         for (index, (author, time, message)) in commits.iter().enumerate() {
             let this = id(index as u32);
@@ -523,7 +851,17 @@ mod tests {
             reader.saw(author);
             if selection.takes(&this, author, *time, (*message).into()) {
                 let subject = message.lines().next().unwrap_or_default().into();
-                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject));
+                let marks = Marks::default();
+                parts.extend(reader.take(
+                    (0, this),
+                    &parents,
+                    (*author).into(),
+                    *time,
+                    subject,
+                    marks,
+                ));
+            } else {
+                reader.leave_out((0, this), &parents);
             }
         }
         parts.extend(reader.rest());
@@ -535,9 +873,9 @@ mod tests {
         )
     }
 
-    /// GIT-6: the commits of an author are a flat list; the list of the filter has every author of the walk.
+    /// GIT-6, G45: the commits of an author have the lines between them; the list of the filter has every author of the walk.
     #[test]
-    fn git6_the_commits_of_an_author_have_no_graph() {
+    fn git6_g45_the_commits_of_an_author_have_a_graph() {
         let filter = Filter {
             author: Some("Анна".into()),
             ..Filter::default()
@@ -549,14 +887,13 @@ mod tests {
         ];
         assert_eq!(
             shown(&filter, 0, &commits),
-            (vec!["one".into(), "three".into()], false)
+            (vec!["one".into(), "three".into()], true)
         );
-        let mut reader = Reader::new(&filter);
+        let mut reader = Reader::new(false);
         for (name, _, _) in commits {
             reader.saw(name);
         }
         assert_eq!(reader.all_authors(), ["Boris", "Анна"]);
-        assert!(Filter::default().has_graph());
     }
 
     fn text(query: &str, regex: bool, match_case: bool) -> Filter {
@@ -571,7 +908,7 @@ mod tests {
     }
 
     /// UI-26: the text is looked for in the whole message, the body too, without case unless `Cc`; `.*` makes it a
-    /// regular expression of the lines of the message; a wrong one says why; a flat list.
+    /// regular expression of the lines of the message; a wrong one says why. The graph is there (G45).
     #[test]
     fn ui26_the_text_is_in_the_subject_or_the_body() {
         let commits = [
@@ -600,7 +937,10 @@ mod tests {
             subjects(&text("l.g", false, false)).is_empty(),
             "a dot is a dot"
         );
-        assert!(!shown(&text("login", false, false), 0, &commits).1, "flat");
+        assert!(
+            shown(&text("login", false, false), 0, &commits).1,
+            "a graph"
+        );
         let wrong = Selection::new(&text("(", true, false), 0, &jiff::tz::TimeZone::UTC);
         assert!(wrong.is_err_and(|reason| reason.contains("unclosed")));
     }

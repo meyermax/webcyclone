@@ -21,12 +21,25 @@ impl Page {
     pub const KEYMAP: Self = Self::Own("keymap");
     /// The page that changes the color schemes (U44).
     pub const COLOR_SCHEME: Self = Self::Own("color-scheme");
+    /// The page with the program git and what the plugin does with it (G56).
+    pub const GIT: Self = Self::Own("git");
+    /// The page with the names of the files of each type (L14).
+    pub const FILE_TYPES: Self = Self::Own("file-types");
+    pub const MENUS_AND_TOOLBARS: Self = Self::Own("menus-and-toolbars");
+    /// The page about JSON, YAML and their schemas (L22).
+    pub const DATA_FILES: Self = Self::Own("data-files");
     /// The page of what the person trusts (U51): it has no settings.
     pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page that writes the settings into a file and takes them from one (U59): it has no settings.
     pub const BACKUP: Self = Self::Own("backup");
     /// The page the window opens with.
     pub const FIRST: Self = Self::Own("appearance");
+
+    /// The page of the program with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        let found = TREE.iter().find(|(page, _)| *page == name);
+        found.map(|(page, _)| Self::Own(page))
+    }
 
     /// The name of the page in the keys of its elements.
     pub fn id(&self) -> String {
@@ -71,6 +84,7 @@ const OTHER: &str = "other";
 pub const TREE: &[(&str, Option<&str>)] = &[
     ("appearance-behavior", None),
     ("appearance", Some("appearance-behavior")),
+    ("menus-and-toolbars", Some("appearance-behavior")),
     ("search-everywhere", Some("appearance-behavior")),
     ("system-settings", Some("appearance-behavior")),
     ("trusted-locations", Some("appearance-behavior")),
@@ -93,19 +107,35 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("color-scheme", Some("editor")),
     ("code-style", Some("editor")),
     ("code-style-typescript", Some("code-style")),
+    ("file-encodings", Some("editor")),
     ("file-types", Some("editor")),
     ("inlay-hints", Some("editor")),
+    ("natural-languages", Some("editor")),
+    ("language-injections", Some("editor")),
     ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
+    ("commit", Some("version-control")),
+    ("confirmation", Some("version-control")),
     ("git", Some("version-control")),
     ("directories", None),
+    ("build", None),
+    ("debugger", Some("build")),
     ("languages", None),
+    ("data-files", Some("languages")),
+    ("markdown", Some("languages")),
+    ("shell", Some("languages")),
     ("typescript", Some("languages")),
+    ("eslint", Some("languages")),
+    ("biome", Some("languages")),
+    ("oxlint", Some("languages")),
+    ("stylelint", Some("languages")),
+    ("prettier", Some("languages")),
     ("tools", None),
     ("actions-on-save", Some("tools")),
     ("claude-code", Some("tools")),
     ("structure", Some("tools")),
+    ("tasks", Some("tools")),
     ("terminal", Some("tools")),
     (OTHER, None),
 ];
@@ -124,6 +154,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
     Some(match page {
         "appearance-behavior" => t!("settings_pages.appearance_behavior"),
         "appearance" | "editor-appearance" => t!("settings_pages.appearance"),
+        "menus-and-toolbars" => t!("menu.menus_and_toolbars"),
         "search-everywhere" => t!("settings_pages.search_everywhere"),
         "system-settings" => t!("settings_pages.system_settings"),
         "trusted-locations" => t!("settings_pages.trusted_locations"),
@@ -145,18 +176,34 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "color-scheme" => t!("settings_pages.color_scheme"),
         "code-style" => t!("settings_pages.code_style"),
         "code-style-typescript" | "typescript" => t!("settings_pages.typescript"),
+        "file-encodings" => t!("file_encodings.title"),
         "file-types" => t!("settings_pages.file_types"),
         "inlay-hints" => t!("settings_pages.inlay_hints"),
+        "natural-languages" => t!("settings_pages.natural_languages"),
+        "language-injections" => t!("settings_pages.language_injections"),
         "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
+        "commit" => t!("settings_pages.commit"),
+        "confirmation" => t!("settings_pages.confirmation"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
+        "build" => t!("settings_pages.build"),
+        "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
+        "data-files" => t!("settings_pages.data_files"),
+        "eslint" => t!("settings_pages.eslint"),
+        "biome" => t!("settings_pages.biome"),
+        "oxlint" => t!("settings_pages.oxlint"),
+        "stylelint" => t!("settings_pages.stylelint"),
+        "prettier" => t!("settings_pages.prettier"),
+        "markdown" => t!("settings_pages.markdown"),
+        "shell" => t!("settings_pages.shell"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
         "claude-code" => t!("settings_pages.claude_code"),
         "structure" => t!("settings_pages.structure"),
+        "tasks" => t!("settings_pages.tasks"),
         "terminal" => t!("settings_pages.terminal"),
         OTHER => t!("settings_pages.other"),
         _ => return None,
@@ -169,6 +216,36 @@ type Group = (&'static str, &'static [&'static str]);
 /// The settings of each page, in the order they are shown.
 const PLACES: &[(&str, &[Group])] = &[
     (
+        "debugger",
+        &[
+            (
+                "",
+                &[
+                    "debugger.show-window-at-stop",
+                    "debugger.hide-window-at-end",
+                    "debugger.click-removes-breakpoint",
+                    "debugger.skipped-files",
+                ],
+            ),
+            (
+                "values",
+                &[
+                    "debugger.show-values-inline",
+                    "debugger.values-under-the-pointer",
+                    "debugger.sort-values",
+                ],
+            ),
+            (
+                "exceptions",
+                &[
+                    "debugger.stop-on-errors",
+                    "debugger.stop-on-errors-named",
+                    "debugger.stop-on-errors-if",
+                ],
+            ),
+        ],
+    ),
+    (
         "appearance",
         &[
             (
@@ -176,6 +253,9 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "ui.theme",
                     "ui.zoom",
+                    "ui.font-family",
+                    "ui.background-picture",
+                    "ui.background-strength",
                     "ui.compact-mode",
                     "ui.project-gradient",
                 ],
@@ -200,10 +280,14 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "ui.status-bar",
                     "ui.hidden-status-widgets",
+                    "ui.status-widgets-order",
                     "ui.navigation-bar",
                 ],
             ),
-            ("notifications", &["ui.quiet-notifications"]),
+            (
+                "notifications",
+                &["ui.system-notifications", "ui.quiet-notifications"],
+            ),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
             (
@@ -219,6 +303,15 @@ const PLACES: &[(&str, &[Group])] = &[
                     "project-tree.nesting-rules",
                 ],
             ),
+        ],
+    ),
+    ("keymap", &[("", &["ui.keymap", "ui.abbreviations"])]),
+    (
+        "menus-and-toolbars",
+        &[
+            ("title-bar", &["ui.toolbar", "ui.toolbar-items"]),
+            ("menus", &["ui.added-menu-items", "ui.hidden-menu-items"]),
+            ("quick-lists", &["ui.quick-lists"]),
         ],
     ),
     (
@@ -237,7 +330,16 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "system-settings",
         &[
-            ("project", &["app.reopen-projects"]),
+            (
+                "project",
+                &[
+                    "app.reopen-projects",
+                    "app.open-projects-in",
+                    "app.projects-directory",
+                    "app.confirm-quit",
+                    "app.stop-programs-at-close",
+                ],
+            ),
             (
                 "autosave",
                 &[
@@ -246,6 +348,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.autosave-after",
                 ],
             ),
+            ("region", &["ui.date-format"]),
+            ("power", &["ui.power-save"]),
             ("agents", &["app.control-api"]),
         ],
     ),
@@ -268,6 +372,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.soft-wrap",
                     "editor.soft-wrap-files",
                     "editor.soft-wrap-longer-than",
+                    "editor.soft-wrap-indent",
                 ],
             ),
         ],
@@ -283,6 +388,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.indent-guides",
                     "editor.show-visual-guides",
                     "editor.code-lens",
+                    "editor.colors-by-meaning",
+                    "editor.color-of-each-variable",
+                    "editor.intention-bulb",
+                    "editor.intention-preview",
                 ],
             ),
             (
@@ -439,6 +548,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.paste-html-as-jsx",
                 ],
             ),
+            (
+                "tags",
+                &[
+                    "editor.close-tags",
+                    "editor.quote-attributes",
+                    "editor.rename-paired-tags",
+                ],
+            ),
         ],
     ),
     (
@@ -470,6 +587,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.documentation-delay",
                     "editor.documentation-toolbar",
                     "editor.documentation-font-size",
+                    "editor.package-versions",
                 ],
             ),
             (
@@ -512,6 +630,7 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "code-style-typescript",
         &[
+            ("punctuation", &["lsp.quotes", "lsp.semicolons"]),
             (
                 "imports",
                 &[
@@ -532,7 +651,14 @@ const PLACES: &[(&str, &[Group])] = &[
             ),
         ],
     ),
-    ("file-types", &[("", &["editor.file-types"])]),
+    (
+        "file-encodings",
+        &[("", &["editor.file-encodings", "editor.other-encoding"])],
+    ),
+    (
+        "file-types",
+        &[("", &["editor.file-types", "project-tree.ignored"])],
+    ),
     (
         "inlay-hints",
         &[
@@ -553,9 +679,29 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.code-vision",
                     "editor.code-vision-usages",
                     "editor.code-vision-implementations",
+                    "editor.code-vision-author",
                 ],
             ),
         ],
+    ),
+    (
+        "natural-languages",
+        &[
+            (
+                "",
+                &[
+                    "editor.spelling",
+                    "editor.spelling-words",
+                    "editor.spelling-project-words",
+                    "editor.spelling-dictionaries",
+                ],
+            ),
+            ("grammar", &["editor.grammar"]),
+        ],
+    ),
+    (
+        "language-injections",
+        &[("", &["editor.language-injections"])],
     ),
     (
         "todo",
@@ -565,7 +711,117 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
-    ("git", &[("", &["git.path"])]),
+    (
+        "commit",
+        &[
+            ("", &["git.changes-open"]),
+            (
+                "commit-message",
+                &[
+                    "git.subject-limit",
+                    "git.body-limit",
+                    "git.task-pattern",
+                    "git.task-prefix",
+                    "git.commit-message-request",
+                ],
+            ),
+            (
+                "commit-checks",
+                &[
+                    "git.warn-crlf",
+                    "git.warn-no-branch",
+                    "git.warn-names",
+                    "git.warn-large-files",
+                ],
+            ),
+        ],
+    ),
+    (
+        "tasks",
+        &[(
+            "",
+            &["git.task-query", "git.task-branch", "git.task-message"],
+        )],
+    ),
+    (
+        "confirmation",
+        &[(
+            "",
+            &[
+                "git.new-files",
+                "git.new-files-from-outside",
+                "git.deleted-files",
+            ],
+        )],
+    ),
+    (
+        "git",
+        &[
+            (
+                "",
+                &[
+                    "git.path",
+                    "git.repositories-inside",
+                    "git.cherry-pick-suffix",
+                    "git.cherry-pick-empty",
+                    "git.issue-links",
+                    "git.log-branch-click",
+                    "app.tabs-of-branches",
+                    "git.worktree-setup",
+                ],
+            ),
+            (
+                "git-push",
+                &[
+                    "git.push-window-after-commit",
+                    "git.push-window-only-for-protected",
+                    "git.protected-branches",
+                    "git.push-rejected-update",
+                    "git.push-tags",
+                ],
+            ),
+            (
+                "git-update",
+                &["git.update-method", "git.fetch-every", "git.fetch-tags"],
+            ),
+            (
+                "changed-lines",
+                &[
+                    "editor.highlight-changes",
+                    "editor.highlight-whitespace-changes",
+                ],
+            ),
+            (
+                "inline-blame",
+                &[
+                    "editor.inline-blame",
+                    "editor.blame-revision",
+                    "editor.blame-date",
+                    "editor.blame-author",
+                    "editor.blame-colors",
+                    "git.blame-ignore-whitespace",
+                    "git.blame-movements",
+                    "git.blame-commit-date",
+                ],
+            ),
+            (
+                "differences",
+                &[
+                    "git.diff-ignore",
+                    "git.diff-highlighting",
+                    "git.diff-context-lines",
+                    "git.diff-soft-wraps",
+                    "git.diff-whitespace",
+                    "git.diff-line-numbers",
+                    "git.diff-next-file-after-last",
+                ],
+            ),
+            (
+                "merges",
+                &["git.merge-takes-changes", "git.merge-resolves-imports"],
+            ),
+        ],
+    ),
     (
         "directories",
         &[(
@@ -574,6 +830,40 @@ const PLACES: &[(&str, &[Group])] = &[
                 "search.excluded",
                 "editor.test-directories",
                 "editor.resource-directories",
+            ],
+        )],
+    ),
+    (
+        "shell",
+        &[(
+            "",
+            &["shell.check", "shell.shellcheck-path", "shell.shfmt-path"],
+        )],
+    ),
+    (
+        "data-files",
+        &[(
+            "",
+            &[
+                "data-files.schemas-from-the-network",
+                "data-files.schemas",
+                "data-files.smart-typing",
+                "data-files.expand-pasted-keys",
+            ],
+        )],
+    ),
+    (
+        "markdown",
+        &[(
+            "",
+            &[
+                "editor.markdown-layout",
+                "editor.markdown-below",
+                "editor.markdown-scroll-together",
+                "editor.markdown-size",
+                "editor.markdown-lists",
+                "editor.markdown-tables",
+                "editor.markdown-toolbar",
             ],
         )],
     ),
@@ -589,6 +879,41 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     (
+        "eslint",
+        &[(
+            "",
+            &[
+                "lsp.eslint",
+                "lsp.eslint-package",
+                "lsp.eslint-config",
+                "lsp.eslint-files",
+                "lsp.eslint-severity",
+                "lsp.old-linters",
+            ],
+        )],
+    ),
+    ("biome", &[("", &["biome.run"])]),
+    ("oxlint", &[("", &["oxlint.run"])]),
+    (
+        "stylelint",
+        &[(
+            "",
+            &[
+                "lsp.stylelint",
+                "lsp.stylelint-package",
+                "lsp.stylelint-config",
+                "lsp.stylelint-files",
+            ],
+        )],
+    ),
+    (
+        "prettier",
+        &[(
+            "",
+            &["lsp.prettier", "lsp.prettier-package", "lsp.prettier-files"],
+        )],
+    ),
+    (
         "actions-on-save",
         &[
             (
@@ -598,6 +923,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.format-on-save-scope",
                     "editor.format-on-save-files",
                     "editor.optimize-imports-on-save",
+                    "editor.fix-on-save",
                 ],
             ),
             (
@@ -677,6 +1003,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tree-views" => t!("settings_groups.tree_views"),
         "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
+        "values" => t!("settings_groups.values"),
+        "exceptions" => t!("settings_groups.exceptions"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),
         "whitespaces" => t!("settings_groups.whitespaces"),
@@ -688,19 +1016,35 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tabs-closing" => t!("settings_groups.tabs_closing"),
         "comments" => t!("settings_groups.comments"),
         "javascript" => t!("settings_groups.javascript"),
+        "tags" => t!("settings_groups.tags"),
         "caret" => t!("settings_groups.caret"),
         "quick-documentation" => t!("settings_groups.quick_documentation"),
         "problems" => t!("settings_groups.problems"),
         "indents" => t!("settings_groups.indents"),
+        "punctuation" => t!("settings_groups.punctuation"),
         "long-lines" => t!("settings_groups.long_lines"),
         "imports" => t!("settings_groups.imports"),
         "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
+        "grammar" => t!("settings_groups.grammar"),
+        "inline-blame" => t!("settings_groups.inline_blame"),
+        "changed-lines" => t!("settings_groups.changed_lines"),
+        "differences" => t!("settings_groups.differences"),
+        "merges" => t!("settings_groups.merges"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),
         "file-structure" => t!("settings_groups.file_structure"),
+        "commit-message" => t!("settings_groups.commit_message"),
+        "commit-checks" => t!("settings_groups.commit_checks"),
+        "git-push" => t!("settings_groups.git_push"),
+        "git-update" => t!("settings_groups.git_update"),
         "hierarchy-window" => t!("settings_groups.hierarchy_window"),
+        "title-bar" => t!("settings_groups.title_bar"),
+        "region" => t!("settings_groups.region"),
+        "power" => t!("settings_groups.power"),
+        "menus" => t!("settings_groups.menus"),
+        "quick-lists" => t!("menu.quick_lists"),
         "font" => t!("settings_pages.font"),
         _ => return None,
     })
@@ -709,7 +1053,10 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 /// The settings that count in the file of the person only: a file of a project says nothing about them.
 const ONLY_YOURS: &[&str] = &[
     "app.reopen-projects",
+    "app.open-projects-in",
+    "app.projects-directory",
     "app.control-api",
+    "data-files.schemas-from-the-network",
     "ui.quiet-notifications",
 ];
 
@@ -789,6 +1136,11 @@ mod tests {
         assert!(arrows.order < imports.order);
         assert!(of("ui.theme").order < arrows.order);
         assert_eq!(place_of("acme.wrap"), None);
+        // L31: what looks for typos is together.
+        let (typos, style) = (of("editor.spelling"), of("editor.grammar"));
+        assert_eq!(typos.page, Page::Own("natural-languages"));
+        assert_eq!((typos.page, typos.group), (style.page, None));
+        assert_eq!(style.group.as_deref(), Some("Grammar and Style"));
         let parents = arrows.page.parents();
         assert_eq!(parents, [Page::Own("editor"), Page::Own("general")]);
         let acme = Page::Plugin("acme".into());

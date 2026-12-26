@@ -25,7 +25,61 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
+              ],
+              "role": "button",
+              "description": "Git branch main, without an upstream. Click to see the branches",
+              "key": "title-branch",
+              "name": "main"
+            },
+            {
+              "actions": [
+                "context-menu"
+              ],
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
+              "actions": [
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -33,7 +87,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -85,6 +140,18 @@
                       ],
                       "key": "stripe-button-git.commit-window",
                       "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
                       "role": "button"
                     },
                     {
@@ -181,6 +248,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -195,6 +274,18 @@
                       ],
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-debugger.window",
+                      "name": "Debug",
                       "role": "button"
                     },
                     {
@@ -377,6 +468,14 @@
                                                             "scroll-into-view"
                                                           ],
                                                           "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-/kind",
+                                                          "name": "main"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
                                                           "key": "tool-window-row-project-tree.project-/detail",
                                                           "name": "<sample>"
                                                         }
@@ -384,6 +483,7 @@
                                                       "key": "tool-window-row-project-tree.project-/plate"
                                                     }
                                                   ],
+                                                  "description": "main",
                                                   "key": "tool-window-row-project-tree.project-",
                                                   "level": 1,
                                                   "name": "sample",
@@ -602,6 +702,18 @@
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-right-top"
@@ -643,7 +755,20 @@
             },
             {
               "role": "group",
+              "key": "status-middle"
+            },
+            {
+              "role": "group",
               "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                },
                 {
                   "actions": [
                     "click"
@@ -847,6 +972,21 @@
                   "name": "Optimize Imports"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥⇧⌘P"
+                    }
+                  ],
+                  "description": "⌥⇧⌘P",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reformat-with-prettier",
+                  "name": "Reformat with Prettier"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -1001,6 +1141,16 @@
                   "states": [
                     "disabled"
                   ],
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "name": "⌥⌘A",
+                      "role": "label"
+                    }
+                  ],
+                  "description": "⌥⌘A",
                   "key": "tool-window-menu-item-project-tree.project-git.add-file",
                   "name": "Add",
                   "role": "menu-item"
@@ -1021,6 +1171,46 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-revision",
+                  "name": "Compare with Revision…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-branch",
+                  "name": "Compare with Branch or Tag…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.get-from-branch",
+                  "name": "Get from Branch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-history",
+                  "name": "Show History"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-current-revision",
+                  "name": "Show Current Revision"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "children": [
                     {
                       "role": "label",
@@ -1030,6 +1220,22 @@
                   "description": "⌥⌘Z",
                   "key": "tool-window-menu-item-project-tree.project-git.rollback-file",
                   "name": "Rollback…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.create-patch-of-file",
+                  "name": "Create Patch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.copy-patch-of-file",
+                  "name": "Copy as Patch to Clipboard"
                 },
                 {
                   "role": "splitter"

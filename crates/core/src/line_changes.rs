@@ -8,7 +8,9 @@
 
 use std::ops::Range;
 
-use crate::documents::text_file::{self, Encoding};
+use crate::documents::text_file::{self, Encoding, Wanted};
+
+pub mod words;
 
 /// A base or a text bigger than this has no marks: its comparison would take long, and the base is kept in
 /// memory. A file of 100 000 lines of code is 3–5 MiB.
@@ -128,6 +130,21 @@ pub fn shift(groups: &mut Vec<Group>, edit: LineEdit) {
     }
 }
 
+/// The same, and an edit that touches no group is a new one: the lines of the base are known before the next comparison.
+pub fn shift_with_new(groups: &mut Vec<Group>, edit: LineEdit) {
+    let old = base_line(groups, edit.start);
+    shift(groups, edit);
+    let is_known = groups.iter().any(|group| group.new.contains(&edit.start));
+    if let Some(old) = old.filter(|_| !is_known) {
+        let new = Group {
+            old: old..old + edit.old_end - edit.start + 1,
+            new: edit.start..edit.new_end + 1,
+        };
+        let place = groups.partition_point(|group| group.new.start < edit.start);
+        groups.insert(place, new);
+    }
+}
+
 fn join_overlapping(groups: &mut Vec<Group>) {
     let mut joined: Vec<Group> = Vec::with_capacity(groups.len());
     for group in groups.drain(..) {
@@ -173,13 +190,13 @@ pub fn decode_base(bytes: &[u8], encoding: Encoding) -> Option<String> {
     let mark: &[u8] = match encoding {
         Encoding::Utf16Le => &[0xFF, 0xFE],
         Encoding::Utf16Be => &[0xFE, 0xFF],
-        Encoding::Utf8 | Encoding::Utf8WithBom => &[],
+        Encoding::Utf8 | Encoding::Utf8WithBom | Encoding::OneByte(_) => &[],
     };
     let has_mark = [[0xFF, 0xFE], [0xFE, 0xFF]]
         .iter()
         .any(|other| bytes.starts_with(other))
         || bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let as_it_is = text_file::decode(bytes);
+    let as_it_is = text_file::decode_wanted(bytes, Wanted::of(encoding));
     let file = match has_mark || mark.is_empty() || as_it_is.is_ok() {
         true => as_it_is,
         // UTF-16 has zero bytes in every line break and space, and a text in UTF-8 has none.
@@ -225,10 +242,14 @@ impl Base {
         self.starts.len()
     }
 
+    /// Where a line begins, by the bytes of the text; the end of the text for one after the last.
+    pub fn start_of(&self, line: usize) -> usize {
+        self.starts.get(line).copied().unwrap_or(self.text.len())
+    }
+
     /// The text of these lines with their line breaks.
     pub fn lines(&self, lines: Range<usize>) -> &str {
-        let at = |line: usize| self.starts.get(line).copied().unwrap_or(self.text.len());
-        let (start, end) = (at(lines.start), at(lines.end));
+        let (start, end) = (self.start_of(lines.start), self.start_of(lines.end));
         &self.text[start..end.max(start)]
     }
 }

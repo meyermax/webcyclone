@@ -1,0 +1,43 @@
+# Who last changed the lines of a file (G16, G17, docs/decisions/0198).
+[editor.blame]
+by = "%{author}, %{when}"
+line = "Line %{line} was last changed by: %{by}"
+authors = "%{author} +%{others}"
+close = "Close Annotations"
+copy_revision = "Copy Revision Number"
+show_commit = "Show the Commit"
+diff = "Show Diff"
+open_issue = "Open the Issue in Browser"
+view_in_browser = "View Commit in Browser"
+previous = "Annotate Previous Revision"
+hide = "Hide This Revision"
+restore = "Restore Hidden Revisions"
+# The parts of the menu of the column.
+view = "Show"
+revision = "Revision"
+date = "Date"
+author = "Author"
+ground = "Colors"
+
+[editor.blame.names]
+full = "Full Name"
+first = "First Name"
+last = "Last Name"
+initials = "Initials"
+hidden = "Hidden"
+
+[editor.blame.colors]
+order = "By Age"
+author = "By Author"
+nothing = "None"
+
+[editor.blame.commands]
+annotate = "Annotate with Git Blame"
+toggle_inline = "Show Who Changed the Line"
+
+[editor.blame.settings]
+inline = "Show who last changed the line of the caret, when and why, after the end of the line"
+revision = "The column of Annotate has the revision of each line"
+date = "The column of Annotate has the date of each line"
+author = "How the column of Annotate writes the author of a line"
+colors = "What the ground of a line of Annotate says: how new its commit is, or whose it is"

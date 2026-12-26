@@ -1,6 +1,6 @@
 //! The tests of the postfix templates and the live ones in the window (E47, E48, docs/decisions/0181).
 
-use std::sync::{Arc, Mutex};
+use std::{path::Path, sync::Arc};
 
 use rune::{Key, Runtime};
 use webcyclone_core::api::{
@@ -404,25 +404,18 @@ fn e48_the_selection_is_saved_as_a_template() {
     assert!(rt.state.palettes.open.is_none(), "{NAME}");
 }
 
-/// E48: Edit Live Templates makes the file with an example and opens it as the settings of the person; one that is there
-/// stays as it is.
+/// E48: Edit Live Templates makes the file with an example and opens it in the window; one that is there stays as it is.
 #[test]
 fn e48_the_file_of_the_templates_opens() {
     for mine in [None, Some("# mine\n")] {
         let project = mine.map_or_else(TestProject::new, with_templates);
         let (project, mut rt, _language) = window_of(project, "", Answers::default());
-        let opened = Arc::new(Mutex::new(Vec::new()));
-        let heard = opened.clone();
-        rt.state.settings_window.open_file = Arc::new(move |file, _| {
-            heard.lock().unwrap().push(file.to_owned());
-        });
         run(&rt, EDIT_FILE, Vec::new());
-        let seen = opened.clone();
-        wait_until(&mut rt, "the file opens", move |_| {
-            !seen.lock().unwrap().is_empty()
-        });
         let file = user::path(project.paths().config_dir());
-        assert_eq!(*opened.lock().unwrap(), std::slice::from_ref(&file));
+        wait_until(&mut rt, "the file opens", |s| {
+            let front = s.editor.front();
+            front.is_some_and(|tab| Path::new(&tab.name) == file)
+        });
         let text = std::fs::read_to_string(file).unwrap();
         assert_eq!(text, mine.unwrap_or(NEW_FILE));
     }

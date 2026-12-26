@@ -7,7 +7,7 @@ use webcyclone_plugin_api::{
     texts::{Message, MessageArgument},
 };
 
-use crate::{Lsp, PINNED};
+use crate::{Lsp, NO_PACKAGE, PINNED, services};
 
 /// What the item shows now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,22 +35,44 @@ const LONGEST_REASON: usize = 300;
 impl Lsp {
     /// Changes the item unless it shows that already.
     pub(crate) fn show(&self, shown: Shown) -> Result<(), ApiError> {
-        let (version, path, timing) = {
+        {
             let mut state = self.state();
             if state.shown == shown && shown != Shown::Ready {
                 return Ok(());
             }
-            state.shown = shown.clone();
+            state.shown = shown;
+        }
+        self.draw_the_status()
+    }
+
+    /// The item as it is now, also when only ESLint or Prettier is another one (L17).
+    pub(crate) fn draw_the_status(&self) -> Result<(), ApiError> {
+        let (shown, version, path, timing, trouble, has_tools) = {
+            let state = self.state();
             let ready = state.ready.as_ref();
             let version = ready.map(|ready| ready.version.clone()).unwrap_or_default();
             let origin = ready.map(|ready| ready.origin.clone());
-            (version, origin, state.timing)
+            let trouble = state.tools.trouble();
+            let trouble = trouble.map(|(name, why)| (name.title(), shorten(why)));
+            let shown = state.shown.clone();
+            (
+                shown,
+                version,
+                origin,
+                state.timing,
+                trouble,
+                state.tools.is_any(),
+            )
         };
         let message = |key: &str| Message::new(key);
         let ids = &self.ids;
         let (restart, download) = (ids.restart.as_str(), ids.download.as_str());
         let (text, tooltip, level, command) = match shown {
-            Shown::Nothing => return self.host.status_bar.update(ids.status.clone(), None),
+            Shown::Nothing if !has_tools => {
+                return self.host.status_bar.update(ids.status.clone(), None);
+            }
+            // There is no TypeScript here, only the tools.
+            Shown::Nothing => (message("services.title"), None, StatusLevel::Normal, None),
             // Nothing goes on: the item says why nothing does, the indicator of operations shows nothing (UI-10).
             Shown::Waiting => {
                 let tooltip = Some(message("status.waiting-tooltip"));
@@ -160,6 +182,18 @@ impl Lsp {
                 (text, None, StatusLevel::Busy, None)
             }
         };
+        // The list has the restart too; what is missing is downloaded at once.
+        let command = match self.described().is_some() || command == Some(download) {
+            true => command,
+            false => Some(services::SERVICES),
+        };
+        let (tooltip, level) = match (trouble, level) {
+            (Some((tool, why)), StatusLevel::Normal) => {
+                let words = message("services.trouble").with("tool", tool);
+                (Some(words.with("reason", why)), StatusLevel::Warning)
+            }
+            _ => (tooltip, level),
+        };
         let status = Status {
             text,
             tooltip,
@@ -199,6 +233,12 @@ impl Lsp {
                     .show(ids.missing.clone(), vec![version])
             }
         }
+    }
+
+    /// The folder that the person named has no TypeScript that can answer.
+    pub(crate) fn tell_no_package(&self, folder: &str) -> Result<(), ApiError> {
+        let arguments = vec![argument("folder", folder), argument("version", PINNED)];
+        self.host.notifications.show(NO_PACKAGE.into(), arguments)
     }
 
     /// A server runs: what asked for one is not needed any more.

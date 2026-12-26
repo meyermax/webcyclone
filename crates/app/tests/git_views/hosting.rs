@@ -2,12 +2,9 @@
 //! No page opens in the browser of the machine: the window of a test writes the links down (`TestProject::links`).
 
 use webcyclone_core::api::{commands::Argument, notifications::Notifications as _};
-use webcyclone_ui::{
-    editor::menu::open_in::HOSTING,
-    testing::{open_file, settle},
-};
+use webcyclone_ui::{editor::menu::open_in::HOSTING, testing::open_file};
 
-use crate::kit::{FILE, execute, git, quit, repository, wait_for, window};
+use crate::git_views::kit::{FILE, execute, git, quit, repository, wait_for, window};
 
 /// G31, U35: Open In ▸ GitHub or GitLab asks the plugin git, which knows the GitLab of a company, the pages of
 /// directories, and that a commit is not on the server yet: for the text and for a row of the window Project.
@@ -27,12 +24,15 @@ fn g31_u35_the_window_asks_git_for_the_page() {
     open_file(&mut rt, FILE);
     let said = format!("the commit {} is not on origin", &head[..8]);
     for arguments in [Vec::new(), vec![Argument::new("element", "src")]] {
-        let store = &rt.state.project.as_ref().unwrap().services.notifications;
-        for card in &rt.state.shell.cards.notifications {
-            store.hide(card.id.clone()).unwrap();
-        }
-        settle(&mut rt, 2);
-        assert!(rt.state.shell.cards.notifications.is_empty());
+        // The window hears of a hidden card a little later, and one of its start may come only now.
+        wait_for(&mut rt, "no cards", |rt| {
+            let store = &rt.state.project.as_ref().unwrap().services.notifications;
+            let cards = &rt.state.shell.cards.notifications;
+            for card in cards {
+                store.hide(card.id.clone()).unwrap();
+            }
+            cards.is_empty()
+        });
         execute(&mut rt, HOSTING, arguments);
         wait_for(&mut rt, "why there is no page", |rt| {
             let cards = &rt.state.shell.cards.notifications;

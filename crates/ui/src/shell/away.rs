@@ -59,6 +59,8 @@ pub(crate) struct Away {
     main: Option<String>,
     /// The tool window whose window is in front of the others of the system.
     front: Option<String>,
+    /// The window of the project has the focus of the system, as Rune says at once.
+    main_has_focus: bool,
     /// What the window of the project had the focus on when one of the others came to the front.
     left: Option<Option<String>>,
     /// The element that gets the focus in the next frame of its window: of a tool window, or of the project.
@@ -173,6 +175,22 @@ pub(super) fn is_here(s: &State, tx: &Tx) -> bool {
 /// Whether one of the windows of the project is in front of the ones of other programs.
 fn is_in_front(s: &State) -> bool {
     s.has_focus || s.shell.away.front.is_some()
+}
+
+/// The window of the project got the focus of the system, or lost it. Rune says it at once, also of a window that is hidden
+/// with the program and gets no frame any more, which `El::on_window_focus` would wait for. The notifications of the system
+/// are for a person who is in another program (`super::signals`).
+pub(crate) fn main_seen(s: &mut State, has_focus: bool) {
+    s.shell.away.main_has_focus = has_focus;
+    tell_the_signals(s);
+}
+
+fn tell_the_signals(s: &State) {
+    let away = &s.shell.away;
+    if let Some(project) = &s.project {
+        let is_in_front = away.main_has_focus || away.front.is_some();
+        project.signals.set_in_front(is_in_front);
+    }
 }
 
 /// Gives the focus to the element `key` of the tool window `id`, in the window of the system the tool window is in.
@@ -407,6 +425,7 @@ fn title(s: &State, id: &str) -> String {
 /// The tool window in its own window: its card as it is in a place, and its menu over it.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(schemes::zoom(s));
+    cx.foreground(s.look.text());
     let root = crate::window::root().fill(s.look.tool_card());
     let Some(id) = s.shell.away.of(cx.window_key()).map(str::to_owned) else {
         return root;
@@ -496,6 +515,7 @@ fn own_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
     };
     if !has_focus {
         s.shell.away.front.take_if(|front| *front == id);
+        tell_the_signals(s);
         return;
     }
     s.shell.places.focus_moved(Focus::ToolWindow(id.clone()));
@@ -504,6 +524,7 @@ fn own_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
         tx.focus(tool_windows::content_key(&id), false);
     }
     s.shell.away.front = Some(id);
+    tell_the_signals(s);
 }
 
 fn placed(s: &mut State, placement: WindowPlacement, tx: &mut Tx) -> bool {

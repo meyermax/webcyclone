@@ -13,7 +13,7 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 20] = [
+pub(super) const PARTS: &[Part] = &[
     COMPLETION,
     FIND,
     CARETS,
@@ -32,8 +32,10 @@ pub(super) const PARTS: [Part; 20] = [
     LOCAL_HISTORY,
     TOOL_WINDOWS,
     ROWS,
+    HTTP,
     MOUSE,
     WAY,
+    MARKDOWN,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -41,7 +43,7 @@ pub(super) const PARTS: [Part; 20] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 14] = [
+pub(super) const CLASHES: &[Clashes] = &[
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -57,6 +59,41 @@ pub(super) const CLASHES: [Clashes; 14] = [
     RECENT_CLASHES,
     LOCAL_HISTORY_CLASHES,
 ];
+
+/// The part `http` (R27, docs/decisions/0205).
+const HTTP: Part = Part {
+    commands: &["editor.http-send"],
+    macos: &["ctrl-enter editor.http-send"],
+    windows_linux: &["ctrl-alt-r editor.http-send"],
+};
+
+/// The part `markdown` (L27, docs/decisions/0208).
+const MARKDOWN: Part = Part {
+    commands: &[
+        "editor.markdown-bold",
+        "editor.markdown-italic",
+        "editor.markdown-strikethrough",
+        "editor.markdown-code",
+        "editor.markdown-link",
+        "editor.markdown-image",
+    ],
+    macos: &[
+        "cmd-b editor.markdown-bold",
+        "cmd-i editor.markdown-italic",
+        "cmd-shift-s editor.markdown-strikethrough",
+        "cmd-shift-c editor.markdown-code",
+        "cmd-shift-u editor.markdown-link",
+        "cmd-u editor.markdown-image",
+    ],
+    windows_linux: &[
+        "ctrl-b editor.markdown-bold",
+        "ctrl-i editor.markdown-italic",
+        "ctrl-shift-s editor.markdown-strikethrough",
+        "ctrl-shift-c editor.markdown-code",
+        "ctrl-shift-u editor.markdown-link",
+        "ctrl-u editor.markdown-image",
+    ],
+};
 
 /// What the mouse does (U46, docs/decisions/0191).
 const MOUSE: Part = Part {
@@ -584,9 +621,11 @@ const SOURCE: Part = Part {
         "editor.implement-members",
         "editor.override-methods",
         "editor.reformat-file",
+        "editor.reformat-with-prettier",
     ],
     macos: &[
         "alt-cmd-shift-l editor.reformat-file",
+        "alt-cmd-shift-p editor.reformat-with-prettier",
         "cmd-shift-t editor.go-to-test",
         "cmd-n editor.generate",
         "ctrl-i editor.implement-members",
@@ -594,6 +633,7 @@ const SOURCE: Part = Part {
     ],
     windows_linux: &[
         "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-alt-shift-p editor.reformat-with-prettier",
         "ctrl-shift-t editor.go-to-test",
         "alt-insert editor.generate",
         "ctrl-i editor.implement-members",

@@ -2,9 +2,12 @@
 //! (docs/decisions/0155, 0164).
 
 pub mod agent_changes;
+mod agent_edits;
 mod agent_session;
 mod builtin;
 pub mod cli;
+#[cfg(feature = "builtin-git")]
+mod clone;
 pub mod control;
 pub mod ctl;
 mod language_servers;
@@ -31,7 +34,7 @@ pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
-use webcyclone_core::{Paths, Registry, api::errors::ApiError, program_log};
+use webcyclone_core::{Paths, Registry, SecretService, api::errors::ApiError, program_log};
 use webcyclone_ui::{
     Startup,
     projects::{Setup, native},
@@ -68,6 +71,7 @@ pub fn setup(safe_mode: bool) -> Setup {
         },
         control,
         runtime: None,
+        secrets: Some(SecretService::of_the_system()),
     };
     Setup {
         opening: startup,

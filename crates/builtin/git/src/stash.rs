@@ -5,14 +5,17 @@
 //!   reasons, is in 0059).
 //! - Unstash Changes… shows the stashes in a list of the core, the newest first (docs/decisions/0049: the list
 //!   of the stash is declarative); an entry leads to its actions in the same list: apply, apply and drop,
-//!   drop. Dropping cannot be undone: a confirmation of the core asks, with the entry and "cannot be undone"
-//!   (`dialogs.confirm`, docs/decisions/0073); Cancel keeps it.
+//!   drop, and apply with the index, a new branch from it (`crate::shelf::commands`, G41). Before a drop a confirmation of the
+//!   core asks, with the entry (`dialogs.confirm`, docs/decisions/0073); Cancel keeps it. The tab Shelf brings a dropped
+//!   entry back for a week (`crate::shelf::kept`).
 //! - Every write is an operation of the queue of step 7 ([`crate::operations`]): one at a time, its status
 //!   item, the outcome told; a conflict of an apply says which files. An entry is named by the id of its
 //!   commit: `git stash apply <id>`; `git stash drop` takes only a place (`stash@{n}`), which a stash pushed
 //!   meanwhile in a terminal moves, so what it says it dropped is checked, and an entry dropped instead goes
 //!   back (`git stash store`, review A, finding 6). Apply and Drop is an apply by the id and that drop.
 //! - SEC-2: in a project that is not trusted both actions say so with the button to trust it.
+
+use std::collections::HashSet;
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
@@ -33,7 +36,12 @@ use crate::{
     failure::{Failure, Reason},
     operations::{Operation, Told},
     repository::{Read, ReadError},
-    run::Access,
+    run::{Access, GitRun, Output},
+    shelf::{
+        commands::{BRANCH, WITH_INDEX},
+        kept::now,
+        making::nul_separated,
+    },
     worker,
 };
 
@@ -51,6 +59,9 @@ pub const DROP_CONFIRMED: &str = "git.stash-drop-confirmed";
 pub const MESSAGE: &str = "git.stash-message";
 pub const STASHES: &str = "git.stashes";
 pub const CONFIRM_DROP: &str = "git.stash-confirm-drop";
+/// The options of [`CREATE`]: `true` or nothing.
+const UNTRACKED: &str = "untracked";
+const KEEP_INDEX: &str = "keep-index";
 
 /// What the user asked to do with the stash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +72,8 @@ pub enum StashOperation {
         message: String,
         paths: Vec<String>,
         untracked: bool,
+        /// What is staged stays in the files too (GT-63).
+        keep_index: bool,
     },
     Apply {
         id: String,
@@ -98,11 +111,13 @@ pub struct Entry {
     pub id: String,
     /// As `git stash list` shows it: `On main: message`, `WIP on main: <id> <subject>`.
     pub message: String,
+    /// When it was made, in seconds since 1970-01-01 UTC.
+    pub time: i64,
 }
 
 impl Entry {
     /// `stash@{2}: On main: message`.
-    fn shown(&self, place: usize) -> String {
+    pub(crate) fn shown(&self, place: usize) -> String {
         format!("stash@{{{place}}}: {}", self.message)
     }
 }
@@ -125,6 +140,7 @@ pub fn list(repository: &gix::Repository) -> Read<Vec<Entry>> {
         entries.push(Entry {
             id: line.new_oid.to_string(),
             message: line.message.to_string(),
+            time: line.signature.time.seconds,
         });
     }
     Ok(entries)
@@ -151,7 +167,19 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     let mut contributions = vec![
         command(STASH, "commands.stash", None),
         command(UNSTASH, "commands.unstash", None),
-        command(CREATE, "commands.stash-create", Some("text")),
+        Command {
+            id: CREATE.into(),
+            title_key: "commands.stash-create".into(),
+            condition: None,
+            parameters: [("text", true), (UNTRACKED, false), (KEEP_INDEX, false)]
+                .map(|(name, required)| Parameter {
+                    name: name.into(),
+                    kind: ValueKind::Text,
+                    required,
+                })
+                .to_vec(),
+        }
+        .into(),
         command(ENTRY_ACTIONS, "commands.stash-actions", Some("stash")),
         command(APPLY, "commands.stash-apply", Some("stash")),
         command(POP, "commands.stash-pop", Some("stash")),
@@ -296,6 +324,20 @@ fn item(label: Label, command: CommandTarget) -> PickItem {
     }
 }
 
+/// A run with these files: paths of the repository, from the root of its working tree, where git runs. Literal: a name with
+/// `*` is the file. Through the input: thousands of paths are no arguments.
+fn with_the_files(
+    arguments: impl IntoIterator<Item = impl Into<String>>,
+    paths: &[String],
+) -> GitRun {
+    let mut run = GitRun::new(Access::Write, arguments).with_input(nul_separated(paths));
+    let from_the_input = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+    run.arguments.extend(from_the_input.map(str::to_owned));
+    let literal = ("GIT_LITERAL_PATHSPECS".into(), "1".into());
+    run.environment.push(literal);
+    run
+}
+
 impl Git {
     /// Runs a command of the stash; `None` when it is not one.
     pub(crate) async fn stash_command(
@@ -305,17 +347,19 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         let stash = text(arguments, "stash").unwrap_or_default();
         Some(match command {
-            STASH => self.ask_stash_message().await,
+            STASH => self.ask_stash_message(false, false).await,
             UNSTASH => self.show_stashes().await,
             CREATE => {
                 let message = text(arguments, "text")
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
+                let is_on = |name| text(arguments, name).as_deref() == Some("true");
                 self.enqueue(Operation::Stash(StashOperation::Push {
                     message,
                     paths: Vec::new(),
-                    untracked: false,
+                    untracked: is_on(UNTRACKED),
+                    keep_index: is_on(KEEP_INDEX),
                 }))
             }
             ENTRY_ACTIONS => self.show_stash_list(STASHES, Some(stash)),
@@ -327,7 +371,7 @@ impl Git {
         })
     }
 
-    /// Dropping cannot be undone: the question names the entry, its button drops it by the id of its commit.
+    /// The question names the entry, its button drops it by the id of its commit.
     pub(crate) async fn ask_to_drop(&self, stash: String) -> Result<(), ApiError> {
         let entries = self.read_stashes().await.unwrap_or_default();
         let Some(place) = entries.iter().position(|entry| entry.id == stash) else {
@@ -350,8 +394,13 @@ impl Git {
             .show(list.into(), context, PickAnchor::Center)
     }
 
-    /// Stash Changes…: the message is asked when there is something to put away.
-    async fn ask_stash_message(&self) -> Result<(), ApiError> {
+    /// Stash Changes…: the message is asked when there is something to put away. The new files too with `untracked`; with
+    /// `keep_index` what is staged stays in the files.
+    pub(crate) async fn ask_stash_message(
+        &self,
+        untracked: bool,
+        keep_index: bool,
+    ) -> Result<(), ApiError> {
         if !self.repository_now().await {
             return self.say("git.no-repository-stash");
         }
@@ -361,7 +410,8 @@ impl Git {
                 &Operation::Stash(StashOperation::Push {
                     message: String::new(),
                     paths: Vec::new(),
-                    untracked: false,
+                    untracked,
+                    keep_index,
                 }),
             );
             self.tell(told);
@@ -380,12 +430,16 @@ impl Git {
                     .map_err(ReadError::of)
             })
             .await;
-        if let Ok(Ok(false)) = dirty {
+        // Git says itself when there are no new files either.
+        if let (Ok(Ok(false)), false) = (dirty, untracked) {
             return self.say("git.stash-nothing");
         }
+        let options = [(UNTRACKED, untracked), (KEEP_INDEX, keep_index)];
+        let options = options.into_iter().filter(|(_, is_on)| *is_on);
+        let arguments = options.map(|(name, _)| Argument::new(name, "true"));
         self.host
             .dialogs
-            .ask_text(MESSAGE.into(), String::new(), None, Vec::new())
+            .ask_text(MESSAGE.into(), String::new(), None, arguments.collect())
     }
 
     /// Unstash Changes…: the list of the stashes, or why there is none.
@@ -483,15 +537,55 @@ impl Git {
             (STASHES, Some(id), Some((place, entry))) => {
                 let with =
                     |key: &str| Label::Message(Message::new(key).with("stash", entry.shown(place)));
+                // The commands of the shelf get the entry as its row there.
+                let of_the_shelf = |command: &str| CommandTarget {
+                    command: command.into(),
+                    arguments: vec![Argument::new("element", id.as_str())],
+                };
                 vec![
                     item(with("stash.apply"), target(APPLY, id)),
+                    item(with("stash.apply-index"), of_the_shelf(WITH_INDEX)),
                     item(with("stash.pop"), target(POP, id)),
+                    item(with("stash.branch"), of_the_shelf(BRANCH)),
                     item(with("stash.drop"), target(DROP, id)),
                 ]
             }
             // The entry is gone: nothing to do with it.
             _ => Vec::new(),
         }))
+    }
+
+    /// `git stash push` of some files. Git takes no name that its index does not have, and with new files among them it
+    /// stops half-way, with the entry made and the changes still there. So the files whose deletion is staged come back
+    /// into the index first: the entry has them deleted all the same.
+    async fn push_the_files(
+        &self,
+        operation: &Operation,
+        push: Vec<String>,
+        paths: &[String],
+    ) -> Result<Output, Failure> {
+        let deleted = "diff --cached --name-only --no-renames --diff-filter=D -z HEAD";
+        let deleted = deleted.split(' ').map(str::to_owned).collect();
+        // In a branch without a commit git says itself that there is nothing to put the changes away from.
+        let deleted = self.run_git(operation, Access::Read, deleted).await;
+        let deleted = deleted.map(|output| output.stdout).unwrap_or_default();
+        let deleted = String::from_utf8_lossy(&deleted).into_owned();
+        let deleted: HashSet<&str> = deleted.split_terminator('\0').collect();
+        let deleted = paths.iter().filter(|path| deleted.contains(path.as_str()));
+        let deleted: Vec<String> = deleted.cloned().collect();
+        if !deleted.is_empty() {
+            let back = with_the_files(["reset", "-q"], &deleted);
+            self.run_git_as(operation, back).await?;
+        }
+        let pushed = self.run_git_as(operation, with_the_files(push, paths));
+        let pushed = pushed.await;
+        if pushed.is_err() && !deleted.is_empty() {
+            let again = ["rm", "-q", "--cached", "--ignore-unmatch"];
+            let again = self.run_git_as(operation, with_the_files(again, &deleted));
+            // What the person is told is why nothing was put away.
+            let _ = again.await;
+        }
+        pushed
     }
 
     /// Runs an operation of the stash.
@@ -508,33 +602,23 @@ impl Git {
                 message,
                 paths,
                 untracked,
+                keep_index,
             } => {
                 let mut arguments = strings(&["stash", "push"]);
+                if *keep_index {
+                    arguments.push("--keep-index".into());
+                }
                 if *untracked {
                     arguments.push("--include-untracked".into());
                 }
                 if !message.is_empty() {
                     arguments.extend(strings(&["-m", message]));
                 }
-                let run = match paths.is_empty() {
-                    true => crate::run::GitRun::new(Access::Write, arguments),
-                    // Paths of the repository, from the root of its working tree, where git runs. Literal: a name
-                    // with `*` is the file. Through the input: thousands of paths are no arguments.
-                    false => {
-                        arguments
-                            .extend(strings(&["--pathspec-from-file=-", "--pathspec-file-nul"]));
-                        let mut input = Vec::new();
-                        for path in paths {
-                            input.extend_from_slice(path.as_bytes());
-                            input.push(0);
-                        }
-                        crate::run::GitRun {
-                            environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
-                            ..crate::run::GitRun::new(Access::Write, arguments).with_input(input)
-                        }
-                    }
+                let pushed = match paths.is_empty() {
+                    true => self.run_git(operation, Access::Write, arguments).await,
+                    false => self.push_the_files(operation, arguments, paths).await,
                 };
-                return Some(match self.run_git_as(operation, run).await {
+                return Some(match pushed {
                     Ok(output)
                         if String::from_utf8_lossy(&output.stdout).contains("No local changes") =>
                     {
@@ -582,6 +666,9 @@ impl Git {
                 });
             }
             if matches!(stash, StashOperation::Apply { .. }) {
+                self.keep(|kept| {
+                    kept.unshelved.insert(id.clone());
+                });
                 return Some(Told::new("git.stash-applied").with("stash", shown));
             }
         }
@@ -598,7 +685,8 @@ impl Git {
     /// Drops the entry with the commit `id`. `git stash drop` takes a place, which a stash pushed meanwhile in
     /// a terminal moves; it says what it dropped, and an entry that was dropped instead is stored back with its
     /// message (`git stash store`) before the place is looked up again.
-    async fn drop_stash(&self, operation: &Operation, id: &str) -> Result<(), Failure> {
+    /// The entry is among the ones that were dropped lately then (G41).
+    pub(crate) async fn drop_stash(&self, operation: &Operation, id: &str) -> Result<(), Failure> {
         for _ in 0..DROP_TRIES {
             let entries = self.read_stashes().await?;
             let Some(place) = entries.iter().position(|entry| entry.id == id) else {
@@ -616,6 +704,8 @@ impl Git {
                 ));
             };
             if dropped == id {
+                let entry = entries[place].clone();
+                self.keep(|kept| kept.delete(entry, now()));
                 return Ok(());
             }
             // Another entry: back into the stash with its message.

@@ -36,6 +36,10 @@ pub const PROJECT_ELEMENT: &str = "project-element";
 /// available then. A key of the core for its built-in plugins, as [`PROJECT_ELEMENT`].
 pub const SEVERAL_ELEMENTS: &str = "several-elements";
 
+/// The text in front has tests (R13): the menu of a row of the window Structure runs one of them (N37). A key of the core
+/// for its own commands; not one that `keymap.wit` lists for plugins.
+pub const TESTS: &str = "tests";
+
 /// What [`PROJECT_ELEMENT`] says of a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectElement {
@@ -66,6 +70,17 @@ impl ProjectElement {
 /// The window Find has the preview of a refactoring (N17, docs/decisions/0187): Do Refactor and Cancel work. A key of the
 /// core for its own commands; not one that `keymap.wit` lists for plugins.
 pub const REFACTORING_PREVIEW: &str = "refactoring-preview";
+
+/// A program runs under the debugger (R7, docs/decisions/0203): [`STANDS`] while it stands where the person looks, else
+/// [`RUNS`]. A key of the core for its own commands, wherever the focus is; not one that `keymap.wit` lists for plugins.
+pub const DEBUGGER: &str = "debugger";
+pub const STANDS: &str = "stands";
+pub const RUNS: &str = "runs";
+
+/// What the selected row of the window Debug is, when it is a watch (R21): [`WATCH`]. A key of the core for its own
+/// commands, as [`DEBUGGER`].
+pub const DEBUGGER_ROW: &str = "debugger-row";
+pub const WATCH: &str = "watch";
 
 /// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
 /// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in

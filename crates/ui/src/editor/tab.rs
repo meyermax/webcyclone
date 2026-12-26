@@ -7,12 +7,13 @@ use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use rune::TextEdit;
 use webcyclone_core::{
+    ProjectPaths,
     api::documents::{
         ActiveEditor, Document as Record, DocumentChange, DocumentEvent, Indentation,
     },
     documents::{
         DocumentStore, OpenDocument, ReadFile, Stamp,
-        text_file::{Encoding, LineBreak, TextFile},
+        text_file::{Encoding, LineBreak, NoSuchLetter, TextFile, Wanted},
     },
 };
 
@@ -256,7 +257,12 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.is_deleted() || self.format.is_changed() || *self.snapshot != *self.saved
+        self.is_deleted() || self.has_edits()
+    }
+
+    /// Whether the person changed something that is not on the disk; a file that is only gone from it has none.
+    pub(crate) fn has_edits(&self) -> bool {
+        self.format.is_changed() || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {
@@ -444,13 +450,21 @@ impl Tab {
         self.conflict = None;
     }
 
-    /// The bytes a save writes now.
-    pub fn bytes(&self) -> Vec<u8> {
+    /// The bytes a save writes now; the error is a letter that the encoding of the file has no byte for.
+    pub fn bytes(&self) -> Result<Vec<u8>, NoSuchLetter> {
         webcyclone_core::documents::text_file::encode(
             &self.snapshot,
             self.format.encoding,
             self.format.line_break,
         )
+    }
+
+    /// What is known about the encoding of the file, for who reads it again.
+    pub fn wanted(&self, paths: &ProjectPaths) -> Wanted {
+        match self.format.encoding_on_disk {
+            encoding @ Encoding::OneByte(_) => Wanted::of(encoding),
+            _ => paths.encoding_of(&self.name),
+        }
     }
 
     /// What the status bar says of the document (UI-7): the caret from 1, its column in UTF-16 units as the contract

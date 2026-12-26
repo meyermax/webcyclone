@@ -21,7 +21,7 @@ use webcyclone_ui::{
     projects::desk::{Desk, Directory, Making, Person},
 };
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Windows, api_of},
     support::cache,
 };
@@ -74,6 +74,7 @@ impl Together {
             plugins: startup.plugins,
             control: Some(control),
             runtime: None,
+            secrets: None,
         };
         let mut making = startup.making;
         making.behind = Some(Box::new(move |main| Program::start(main, behind)));

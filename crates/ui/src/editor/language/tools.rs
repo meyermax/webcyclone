@@ -8,7 +8,7 @@ use std::{collections::HashMap, ops::Range as Offsets, sync::Arc, time::Duration
 use rune::{KeyEvent, Mods, TextEdit};
 use rust_i18n::t;
 use webcyclone_core::{
-    Answer, Calls, Request, Runtime,
+    Answer, Calls, ErrorCode, Request, Runtime,
     api::{
         documents::{Document as Record, DocumentEdits, Documents as _},
         errors::ApiError,
@@ -27,16 +27,19 @@ use super::{
 };
 use crate::{
     editor::{
+        injected, packages,
         plugin::OPEN_FILE,
         problems::intentions::{self, Entry, FixAll, Preview},
         refactor::{
             intentions::list::{self, Row},
             rename,
         },
+        regexp,
         source::{
             generate::{self, create::Create},
             go_to_test,
         },
+        spelling,
     },
     find_window,
 };
@@ -679,6 +682,15 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let ours = (wanted == Wanted::List && is_here)
         .then(|| list::asked_at(editor))
         .flatten();
+    let breakpoint =
+        (wanted == Wanted::List && is_here).then(|| crate::editor::debugger::margin::rows(editor));
+    let typos = (wanted == Wanted::List && is_here).then(|| {
+        let mut rows = packages::types::rows(editor);
+        rows.extend(spelling::rows(editor));
+        rows.extend(regexp::rows(editor));
+        rows.extend(injected::rows(editor));
+        rows
+    });
     let such = (wanted == Wanted::List)
         .then(|| intentions::such_places(editor, range))
         .flatten();
@@ -688,7 +700,9 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             Some(unknown) => unknown.offers(&services).await,
             None => Vec::new(),
         };
-        let ours = ours.map_or_else(Vec::new, list::Asked::rows);
+        let mut ours = ours.map_or_else(Vec::new, list::Asked::rows);
+        ours.extend(typos.into_iter().flatten());
+        ours.extend(breakpoint.into_iter().flatten());
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
@@ -740,6 +754,15 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                 Wanted::FirstFix => t!("editor.problems.no_fix").into_owned(),
                 Wanted::List => t!("editor.tools.no_actions").into_owned(),
             },
+            // The editor has actions of its own for each file, only not at this place. Of a file that is opened alone the
+            // reason is worth a word.
+            Err(error)
+                if wanted == Wanted::List
+                    && error.code == ErrorCode::LanguagesNoProvider.as_str()
+                    && !services.calls.is_alone(&asked.record.path) =>
+            {
+                t!("editor.tools.no_actions").into_owned()
+            }
             Err(error) => {
                 let tool = match kind {
                     Some(_) => t!("editor.commands.optimize_imports"),

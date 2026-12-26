@@ -24,7 +24,7 @@ use crate::{
     failure::{Failure, Reason},
     operations::{Operation, RebaseMode, Told, short},
     repository::{Head, Snapshot},
-    run::Access,
+    run::{Access, GitRun},
 };
 
 pub const REBASE: &str = "git.push-rejected-rebase";
@@ -122,6 +122,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
         notification(
+            "git.push-another-repository",
+            Severity::Warning,
+            "push.another-repository",
+            Vec::new(),
+        ),
+        notification(
             "git.force-pushed",
             Severity::Information,
             "push.force-pushed",
@@ -210,8 +216,9 @@ impl Git {
         failure: &Failure,
     ) -> Option<Told> {
         let is_behind = matches!(failure.reason, Reason::FetchFirst | Reason::NonFastForward);
-        // Without the name of the branch of the server there is nothing to update from.
-        if !is_behind || order.target.as_configured {
+        // Without the name of the branch of the server there is nothing to update from. After an update the commit that a
+        // part of a branch goes up to is another one, and the push again would send what the person did not choose.
+        if !is_behind || order.target.as_configured || order.up_to.is_some() {
             return Some(self.failed(failure, operation));
         }
         self.pushing().rejected = Some(order.clone());
@@ -274,7 +281,9 @@ impl Git {
                 (arguments, Operation::Merge { branch: shown })
             }
         };
-        let ran = self.run_git(operation, Access::Write, arguments).await;
+        // Changes that are not committed do not keep it from the update (G2).
+        let run = GitRun::new(Access::Write, arguments);
+        let ran = self.run_with_changes(operation, run).await;
         if let Err(failure) = ran {
             return Some(self.failed(&failure, &as_what));
         }

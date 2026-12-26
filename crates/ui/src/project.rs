@@ -43,6 +43,7 @@ use crate::{
     projects::trust::follow_the_list,
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
+    shell::signals::{self, Signal, Signals},
     tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
 };
 
@@ -78,6 +79,8 @@ pub struct Startup {
     /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
     /// tests start none.
     pub open_file: OpenFile,
+    /// How the system shows that long work ended. The tests show nothing.
+    pub signal: Signal,
     /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
     pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
@@ -169,6 +172,7 @@ impl Startup {
                 // What the system says goes nowhere: the person sees that nothing opened.
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
+            signal: signals::of_the_system(),
             system: None,
             shared: None,
         }
@@ -205,8 +209,22 @@ pub struct Project {
     pub navigation: navigation::plugin::Parts,
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The runs of the tests: the plugin `tests` and the window share them (R13).
+    pub tests: editor::test_runs::plugin::Parts,
+    /// What the person runs, and what goes on: the plugin `runs` and the window share them (R1).
+    pub runs: editor::runs::plugin::Parts,
+    /// What the window Services shows (R20).
+    pub everything: editor::services::plugin::Parts,
+    /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
+    pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What Docker has: the plugin `docker` and the window share it (R30).
+    pub docker: editor::docker::follow::Parts,
+    /// The schemas of the files of data: the plugin `data-files` and the window share them (L3).
+    pub data_files: editor::data::plugin::Parts,
+    /// The packages of `package.json` (R26): the window tells them the latest versions.
+    pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
     pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
@@ -228,6 +246,8 @@ pub struct Project {
     pub user: Option<Paths>,
     /// How a file opens outside the program ([`Startup::open_file`]).
     pub open_file: OpenFile,
+    /// The notifications of the system, which end with the project.
+    pub signals: Arc<Signals>,
 }
 
 /// What the core asks the window to do; the window takes it on the main thread when it polls. Not `Clone`: one window
@@ -315,6 +335,7 @@ pub fn open(
         runtime,
         reveal,
         open_file,
+        signal,
         system,
         shared,
     } = startup;
@@ -351,6 +372,8 @@ pub fn open(
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
     let user_path = user_path.unwrap_or_else(UserPath::of_the_user);
+    let path_of_the_tests = user_path.clone();
+    let path_of_the_runs = user_path.clone();
     let processes = SystemProcesses::new(
         registry.clone(),
         project_paths.clone(),
@@ -392,6 +415,8 @@ pub fn open(
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
+    editor::background::check_values(&settings);
+    editor::code_view::encodings::follow(&project_paths, &settings);
     let store = DocumentStore::new();
     let documents = DocumentService::new(
         store,
@@ -411,6 +436,7 @@ pub fn open(
         &*runtime,
     )
     .with_user_path(user_path);
+    let programs = terminals.clone();
     let own = Arc::new(OwnServices {
         storage: StorageService::new(data.clone(), project_paths.clone()),
         secrets,
@@ -486,6 +512,23 @@ pub fn open(
     if let Some(joining) = &mut joining {
         problems.extend(joining.host_made(&registry, &host));
     }
+    // Before the plugins with language servers: it is asked first about the packages, and only it knows them.
+    let (plugin, packages) = editor::packages::plugin::plugin(
+        registry.host_of(&host, editor::packages::plugin::PLUGIN),
+        project_paths.clone(),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    packages.look_soon();
+    // A name of the environment leads to its file, whatever a server knows of `process.env`.
+    let (plugin, data_files) = editor::data::plugin::plugin(
+        registry.host_of(&host, editor::data::plugin::PLUGIN),
+        settings.clone(),
+        &runtime,
+        root.clone(),
+        paths.as_ref().map(|paths| paths.data_dir().to_owned()),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -500,10 +543,75 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let styles = editor::styles::plugin::plugin(
+        registry.host_of(&host, editor::styles::plugin::PLUGIN),
+        runtime.clone(),
+        &services,
+    );
+    problems.extend(registry.register(styles, TrustLevel::BuiltIn).err());
+    let markdown = editor::markdown::provider::plugin(
+        registry.host_of(&host, editor::markdown::provider::PLUGIN),
+        project_paths.clone(),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(markdown, TrustLevel::BuiltIn).err());
+    let shell = editor::shell::plugin::plugin(
+        registry.host_of(&host, editor::shell::plugin::PLUGIN),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(shell, TrustLevel::BuiltIn).err());
+    let endpoints = editor::endpoints::plugin::plugin(
+        registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
+        registry.clone(),
+        window.clone(),
+        &runtime,
+        &services,
+    );
+    problems.extend(registry.register(endpoints, TrustLevel::BuiltIn).err());
+    let (plugin, docker) = editor::docker::plugin::plugin(
+        registry.host_of(&host, editor::docker::plugin::PLUGIN),
+        registry.clone(),
+        calls.clone(),
+        &runtime,
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window.clone(),
         &name.to_string_lossy(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, tests) = editor::test_runs::plugin::plugin(
+        registry.host_of(&host, editor::test_runs::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+        settings.clone(),
+        path_of_the_tests,
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, runs) = editor::runs::plugin::plugin(
+        registry.host_of(&host, editor::runs::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+        settings.clone(),
+        path_of_the_runs,
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
+        registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, everything) = editor::services::plugin::plugin(
+        editor::services::plugin::Parts {
+            host: registry.host_of(&host, editor::services::plugin::PLUGIN),
+            runs: runs.clone(),
+            docker: docker.clone(),
+            programs,
+        },
+        registry.clone(),
+        window.clone(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::scratches::plugin(crate::scratches::Parts {
@@ -516,6 +624,9 @@ pub fn open(
         window,
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let of_encodings =
+        editor::code_view::encodings::register(&registry, &host, &project_paths, &settings);
+    problems.extend(of_encodings.err());
     let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
         host: registry.host_of(&host, crate::file_templates::PLUGIN),
         calls: calls.clone(),
@@ -534,12 +645,31 @@ pub fn open(
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
+    crate::external_tools::start(
+        crate::external_tools::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            messages: messages.clone(),
+            directory: paths.as_ref().map(|paths| paths.config_dir().to_owned()),
+        },
+        &runtime,
+    );
 
     let keymap = KeymapStore::new(
         registry.clone(),
         runtime.clone(),
         current_platform(),
         paths.as_ref().map(Paths::keymap),
+    );
+    crate::own_menus::plugin::start(
+        crate::own_menus::plugin::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            settings: settings.clone(),
+            keymap: keymap.clone(),
+            messages: messages.clone(),
+        },
+        &runtime,
     );
     let (watcher, watching) = match watch_the_disk {
         true => ProjectWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
@@ -569,7 +699,15 @@ pub fn open(
         runtime.as_ref(),
     );
     settings.watch(WATCH_INTERVAL);
+    let signals = Arc::new(Signals::follow(
+        &operations,
+        &root,
+        &services.notifications,
+        settings.clone(),
+        signal,
+    ));
     keymap.watch(WATCH_INTERVAL);
+    crate::keymap::follow(&settings, &keymap, runtime.as_ref());
     // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
     let of_the_program = paths.as_ref().map(Paths::data_dir);
     if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
@@ -601,7 +739,14 @@ pub fn open(
         language: editor.language,
         navigation,
         bookmarks,
+        tests,
+        runs,
+        everything,
+        debugger,
         todo,
+        docker,
+        data_files,
+        packages,
         local_history,
         watcher,
         paths: project_paths,
@@ -614,6 +759,7 @@ pub fn open(
         program: None,
         user: paths,
         open_file,
+        signals,
     };
     project.program = joining.map(|joining| joining.joined(&project));
     let requests = Requests {

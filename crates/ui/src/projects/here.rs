@@ -1,13 +1,19 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{cell::RefCell, path::Path};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
-use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
+use webcyclone_core::{
+    ContextKeys, Registry, SettingsStore,
+    api::{commands::Argument, values::Value},
+};
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, logs, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, new, plugin,
     process::Process,
     session::{
         self, Tab,
@@ -15,7 +21,7 @@ use super::{
     },
     single, trust,
     waiting::{self, Waiting},
-    welcome,
+    welcome, where_to,
 };
 use crate::{
     bell::{Inbox, forward},
@@ -28,7 +34,8 @@ use crate::{
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
     project::Project,
-    shell, switcher,
+    shell::{self, title_menu},
+    switcher,
     theme::ThemeChanges,
     tool_windows,
     window::{Done, State},
@@ -53,14 +60,25 @@ pub struct Here {
     pub(crate) waits: Option<Waiting>,
     /// The question whether the project is trusted, and what the person trusts.
     pub(crate) trust: trust::State,
+    /// The window Clone Repository (G50).
+    pub(crate) clone: clone::State,
+    /// The window New Project, and what a new project begins with (UI-04).
+    pub(crate) new: new::State,
+    /// The question where a project opens (UI-06).
+    pub(crate) where_to: where_to::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
     restoring: Option<Inbox<Restored>>,
     /// Tabs of the same project that waited in another window: they open once the ones of this one are open.
     more_tabs: Option<TabPlaces>,
+    /// The tabs of each branch (G35).
+    pub(super) branch_tabs: branch_tabs::BranchTabs,
     /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
     files: Vec<Outside>,
+    /// The files that tasks of this window make, such as the one of the scopes: each opens in it once it is there. `None`: it
+    /// could not be made, and the person was told.
+    pub(crate) made: Vec<Inbox<Option<PathBuf>>>,
     /// Who waits until the project closes (U49).
     visits: Vec<Visit>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
@@ -87,10 +105,15 @@ impl Default for Here {
             kind: WindowKind::Project,
             waits: None,
             trust: trust::State::default(),
+            clone: clone::State::default(),
+            new: new::State::default(),
+            where_to: where_to::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,
+            branch_tabs: branch_tabs::BranchTabs::default(),
             files: Vec::new(),
+            made: Vec::new(),
             visits: Vec::new(),
             kept: Vec::new(),
             look_at: None,
@@ -117,6 +140,8 @@ struct Restored {
     active: Option<usize>,
     /// The splits they were in.
     splits: Option<Kept<TabPlace>>,
+    /// The person came to the branch these tabs are of: the current one of them goes to the front (G35).
+    is_of_a_branch: bool,
 }
 
 impl Here {
@@ -233,12 +258,17 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     if left.tabs.tabs.is_empty() {
         return;
     }
-    s.projects.restoring = Some(read_tabs(s, &project, left.tabs));
+    s.projects.restoring = Some(read_tabs(s, &project, left.tabs, false));
 }
 
-/// Reads the files of tabs in a task of the project (AR-4). They open when the files of the person are read: a plugin that
-/// hears of a document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
-fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored> {
+/// Reads the files of tabs in a task of the project (AR-4), once the files of the person are read: a plugin that hears of a
+/// document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
+fn read_tabs(
+    s: &State,
+    project: &Project,
+    places: TabPlaces,
+    is_of_a_branch: bool,
+) -> Inbox<Restored> {
     let (sent, read) = async_channel::bounded(1);
     let (paths, configuration) = (project.paths.clone(), project.configuration_read.clone());
     project.runtime.spawn(Box::pin(async move {
@@ -249,13 +279,14 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
             splits,
         } = places;
         let active = active.and_then(|active| tabs.iter().position(|tab| tab.path == active));
+        // Closed when they are read; nothing is ever sent. They say the encodings of the files too (U57).
+        let _ = configuration.recv().await;
         let restored = Restored {
             tabs: session::read_tabs(&paths, tabs),
             active,
             splits,
+            is_of_a_branch,
         };
-        // Closed when they are read; nothing is ever sent.
-        let _ = configuration.recv().await;
         let _ = sent.send(restored).await;
     }));
     forward(&*project.runtime, &s.bell, read, |read| {
@@ -270,6 +301,11 @@ fn restored(s: &mut State, restored: Restored) {
     let of_the_person: Vec<u64> = s.editor.tabs.iter().map(|tab| tab.id).collect();
     let mut opened = Vec::new();
     let mut pinned = Vec::new();
+    let front = restored.active.filter(|_| restored.is_of_a_branch);
+    let front = front.and_then(|at| match restored.tabs.get(at)? {
+        Tab::Read(_, place) | Tab::Kept(place) => Some(place.path.clone()),
+        Tab::Gone(_) => None,
+    });
     for (at, tab) in restored.tabs.into_iter().enumerate() {
         let (file, place) = match tab {
             Tab::Read(file, place) => (file, place),
@@ -277,7 +313,12 @@ fn restored(s: &mut State, restored: Restored) {
                 s.projects.kept.push(place);
                 continue;
             }
-            Tab::Gone => continue,
+            Tab::Gone(place) => {
+                if restored.is_of_a_branch {
+                    branch_tabs::close(s, &place.path);
+                }
+                continue;
+            }
         };
         if s.editor.named(&place.path).is_some() {
             continue;
@@ -314,7 +355,11 @@ fn restored(s: &mut State, restored: Restored) {
     let current = opened.iter().find(|(at, _)| Some(*at) == current);
     // A file the person opened meanwhile stays in front.
     let current = in_the_splits.or(current.map(|(_, id)| *id));
-    if let Some(front) = had.or(current) {
+    let of_the_branch = front.and_then(|name| Some(s.editor.named(&name)?.id));
+    // The file that was in front may have gone with its branch: the one beside it is in front already.
+    let had = had.filter(|id| s.editor.tab(*id).is_some());
+    let had = had.or_else(|| s.editor.front().map(|tab| tab.id));
+    if let Some(front) = of_the_branch.or(had).or(current) {
         editor::bring_to_front(&mut s.editor, front);
     }
 }
@@ -328,14 +373,37 @@ fn look_at(editor: &mut editor::Editor, id: u64, place: &TabPlace) {
     }
 }
 
+/// Opens the files that the tasks of this window have made ([`Here::made`]): the person asked for them here.
+fn open_the_made(s: &mut State) -> bool {
+    let mut found = Vec::new();
+    s.projects.made.retain(|made| {
+        let answers = made.drain();
+        let is_waiting = answers.is_empty();
+        found.extend(answers.into_iter().flatten());
+        is_waiting
+    });
+    let Some(project) = &s.project else {
+        return false;
+    };
+    for path in &found {
+        single::stands_alone(&mut s.editor, project, path);
+        let (path, how) = (path.to_string_lossy(), visits::How::Alone(None));
+        if let Err(error) = visits::open(&s.editor, &project.runner, &path, how, None) {
+            project.messages.command_failed(error);
+        }
+    }
+    !found.is_empty()
+}
+
 /// The start of a frame: what the program told the window, what the background found for any window, and what the
 /// program has to know of this one.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let has_opened = open_the_made(s);
     let Some(program) = s.projects.program.clone() else {
-        return false;
+        return has_opened;
     };
     program.hear();
-    let mut changed = program.do_jobs(s, tx);
+    let mut changed = program.do_jobs(s, tx) | has_opened;
     for mail in program.mail(&s.projects.key) {
         changed = true;
         read_mail(s, mail, &program, tx);
@@ -350,22 +418,37 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(project) = s.project.clone()
         && let Some(more) = s.projects.more_tabs.take()
     {
-        s.projects.restoring = Some(read_tabs(s, &project, more));
+        s.projects.restoring = Some(read_tabs(s, &project, more, false));
+    }
+    if s.projects.restoring.is_none()
+        && let Some(project) = s.project.clone()
+        && let Some(tabs) = branch_tabs::poll(s)
+    {
+        s.projects.restoring = Some(read_tabs(s, &project, tabs, true));
+        changed = true;
     }
     if s.projects.restoring.is_none()
         && let Some(project) = &s.project
     {
         for outside in std::mem::take(&mut s.projects.files) {
-            if outside.against.is_none() {
+            if outside.against.is_none() && !outside.is_in_conflict {
                 single::stands_alone(&mut s.editor, project, &outside.path);
             }
-            let against = outside.against.as_ref().map(|old| old.to_string_lossy());
+            let text = |path: &Option<std::path::PathBuf>| {
+                path.as_ref()
+                    .map(|path| path.to_string_lossy().into_owned())
+            };
+            let how = match (text(&outside.against), text(&outside.middle)) {
+                (Some(left), Some(middle)) => visits::How::BesideTwo { left, middle },
+                (Some(old), None) => visits::How::Against(old),
+                (None, _) if outside.is_in_conflict => visits::How::InConflict,
+                (None, _) => visits::How::Alone(outside.place),
+            };
             let opened = visits::open(
                 &s.editor,
                 &project.runner,
                 &outside.path.to_string_lossy(),
-                outside.place,
-                against.as_deref(),
+                how,
                 outside.visit,
             );
             if let Err(error) = opened {
@@ -377,6 +460,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= without_a_project(s, now, tx);
     }
     changed |= switcher::poll(s, now, tx);
+    changed |= clone::poll(s);
+    changed |= new::poll(s);
     changed |= follow_title(s, &program, tx);
     // Another window came to the tabs of the system or left them.
     let tab_bar = s.projects.tab_bar();
@@ -454,6 +539,8 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
         }
         Mail::Open(outside) => s.projects.files.push(outside),
         Mail::Visit(visit) => s.projects.visits.push(visit),
+        Mail::Chosen(path) => where_to::open(s, path),
+        Mail::New(heard) => new::hear(s, heard),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -655,7 +742,13 @@ pub fn without_project(s: &State) -> Option<El> {
 
 /// The layers of the program over the window: the question of the trust, the list of the projects.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
-    let layers = [trust::overlay(s), switcher::overlay(s, cx)];
+    let layers = [
+        trust::overlay(s),
+        clone::overlay(s),
+        new::overlay(s),
+        where_to::overlay(s),
+        switcher::overlay(s, cx),
+    ];
     layers.into_iter().flatten().collect()
 }
 
@@ -709,13 +802,50 @@ pub(super) fn run_from_the_menu(s: &mut State, command: &str, tx: &mut Tx) {
     run_bound(s, command, &context, tx);
 }
 
+/// Asks what the project of the window is called (UI-10).
+fn ask_for_a_name(s: &State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let now = switcher::name(s).unwrap_or_default();
+    let dialogs = &project.host.dialogs;
+    if let Err(error) = dialogs.ask_text(plugin::NAME_PROMPT.into(), now, None, Vec::new()) {
+        shell::said(s, error);
+    }
+}
+
 /// The commands of the plugin `app`.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
-        plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
+        plugin::OPEN_PROJECT => {
+            let key = s.project.is_some().then(|| s.projects.key.clone());
+            ask_for_directory(s.projects.program.clone(), key, tx);
+        }
+        plugin::OPEN_DIRECTORY => {
+            let path = args.iter().find(|argument| argument.name == plugin::PATH);
+            if let Some(Value::Text(path)) = path.map(|path| &path.value) {
+                where_to::open(s, path.into());
+            }
+        }
+        plugin::RENAME => ask_for_a_name(s),
+        plugin::RENAME_TO => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                title_menu::rename(s, name);
+            }
+        }
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
+        plugin::CLONE => clone::ask(s, tx),
+        plugin::NEW_PROJECT => new::ask(s, tx),
+        plugin::SAVE_TEMPLATE => new::ask_for_a_template(s, None, None),
+        plugin::SAVE_TEMPLATE_AS => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                new::save_as(s, name);
+            }
+        }
         plugin::TRUST_PROJECT => trust::ask(s, tx),
         plugin::CLOSE_PROJECT => close_project(s, tx),
         plugin::RELOAD_ALL => {
@@ -764,13 +894,20 @@ const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
 
 /// Asks the system for a directory and opens it as a project; one dialog at a time (UI-8). For a window of any state: the
 /// one that keeps the program without windows too.
-pub(super) fn ask_for_directory(program: Option<Program>, tx: &mut Tx) {
+///
+/// `key`: of the window with a project that it is asked in, which knows where the other one opens.
+pub(super) fn ask_for_directory(program: Option<Program>, key: Option<String>, tx: &mut Tx) {
     let Some(program) = program else {
         return;
     };
     if program.begins_choosing() {
-        tx.open_folder_erased(FileDialogOptions::default(), move |_, result, _tx| {
-            program.chosen(result);
+        let options = FileDialogOptions {
+            directory: where_to::directory_of_projects(&program.process().settings),
+            ..FileDialogOptions::default()
+        };
+        tx.open_folder_erased(options, move |_, result, _tx| match &key {
+            Some(key) => program.chosen_in(key, result),
+            None => program.chosen(result),
         });
     }
 }
@@ -852,6 +989,18 @@ pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
         program.0.quits_asked.set(program.0.quits_asked.get() + 1);
     }
     tx.request_quit();
+}
+
+/// The person said that the program quits: no other window asks it again (UI-128).
+pub(crate) fn confirms(s: &State) {
+    if let Some(program) = &s.projects.program {
+        program.0.is_quit_confirmed.set(true);
+    }
+}
+
+pub(crate) fn is_confirmed(s: &State) -> bool {
+    let program = s.projects.program.as_ref();
+    program.is_some_and(|program| program.0.is_quit_confirmed.get())
 }
 
 /// Somebody answered Cancel: the program does not quit, and every window goes on.

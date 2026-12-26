@@ -9,6 +9,8 @@
 //! - Commit and Push shows the window too, as two settings say (GT-168): always, or only when the push goes to a
 //!   protected branch.
 
+use std::sync::Arc;
+
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     errors::ApiError,
@@ -22,14 +24,16 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::force::FORCE;
+use super::{About, Order, force::FORCE, source::current};
 use crate::{
     Git,
     branches::{self, Branches, LOCAL},
     diff::commands::no_views,
+    operations::short,
+    repository::{Opened, Read},
 };
 
-/// The tab of the window: the `editor-view` and its factory. The key of a tab is the branch, empty for the current one.
+/// The tab of the window: the `editor-view` and its factory. The key of a tab is what it is about ([`About`]).
 pub const WINDOW: &str = "git.push-window";
 /// Sends the current branch without the window.
 pub const PUSH_NOW: &str = "git.push-now";
@@ -193,12 +197,25 @@ impl Git {
         if branch.is_none() && self.current_branch().is_none() {
             return self.say("git.detached");
         }
-        let key = branch.unwrap_or_default().to_owned();
-        self.host.native_views.open(WINDOW.into(), key, true)
+        let branch = branch.unwrap_or_default().to_owned();
+        self.show_push_of(&About {
+            branch,
+            up_to: None,
+        })
+    }
+
+    pub(crate) fn show_push_of(&self, about: &About) -> Result<(), ApiError> {
+        let views = &self.host.native_views;
+        views.open(WINDOW.into(), about.key(), true)
     }
 
     /// Whether Commit and Push shows the window before it sends the current branch, as the settings say (GT-168).
     pub async fn asks_before_push(&self) -> bool {
+        self.asks_before_push_of(&[]).await
+    }
+
+    /// The same when the push is about other repositories too (G51).
+    pub(crate) async fn asks_before_push_of(&self, others: &[Arc<Opened>]) -> bool {
         if !self.switched(ASK, true) {
             return false;
         }
@@ -210,7 +227,34 @@ impl Git {
             None => None,
         };
         // Of a target that git itself finds nothing is known: the person looks.
-        goes_to.is_none_or(|branch| self.is_protected(&branch))
+        if goes_to.is_none_or(|branch| self.is_protected(&branch)) {
+            return true;
+        }
+        for other in others {
+            let order = self.order_of(other).await;
+            if order.is_some_and(|order| self.is_protected(short(&order.target.branch))) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Where Push sends the current branch of a repository by itself; `None` when it is on no branch or has no remote.
+    pub(crate) async fn order_of(&self, opened: &Arc<Opened>) -> Option<Order> {
+        let there = opened.clone();
+        let read = self.read.run(move |_| -> Read<_> {
+            let repository = there.repository.to_thread_local();
+            let branch = current(&repository)?;
+            let target = branches::push_target(&repository, &branch)?;
+            Ok(target.map(|target| (branch, target)))
+        });
+        let (branch, target) = read.await.ok()?.ok()??;
+        Some(Order {
+            repository: Some(opened.location.workdir.clone()),
+            branch,
+            target,
+            up_to: None,
+        })
     }
 
     /// The branch of the remote, short, where Push sends a local one; `None` when only git knows it.

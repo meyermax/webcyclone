@@ -16,7 +16,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    Operations, Paths, Runtime, TrustedProjects, Turns, UserPath,
+    Operations, Paths, Runtime, SecretService, TrustedProjects, Turns, UserPath,
     api::{BoxFuture, commands::Argument, errors::ApiError},
 };
 use webcyclone_plugin_host::{
@@ -29,6 +29,11 @@ use webcyclone_ui::{
     jobs::MainThread,
     program::{Joining, Open, Parts},
     runtime::ThreadPool,
+};
+#[cfg(feature = "builtin-git")]
+use webcyclone_ui::{
+    projects::clone::{Running, Say, SayOwn, Wanted},
+    settings_window::tested,
 };
 
 use crate::{
@@ -69,6 +74,9 @@ pub struct ProgramStartup {
     pub control: Option<control::ControlStartup>,
     /// The threads and the clock of the process; `None`: the pool of the core. The tests of waits give a clock they move.
     pub runtime: Option<Arc<dyn Runtime>>,
+    /// The secrets that are asked for without a project: the keychain of the person, never in a test; `None`: nothing is
+    /// asked for.
+    pub secrets: Option<SecretService>,
 }
 
 /// What the projects of the process share.
@@ -85,6 +93,8 @@ pub struct Program {
     pub(crate) trusted: TrustedProjects,
     pub(crate) answers: Answers,
     pub(crate) user: Option<Paths>,
+    #[cfg_attr(not(feature = "builtin-git"), allow(dead_code))]
+    secrets: Option<SecretService>,
     /// The host of the third-party plugins, one for the process: made by the first project (docs/decisions/0076).
     plugins: Mutex<Option<ProcessPlugins>>,
     /// What the program does that a person waits for, of every project and of the process (UI-10).
@@ -115,6 +125,7 @@ impl Program {
             plugins,
             control,
             runtime,
+            secrets,
         } = startup;
         let runtime = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
         // The writes the system refused are tried again on the clock of the process (docs/decisions/0114).
@@ -145,6 +156,7 @@ impl Program {
             trusted: trusted.clone(),
             answers: answers.clone(),
             user: user.clone(),
+            secrets,
             plugins: Mutex::default(),
             operations,
             rust_toolchain: rust_toolchain.clone(),
@@ -278,6 +290,27 @@ impl webcyclone_ui::program::Program for Program {
         args: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         crate::plugin::run(command, args, s)
+    }
+
+    #[cfg(feature = "builtin-git")]
+    fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
+        let user = self.user.as_ref();
+        Some(crate::clone::start(&self.runtime, user, wanted, say))
+    }
+
+    #[cfg(feature = "builtin-git")]
+    fn own_repositories(&self, say: SayOwn) -> Option<Running> {
+        let (user, secrets) = (self.user.as_ref(), self.secrets.as_ref());
+        crate::clone::own(&self.runtime, user, secrets, say)
+    }
+
+    #[cfg(feature = "builtin-git")]
+    fn test_program(&self, setting: &str, path: String, say: tested::Say) -> bool {
+        let is_git = setting == webcyclone_builtin_git::run::PATH_SETTING;
+        if is_git {
+            crate::clone::test(&self.runtime, path, say);
+        }
+        is_git
     }
 
     fn trusted(&self) -> TrustedProjects {

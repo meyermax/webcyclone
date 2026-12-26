@@ -10,7 +10,7 @@ use webcyclone_ui::{
     tool_windows::row_key,
 };
 
-use crate::{
+use crate::git_views::{
     diff::{differences, wait_for_differences},
     kit::{answer, dialog, document, execute, has, lines, wait_for, window, words},
     support,
@@ -84,8 +84,10 @@ fn select_in_the_tree(rt: &mut Runtime<State>, path: &str) {
 fn u19_ui72_a_file_of_the_tree_is_compared_with_another_one() {
     let project = project();
     let mut rt = window(&project);
-    open_file(&mut rt, "one.ts");
-    open_file(&mut rt, "two.ts");
+    // The file itself is open too, and is not in its list.
+    for path in ["three.ts", "one.ts", "two.ts"] {
+        open_file(&mut rt, path);
+    }
     select_in_the_tree(&mut rt, "three.ts");
     press_keys(&mut rt, "cmd-d");
     let choices = dialog(&mut rt, Kind::PickList, "Compare With");

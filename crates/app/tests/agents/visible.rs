@@ -9,7 +9,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 use webcyclone_core::api::commands::Argument;
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api},
     support::{Profile, Running},
 };
@@ -289,7 +289,7 @@ export default {
 "#;
 
 /// The engine and the converter compiled once for the tests of a run.
-pub use crate::support::cache;
+pub use crate::agents::support::cache;
 
 /// Writes a global plugin as an agent does.
 pub fn write(profile: &Profile, id: &str, manifest: &str, strings: &str, main: &str) {
@@ -676,7 +676,10 @@ fn ag6_sec1_what_is_no_window_of_a_third_party_plugin_is_refused() {
 /// opens as data, nothing opened —, by each face; an unknown source with the nearest, one of WebCyclone, nothing typed.
 #[test]
 fn ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open() {
-    use webcyclone_core::{TrustLevel, api::search::SearchSource};
+    use webcyclone_core::{
+        TrustLevel,
+        api::search::{SearchKind, SearchSource},
+    };
     let (profile, running) = start();
     let api = api(&profile, &running);
     let before = running.state();
@@ -716,9 +719,10 @@ fn ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open() {
     assert_eq!(unknown.code, "search.unknown", "{unknown:?}");
     assert!(unknown.fix.contains(SOURCE), "the nearest: {unknown:?}");
     let sources = running.app.registry.all::<SearchSource>();
+    // The ones that look through the project are the agent's (`l12_…`), the one of the commits is not.
     let built_in = sources.iter().find(|entry| {
         let info = running.app.registry.plugin(entry.plugin.as_str()).unwrap();
-        info.trust == TrustLevel::BuiltIn
+        info.trust == TrustLevel::BuiltIn && entry.value.kind == SearchKind::Actions
     });
     if let Some(built_in) = built_in {
         let refused = api.refused(
@@ -778,7 +782,7 @@ fn ag2_ag1_ag6_the_notifications_about_a_plugin_and_their_history() {
     // A version that does not convert: WebCyclone tells the person; when the next one loads, it takes it back.
     let main = profile.plugins().join(PLUGIN).join("src/main.ts");
     std::fs::write(&main, format!("{MAIN}\nconst broken = ;\n")).unwrap();
-    let _ = crate::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
+    let _ = crate::agents::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
     settle_until(&running, "told", || !running.app.plugins.told().is_empty());
     running.settle();
     let told = api
@@ -802,7 +806,7 @@ fn ag2_ag1_ag6_the_notifications_about_a_plugin_and_their_history() {
     );
     assert_eq!(error["shown"], json!(true), "{error}");
     std::fs::write(&main, MAIN).unwrap();
-    let _ = crate::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
+    let _ = crate::agents::control_actions::wait(&running, running.app.plugins.reload(PLUGIN));
     settle_until(&running, "taken back", || {
         running
             .app

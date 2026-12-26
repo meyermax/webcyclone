@@ -7,6 +7,8 @@
 //!   the pages, not a second documentation; a test checks that every method, page and code it names exists.
 //! - `docs/`: every file of the documentation for agents of this build, the bytes `docs.get` gives.
 //! - `.mcp.json`: the server [`SERVER`], the bridge of MCP of this binary for this project and agent.
+//! - `hooks/hooks.json`: with each message of the person Claude Code hears where they are in the editor, and WebCyclone hears
+//!   how the session is ([`crate::hook`]; L10, L38, docs/decisions/0212).
 //! - `bin/webcyclone`: the command `webcyclone` of this binary. Claude Code puts `bin/` of a plugin on the `PATH` of
 //!   its Bash, the tab gets it first in its `PATH` too.
 //!
@@ -33,7 +35,7 @@ use std::{
 use serde_json::{Map, Value, json};
 use webcyclone_core::{ErrorCode, api::errors::ApiError, writes};
 
-use crate::documentation;
+use crate::{documentation, hook, other_sessions};
 
 /// The name of the plugin in Claude Code: its skill is `webcyclone:plugins`, the server of MCP
 /// `plugin:webcyclone:webcyclone`, its tools `mcp__plugin_webcyclone_webcyclone__<method>`.
@@ -59,6 +61,8 @@ pub const COMMAND: &str = "webcyclone";
 
 /// Where the folders of the sessions are, under the data directory: one a project.
 pub const FOLDER: &str = "agent/claude";
+/// The same of the other agents, each in a folder of its own ([`crate::other_sessions`]).
+const FOLDER_OF_OTHERS: &str = "agent";
 
 /// A folder written by a start that did not end — a crash, a refused write — is removed by a later start after this.
 const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
@@ -90,6 +94,18 @@ pub fn folder_of(data_dir: &Path, project: &Path) -> PathBuf {
     data_dir.join(FOLDER).join(key_of(project))
 }
 
+/// The folder of `session`: of Claude Code, or of the agent that it names.
+fn folder_for(session: &Session) -> PathBuf {
+    match other_sessions::way_of(session.agent) {
+        None => folder_of(session.data_dir, session.project),
+        Some(_) => session
+            .data_dir
+            .join(FOLDER_OF_OTHERS)
+            .join(session.agent)
+            .join(key_of(session.project)),
+    }
+}
+
 /// 16 hexadecimal digits of the root (FNV-1a of its bytes): the same for the same root in every build.
 fn key_of(project: &Path) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -110,6 +126,9 @@ pub struct File {
 
 /// Every file of the folder of `session`, in the order they are written.
 pub fn files(session: &Session) -> Vec<File> {
+    if other_sessions::way_of(session.agent).is_some() {
+        return other_sessions::files(session);
+    }
     let file = |path: String, text: String| File {
         path,
         text,
@@ -119,6 +138,7 @@ pub fn files(session: &Session) -> Vec<File> {
         file(".claude-plugin/plugin.json".into(), manifest(session)),
         file(format!("skills/{SKILL}/SKILL.md"), SKILL_TEXT.to_owned()),
         file(".mcp.json".into(), mcp_json(session)),
+        file("hooks/hooks.json".into(), hooks_json(session)),
         File {
             path: format!("{BIN}/{COMMAND}"),
             text: command(session),
@@ -185,18 +205,24 @@ pub fn launch(
             .unwrap_or_else(|| SYSTEM_PATH.to_owned());
         environment.push(("PATH".to_owned(), format!("{bin}:{path}")));
     }
-    environment.push(("WEBCYCLONE_AGENT".to_owned(), session.agent.to_owned()));
+    environment.extend(self::environment(session));
+    Launch {
+        folder: folder.to_owned(),
+        arguments: command,
+        environment,
+    }
+}
+
+/// Who the agent is, and which WebCyclone `ctl` and the bridge look for.
+fn environment(session: &Session) -> Vec<(String, String)> {
+    let mut environment = vec![("WEBCYCLONE_AGENT".to_owned(), session.agent.to_owned())];
     if let Some(config) = session.config_dir_variable {
         environment.push((
             webcyclone_core::CONFIG_DIR_VARIABLE.to_owned(),
             config.to_string_lossy().into_owned(),
         ));
     }
-    Launch {
-        folder: folder.to_owned(),
-        arguments: command,
-        environment,
-    }
+    environment
 }
 
 /// Writes the folder of the session anew and answers what the command starts with it. Reads and writes the disk: not
@@ -209,7 +235,17 @@ pub async fn start(
     let folder = write(session).await?;
     // The real path: Claude Code compares the paths a tool reads with the rule of reading by it.
     let folder = folder.canonicalize().unwrap_or(folder);
-    Ok(launch(session, &folder, arguments, path))
+    Ok(match other_sessions::way_of(session.agent) {
+        None => launch(session, &folder, arguments, path),
+        Some(way) => Launch {
+            arguments: other_sessions::arguments(way, session, &folder)
+                .into_iter()
+                .chain(arguments.iter().cloned())
+                .collect(),
+            environment: environment(session),
+            folder,
+        },
+    })
 }
 
 /// Where the refusals of the service are.
@@ -280,6 +316,11 @@ fn expandable(path: &Path) -> bool {
 
 /// The bridge of MCP of this binary for this project and agent (docs/decisions/0093, section 4).
 fn mcp_json(session: &Session) -> String {
+    pretty(&json!({ "mcpServers": { SERVER: mcp_server(session) } }))
+}
+
+/// The server as the settings of an agent have it: its program, its arguments, its environment.
+pub(crate) fn mcp_server(session: &Session) -> Value {
     let mut args = vec![Value::from("ctl")];
     if !expandable(session.project) {
         args.extend([
@@ -304,7 +345,33 @@ fn mcp_json(session: &Session) -> String {
             json!({ webcyclone_core::CONFIG_DIR_VARIABLE: config.to_string_lossy() }),
         );
     }
-    pretty(&json!({ "mcpServers": { SERVER: Value::Object(server) } }))
+    Value::Object(server)
+}
+
+/// The hooks of the session: `sh` runs them in the directory of the session.
+fn hooks_json(session: &Session) -> String {
+    let mut command = format!("\"${{CLAUDE_PLUGIN_ROOT}}/{BIN}/{COMMAND}\" ctl");
+    if !expandable(session.project) {
+        let project = quoted(&session.project.to_string_lossy());
+        command.push_str(&format!(" --project {project}"));
+    }
+    let hooks = hook::HOOKS.iter().map(|(of_claude, kinds, event)| {
+        let mut hook = json!({
+            "type": "command",
+            "command": format!("{command} hook {event}"),
+            "timeout": hook::timeout_of(event),
+        });
+        if hook::is_in_the_background(event) {
+            hook["async"] = true.into();
+        }
+        let mut group = json!({ "hooks": [hook] });
+        if let Some(kinds) = kinds {
+            group["matcher"] = (*kinds).into();
+        }
+        ((*of_claude).to_owned(), json!([group]))
+    });
+    let hooks: Map<String, Value> = hooks.collect();
+    pretty(&json!({ "hooks": hooks }))
 }
 
 /// A word of `sh` that is the text as it is.
@@ -337,7 +404,7 @@ fn command(session: &Session) -> String {
 /// the thread that draws —, and when the system refused this process, the whole folder again, the same way, until the
 /// tries end (docs/decisions/0114).
 pub fn write(session: &Session) -> impl Future<Output = Result<PathBuf, ApiError>> + Send + use<> {
-    let target = folder_of(session.data_dir, session.project);
+    let target = folder_for(session);
     let base = target.parent().unwrap_or(session.data_dir).to_owned();
     let files = files(session);
     let (into, made) = (target.clone(), files);

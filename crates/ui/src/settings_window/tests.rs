@@ -175,7 +175,7 @@ impl Window {
         press_keys(&mut self.rt, "cmd-,");
         self.wait("the settings window opens", SettingsWindow::is_open);
         // The families of the fonts come from a thread.
-        self.wait("the fonts", |view| view.families.len() > 2);
+        self.wait("the fonts", |view| view.families.code.len() > 2);
         settle(&mut self.rt, 30);
     }
 
@@ -340,6 +340,22 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
     assert_eq!(window.view().page(), Some(&Page::KEYMAP), "as it was");
 }
 
+/// L17: a list of a plugin leads to a page by its name; a name that no page has opens the window as it was.
+#[test]
+fn l17_the_window_opens_at_a_page() {
+    let mut window = Window::over(TestProject::new());
+    for (page, shown) in [("keymap", Page::KEYMAP), ("no-such-page", Page::KEYMAP)] {
+        let page = vec![Argument::new(SETTINGS_PAGE, page)];
+        let rt = &mut window.rt;
+        rt.update(move |s, tx| crate::window::run_command(s, OPEN_SETTINGS, page, tx).unwrap());
+        window.wait("the window opens", SettingsWindow::is_open);
+        settle(&mut window.rt, 30);
+        assert_eq!(window.view().page(), Some(&shown));
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 30);
+    }
+}
+
 /// UI-6: a page for a plugin that has no place in the tree of the program, by its name, with a control for every setting;
 /// the page goes with its plugin.
 #[test]
@@ -351,6 +367,9 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
         [
             "ui.theme",
             "ui.zoom",
+            "ui.font-family",
+            "ui.background-picture",
+            "ui.background-strength",
             "ui.compact-mode",
             "ui.project-gradient",
             "ui.tool-window-names",
@@ -363,7 +382,9 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
             "ui.presentation-assistant",
             "ui.status-bar",
             "ui.hidden-status-widgets",
+            "ui.status-widgets-order",
             "ui.navigation-bar",
+            "ui.system-notifications",
             "ui.quiet-notifications",
             "editor.tree-guides",
             "editor.tree-compact"
@@ -572,6 +593,33 @@ fn rs3_ui15_the_font_of_the_code_is_chosen_from_a_list() {
     );
 }
 
+/// UI-112 (U58): the family of the interface is chosen from a list too, on the page Appearance.
+#[test]
+fn u58_ui112_the_font_of_the_interface_is_chosen_from_a_list() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    let row = row_of(&window.rt.state, fonts::UI_FONT_SETTING).unwrap();
+    let names: Vec<_> = row.choices.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(names, fonts::Families::of_the_computer().interface);
+    assert_eq!(
+        (&row.value, row.default.as_str()),
+        (&Value::from("Inter"), "Inter")
+    );
+    let list = field_key(fonts::UI_FONT_SETTING);
+    let other = names.iter().position(|name| name == "Helvetica").unwrap();
+    click(&mut window.rt, &format!("{list}-trigger"));
+    settle(&mut window.rt, 30);
+    let option = format!("{list}-option-{other}");
+    window
+        .rt
+        .update(|_, tx| tx.scroll_into_view(option.clone()));
+    settle(&mut window.rt, 30);
+    click(&mut window.rt, &option);
+    settle(&mut window.rt, 30);
+    window.written(Some("[ui]\nfont-family = \"Helvetica\"\n"));
+    assert_eq!(window.rt.state.interface_family, "Helvetica");
+}
+
 /// RS-3: a family the person wrote into the file stays the value of the list, in the way the computer writes it, also when
 /// it is not a monospaced one.
 #[test]
@@ -776,6 +824,39 @@ fn rs3_ui1_the_window_opens_the_files_and_makes_them_first() {
     assert_eq!(window.messages(), "[]");
 }
 
+/// UI-139: the sheet has the keys in force under the menus, and is made anew each time.
+#[test]
+fn u59_ui139_the_sheet_of_the_keys() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f6", OPEN_SETTINGS));
+    let mut window = Window::over(project);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let into = opened.clone();
+    window.rt.state.settings_window.open_file = Arc::new(move |file, _| {
+        into.lock().unwrap().push(file.to_owned());
+    });
+    let sheet = window
+        .project
+        .paths()
+        .keymap()
+        .with_file_name("keymap.html");
+    for times in 1..=2 {
+        std::fs::write(&sheet, "an old one").unwrap();
+        let runner = window.core().runner.clone();
+        runner
+            .execute_by_person(KEYMAP_SHEET.into(), Vec::new())
+            .unwrap();
+        wait_until(&mut window.rt, "the sheet is opened", |_| {
+            opened.lock().unwrap().len() == times
+        });
+        let text = std::fs::read_to_string(&sheet).unwrap();
+        assert!(text.starts_with("<!doctype html>"), "{text}");
+        assert!(text.contains("<h2>File</h2>"), "{text}");
+        assert!(text.contains("<span>Settings</span><kbd>F6, "), "{text}");
+        assert!(!text.contains("Open Keymap File"), "it has no keys");
+    }
+}
+
 /// UI-6: a file that cannot be made is told in a card, with what to do.
 #[test]
 fn rs3_ui6_a_file_that_cannot_be_made_is_told() {
@@ -853,6 +934,33 @@ fn rs3_ui1_the_keymap_page_lists_the_actions_and_their_keys() {
     assert!(window.rt.find(&keymap_row_key(rows.len() - 1)).is_some());
 }
 
+/// UI-1, UI-6: who finds the page by its name sees all the keys; words that an action has show only the ones with them. In the
+/// smallest window the buttons of the page are whole.
+#[test]
+fn u59_ui1_the_name_of_the_page_hides_no_keys() {
+    let mut window = Window::over(TestProject::new());
+    window.rt.set_viewport(crate::window::MIN_SIZE, 2.);
+    window.open();
+    window.page("Keymap");
+    let all = window.view().bindings();
+    window.search("find action");
+    let some = window.view().bindings();
+    assert!(!some.is_empty() && some.len() < all.len(), "{some:?}");
+    window.search("abbreviations");
+    assert_eq!(window.view().bindings(), all, "a setting of the page");
+
+    let card = element(&window.rt, SETTINGS_WINDOW_ID).rect;
+    let (width, height) = crate::window::MIN_SIZE;
+    assert!(card[0] > 0. && card[0] + card[2] < width, "{card:?}");
+    assert!(card[1] > 0. && card[1] + card[3] < height, "{card:?}");
+    window.search("");
+    let button = format!("button-{}", crate::plugin::OPEN_KEYMAP_FILE);
+    let button = element(&window.rt, &button).rect;
+    assert!(button[0] + button[2] < card[0] + card[2], "{button:?}");
+    window.search("@changed");
+    assert!(window.view().bindings().is_empty(), "none is changed");
+}
+
 /// UI-1: a conflict is seen on both bindings and in the list of pages; only what is wrong can be shown. A row with
 /// something wrong is higher by its line.
 #[test]
@@ -912,6 +1020,125 @@ fn rs3_ui1_keys_of_the_system_and_of_typing_are_seen() {
         window.issue("Open Keymap File", "q"),
         "The keys type text where the binding works."
     );
+}
+
+/// UI-129: `@changed` leaves the settings that a file says and the keys of the person, other words with it find among them;
+/// the command opens the window so.
+#[test]
+fn u59_ui129_what_is_changed_is_found() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f6", OPEN_SETTINGS));
+    std::fs::write(
+        project.paths().settings(),
+        "[ui]\ncompact-mode = true\nzoom = 110\n",
+    )
+    .unwrap();
+    let mut window = Window::over(project);
+    window.rt.update(|s, tx| {
+        crate::window::run_command(s, CHANGED_SETTINGS, Vec::new(), tx).unwrap();
+    });
+    let shown = |window: &Window| {
+        let open = window.view().open.as_ref().unwrap();
+        let rows = open.settings().into_iter();
+        rows.map(|row| row.key.clone()).collect::<Vec<_>>()
+    };
+    window.wait("the settings of the file", |view| {
+        let open = view.open.as_ref().unwrap();
+        open.found().len() == 2 && open.found().iter().any(|row| row.key == "ui.zoom")
+    });
+    settle(&mut window.rt, 5);
+    let on_the_page = shown(&window);
+    assert!(!on_the_page.is_empty(), "the page has what was found");
+    let is_changed = |key: &String| ["ui.compact-mode", "ui.zoom"].contains(&key.as_str());
+    assert!(on_the_page.iter().all(is_changed), "{on_the_page:?}");
+    window.page("Keymap");
+    let rows = window.view().bindings();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0][..2], ["Settings".to_owned(), "f6".to_owned()]);
+    window.search("@changed compact");
+    assert_eq!(shown(&window), ["ui.compact-mode"]);
+}
+
+/// UI-135: the actions are under their menus, a press on a heading folds them, a search shows the folded ones too; in one list
+/// there are no headings.
+#[test]
+fn u59_ui135_the_actions_are_under_their_menus() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Keymap");
+    let lines = |window: &Window| {
+        let open = window.view().open.as_ref().unwrap();
+        open.keymap_lines()
+    };
+    let is_section = |line: &KeymapLine| matches!(line, KeymapLine::Section { .. });
+    let all = lines(&window);
+    let KeymapLine::Section { title, .. } = &all[0] else {
+        panic!("{:?}", all[0]);
+    };
+    assert_eq!(title, "File", "the menus have their order");
+    let sections = all.iter().filter(|line| is_section(line)).count();
+    assert!(sections > 5, "{sections}");
+    assert_eq!(all.len() - sections, window.view().bindings().len());
+    let of_the_file = all[1..].iter().take_while(|line| !is_section(line)).count();
+    assert!(of_the_file > 0);
+
+    let key = keymap_section_key(0);
+    let press = |window: &mut Window, key: &str| {
+        let shown = key.to_owned();
+        window.rt.update(move |_, tx| tx.scroll_into_view(shown));
+        settle(&mut window.rt, 3);
+        click(&mut window.rt, key);
+        settle(&mut window.rt, 2);
+    };
+    press(&mut window, &key);
+    assert_eq!(lines(&window).len(), all.len() - of_the_file);
+    window.search_in(KEYMAP_SEARCH_ID, "open project");
+    let found = lines(&window);
+    assert!(found.iter().any(|line| !is_section(line)), "{found:?}");
+    window.search_in(KEYMAP_SEARCH_ID, "");
+    press(&mut window, &key);
+    assert_eq!(lines(&window), all);
+    press(&mut window, KEYMAP_SECTIONS_ID);
+    assert_eq!(lines(&window).len(), window.view().bindings().len());
+    assert!(window.rt.find(&key).is_none());
+}
+
+/// UI-134: the keymap is chosen on its page, from then on its keys run the commands; the keys of the person stay over it.
+#[test]
+fn u59_ui134_a_ready_keymap_is_chosen_on_the_page() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f1", OPEN_SETTINGS));
+    std::fs::write(project.paths().settings(), "[ui]\nkeymap = \"vscode\"\n").unwrap();
+    let mut window = Window::over(project);
+    let keys = |window: &Window, command: &str| {
+        let keymap = window.core().keymap.keymap();
+        let keys = keymap.shortcuts(command).iter();
+        keys.map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let shift = if cfg!(target_os = "macos") {
+        "cmd-shift-p"
+    } else {
+        "ctrl-shift-p"
+    };
+    crate::testing::wait_until(&mut window.rt, "the keys of the setting", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        let keys = keymap.shortcuts(FIND_ACTION).iter();
+        keys.map(ToString::to_string).any(|keys| keys == shift)
+    });
+    assert!(!keys(&window, FIND_ACTION).contains(&"f1".to_owned()));
+    assert!(keys(&window, OPEN_SETTINGS).contains(&"f1".to_owned()));
+    window.open();
+    window.page("Keymap");
+    window.wait("the row of the setting", |view| {
+        let open = view.open.as_ref().unwrap();
+        open.settings().iter().any(|row| row.key == "ui.keymap")
+    });
+    click(&mut window.rt, &reset_key("ui.keymap"));
+    crate::testing::wait_until(&mut window.rt, "the default keys", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        let mut keys = keymap.shortcuts(FIND_ACTION).iter();
+        keys.all(|keys| keys.to_string() != shift)
+    });
 }
 
 /// UI-1, UI-6: the keymap page finds by the action and by the keys, and so does the search of the window.
@@ -997,14 +1224,14 @@ fn rs3_ui6_the_pages_are_chosen_by_the_keyboard() {
     assert_eq!(window.view().page(), Some(&outer), "the first one");
     let whole = window.tree();
     press_keys(&mut window.rt, "left");
-    assert_eq!(window.tree().len() + 5, whole.len(), "its pages are hidden");
+    assert_eq!(window.tree().len() + 6, whole.len(), "its pages are hidden");
     press_keys(&mut window.rt, "right");
     assert_eq!(window.tree(), whole);
     press_keys(&mut window.rt, "right");
     assert_eq!(window.view().page(), Some(&Page::FIRST), "into it");
     press_keys(&mut window.rt, "left");
     assert_eq!(window.view().page(), Some(&outer), "out of it");
-    for _ in 0..6 {
+    for _ in 0..7 {
         press_keys(&mut window.rt, "down");
     }
     assert_eq!(window.view().page(), Some(&Page::KEYMAP));
@@ -1158,13 +1385,17 @@ fn u45_ui116_the_pages_are_a_tree() {
     let closed = [
         "Appearance & Behavior",
         ".Appearance",
+        ".Menus and Toolbars",
         ".Search Everywhere",
         ".System Settings",
         ".Trusted Locations",
         ".Backup",
         "Keymap",
         "Editor",
+        "Version Control",
         "Directories",
+        "Build, Execution, Deployment",
+        "Languages & Frameworks",
         "Tools",
         "Other Settings",
     ];
@@ -1265,6 +1496,10 @@ fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
 
     window.search("font");
     assert_eq!(window.view().page(), Some(&Page::Own("font")), "it stays");
+    // The words are on other pages before it too: the page of this name is meant.
+    window.search("file types");
+    assert_eq!(window.view().page(), Some(&Page::Own("file-types")));
+    window.search("ligatures");
     window.search("zzz");
     assert!(window.tree().is_empty());
     assert_eq!(window.view().page(), Some(&Page::Own("font")));
@@ -1405,6 +1640,59 @@ fn u45_ui117_a_list_has_an_item_on_each_line() {
     let written = "[forge]\narguments = [\"--types=a,b\", \"--fast\"]\n";
     window.written(Some(written));
     assert_eq!(window.view().field(ARGUMENTS), Some("--types=a,b\n--fast"));
+
+    // A long list with long items stays in its field, and scrolls there.
+    let items = format!("{}{}", "--a-long-argument".repeat(4), "\n-b".repeat(8));
+    window.write(ARGUMENTS, &items);
+    settle(&mut window.rt, 2);
+    let row = rect(&window.rt, &setting_key(ARGUMENTS));
+    let place = rect(&window.rt, &format!("{}-lines", field_key(ARGUMENTS)));
+    assert!(place[1] >= row[1] && place[1] + place[3] <= row[1] + row[3]);
+    assert!(place[0] >= row[0] && place[0] + place[2] <= row[0] + row[2]);
+    let list = element(&window.rt, &field_key(ARGUMENTS));
+    let seen = list.visible;
+    for at in [0, 1] {
+        let (from, to) = (place[at] - 1., place[at] + place[at + 2] + 1.);
+        assert!(
+            seen[at] >= from && seen[at] + seen[at + 2] <= to,
+            "{seen:?}"
+        );
+    }
+}
+
+/// U45: the name of a setting is whole whatever its standard value is: a long value goes under it.
+#[test]
+fn u45_the_name_of_a_setting_is_whole() {
+    const LONG: &str = "long.a-setting-with-a-rather-long-name";
+    let default = Value::Texts(vec!["an-item-of-a-long-list".into(); 12]);
+    let setting = Setting {
+        key: LONG.into(),
+        kind: default.kind(),
+        default,
+        description_key: "words".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let mut plugin = core_testing::plugin("long", vec![setting.into()]);
+    plugin.manifest.name_key = "name".into();
+    plugin.manifest.strings[0].toml = "name = \"Long\"\nwords = \"A long list\"\n".into();
+    plugin.handlers = core_testing::handlers(|_| std::future::ready(Ok(())));
+    let mut window = Window::over(TestProject::new());
+    let registry = window.core().registry.clone();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    settle(&mut window.rt, 2);
+    window.open();
+    window.page("Long");
+    let elements = window.rt.elements();
+    let place_of = |words: &str| {
+        let mut texts = elements.iter().filter(|it| it.text.is_some());
+        let found = texts.find(|it| it.text.as_deref().unwrap().starts_with(words));
+        found.unwrap_or_else(|| panic!("no {words}")).rect
+    };
+    let (name, value) = (place_of(LONG), place_of("Default: "));
+    let field = rect(&window.rt, &field_key(LONG));
+    assert!(value[1] >= name[1] + name[3], "{name:?} {value:?}");
+    assert!(name[0] + name[2] <= field[0] && value[0] + value[2] <= field[0]);
 }
 
 /// U45, UI-121: a page comes back to the place it was scrolled to, in the open window and in the one that opens again.

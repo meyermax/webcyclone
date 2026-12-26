@@ -219,15 +219,36 @@ impl TestHost {
                 integer("end-character"),
             ],
         );
+        let delete_file = command(
+            "editor.delete-file",
+            vec![
+                parameter("path", ValueKind::Text, true),
+                parameter("others", ValueKind::Texts, false),
+            ],
+        );
+        let prepare_files = command(
+            "editor.prepare-files",
+            vec![
+                parameter("paths", ValueKind::Texts, true),
+                parameter("partly", ValueKind::Texts, true),
+                parameter("steps", ValueKind::Texts, true),
+                parameter("request", ValueKind::Text, true),
+            ],
+        );
         let trust_project = command("app.trust-project", Vec::new());
-        for (id, contribution) in [("editor", open_file), ("app", trust_project)] {
+        let path = parameter("path", ValueKind::Text, true);
+        let open_directory = command("app.open-directory", vec![path]);
+        for (id, contributions) in [
+            ("editor", vec![open_file, delete_file, prepare_files]),
+            ("app", vec![trust_project, open_directory]),
+        ] {
             let plugin = Plugin {
                 manifest: Manifest {
                     id: id.into(),
                     name_key: "title".into(),
                     version: "0.1.0".into(),
                     api_version: crate::api::VERSION.into(),
-                    contributions: vec![contribution],
+                    contributions,
                     strings: vec![StringResource {
                         locale: "en".into(),
                         toml: "title = \"Title\"".into(),
@@ -299,6 +320,36 @@ impl CommandHandler for CoreCommands {
         Box::pin(async move {
             match command.as_str() {
                 "editor.open-file" => self.open_file(args),
+                // The test answers with `git.commit-prepared`.
+                "editor.prepare-files" => {
+                    let said = args.iter().map(|argument| match &argument.value {
+                        Value::Texts(texts) => format!("[{}]", texts.join(" ")),
+                        Value::Text(text) => text.clone(),
+                        other => panic!("the core checked the arguments: {other:?}"),
+                    });
+                    let line = format!("prepare {}", said.collect::<Vec<_>>().join(" "));
+                    self.log.lock().unwrap().push(line);
+                    Ok(())
+                }
+                "app.open-directory" => {
+                    let path = args.first().map(|argument| argument.value.clone());
+                    if let Some(Value::Text(path)) = path {
+                        let line = format!("open-directory {path}");
+                        self.log.lock().unwrap().push(line);
+                    }
+                    Ok(())
+                }
+                // The question of the core: the test sees what it is about.
+                "editor.delete-file" => {
+                    let named = args.iter().map(|argument| match &argument.value {
+                        Value::Texts(others) => others.join(" "),
+                        Value::Text(path) => path.clone(),
+                        other => panic!("the core checked the arguments: {other:?}"),
+                    });
+                    let line = format!("delete {}", named.collect::<Vec<_>>().join(" "));
+                    self.log.lock().unwrap().push(line);
+                    Ok(())
+                }
                 _ => {
                     self.trust.set(true);
                     Ok(())
@@ -338,8 +389,17 @@ impl Settings for MemorySettings {
         if let Some(value) = self.values.lock().unwrap().get(&key) {
             return Ok(value.clone());
         }
+        // Of a plugin that the test has not: the store says so too.
         let entry = self.calls.registry().find::<Setting>(&key);
-        Ok(entry.expect("a registered setting").value.default.clone())
+        let entry = entry.ok_or_else(|| {
+            ErrorCode::SettingsUnknown.error(
+                format!("setting {key}"),
+                "there is no such setting",
+                "the key of a registered setting",
+                "register the plugin that has the setting",
+            )
+        })?;
+        Ok(entry.value.default.clone())
     }
 }
 

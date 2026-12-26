@@ -392,6 +392,25 @@ fn rs3_rel3_the_tabs_open_after_the_settings_are_read() {
     });
 }
 
+/// U57, UI-171: a tab whose file is in an encoding of one byte comes back: the settings that name it are read before it.
+#[test]
+fn u57_rel3_a_tab_in_another_encoding_comes_back() {
+    let person = Person::new();
+    let settings = "[editor]\nfile-encodings = [\"*.txt: windows-1251\"]\n";
+    let a = Directory::new("a").file(".webcyclone/settings.toml", settings);
+    std::fs::write(a.root().join("old.txt"), b"\xcc\xe8\xf0\n").unwrap();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open_file("old.txt");
+    desk.quit();
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the tab", |desk| {
+        let front = desk.front().rt.state.editor.front();
+        front.is_some_and(|tab| tab.edit.text == "Мир\n")
+    });
+    assert_eq!(messages(&desk.front().rt), Vec::<String>::new());
+    desk.quit();
+}
+
 /// REL-3: the carets alone are written when the program goes behind other ones, not at every step of the person.
 #[test]
 fn rs3_rel3_the_carets_are_written_when_the_program_goes_behind() {

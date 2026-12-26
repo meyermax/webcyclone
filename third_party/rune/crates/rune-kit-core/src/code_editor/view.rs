@@ -374,6 +374,9 @@ impl CodeEditor {
             field = field.nowrap();
         } else {
             field = if self.wrap_anywhere { field.wrap_anywhere().wrap_greedy() } else { field.wrap_greedy() };
+            if self.wrap_to_indent {
+                field = field.hanging_indent_leading_whitespace(0);
+            }
         }
         field = attach_layout_observer(
             field,

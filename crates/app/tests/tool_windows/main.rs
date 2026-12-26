@@ -10,16 +10,12 @@
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
 mod files;
-// The tests of the terminal use the rest of it.
 #[cfg(feature = "builtin-terminal")]
-#[allow(dead_code)]
-#[path = "../terminal/played.rs"]
-mod played;
+use crate::terminal::played;
 // The compiler of the test is a script of the shell.
 #[cfg(all(unix, feature = "builtin-lsp"))]
 mod problems;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 mod tabs;
 
 use std::{path::Path, process::Command as Process};
@@ -27,10 +23,13 @@ use std::{path::Path, process::Command as Process};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::{
     ExtensionPoint,
-    api::tool_windows::{ContentKind, Dock, ToolWindow},
+    api::{
+        icons::{ActionIcon, Icon},
+        tool_windows::{ContentKind, Dock, ToolWindow},
+    },
 };
 use webcyclone_ui::{
-    State,
+    State, editor, icons,
     menus::Line,
     testing::{TestProject, click, element_text, headless, settle, wait_until},
     tool_windows::{content_key, menu_item_key, row_key, submenu_key},
@@ -75,6 +74,54 @@ fn trusted(project: &TestProject) {
 fn double_click(rt: &mut Runtime<State>, key: &str) {
     click(rt, key);
     click(rt, key);
+}
+
+/// U1: no two tool windows of the program have the same picture on the stripe.
+#[test]
+fn u1_every_tool_window_has_a_picture_of_its_own() {
+    // The window Git has the branch of the reference: the one of the buttons beside it is the same drawing.
+    let branch = icons::branch();
+    let of_the_reviews = icons::of_window("git.merge-requests", None).expect("G27: a picture");
+    assert_ne!(
+        of_the_reviews.path_for(false, 20.),
+        branch.path_for(false, 20.)
+    );
+
+    let project = project().file("README.md", "");
+    let rt = open(&project);
+    let registry = &rt.state.project.as_ref().expect("the project").registry;
+    let mut seen = std::collections::BTreeMap::new();
+    for window in registry.all::<ToolWindow>() {
+        let (id, icon) = (window.value.id.clone(), window.value.icon.as_ref());
+        let picture = icons::of_window(&id, icon).unwrap_or_else(|| panic!("{id} has none"));
+        for dark in [false, true] {
+            let path = (dark, picture.path_for(dark, 20.));
+            let other = seen.insert(path, id.clone());
+            assert!(other.is_none(), "{id} and {other:?} have {}", path.1);
+        }
+    }
+    assert!(seen.len() > 20, "{seen:?}");
+    // The windows that come once somebody asks for them.
+    let action = |icon| Icon::Action(icon);
+    let later = [
+        (editor::debugger::plugin::WINDOW, action(ActionIcon::Run)),
+        (editor::docker::plugin::WINDOW, action(ActionIcon::Package)),
+        (
+            editor::endpoints::plugin::WINDOW,
+            action(ActionIcon::Branch),
+        ),
+        (editor::http::window::WINDOW, action(ActionIcon::Run)),
+        (editor::runs::WINDOW, action(ActionIcon::Run)),
+    ];
+    for (id, icon) in later {
+        let picture = icons::of_window(id, Some(&icon)).expect("it has an icon");
+        for dark in [false, true] {
+            let path = (dark, picture.path_for(dark, 20.));
+            let other = seen.insert(path, id.to_owned());
+            let is_free = other.as_ref().is_none_or(|other| other == id);
+            assert!(is_free, "{id} and {other:?} have {}", path.1);
+        }
+    }
 }
 
 /// RU-4, AR-5: the window Project is data of the plugin `project-tree`: a tree at the left, with its title and the

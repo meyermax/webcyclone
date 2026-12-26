@@ -4,13 +4,14 @@
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
 mod bookmarks;
+mod endpoints;
 mod everywhere;
 mod places;
 mod recent_first;
 mod recent_places;
 mod select_in;
-#[path = "../support/mod.rs"]
-mod support;
+mod styles;
+use crate::support;
 mod tabs;
 mod todo;
 
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::{
-    TrustLevel,
+    KeymapScheme, TrustLevel,
     api::search::{SearchKind, SearchTarget},
     testing::{handlers, search_source},
 };
@@ -296,6 +297,40 @@ fn ru6_ui1_rune_reads_every_binding_of_the_built_in_plugins() {
     }
     // The bindings of the built-in plugins of this build; the editor and its keys come with the station R3.
     assert!(chords > 60, "{chords}");
+}
+
+/// UI-1, UI-134: nobody takes the keys of another command where both work, among the default keys and the ones of the built-in
+/// plugins: a person who opens the page Keymap sees no conflicts that they did not make. Under a ready keymap neither.
+#[test]
+fn u59_ui1_the_keys_of_the_build_have_no_conflicts() {
+    let project = project();
+    let mut rt = window(&project);
+    wait_until(&mut rt, "the keymap of the built-in plugins", |s| {
+        let keymap = s.palettes.bindings().unwrap().keymap();
+        let mut bindings = keymap.bindings().iter();
+        bindings.any(|binding| binding.command.starts_with("terminal."))
+    });
+    let store = rt.state.project.as_ref().unwrap().keymap.clone();
+    let conflicts = || -> Vec<String> {
+        let keymap = store.keymap();
+        keymap.conflicts().iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(conflicts(), Vec::<String>::new());
+    for (scheme, own) in [
+        (KeymapScheme::VsCode, "alt-shift-f12"),
+        (KeymapScheme::Sublime, "shift-f12"),
+    ] {
+        store.choose(scheme);
+        wait_until(&mut rt, "the ready keymap", |_| {
+            let keymap = store.keymap();
+            let mut bindings = keymap.bindings().iter();
+            bindings.any(|binding| {
+                let is_of_usages = binding.command.ends_with("usages");
+                is_of_usages && binding.keys.to_string() == own
+            })
+        });
+        assert_eq!(conflicts(), Vec::<String>::new(), "{scheme:?}");
+    }
 }
 
 /// UI-19: More Tool Windows lists the windows of the built-in plugins, the left column first.

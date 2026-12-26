@@ -34,7 +34,7 @@ use webcyclone_control_api::{
 };
 use webcyclone_ui::State;
 
-use crate::support::{Profile, Running};
+use crate::agents::support::{Profile, Running};
 
 /// The binary of the application: `ctl` and its bridge of MCP.
 const BINARY: &str = env!("CARGO_BIN_EXE_webcyclone");

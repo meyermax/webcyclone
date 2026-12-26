@@ -43,6 +43,7 @@ use crate::{
         words,
     },
     settings_window::pages::Page,
+    shell::power,
     window::State,
 };
 
@@ -193,13 +194,15 @@ fn is_a_parameter(kind: InlayHintKind) -> bool {
 /// Whether there is a kind that a person wants to see.
 fn is_any_wanted(settings: &SettingsStore) -> bool {
     let kinds = [PARAMETERS, TYPES, VALUES];
-    choice(settings, HINTS) != NEVER && kinds.iter().any(|kind| is_on(settings, kind))
+    let may = choice(settings, HINTS) != NEVER && !power::is_saved(settings);
+    may && kinds.iter().any(|kind| is_on(settings, kind))
 }
 
 impl Wanted {
     fn of(settings: &SettingsStore, is_held: bool, style: TextStyle) -> Self {
         let is_seen = match choice(settings, HINTS).as_str() {
             NEVER => false,
+            _ if power::is_saved(settings) => false,
             WHILE_HELD => is_held,
             _ => true,
         };
@@ -480,7 +483,7 @@ fn small(style: TextStyle) -> TextStyle {
 }
 
 /// How much the hints at the end of a line take, which no letter makes room for.
-pub(super) fn after_the_end(tab: &Tab, end: usize, digit: f32) -> f32 {
+pub(in crate::editor) fn after_the_end(tab: &Tab, end: usize, digit: f32) -> f32 {
     let shown = &tab.parts.code_view.hints.shown;
     let from = shown.partition_point(|hint| hint.offset < end);
     let there = shown[from..].iter().take_while(|hint| hint.offset == end);
@@ -537,8 +540,8 @@ pub(in crate::editor) fn view(
         }
         let room = hint.cells as f32 * digit;
         let of = rows.shown(hint.line);
-        let (part, before) = tab.in_its_row(of, offset);
-        let x = left + PAD_X + rune::text::advance(&before, style) + taken.1;
+        let (part, from_left) = tab.in_its_row(of, offset, style);
+        let x = left + PAD_X + from_left + taken.1;
         let y = PAD_Y + (rows.of(of) + part) as f32 * line;
         let key = match taken.1 > 0. {
             true => format!("{}-{}", hint_key(offset), hints.len()),

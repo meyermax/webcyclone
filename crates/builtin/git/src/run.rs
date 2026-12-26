@@ -30,19 +30,16 @@
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    future::Future,
+    future::{Future, poll_fn},
     path::{Path, PathBuf},
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
 };
 
 use webcyclone_plugin_api::{
     processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
-    project::Project,
-    settings::Settings,
     texts::Message,
-    values::Value,
 };
 
 use crate::{
@@ -97,6 +94,9 @@ pub struct GitRun {
     pub input: Vec<u8>,
     /// Variables besides the ones of every run, last: the temporary `GIT_INDEX_FILE` of a commit of a fragment.
     pub environment: Vec<(String, String)>,
+    /// It is not in the console: a question that a view asks by itself as the person moves in it (G13, G45), which would
+    /// push out of it what the person did.
+    pub is_silent: bool,
 }
 
 impl GitRun {
@@ -106,6 +106,14 @@ impl GitRun {
             arguments: arguments.into_iter().map(Into::into).collect(),
             input: Vec::new(),
             environment: Vec::new(),
+            is_silent: false,
+        }
+    }
+
+    pub fn silently(self) -> Self {
+        Self {
+            is_silent: true,
+            ..self
         }
     }
 
@@ -144,8 +152,10 @@ pub struct Output {
 /// The queue of the runs. One for the plugin.
 pub struct Queue {
     processes: Arc<dyn Processes>,
-    project: Arc<dyn Project>,
-    settings: Arc<dyn Settings>,
+    /// Whether the project is trusted now (SEC-2).
+    is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+    /// The setting `git.path` now.
+    path: Box<dyn Fn() -> String + Send + Sync>,
     /// The `git` that was found, at the first run that found one.
     program: Mutex<Option<Program>>,
     writes: Arc<Writes>,
@@ -164,13 +174,13 @@ pub struct Queue {
 impl Queue {
     pub(crate) fn new(
         processes: Arc<dyn Processes>,
-        project: Arc<dyn Project>,
-        settings: Arc<dyn Settings>,
+        is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+        path: Box<dyn Fn() -> String + Send + Sync>,
     ) -> Self {
         Self {
             processes,
-            project,
-            settings,
+            is_trusted,
+            path,
             program: Mutex::default(),
             writes: Arc::default(),
             environment: Mutex::default(),
@@ -217,11 +227,7 @@ impl Queue {
         if let Some(found) = lock(&self.program).clone() {
             return Ok(found);
         }
-        let setting = match self.settings.get(PATH_SETTING.into()) {
-            Ok(Value::Text(path)) => path,
-            _ => String::new(),
-        };
-        for candidate in program::candidates(&setting) {
+        for candidate in program::candidates(&(self.path)()) {
             if let Some(version) = self.version_of(&candidate).await {
                 let found = Program {
                     path: candidate,
@@ -241,26 +247,30 @@ impl Queue {
 
     /// `<program> --version`; `None` when it does not start or is not `git`.
     async fn version_of(&self, program: &str) -> Option<program::Version> {
-        let mut command = ProcessCommand::new(program, ["--version"]);
-        command.environment = environment(Access::Read, true, &[]);
+        let output = self.output_of(program, &["--version"]).await?;
+        program::Version::parse(&String::from_utf8_lossy(&output))
+    }
+
+    /// What a program that is not run in a repository writes, such as `gpg --list-secret-keys`; `None` when it does not
+    /// start or fails.
+    pub(crate) async fn output_of(&self, program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
+        let mut command = ProcessCommand::new(program, arguments.iter().copied());
+        let extra = lock(&self.environment).clone();
+        command.environment = environment(Access::Read, true, &extra);
         let number = self.processes.start(PROCESS.into(), command).await.ok()?;
         let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         let _ = self.processes.close_input(number);
         let mut stdout = Vec::new();
         loop {
             match self.processes.read(number).await.ok()? {
-                ProcessOutput::Standard(bytes) if stdout.len() < 4096 => stdout.extend(bytes),
+                ProcessOutput::Standard(bytes) if stdout.len() < SHORT => stdout.extend(bytes),
                 ProcessOutput::Standard(_) | ProcessOutput::Error(_) => {}
                 ProcessOutput::Exited(code) => {
                     guard.ended = true;
-                    if code != Some(0) {
-                        return None;
-                    }
-                    break;
+                    return (code == Some(0)).then_some(stdout);
                 }
             }
         }
-        program::Version::parse(&String::from_utf8_lossy(&stdout))
     }
 
     /// Runs `git` and waits for its end.
@@ -283,7 +293,7 @@ impl Queue {
     /// (step 6, `crate::commit`).
     pub async fn write_turn(&self, target: &Target) -> WriteTurn {
         WriteTurn {
-            _held: Writes::turn(&self.writes, &target.repository).await,
+            held: Writes::turn(&self.writes, &target.repository).await,
         }
     }
 
@@ -297,6 +307,29 @@ impl Queue {
         self.run_as(target, run, &mut |_| {}, false).await
     }
 
+    /// Runs `git` in a turn of the writes for as long as no other write waits for one: then it is ended, and `None`.
+    /// For what nobody asked for (the fetch by itself, G23): a commit does not wait for a server that does not answer.
+    pub async fn run_giving_way(
+        &self,
+        target: &Target,
+        run: GitRun,
+    ) -> Option<Result<Output, Failure>> {
+        let turn = self.write_turn(target).await;
+        let done = {
+            let mut running = pin!(self.run_in_turn(&turn, target, run));
+            poll_fn(|cx| match turn.held.is_wanted(cx) {
+                true => Poll::Ready(None),
+                false => running.as_mut().poll(cx).map(Some),
+            })
+            .await
+        };
+        if done.is_none() {
+            // Its `git` removes its locks before the next one starts.
+            self.wait_for_the_dying().await;
+        }
+        done
+    }
+
     async fn run_as(
         &self,
         target: &Target,
@@ -304,7 +337,7 @@ impl Queue {
         progress: &mut (dyn FnMut(Progress) + Send),
         takes_a_turn: bool,
     ) -> Result<Output, Failure> {
-        let trusted = self.project.is_trusted();
+        let trusted = (self.is_trusted)();
         let reading = repository::reading(trusted);
         let refused = match run.access {
             Access::Read => reading == Reading::Nothing,
@@ -337,9 +370,11 @@ impl Queue {
             ..ProcessCommand::new(program.path, arguments.clone())
         };
         // The console has the line of the run, never its environment or its input (UI-25).
-        let log = self
-            .console
-            .begin(&target.directory, &arguments, run.access != Access::Read);
+        let console = match run.is_silent {
+            true => Console::new(),
+            false => self.console.clone(),
+        };
+        let log = console.begin(&target.directory, &arguments, run.access != Access::Read);
         let number = match self.processes.start(PROCESS.into(), command).await {
             Ok(number) => number,
             Err(error) => {
@@ -409,6 +444,9 @@ impl Queue {
         }
     }
 }
+
+/// The most that [`Queue::output_of`] keeps of what a program writes.
+const SHORT: usize = 1 << 20;
 
 /// Why the console says a run was ended by the plugin.
 const TOO_MUCH: &str = "it wrote more than the plugin reads, 256 MiB";
@@ -575,6 +613,8 @@ struct Writes(Mutex<BTreeMap<PathBuf, Turns>>);
 struct Turns {
     /// The write that runs.
     holder: Option<u64>,
+    /// Whom to wake when another one comes: a holder that gives way ([`Queue::run_giving_way`]).
+    gives_way: Option<Waker>,
     /// The ones that wait, in order.
     waiting: VecDeque<(u64, Option<Waker>)>,
     last: u64,
@@ -587,6 +627,9 @@ impl Writes {
         turns.last += 1;
         let number = turns.last;
         turns.waiting.push_back((number, None));
+        if let Some(holder) = turns.gives_way.take() {
+            holder.wake();
+        }
         Turn {
             writes: writes.clone(),
             repository: repository.to_path_buf(),
@@ -657,7 +700,7 @@ impl Drop for Turn {
 
 /// The turn of the writes of a repository that a caller holds over several runs ([`Queue::write_turn`]).
 pub struct WriteTurn {
-    _held: TurnHeld,
+    held: TurnHeld,
 }
 
 /// The turn of the write that runs; dropping it lets the next one go.
@@ -666,11 +709,24 @@ struct TurnHeld {
     repository: PathBuf,
 }
 
+impl TurnHeld {
+    /// Whether another one waits; when none does, the task of `cx` is woken by the next one that comes.
+    fn is_wanted(&self, cx: &Context<'_>) -> bool {
+        let mut all = lock(&self.writes.0);
+        let Some(turns) = all.get_mut(&self.repository) else {
+            return false;
+        };
+        turns.gives_way = Some(cx.waker().clone());
+        !turns.waiting.is_empty()
+    }
+}
+
 impl Drop for TurnHeld {
     fn drop(&mut self) {
         let mut all = lock(&self.writes.0);
         if let Some(turns) = all.get_mut(&self.repository) {
             turns.holder = None;
+            turns.gives_way = None;
             Writes::wake_next(turns);
         }
     }

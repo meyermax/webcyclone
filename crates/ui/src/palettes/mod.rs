@@ -28,7 +28,10 @@ use webcyclone_core::{
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor::history::{File, places::Place, spots::Spot},
+    editor::{
+        history::{File, places::Place, spots::Spot},
+        runs::anything,
+    },
     navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
@@ -68,6 +71,7 @@ pub const RECENT_LOCATIONS_ID: &str = "recent-locations";
 pub const SWITCHER_ID: &str = "switcher";
 pub const FILE_STRUCTURE_ID: &str = "file-structure";
 pub const SELECT_IN_ID: &str = "select-in";
+pub const RUN_ANYTHING_ID: &str = "run-anything";
 pub const TOOL_WINDOW_LIST_ID: &str = "tool-window-list";
 /// The palettes of what plugins ask: a list of choices, a field for a line of text, a question.
 pub const PICK_LIST_ID: &str = "pick-list";
@@ -180,6 +184,8 @@ pub struct Palette {
     pub(crate) structure: FileStructure,
     /// The document of Select In.
     document: Option<String>,
+    /// Run Anything: the row was chosen with Shift, to debug it.
+    is_debugged: bool,
     /// Changes with the rows.
     version: usize,
     /// The highlighted row has to come in sight.
@@ -229,6 +235,8 @@ pub enum Kind {
     FileStructure,
     /// Where the document in front can be shown (NV-08).
     SelectIn,
+    /// The runs, the scripts and any line (R15).
+    RunAnything,
     /// A list of choices of a plugin.
     PickList,
     /// A field of a plugin for one line of text.
@@ -248,6 +256,7 @@ impl Kind {
             Self::Switcher => SWITCHER_ID,
             Self::FileStructure => FILE_STRUCTURE_ID,
             Self::SelectIn => SELECT_IN_ID,
+            Self::RunAnything => RUN_ANYTHING_ID,
             Self::ToolWindows => TOOL_WINDOW_LIST_ID,
             Self::PickList => PICK_LIST_ID,
             Self::Prompt => PROMPT_ID,
@@ -266,6 +275,7 @@ impl Kind {
             Self::FileStructure => rust_i18n::t!("commands.file_structure"),
             Self::ToolWindows => rust_i18n::t!("commands.more_tool_windows"),
             Self::SelectIn => rust_i18n::t!("commands.select_in"),
+            Self::RunAnything => rust_i18n::t!("editor.runs.commands.anything"),
             // Their titles are the ones of their plugins (`Palette::title`).
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
@@ -281,6 +291,7 @@ impl Kind {
             Self::FileStructure => rust_i18n::t!("file_structure.placeholder"),
             Self::ToolWindows => rust_i18n::t!("tool_window_list.placeholder"),
             Self::SelectIn => rust_i18n::t!("select_in.placeholder"),
+            Self::RunAnything => rust_i18n::t!("editor.runs.anything.placeholder"),
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
         .into_owned()
@@ -448,7 +459,10 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
     if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), s.project.as_ref()) {
         palette.request = Some(request);
         palette.above = above;
+        // Selected, as `dialogs.ask-text` says: what is typed takes its place.
+        let all = initial.len();
         palette.query = TextEdit::new(initial);
+        palette.query.set_selection(0, all);
         pick_lists::ask(palette, project, &s.bell);
     }
     refresh(s, true);
@@ -668,6 +682,10 @@ pub fn is_window_command(command: &str) -> bool {
         || command.starts_with("app.")
         || navigation::is_window_command(command)
         || crate::editor::bookmarks::plugin::is_window_command(command)
+        || crate::editor::test_runs::plugin::is_window_command(command)
+        || crate::editor::runs::plugin::is_window_command(command)
+        || crate::editor::services::plugin::is_window_command(command)
+        || crate::editor::debugger::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
         // It is about the text that is selected in the keystroke (U47).
         || command == crate::scratches::NEW
@@ -853,6 +871,7 @@ fn open_with(
         switcher: Switcher::default(),
         structure: FileStructure::default(),
         document: None,
+        is_debugged: false,
         version: 0,
         reveal: false,
     });
@@ -933,6 +952,10 @@ pub fn refresh(s: &mut State, fresh: bool) {
         }
         Kind::ToolWindows => tool_windows(&query, project),
         Kind::SelectIn => select_in::rows(palette.document.as_deref(), &query, project),
+        Kind::RunAnything => {
+            let known = &s.editor.parts.runs.anything;
+            anything::rows(&query, &project.runs.runs.lock().list, known)
+        }
         Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::rows(palette, project, &query),
     };
     let palette = s.palettes.open.as_mut().expect("the palette");
@@ -1009,6 +1032,7 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
             navigation::file_structure::note(&palette.structure, &palette.query.text)
         }
         Kind::ToolWindows => Some(rust_i18n::t!("tool_window_list.nothing").into_owned()),
+        Kind::RunAnything => Some(rust_i18n::t!("editor.runs.anything.nothing").into_owned()),
         Kind::SelectIn => Some(
             match palette.document {
                 Some(_) => rust_i18n::t!("select_in.nothing"),
@@ -1205,7 +1229,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             close(s, tx);
         }
-        Key::Enter => choose_selected(s, tx),
+        Key::Enter => {
+            palette.is_debugged = event.mods.shift;
+            choose_selected(s, tx);
+        }
         _ => return false,
     }
     true
@@ -1329,14 +1356,20 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         }
         _ => {}
     }
-    if matches!(palette.kind, Kind::PickList | Kind::Confirm) {
+    if matches!(
+        palette.kind,
+        Kind::PickList | Kind::Confirm | Kind::RunAnything
+    ) {
         let Some(project) = &s.project else {
             return;
         };
         match &row.target {
             // A person chose the item (docs/decisions/0084); the runner tells what went wrong.
             Target::Found(SearchTarget::Command(command)) => {
-                let (command, arguments) = pick_lists::command_of(command);
+                let (command, arguments) = match palette.kind {
+                    Kind::RunAnything => anything::command_of(command, palette.is_debugged),
+                    _ => pick_lists::command_of(command),
+                };
                 if let Err(error) = project.runner.execute_by_person(command, arguments) {
                     project.messages.command_refused(error);
                 }

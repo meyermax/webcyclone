@@ -1,0 +1,467 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "role": "heading",
+                  "name": "Run/Debug Configurations"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "focus",
+                        "scroll-up",
+                        "scroll-down",
+                        "set-scroll-offset"
+                      ],
+                      "states": [
+                        "focused",
+                        "clips"
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "run-configurations-row-0",
+                          "name": "all, Compound",
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "selected"
+                          ],
+                          "key": "run-configurations-row-1",
+                          "name": "api, npm",
+                          "role": "list-box-option"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unselected"
+                          ],
+                          "key": "run-configurations-row-2",
+                          "name": "web, npm",
+                          "role": "list-box-option"
+                        }
+                      ],
+                      "key": "run-configurations-list",
+                      "name": "Run/Debug Configurations",
+                      "role": "list-box"
+                    }
+                  ],
+                  "key": "run-configurations-list-scroll-area"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-add-node",
+                  "name": "+ Node.js"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-add-npm",
+                  "name": "+ npm"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-add-tests",
+                  "name": "+ Tests"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-add-command",
+                  "name": "+ Shell Script"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-add-compound",
+                  "name": "+ Compound"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-copy",
+                  "name": "Copy"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-remove",
+                  "name": "Remove"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-up",
+                  "name": "↑"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-down",
+                  "name": "↓"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-templates",
+                  "name": "Templates…"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-up",
+                        "scroll-down",
+                        "set-scroll-offset"
+                      ],
+                      "states": [
+                        "clips"
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "api",
+                          "key": "run-configurations-field-name",
+                          "name": "Name",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "",
+                          "key": "run-configurations-field-package",
+                          "name": "Directory of package.json",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "start:dev",
+                          "key": "run-configurations-field-script",
+                          "name": "Script",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "role": "button",
+                          "key": "run-configurations-script-build",
+                          "name": "build"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "role": "button",
+                          "key": "run-configurations-script-dev",
+                          "name": "dev"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "role": "button",
+                          "key": "run-configurations-script-start:dev",
+                          "name": "start:dev"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "",
+                          "key": "run-configurations-field-arguments",
+                          "name": "Arguments",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "",
+                          "key": "run-configurations-field-node-options",
+                          "name": "Node options",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "",
+                          "key": "run-configurations-field-directory",
+                          "name": "Working directory",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "PORT=3000",
+                          "key": "run-configurations-field-environment",
+                          "name": "Environment variables",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "",
+                          "key": "run-configurations-field-before",
+                          "name": "Scripts before launch",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "set-value",
+                            "replace-selected-text",
+                            "set-text-selection",
+                            "scroll-into-view"
+                          ],
+                          "value": "server",
+                          "key": "run-configurations-field-folder",
+                          "name": "Folder",
+                          "role": "text-input"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "checked"
+                          ],
+                          "key": "run-configurations-shared",
+                          "name": "Store as a file of the project, in .webcyclone/runs",
+                          "role": "check-box"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unchecked"
+                          ],
+                          "key": "run-configurations-at-start",
+                          "name": "Start when the project opens",
+                          "role": "check-box"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unchecked"
+                          ],
+                          "key": "run-configurations-repeats",
+                          "name": "Allow several at once",
+                          "role": "check-box"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "label",
+                          "name": "Runs before launch"
+                        },
+                        {
+                          "actions": [
+                            "click",
+                            "focus",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "unchecked"
+                          ],
+                          "key": "run-configurations-other-web",
+                          "name": "web",
+                          "role": "check-box"
+                        }
+                      ],
+                      "key": "run-configurations-form",
+                      "role": "scroll-view"
+                    }
+                  ],
+                  "key": "run-configurations-form-scroll-area"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-cancel",
+                  "name": "Cancel"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-apply",
+                  "name": "Apply"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-ok",
+                  "name": "OK"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus"
+                  ],
+                  "role": "button",
+                  "key": "run-configurations-close",
+                  "name": "Close"
+                }
+              ],
+              "key": "run-configurations",
+              "name": "Run/Debug Configurations",
+              "role": "dialog"
+            }
+          ],
+          "key": "run-configurations-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

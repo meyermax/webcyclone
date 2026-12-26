@@ -9,11 +9,13 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls,
     api::{
+        commands::{Argument, Command},
         diagnostics::Diagnostic,
         documents::{Document as Record, DocumentEdits, Documents as _},
         languages::{CodeAction, CodeActionKind},
         text::{Position, Range, TextEdit as Edit},
         themes::ColorRole,
+        values::Value,
     },
     line_changes,
 };
@@ -38,6 +40,10 @@ use crate::{
 
 /// Whether the list shows what its chosen row changes.
 pub const PREVIEW: &str = "editor.intention-preview";
+
+/// The commands of the plugin of the agent.
+const AI_ACTIONS: &str = "agent.actions";
+const FIX_PROBLEM: &str = "agent.fix-problem";
 
 /// The most problems that one row fixes.
 const MOST_AT_ONCE: usize = 200;
@@ -135,7 +141,33 @@ pub(in crate::editor) fn entries(
         Row::Command(refactoring) => Entry::Refactoring(refactoring),
     }));
     entries.extend(suppressions(&tab.record(), &tab.snapshot, &found, range));
+    entries.extend(of_an_agent(editor, &found, range));
     entries
+}
+
+/// What an agent can be asked for here, in a build that has one (L35): the first problem of the place, and the list of the
+/// requests about the code. They are the last ones: they answer after a while.
+fn of_an_agent(editor: &Editor, found: &[&Diagnostic], range: Range) -> Vec<Entry> {
+    let has = |command: &str| {
+        let link = editor.link.as_ref();
+        link.is_some_and(|link| link.calls.registry().find::<Command>(command).is_some())
+    };
+    let mut rows = Vec::new();
+    if let Some(problem) = found.iter().find(|problem| touches(problem, range))
+        && has(FIX_PROBLEM)
+    {
+        let args = vec![
+            Argument::new("problem", problem.message.clone()),
+            Argument::new("line", Value::Integer(problem.range.start.line.into())),
+        ];
+        let title = t!("editor.problems.fix_with_ai").into_owned();
+        rows.push(Refactoring::new(title, FIX_PROBLEM, args));
+    }
+    if has(AI_ACTIONS) {
+        let title = t!("editor.problems.ai_actions").into_owned();
+        rows.push(Refactoring::new(title, AI_ACTIONS, Vec::new()));
+    }
+    rows.into_iter().map(Entry::Refactoring).collect()
 }
 
 /// The problems of the document in front.
@@ -296,13 +328,19 @@ fn suppressions(record: &Record, content: &str, found: &[&Diagnostic], range: Ra
                 let title = t!("editor.problems.suppress_ts");
                 add(title.into_owned(), edits(Position::new(line, 0), comment));
             }
-            (Some("eslint"), Some(rule)) => {
+            (Some(source), Some(rule)) => {
+                let Some(silence) = Silence::of(source) else {
+                    continue;
+                };
                 let title = t!("editor.problems.suppress_rule", rule = rule);
-                let (at, comment) = match rules_over(content, line) {
-                    Some(end) => (end, format!(", {rule}")),
+                let (at, comment) = match silence.rules_over(content, line) {
+                    Some(end) => (end, format!("{}{rule}", silence.between)),
                     None => {
-                        let directive = format!("eslint-disable-next-line {rule}");
-                        let comment = comment_over(record, content, line, &directive);
+                        let directive = format!("{}{rule}", silence.next_line);
+                        let comment = match silence.is_block {
+                            true => block_over(content, line, &directive),
+                            false => comment_over(record, content, line, &directive),
+                        };
                         (Position::new(line, 0), comment)
                     }
                 };
@@ -317,12 +355,12 @@ fn suppressions(record: &Record, content: &str, found: &[&Diagnostic], range: Ra
                 let title = t!("editor.problems.suppress_ts_file");
                 add(title.into_owned(), edits(top, "// @ts-nocheck\n".into()));
             }
-            (Some("eslint"), Some(rule)) => {
-                let title = t!("editor.problems.suppress_rule_file", rule = rule);
-                add(
-                    title.into_owned(),
-                    edits(top, format!("/* eslint-disable {rule} */\n")),
-                );
+            (Some(source), Some(rule)) => {
+                if let Some(silence) = Silence::of(source) {
+                    let title = t!("editor.problems.suppress_rule_file", rule = rule);
+                    let comment = format!("/* {}{rule} */\n", silence.file);
+                    add(title.into_owned(), edits(top, comment));
+                }
             }
             _ => {}
         }
@@ -330,15 +368,64 @@ fn suppressions(record: &Record, content: &str, found: &[&Diagnostic], range: Ra
     entries
 }
 
-/// The end of a comment of the line before that turns rules off for this one.
-fn rules_over(content: &str, line: u32) -> Option<Position> {
-    let before = line.checked_sub(1)?;
-    let over = content.lines().nth(before as usize)?;
-    let is_one = over
-        .trim_start()
-        .starts_with("// eslint-disable-next-line ");
-    let length = over.encode_utf16().count() as u32;
-    is_one.then_some(Position::new(before, length))
+/// The comments that keep a checker silent (L46): what stands before the rules.
+struct Silence {
+    next_line: &'static str,
+    /// Between two rules.
+    between: &'static str,
+    file: &'static str,
+    /// The language has only comments of the kind `/* */`.
+    is_block: bool,
+}
+
+impl Silence {
+    fn of(source: &str) -> Option<Self> {
+        Some(match source {
+            // Standard is ESLint with rules of its own.
+            "eslint" | "standard" => Self {
+                next_line: "eslint-disable-next-line ",
+                between: ", ",
+                file: "eslint-disable ",
+                is_block: false,
+            },
+            "stylelint" => Self {
+                next_line: "stylelint-disable-next-line ",
+                between: ", ",
+                file: "stylelint-disable ",
+                is_block: true,
+            },
+            "tslint" => Self {
+                next_line: "tslint:disable-next-line:",
+                between: " ",
+                file: "tslint:disable:",
+                is_block: false,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The end of the rules in a comment of the line before that turns them off for this one.
+    fn rules_over(&self, content: &str, line: u32) -> Option<Position> {
+        let before = line.checked_sub(1)?;
+        let over = content.lines().nth(before as usize)?.trim_end();
+        let (start, end) = match self.is_block {
+            true => ("/* ", "*/"),
+            false => ("// ", ""),
+        };
+        let rules = over.trim_start().strip_prefix(start)?;
+        rules.strip_prefix(self.next_line)?;
+        let over = over.strip_suffix(end)?.trim_end();
+        let length = over.encode_utf16().count() as u32;
+        Some(Position::new(before, length))
+    }
+}
+
+/// A line with a comment `/* */` before the line `line`, with its indentation.
+fn block_over(content: &str, line: u32, directive: &str) -> String {
+    let of_the_line = content.lines().nth(line as usize).unwrap_or_default();
+    let words = of_the_line.trim_start();
+    let indentation = &of_the_line[..of_the_line.len() - words.len()];
+    format!("{indentation}/* {directive} */\n")
 }
 
 /// A line with a comment before the line `line`, with its indentation. Between the tags of JSX a comment of the language
@@ -695,6 +782,38 @@ mod tests {
         ];
         let expected = expected.map(|(title, text)| (title.to_owned(), text.to_owned()));
         assert_eq!(said, expected);
+    }
+
+    /// L46: the other checkers have comments of their own; one that has none is not silenced.
+    #[test]
+    fn l46_the_comments_of_the_other_checkers() {
+        let css = "a {\n  color: #ff;\n}\n";
+        let found = [problem(1, "stylelint", "color-no-invalid-hex")];
+        let said = comments("scss", css, &found, 1);
+        let line =
+            "a {\n  /* stylelint-disable-next-line color-no-invalid-hex */\n  color: #ff;\n}\n";
+        assert_eq!(said[0].1, line);
+        assert_eq!(
+            said[1].1,
+            format!("/* stylelint-disable color-no-invalid-hex */\n{css}")
+        );
+        let another = [problem(2, "stylelint", "x")];
+        let said = comments("css", line, &another, 2);
+        assert!(said[0].1.contains("next-line color-no-invalid-hex, x */\n"));
+
+        let code = "var a = 1;\n";
+        let said = comments("typescript", code, &[problem(0, "tslint", "no-var")], 0);
+        assert_eq!(
+            said[0].1,
+            "// tslint:disable-next-line:no-var\nvar a = 1;\n"
+        );
+        assert_eq!(said[1].1, "/* tslint:disable:no-var */\nvar a = 1;\n");
+        let said = comments("javascript", code, &[problem(0, "standard", "no-var")], 0);
+        assert_eq!(
+            said[0].1,
+            "// eslint-disable-next-line no-var\nvar a = 1;\n"
+        );
+        assert!(comments("javascript", code, &[problem(0, "jshint", "W117")], 0).is_empty());
     }
 
     /// N14, NV-124: another rule goes to the comment there is, and between tags the comment is one of JSX.

@@ -2,6 +2,15 @@
 //! what `main` checks of the views of GPUI (`crates/app/tests/builtin/git/commit_window.rs` and `commit_view.rs`), and
 //! what the rows of this one draw.
 
+mod checks;
+mod elsewhere;
+mod lists;
+mod message;
+mod new_files;
+mod patch;
+mod rollback;
+mod shelved;
+
 use std::{collections::BTreeMap, sync::Mutex};
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -13,13 +22,17 @@ use crate::{
     commit::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, DROP_SHELVED, EXPAND_ALL,
         GROUP_BY_DIRECTORY, JUMP_TO_SOURCE, Kind, LastCommit, REFRESH, ROLLBACK,
-        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_SHELVED_DIFF, ShelfRequest,
-        TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
+        ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        amended::CHOOSE,
         commands::{CHANGES_KEY, SHELF_KEY},
+        message::HISTORY,
+        selected::SHOW_HISTORY,
     },
     failure::{Failure, Reason},
+    merge::commands::RESOLVE,
     repository::Operation,
-    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind},
+    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState},
     views::testing::{
         FakeHost, SIZE, Stage, click, double_click, element, focus, found, is_checked, is_off,
         is_selected, label, pictures_in, press, right_click, rows_of, settle, stage_of, wait_until,
@@ -59,6 +72,7 @@ fn shelved(id: &str, message: &str, branch: &str, time: i64) -> ShelvedEntry {
         message: message.into(),
         branch: Some(branch.into()),
         time,
+        state: ShelvedState::Shelved,
     }
 }
 
@@ -132,9 +146,13 @@ fn open_with(commit: &Arc<Commit>, shelf: Arc<TestShelf>) -> Opened {
 
 /// The same in a light or in a dark theme.
 fn open_in(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool) -> Opened {
+    open_of(commit, shelf, dark, SIZE)
+}
+
+fn open_of(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool, size: (f32, f32)) -> Opened {
     let window = CommitWindow::new(commit.clone(), shelf);
     let core = window.core.clone();
-    let (mut rt, host) = stage_of(Rc::new(window), SIZE, dark);
+    let (mut rt, host) = stage_of(Rc::new(window), size, dark);
     // The words of when do not depend on the machine.
     core.shelf.borrow_mut().zone = Some(TimeZone::UTC);
     core.touch();
@@ -261,6 +279,35 @@ fn rs2_ui27_the_list_has_the_name_the_directory_and_the_state() {
             "  [ ] notes.txt",
         ]
     );
+}
+
+/// GT-154: the files with conflicts are over the changes, with the words that open the window Conflicts; Enter on such a
+/// file opens it too, on another one its difference.
+#[test]
+fn g20_gt154_the_conflicts_over_the_changes() {
+    let commit = Commit::new();
+    commit.set_changes(vec![
+        change("src/a.ts", Kind::Conflicted),
+        change("src/b.ts", Kind::Modified),
+    ]);
+    let mut window = open(&commit, TestShelf::default());
+    assert_eq!(
+        window.drawn(CHANGES),
+        [
+            "[x] Merge Conflicts · 1 file · Resolve",
+            "  [x] a.ts · src",
+            "[x] Changes · 1 file",
+            "  [x] b.ts · src",
+        ]
+    );
+    click(&mut window.rt, RESOLVE_KEY);
+    assert_eq!(window.host.take_ran(), [RESOLVE]);
+    for (file, command) in [("src/a.ts", RESOLVE), ("src/b.ts", SHOW_COMMIT_DIFF)] {
+        commit.set_cursor(Some(format!("file:{file}")));
+        focus(&mut window.rt, CHANGES);
+        press(&mut window.rt, Key::Enter);
+        assert_eq!(window.host.take_ran(), [command], "{file}");
+    }
 }
 
 /// UI-27: the name of a file has the color of its state, the directory beside it is muted, the count under the list says
@@ -448,7 +495,7 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
         let drawn = pictures_in(&window.rt, "shelf-toolbar");
         let names: Vec<&str> = drawn.iter().map(|(name, ..)| name.as_str()).collect();
         assert_eq!(
-            names[1..5],
+            names[2..6],
             ["TakeOut", "TakeOutAndDrop", "Drop", "Compare"]
         );
     }
@@ -533,9 +580,9 @@ fn rs12_ui27_the_words_have_the_color_of_a_tool_window() {
     assert_eq!(text_color(&window.rt, "Before the release"), of_the_window);
 }
 
-/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve and Refresh, gray
-/// where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its own. The row
-/// is selected and the focus is in the list, where the commands of the menu look for it.
+/// UI-27, G38: the menu of the right button of a row has Show Diff, Jump to Source, Show History, Rollback, Shelve, Show Ignored Files and
+/// Refresh, gray where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its
+/// own. The row is selected and the focus is in the list, where the commands of the menu look for it.
 #[test]
 fn rs2_ui27_the_menu_of_a_row() {
     let commit = Commit::new();
@@ -547,19 +594,46 @@ fn rs2_ui27_the_menu_of_a_row() {
         right_click(&mut window.rt, &change_key(id));
         assert_eq!(window.cursor().as_deref(), Some(id));
         assert!(element(&window.rt, CHANGES).focused);
-        window.host.take_menu()
+        let mut menu = window.host.take_menu();
+        // What git does with new files has a test of its own.
+        let own = [
+            "git.add-selected",
+            "git.ignore-selected",
+            "git.exclude-selected",
+            "git.delete-selected",
+            "git.save-to-shelf",
+            "git.create-patch",
+            "git.copy-as-patch",
+            "git.set-active-changelist",
+            "git.edit-changelist",
+            "git.delete-changelist",
+            "git.move-to-changelist",
+            "git.new-changelist",
+            "git.preview-diff",
+        ];
+        menu.retain(|(command, _)| !own.contains(&command.as_str()));
+        menu
     };
-    let of = |on: [bool; 5]| -> Vec<(String, bool)> {
-        let commands = [SHOW_COMMIT_DIFF, JUMP_TO_SOURCE, ROLLBACK, SHELVE, REFRESH];
+    let of = |on: [bool; 6]| -> Vec<(String, bool)> {
+        let on = [on[0], on[1], on[2], on[3], on[4], true, on[5]];
+        let commands = [
+            SHOW_COMMIT_DIFF,
+            JUMP_TO_SOURCE,
+            SHOW_HISTORY,
+            ROLLBACK,
+            SHELVE,
+            SHOW_IGNORED,
+            REFRESH,
+        ];
         let commands = commands.iter().map(|command| (*command).to_owned());
         commands.zip(on).collect()
     };
     let menu = menu_of(&mut window, "file:src/core/b.ts");
-    assert_eq!(menu, of([true, true, true, true, true]));
+    assert_eq!(menu, of([true, true, true, true, true, true]));
     let menu = menu_of(&mut window, "file:README.md");
-    assert_eq!(menu, of([true, false, true, true, true]));
+    assert_eq!(menu, of([true, false, true, true, true, true]));
     let menu = menu_of(&mut window, "section:untracked");
-    assert_eq!(menu, of([false, false, false, true, true]));
+    assert_eq!(menu, of([false, false, false, false, true, true]));
     assert!(window.host.take_ran().is_empty(), "a menu runs nothing");
 }
 
@@ -601,6 +675,61 @@ fn rs2_ui27_the_flag_amend_and_the_names_of_the_buttons() {
     // The message of the last commit came into the field with the flag.
     let field = element(&window.rt, MESSAGE).text;
     assert_eq!(field.as_deref(), Some("Fix"));
+}
+
+/// UI-27, G7: every flag and button under the list is seen whole however narrow the window is, with Amend too: what does
+/// not fit beside the others goes to the next line. The widths are measured first: the letters of a test are of another
+/// font than the ones of the program.
+#[test]
+fn g7_ui27_what_is_under_the_list_has_room_in_a_narrow_window() {
+    const FLAGS: [&str; 6] = [
+        AMEND,
+        CHOOSE,
+        HOOKS,
+        WRITE,
+        crate::commit::checks::SHOW,
+        HISTORY,
+    ];
+    const BUTTONS: [&str; 2] = [COMMIT_BUTTON, AND_PUSH];
+    let open = |width: f32| {
+        let commit = Commit::new();
+        commit.set_changes(changes());
+        commit.set_amend(true);
+        let shelf = Arc::new(TestShelf::default());
+        let mut window = open_of(&commit, shelf, false, (width, 700.));
+        window.settle();
+        window
+    };
+    let wide = open(1000.);
+    let length = |keys: &[&str]| -> f32 {
+        let widths = keys.iter().map(|key| element(&wide.rt, key).rect[2]);
+        widths.sum()
+    };
+    // With the gaps between them and the room at both edges.
+    let flags = length(&FLAGS) + 2. + 8. + 8. + 2. + 2. + 16.;
+    let buttons = length(&BUTTONS) + 8. + 16.;
+    for (keys, needed) in [(&FLAGS[..], flags), (&BUTTONS[..], buttons)] {
+        for (width, is_one_line) in [(needed + 1., true), (needed - 2., false)] {
+            let window = open(width);
+            for key in FLAGS.iter().chain(&BUTTONS) {
+                let [x, y, wide, high] = element(&window.rt, key).rect;
+                assert!(
+                    x >= 7.9 && x + wide <= width - 7.9 && y + high <= 700.,
+                    "{key} in {width}: {x} {y} {wide} {high}"
+                );
+            }
+            let middle = |key: &str| {
+                let [_, y, _, high] = element(&window.rt, key).rect;
+                y + high / 2.
+            };
+            let apart = middle(keys[keys.len() - 1]) - middle(keys[0]);
+            assert_eq!(
+                apart.abs() < 1.,
+                is_one_line,
+                "{keys:?} in {width}: {apart}"
+            );
+        }
+    }
 }
 
 /// UI-27 (decision 60): the window has the tabs Commit and Shelf, Commit in front; a tab selected is told to the
@@ -685,7 +814,14 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
             (DROP_SHELVED.to_owned(), true),
         ]
     };
-    assert_eq!(window.host.take_menu(), menu(false));
+    // What came with G41 has a test of its own.
+    let menu_of_the_row = |window: &Opened| {
+        let mut lines = window.host.take_menu();
+        let known = [UNSHELVE, UNSHELVE_AND_DROP, SHOW_SHELVED_DIFF, DROP_SHELVED];
+        lines.retain(|(command, _)| known.contains(&command.as_str()));
+        lines
+    };
+    assert_eq!(menu_of_the_row(&window), menu(false));
     for command in actions {
         click(&mut window.rt, command);
     }
@@ -696,7 +832,7 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
     window.press(Key::Enter);
     assert_eq!(window.host.take_ran(), [SHOW_SHELVED_DIFF]);
     right_click(&mut window.rt, &shelf_key("aaaa:src/core/a.ts"));
-    assert_eq!(window.host.take_menu(), menu(true));
+    assert_eq!(menu_of_the_row(&window), menu(true));
     // The readers of the screen hear the state of a file.
     let spoken = window.rows(SHELF).swap_remove(1).label;
     assert_eq!(spoken.as_deref(), Some("a.ts, Modified, src/core"));
@@ -918,7 +1054,9 @@ fn rs2_git2_ui2_the_keys_the_flags_and_the_buttons_of_the_window() {
     }
     // Tab goes from the list to what is under it, not through the flags of every row.
     window.press(Key::Tab);
-    assert!(element(&window.rt, AMEND).focused || element(&window.rt, MESSAGE).focused);
+    // Amend is gray before the first commit: the flag of the hooks is the next one.
+    let under = [AMEND, HOOKS, MESSAGE].map(|key| element(&window.rt, key).focused);
+    assert_eq!(under, [false, true, false]);
     click(&mut window.rt, COMMIT_BUTTON);
     click(&mut window.rt, AND_PUSH);
     assert_eq!(window.host.take_ran(), [COMMIT, COMMIT_AND_PUSH]);

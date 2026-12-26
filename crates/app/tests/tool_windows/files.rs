@@ -356,6 +356,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Reformat Code",
         "Optimize Imports",
+        "Reformat with Prettier",
         "—",
         "Delete…",
         "—",
@@ -444,6 +445,9 @@ fn n52_the_menu_formats_the_files_of_a_directory() {
     window.select("src/a");
     press_keys(&mut window.rt, "alt-cmd-l");
     shown(&mut window, "Reformat Code: src/a");
+    window.select("src/a");
+    press_keys(&mut window.rt, "alt-shift-cmd-p");
+    shown(&mut window, "Reformat with Prettier: src/a");
 }
 
 /// N50: the keys of Find Usages, Copy File To… and Safe Delete are about the selected row; the search of the build finds
@@ -1227,7 +1231,7 @@ fn u35_a_row_opens_outside() {
 #[cfg(feature = "builtin-terminal")]
 #[test]
 fn rs13_ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row() {
-    use crate::played::{played, terminal_with_played_shells};
+    use crate::tool_windows::played::{played, terminal_with_played_shells};
     let project = TestProject::new().with_plugins(
         webcyclone_app::register_builtin_plugins,
         terminal_with_played_shells,
@@ -1477,8 +1481,12 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
     });
     settle(&mut window.rt, 10);
     assert_eq!(in_lib(&window), ["util.ts"], "it does not expand");
-    let menu = window.menu_of("lib/util.ts");
+    let menu = window.menu_of("lib/util.ts").into_iter();
     press_keys(&mut window.rt, "escape");
+    // Run names the file (R2).
+    let menu: Vec<String> = menu
+        .map(|line| line.replace("util.ts", "deep.ts"))
+        .collect();
     assert_eq!(menu, window.menu_of("src/a/deep.ts"));
     press_keys(&mut window.rt, "escape");
     settle(&mut window.rt, 2);
@@ -1525,6 +1533,27 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
         in_lib(window) == in_order
     });
     assert_eq!(window.cards(), [""; 0]);
+}
+
+/// L14, UI-170: the person says what is not shown, by names with `*`, wherever it is; the tree follows at once.
+#[test]
+fn l14_ui170_what_is_ignored_is_not_shown() {
+    let files = ["a.pyc", "a.py", ".DS_Store", "cache/b.txt"];
+    let project = files
+        .into_iter()
+        .fold(support::project(), |project, file| project.file(file, ""));
+    let mut window = window_of(project);
+    let has = |window: &Window, name: &str| {
+        let rows = window.rt.state.tool_windows.rows(TREE);
+        rows.iter().any(|row| row.trim() == name)
+    };
+    assert!(has(&window, "a.pyc") && has(&window, "cache") && !has(&window, ".DS_Store"));
+    let ignored = ["*.pyc", "cache"].map(str::to_owned).to_vec();
+    window.set("project-tree.ignored", ignored.into());
+    window.until("the tree without them", |window| {
+        !has(window, "a.pyc") && !has(window, "cache")
+    });
+    assert!(has(&window, "a.py") && has(&window, ".DS_Store"));
 }
 
 /// U36: Mark Directory As ▸ writes a mark into the settings of the project. The tree says it after the name of the
@@ -1824,4 +1853,19 @@ fn u11_a_directory_expands_under_a_drag() {
     settle(&mut window.rt, 1);
     window.rt.pointer_up(to.0, to.1);
     wait_until(&mut window.rt, "the dialog Move", is_asked);
+}
+
+/// RS-12: the name of a file that is wider than the window Project is told whole to a pointer over it; one that is seen
+/// whole is not said twice.
+#[test]
+fn rs12_a_name_that_is_cut_is_whole_under_the_pointer() {
+    let long =
+        "a-name-that-is-much-longer-than-the-window-with-the-files-of-the-project-is-wide.txt";
+    let mut window = window_of(support::project().file(long, "").file("b.txt", ""));
+    for (path, expected) in [(long, Some(long)), ("b.txt", None)] {
+        let label = format!("{}/label", row_key(TREE, path));
+        webcyclone_ui::testing::words_under_pointer(&mut window.rt, &label);
+        let told = window.rt.help_tooltip().map(|(words, _)| words);
+        assert_eq!(told, expected, "{path}");
+    }
 }

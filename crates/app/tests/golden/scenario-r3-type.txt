@@ -25,7 +25,51 @@
             },
             {
               "actions": [
-                "click"
+                "context-menu"
+              ],
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
+              "actions": [
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -33,7 +77,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -85,6 +130,18 @@
                       ],
                       "key": "stripe-button-git.commit-window",
                       "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
                       "role": "button"
                     },
                     {
@@ -181,6 +238,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -195,6 +264,18 @@
                       ],
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-debugger.window",
+                      "name": "Debug",
                       "role": "button"
                     },
                     {
@@ -627,40 +708,37 @@
                                       "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "scroll-up",
-                                            "scroll-down",
-                                            "set-scroll-offset"
-                                          ],
-                                          "states": [
-                                            "clips"
-                                          ],
+                                          "role": "group",
                                           "children": [
                                             {
                                               "actions": [
-                                                "context-menu",
-                                                "scroll-into-view"
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
                                               ],
-                                              "role": "group",
+                                              "states": [
+                                                "clips"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-1",
-                                                  "name": "Collapse line 2"
-                                                }
-                                              ],
-                                              "key": "editor-margin-1"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "group",
-                                              "children": [
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-1",
+                                                      "name": "Collapse line 2"
+                                                    }
+                                                  ],
+                                                  "key": "editor-margin-1"
+                                                },
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
@@ -675,71 +753,80 @@
                                                       "children": [
                                                         {
                                                           "actions": [
-                                                            "click",
-                                                            "focus",
-                                                            "context-menu",
-                                                            "set-value",
-                                                            "replace-selected-text",
-                                                            "set-text-selection",
                                                             "scroll-into-view"
                                                           ],
-                                                          "value": "// привет\nexport function greet(name: string): string {\n  return `Hello, ${name}`;\n}\n",
-                                                          "key": "input",
-                                                          "name": "src/greet.ts",
-                                                          "role": "multiline-text-input",
-                                                          "states": [
-                                                            "focused"
-                                                          ]
+                                                          "role": "group",
+                                                          "children": [
+                                                            {
+                                                              "actions": [
+                                                                "click",
+                                                                "focus",
+                                                                "context-menu",
+                                                                "set-value",
+                                                                "replace-selected-text",
+                                                                "set-text-selection",
+                                                                "scroll-into-view"
+                                                              ],
+                                                              "value": "// привет\nexport function greet(name: string): string {\n  return `Hello, ${name}`;\n}\n",
+                                                              "key": "input",
+                                                              "name": "src/greet.ts",
+                                                              "role": "multiline-text-input",
+                                                              "states": [
+                                                                "focused"
+                                                              ]
+                                                            }
+                                                          ],
+                                                          "key": "code-pane"
                                                         }
                                                       ],
-                                                      "key": "code-pane"
+                                                      "key": "body"
                                                     }
                                                   ],
-                                                  "key": "body"
+                                                  "key": "editor-text-1"
                                                 }
                                               ],
-                                              "key": "editor-text-1"
+                                              "key": "editor-scroll-1",
+                                              "role": "scroll-view"
                                             }
                                           ],
-                                          "key": "editor-scroll-1",
-                                          "role": "scroll-view"
-                                        }
-                                      ],
-                                      "key": "editor-scroll-1-scroll-area"
-                                    },
-                                    {
-                                      "actions": [
-                                        "context-menu"
-                                      ],
-                                      "role": "group",
-                                      "children": [
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
-                                          "key": "problems-widget-menu",
-                                          "name": "Highlighting level"
+                                          "key": "editor-scroll-1-scroll-area"
                                         },
                                         {
                                           "actions": [
-                                            "click"
+                                            "context-menu"
                                           ],
-                                          "role": "button",
-                                          "key": "problems-widget-counts",
-                                          "name": "The file is not analyzed yet"
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "children": [
+                                                {
+                                                  "role": "label",
+                                                  "name": "⋮"
+                                                }
+                                              ],
+                                              "key": "problems-widget-menu",
+                                              "name": "Highlighting level"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "problems-widget-counts",
+                                              "name": "The file is not analyzed yet"
+                                            }
+                                          ],
+                                          "key": "problems-widget-1"
                                         }
                                       ],
-                                      "key": "problems-widget-1"
+                                      "key": "editor-body"
                                     }
                                   ],
-                                  "key": "editor-body"
+                                  "key": "editor-sides-1"
                                 },
                                 {
                                   "actions": [
@@ -781,6 +868,18 @@
                       "description": "Notifications",
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications, unread",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
                       "role": "button"
                     }
                   ],
@@ -848,6 +947,30 @@
             {
               "role": "group",
               "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The TypeScript language server is not found. Download TypeScript 7.0.2 from npm for completion, hover and signatures?\nJust now",
+                  "key": "status-message",
+                  "name": "The TypeScript language server is not found. Download TypeScript 7.0.2 from npm for completion, hover and signatures?, Just now"
+                }
+              ],
+              "key": "status-middle"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                },
                 {
                   "actions": [
                     "click"

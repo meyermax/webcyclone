@@ -34,6 +34,8 @@ pub(crate) struct Leaving {
     /// The session of the person ends: only what is unsaved is waited for.
     at_once: bool,
     step: Step,
+    /// The person wants to be asked before the program quits, and was not yet (UI-128).
+    confirms: bool,
     /// What the person said to the question of `step`.
     answer: Option<Answer>,
     /// The last frame found nothing to save: the keys pressed before it are in the documents by now.
@@ -59,7 +61,9 @@ pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
     let was_let_go = s.projects.let_go && after == After::Quit;
     // A key that came right before this gets into the document in the next frame; keys come to a window with the focus.
     let keys_may_wait = s.has_focus && s.editor.front().is_some() && !at_once && !was_let_go;
-    let asks = !at_once && !was_let_go && s.project.as_ref().is_some_and(questions::has_any);
+    let confirms = after == After::Quit && !at_once && !was_let_go && questions::confirms(s);
+    let has_any = s.project.as_ref().is_some_and(questions::has_any);
+    let asks = !at_once && !was_let_go && (has_any || confirms);
     let unsaved = editor::unsaved(&mut s.editor, !was_let_go);
     if unsaved == Unsaved::Nothing && !keys_may_wait && !asks {
         return true;
@@ -69,6 +73,7 @@ pub fn may_leave(s: &mut State, after: After, at_once: bool) -> bool {
         // The answers of this window are given: only the documents that changed since are asked about again.
         at_once: at_once || was_let_go,
         step: Step::Documents,
+        confirms,
         answer: None,
         saved: false,
         came: false,
@@ -135,10 +140,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     match (&leaving.step, leaving.answer.take()) {
         (Step::Documents, _) => documents(s, now, tx),
         (_, Some(Answer::Stay)) => stay(s, tx),
-        (Step::Marks(_), Some(Answer::Go)) => finish(s, now, tx),
+        // Who quits though something runs is asked no more.
+        (Step::Marks(_) | Step::Confirm, Some(Answer::Go)) => {
+            projects::confirms(s);
+            finish(s, now, tx)
+        }
         (Step::Finishing(_), Some(Answer::Go)) => go(s, tx),
         (Step::Finishing(waiting), None) if waiting.is_over(now) => go(s, tx),
-        (Step::Marks(_) | Step::Finishing(_), None) => {
+        (Step::Marks(_) | Step::Confirm | Step::Finishing(_), None) => {
             come_to_the_front(s, true);
             false
         }
@@ -179,10 +188,14 @@ fn documents(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         Unsaved::Kept => stay(s, tx),
         Unsaved::Nothing if leaving.at_once => go(s, tx),
-        Unsaved::Nothing => match s.project.as_ref().and_then(questions::marks) {
-            Some(marks) => shows(s, Step::Marks(marks), tx),
-            None => finish(s, now, tx),
-        },
+        Unsaved::Nothing => {
+            let confirms = leaving.confirms;
+            match s.project.as_ref().and_then(questions::marks) {
+                Some(marks) => shows(s, Step::Marks(marks), tx),
+                None if confirms => shows(s, Step::Confirm, tx),
+                None => finish(s, now, tx),
+            }
+        }
     }
 }
 
@@ -235,6 +248,7 @@ pub(crate) fn scene_running(s: &mut State) {
             text: "Terminal: node server.js, vim".into(),
             is_private: false,
         }),
+        confirms: false,
         answer: None,
         saved: true,
         came: true,

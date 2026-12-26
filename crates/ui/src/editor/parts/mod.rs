@@ -7,20 +7,37 @@
 //! what it does not need: [`Part::NONE`] has it.
 
 pub mod autosave;
+pub mod beside;
+pub mod blame;
 pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod data;
+pub mod debugger;
+pub mod docker;
+pub mod endpoints;
 pub mod find;
+pub mod grey;
+pub mod http;
+pub mod injected;
 pub mod kinds;
+pub mod markdown;
+pub mod meaning;
 pub mod menu;
+pub mod packages;
 pub mod problems;
 pub mod refactor;
+pub mod regexp;
+pub mod runs;
 pub mod scopes;
+pub mod services;
 pub mod source;
+pub mod spelling;
 pub mod splits;
 pub mod status;
 pub mod tabs;
+pub mod test_runs;
 pub mod todo;
 pub mod typing;
 
@@ -122,14 +139,17 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 17] = [
+pub const PARTS: &[Part] = &[
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
+    grey::PART,
     find::PART,
     carets::PART,
     typing::PART,
     code_view::PART,
+    // The other parts paint over it.
+    meaning::PART,
     kinds::PART,
     menu::PART,
     splits::PART,
@@ -138,8 +158,23 @@ pub const PARTS: [Part; 17] = [
     source::PART,
     status::PART,
     bookmarks::PART,
+    debugger::PART,
     todo::PART,
+    http::PART,
+    endpoints::PART,
+    docker::PART,
+    data::PART,
+    packages::PART,
+    spelling::PART,
+    regexp::PART,
+    injected::PART,
+    test_runs::PART,
+    runs::PART,
+    services::PART,
     autosave::PART,
+    blame::PART,
+    beside::PART,
+    markdown::PART,
     scopes::PART,
 ];
 
@@ -147,20 +182,36 @@ pub const PARTS: [Part; 17] = [
 #[derive(Default)]
 pub struct OfWindow {
     pub autosave: autosave::InWindow,
+    pub beside: beside::InWindow,
+    pub blame: blame::InWindow,
     pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
+    pub data: data::InWindow,
+    pub debugger: debugger::InWindow,
     pub find: find::InWindow,
+    pub docker: docker::InWindow,
+    pub http: http::InWindow,
+    pub grey: grey::InWindow,
+    pub injected: injected::InWindow,
     pub kinds: kinds::InWindow,
+    pub markdown: markdown::InWindow,
+    pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
+    pub packages: packages::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
+    pub regexp: regexp::InWindow,
+    pub runs: runs::InWindow,
+    pub services: services::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
+    pub spelling: spelling::InWindow,
     pub splits: splits::InWindow,
     pub status: status::InWindow,
     pub tabs: tabs::InWindow,
+    pub test_runs: test_runs::InWindow,
     pub todo: todo::InWindow,
     pub typing: typing::InWindow,
 }
@@ -169,19 +220,31 @@ pub struct OfWindow {
 #[derive(Default)]
 pub struct OfTab {
     pub autosave: autosave::InTab,
+    pub beside: beside::InTab,
+    pub blame: blame::InTab,
     pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,
+    pub debugger: debugger::InTab,
     pub find: find::InTab,
+    pub docker: docker::InTab,
+    pub http: http::InTab,
     pub kinds: kinds::InTab,
+    pub markdown: markdown::InTab,
+    pub meaning: meaning::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
+    pub regexp: regexp::InTab,
+    pub runs: runs::InTab,
+    pub injected: injected::InTab,
     pub source: source::InTab,
+    pub spelling: spelling::InTab,
     pub splits: splits::InTab,
     pub status: status::InTab,
     pub tabs: tabs::InTab,
+    pub test_runs: test_runs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,
     /// Who waits until the tab closes (U49).
@@ -237,50 +300,50 @@ pub(super) fn press(s: &mut State, press: &InputPress, tx: &mut Tx) -> bool {
 
 pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    for part in &PARTS {
+    for part in PARTS {
         changed |= (part.poll)(s, now, tx);
     }
     changed
 }
 
 pub(super) fn opened(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.opened)(editor, id);
     }
 }
 
 pub(super) fn asked_for(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.asked_for)(editor, id);
     }
 }
 
 pub(super) fn closed(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.closed)(editor, id);
     }
 }
 
 pub(super) fn came_to_the_front(editor: &mut Editor, before: Option<u64>) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.came_to_the_front)(editor, before);
     }
 }
 
 pub(super) fn edited(tab: &mut Tab, change: &Change) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.edited)(tab, change);
     }
 }
 
 pub(super) fn text_changed(editor: &mut Editor, id: u64, typed: Option<&str>) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.text_changed)(editor, id, typed);
     }
 }
 
 pub(super) fn caret_moved(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.caret_moved)(editor, id);
     }
 }

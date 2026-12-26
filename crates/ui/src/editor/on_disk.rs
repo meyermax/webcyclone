@@ -12,7 +12,7 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::Contribution,
     },
-    documents::{Now, Stamp, Unreadable, disk},
+    documents::{Now, Stamp, Unreadable, disk, text_file::Wanted},
 };
 
 use super::{no_editor, tab::Conflict};
@@ -75,7 +75,7 @@ fn not_text(name: &str, reason: &str) -> ApiError {
 /// Looks at the file of a document. A file of the project that became a symbolic link out of it is not read again
 /// silently: the document keeps its text and says why (docs/decisions/0084) — a branch of a repository could point it
 /// at a key of the person.
-pub fn look(file: &Path, name: &str, known: Option<(Stamp, u64)>) -> Now {
+pub fn look(file: &Path, name: &str, known: Option<(Stamp, u64)>, wanted: Wanted) -> Now {
     if let Some(error) = leads_out(file, name) {
         return Now::NotText(Unreadable {
             stamp: None,
@@ -83,7 +83,7 @@ pub fn look(file: &Path, name: &str, known: Option<(Stamp, u64)>) -> Now {
             error,
         });
     }
-    disk::now(file, name, known)
+    disk::now(file, name, known, wanted)
 }
 
 /// Why the file of a document of the project is not read again: by its real path it is out of the project now.
@@ -125,7 +125,7 @@ mod tests {
         std::fs::write(root.path().join("inside.txt"), "inside\n").unwrap();
         let file = root.path().join("a.txt");
         std::os::unix::fs::symlink(outside.path().join("id_rsa"), &file).unwrap();
-        match look(&file, "a.txt", None) {
+        match look(&file, "a.txt", None, Wanted::default()) {
             Now::NotText(unreadable) => assert!(
                 unreadable.error.message.contains("out of the project"),
                 "{}",
@@ -136,7 +136,10 @@ mod tests {
         let linked = root.path().join("b.txt");
         std::os::unix::fs::symlink(root.path().join("inside.txt"), &linked).unwrap();
         assert!(
-            matches!(look(&linked, "b.txt", None), Now::Changed(_)),
+            matches!(
+                look(&linked, "b.txt", None, Wanted::default()),
+                Now::Changed(_)
+            ),
             "a link inside the project is read"
         );
     }

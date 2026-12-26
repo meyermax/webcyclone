@@ -43,6 +43,8 @@ pub enum Command {
     MethodHelp(&'static Method),
     /// `webcyclone ctl … mcp`.
     Mcp(Target),
+    /// `webcyclone ctl … hook <event>`: what Claude Code runs by the folder of its session ([`crate::hook`]).
+    Hook { target: Target, event: String },
     /// `webcyclone ctl … <method> …`.
     Call {
         target: Target,
@@ -196,6 +198,10 @@ pub fn parse(args: &[String]) -> Result<Command, ApiError> {
         [] => Ok(Command::Help),
         [flag, ..] if flag == "--help" || flag == "-h" => Ok(Command::Help),
         [name] if name == "mcp" => Ok(Command::Mcp(target)),
+        [name, event] if name == "hook" => Ok(Command::Hook {
+            target,
+            event: event.clone(),
+        }),
         [name, ..] if name.starts_with('-') => Err(usage(
             format!("unknown option {name}"),
             "options of ctl come before the method; see `webcyclone ctl --help`",

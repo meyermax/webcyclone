@@ -60,6 +60,8 @@ fn told(plan: &Plan) -> (Vec<&str>, String) {
 fn send(running: &Running, plan: Plan) -> String {
     let source = push::source(&running.git);
     source.push(Order {
+        up_to: plan.up_to(),
+        repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.expect("a remote").target,
     });
@@ -239,6 +241,13 @@ fn g24_gt164_push_shows_the_window() {
 fn g24_gt168_commit_and_push_shows_the_window() {
     let fixture = Fixture::new();
     let (_, work) = server(&fixture);
+    {
+        let running = start_in(&fixture, &work, Start::default());
+        let release = vec!["release/*".to_owned()];
+        running.host.settings.set(PROTECTED, release);
+        let asks = wait(running.git.asks_before_push());
+        assert!(asks, "for any branch until the other setting is on");
+    }
     let running = start_in(&fixture, &work, Start::default());
     let asks = |settings: &[(&str, bool)]| {
         for (key, on) in settings {
@@ -280,8 +289,10 @@ fn with_a_changed_commit(fixture: &Fixture) -> (PathBuf, PathBuf) {
 
 fn force(running: &Running) {
     let order = Order {
+        repository: None,
         branch: "topic".into(),
         target: plan(running, "", None).goes.unwrap().target,
+        up_to: None,
     };
     push::source(&running.git).push_by_force(order, "");
     running.operated();
@@ -421,6 +432,17 @@ fn g25_gt166_the_protected_branches() {
         ),
         "{told:?}"
     );
+    // No other way to amend it leads around that (G38).
+    let last = fixture.git(&work, &["rev-parse", "HEAD"]);
+    for (command, arguments) in [
+        ("git.edit-last-message", Vec::new()),
+        ("git.amend-this", vec![Argument::new("commit", last)]),
+    ] {
+        running.command(command, arguments).unwrap();
+        assert!(!running.git.commit().lock().amend, "{command}");
+        let told = running.the_told();
+        assert!(told.starts_with("git.amend-protected: "), "{told}");
+    }
     protect("another");
     assert_eq!(amend(), (true, vec![]));
     // The commit before the last one of a protected branch is on it too.
@@ -478,6 +500,13 @@ fn g25_gt167_the_ways_out_of_a_refused_push() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with("git.pushed: "), "{told:?}");
     assert_eq!(subjects()[..2], ["by itself", "their by itself"]);
+    assert_eq!(there(), reference(&fixture, &work, "HEAD"));
+
+    running.host.settings.set(UPDATE, "merge");
+    let told = refused("merged by itself");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("git.pushed: "), "{told:?}");
+    assert_eq!(subjects()[0], "Merge remote-tracking branch 'origin/main'");
     assert_eq!(there(), reference(&fixture, &work, "HEAD"));
 }
 

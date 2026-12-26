@@ -2,7 +2,7 @@
 //! command by its id: its title is the one the command is registered with, its keys the ones of the keymap. A command
 //! nobody registered has no item, so a plugin that is turned off takes its items along.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 
@@ -28,9 +28,11 @@ pub enum Entry {
     ToolWindows,
     /// An item for each of the last projects.
     RecentProjects,
+    /// An item for each quick list of the person.
+    QuickLists,
 }
 
-use Entry::{Do, Line, Named, OfWindow, RecentProjects, ToolWindows, Under};
+use Entry::{Do, Line, Named, OfWindow, QuickLists, RecentProjects, ToolWindows, Under};
 
 /// The menus in the order of the bar. Rune puts Undo, Redo, Cut, Copy, Paste and Select All into Edit, Minimize and Zoom
 /// into Window, and the search over all the menus into Help.
@@ -42,6 +44,7 @@ pub const MENUS: &[(Place, &[Entry])] = &[
     (Place::Navigate, NAVIGATE),
     (Place::Code, CODE),
     (Place::Refactor, REFACTOR),
+    (Place::Run, RUN),
     (Place::Tools, TOOLS),
     (Place::Git, GIT),
     (Place::Window, WINDOW),
@@ -56,9 +59,13 @@ const APPLICATION: &[Entry] = &[
 const FILE: &[Entry] = &[
     Do("editor.new-in-project"),
     Do("scratches.new"),
+    Do("app.new-project"),
     Do("app.open"),
     Do("app.open-project"),
+    Do("app.clone-repository"),
     Under(|| t!("commands.recent_projects"), RECENT),
+    Do("app.rename-project"),
+    Do("app.save-as-template"),
     Do("app.close-project"),
     Do("app.close-all-projects"),
     Do("app.close-other-projects"),
@@ -71,6 +78,8 @@ const FILE: &[Entry] = &[
     Under(|| t!("menu.file_properties"), FILE_PROPERTIES),
     Under(|| t!("menu.manage_settings"), MANAGE_SETTINGS),
     Do("app.trust-project"),
+    Line,
+    Do("ui.toggle-power-save"),
 ];
 
 const RECENT: &[Entry] = &[
@@ -115,6 +124,7 @@ const MANAGE_SETTINGS: &[Entry] = &[
     Line,
     Do("ui.restore-default-settings"),
     Line,
+    Do("ui.show-changed-settings"),
     Do("ui.open-settings-file"),
     Do("ui.open-keymap-file"),
 ];
@@ -199,6 +209,10 @@ const APPEARANCE: &[Entry] = &[
     Line,
     Named("ui.toggle-status-bar", || t!("menu.status_bar")),
     Do("ui.status-bar-widgets"),
+    Named("ui.toggle-toolbar", || t!("menu.toolbar")),
+    Under(|| t!("menu.menus_and_toolbars"), MENUS_AND_TOOLBARS),
+    Do("ui.set-background-picture"),
+    Do("ui.remove-background-picture"),
     Under(|| t!("menu.navigation_bar"), NAVIGATION_BAR),
     Named("ui.toggle-presentation-assistant", || {
         t!("menu.presentation_assistant")
@@ -207,6 +221,19 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.zoom-in"),
     Do("ui.zoom-out"),
     Do("ui.zoom-reset"),
+];
+
+const MENUS_AND_TOOLBARS: &[Entry] = &[
+    Do("own-menus.add-to-toolbar"),
+    Do("own-menus.add-to-menu"),
+    Do("own-menus.hide-item"),
+];
+
+const QUICK_LISTS: &[Entry] = &[
+    QuickLists,
+    Line,
+    Do("own-menus.new-list"),
+    Do("own-menus.add-to-list"),
 ];
 
 const NAVIGATION_BAR: &[Entry] = &[
@@ -303,6 +330,7 @@ const CODE: &[Entry] = &[
     Line,
     Do("editor.reformat"),
     Do("editor.reformat-file"),
+    Do("editor.reformat-with-prettier"),
     Do("editor.auto-indent-lines"),
     Do("editor.optimize-imports"),
     Do("editor.convert-indents-to-spaces"),
@@ -370,6 +398,45 @@ const EXTRACT: &[Entry] = &[
     Do("editor.extract-interface"),
 ];
 
+// What a person runs (docs/decisions/0201), then the debugger (docs/decisions/0203).
+const RUN: &[Entry] = &[
+    Do("runs.run"),
+    Do("runs.debug"),
+    Do("runs.stop"),
+    Line,
+    Do("runs.run-anything"),
+    Do("runs.choose-and-run"),
+    Do("runs.choose-and-debug"),
+    Do("runs.show-running"),
+    Do("runs.edit-configurations"),
+    Do("runs.choose-runtime"),
+    Line,
+    Do("runs.run-at-caret"),
+    Do("runs.debug-at-caret"),
+    Do("runs.cover-at-caret"),
+    Do("tests.run-all"),
+    Line,
+    Do("debugger.attach-to-process"),
+    Do("debugger.resume"),
+    Do("debugger.pause"),
+    Under(|| t!("menu.debugging"), DEBUGGING),
+    Line,
+    Do("debugger.toggle-breakpoint"),
+    Do("debugger.breakpoints"),
+    Do("debugger.mute-breakpoints"),
+];
+
+const DEBUGGING: &[Entry] = &[
+    Do("debugger.step-over"),
+    Do("debugger.step-into"),
+    Do("debugger.smart-step-into"),
+    Do("debugger.step-out"),
+    Do("debugger.run-to-cursor"),
+    Line,
+    Do("debugger.evaluate-expression"),
+    Do("debugger.show-execution-point"),
+];
+
 const TOOLS: &[Entry] = &[
     Do("terminal.new-tab"),
     Do("terminal.new-predefined-session"),
@@ -385,25 +452,42 @@ const TOOLS: &[Entry] = &[
     Do("lsp.restart"),
     Line,
     Do("editor.open-in-external-editor"),
+    Under(|| t!("menu.quick_lists"), QUICK_LISTS),
 ];
 
 const GIT: &[Entry] = &[
-    Named("git.toggle-commit-window", || t!("menu.commit")),
+    // The field of the message, as Cmd+K; the window itself is among the tool windows.
+    Named("git.show-commit-window", || t!("menu.commit")),
     Do("git.push"),
     Do("git.pull"),
     Do("git.fetch"),
     Line,
-    // Merge and Rebase ask for a branch: they are in the list of the branches.
+    // They ask for a branch and for the way; a merge and a rebase without options are in the list of the branches.
+    Do("git.pull-with-options"),
+    Do("git.merge-with-options"),
+    Do("git.rebase-with-options"),
+    Line,
     Do("git.continue"),
     Do("git.abort"),
+    Do("git.skip-commit"),
     Line,
     Do("git.branches"),
     Do("git.new-branch"),
+    Do("git.new-tag"),
+    Do("git.clean-up-branches"),
+    Do("git.worktrees"),
     Do("git.toggle-log"),
+    Do("git.manage-remotes"),
+    Do("git.create-repository"),
     Line,
     Under(|| t!("menu.uncommitted_changes"), UNCOMMITTED),
+    Under(|| t!("menu.patch"), PATCH),
     Do("git.show-diff"),
     Do("git.show-file-diff"),
+    Do("editor.annotate"),
+    Do("editor.compare-beside"),
+    Do("git.show-history-for-selection"),
+    Do("git.resolve-conflicts"),
     Line,
     Do("editor.copy-hosting-link"),
     Do("git.show-console"),
@@ -418,6 +502,14 @@ const UNCOMMITTED: &[Entry] = &[
     Do("git.unstash"),
     Line,
     Do("git.rollback"),
+];
+
+const PATCH: &[Entry] = &[
+    Do("git.create-patch"),
+    Do("git.copy-as-patch"),
+    Line,
+    Do("git.apply-patch"),
+    Do("git.apply-patch-from-clipboard"),
 ];
 
 const WINDOW: &[Entry] = &[
@@ -485,10 +577,18 @@ const EDITOR_TABS: &[Entry] = &[
 
 const HELP: &[Entry] = &[
     Do("ui.find-action"),
+    Do("ui.keymap-sheet"),
     Line,
     Do("app.show-log"),
     Do("app.collect-logs"),
 ];
+
+/// The names of the menus of the bar, without the one of the application: `File`.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    let places = MENUS.iter().map(|(place, _)| *place);
+    let places = places.filter(|place| *place != Place::Application);
+    places.map(native::id_of)
+}
 
 /// Every command the menus have, once for each item.
 pub fn commands() -> Vec<&'static str> {
@@ -497,13 +597,50 @@ pub fn commands() -> Vec<&'static str> {
             match entry {
                 Do(id) | Named(id, _) => all.push(*id),
                 Under(_, entries) => add(entries, all),
-                Line | OfWindow(_) | ToolWindows | RecentProjects => {}
+                Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => {}
             }
         }
     }
     let mut all = Vec::new();
     for (_, entries) in MENUS {
         add(entries, &mut all);
+    }
+    all
+}
+
+/// Where every command of the menus is, as [`place_of`] says it, with its number in the order of the menus; the ones right in
+/// the menu of the application are not here.
+pub(crate) fn places() -> HashMap<&'static str, (usize, String)> {
+    fn add(
+        way: &str,
+        entries: &[Entry],
+        number: &mut usize,
+        all: &mut HashMap<&'static str, (usize, String)>,
+    ) {
+        for entry in entries {
+            match entry {
+                Do(id) | Named(id, _) if !way.is_empty() => {
+                    *number += 1;
+                    all.entry(id).or_insert_with(|| (*number, way.to_owned()));
+                }
+                Under(title, entries) => {
+                    let way = match way {
+                        "" => title().into_owned(),
+                        way => format!("{way} > {}", title()),
+                    };
+                    add(&way, entries, number, all);
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut all, mut number) = (HashMap::new(), 0);
+    for (place, entries) in MENUS {
+        let menu = match place {
+            Place::Application => "",
+            place => native::id_of(*place),
+        };
+        add(menu, entries, &mut number, &mut all);
     }
     all
 }
@@ -528,6 +665,6 @@ fn way(entries: &[Entry], command: &str) -> Option<Vec<String>> {
             inside.insert(0, title().into_owned());
             Some(inside)
         }
-        Line | OfWindow(_) | ToolWindows | RecentProjects => None,
+        Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => None,
     })
 }

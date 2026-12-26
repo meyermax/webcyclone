@@ -51,48 +51,96 @@ use webcyclone_plugin_api::{
     settings_handler::SettingsHandler,
     texts::MessageArgument,
     values::{Value, ValueKind},
-    vcs::{Annotation, DirectoryChange, FileBase, FileStatus, VcsEvent, VcsProvider},
+    vcs::{Annotation, DirectoryChange, FileBase, FileState, FileStatus, VcsEvent, VcsProvider},
     vcs_handler::VcsHandler,
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
 mod actions;
+// A file against a branch, a tag or an earlier version (G34, docs/decisions/0195).
+pub mod against;
 mod base;
 // The actions of the tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 pub mod blame;
 pub mod branch_actions;
 // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+pub mod branch_list;
+// The name of a branch, what it tracks (G32, docs/decisions/0195).
+pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
+// Several branches of the tree at once (G32, docs/decisions/0195).
+pub mod branches_together;
+// The branches that nobody needs any more (G32, docs/decisions/0195).
+pub mod clean_up;
+// A clone where no project is open (G50, docs/decisions/0199).
+pub mod clone;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
 pub mod console;
+mod dates;
+// Deleting a branch and the way back (G3, docs/decisions/0195).
+pub mod delete;
 pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
 pub mod files;
+// What is done with a commit of the log (G8, docs/decisions/0197).
+pub mod history;
 // The pages on GitLab and GitHub (G31, docs/decisions/0199).
 pub mod hosting;
+// Fetch by itself, and what an update brought in (G22, G23, docs/decisions/0195).
+pub mod incoming;
+pub mod jira;
 pub mod keys;
+pub mod lines_history;
 pub mod log;
 mod markers;
+pub mod merge;
 mod names;
+pub mod sonar;
+// What becomes of new and deleted files (G56, docs/decisions/0199).
+pub mod new_files;
 mod operations;
+/// Update Project and Fetch in the other repositories of the project (G51).
+mod others;
 pub mod program;
 pub mod progress;
 /// What a push sends and where, before it is sent (G24, docs/decisions/0199).
 pub mod push;
+// The remotes, a new repository, the rest of a short history (G50, docs/decisions/0199).
+pub mod remotes;
 pub mod repair;
 pub mod report;
 pub mod repository;
+/// Merge requests of GitLab and pull requests of GitHub (G27, docs/decisions/0200).
+pub mod review;
+/// The repositories inside of the project (G51).
+pub mod roots;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+pub mod patch;
 pub mod shelf;
+// The signatures of the commits (G56, docs/decisions/0199).
+pub mod signatures;
+// Smart Checkout: the changes go along (G2, docs/decisions/0195).
+pub mod smart;
 pub mod stash;
 mod status;
+/// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
+// Tags (G46, docs/decisions/0195).
+pub mod tags;
+pub mod tasks;
+// How Update Project brings the commits in (G56).
+mod untracked;
+pub mod update;
 pub mod views;
+// Merge…, Rebase… and Pull… with options, branches that went apart (G33, docs/decisions/0195).
+pub mod ways;
 mod worker;
+// The working trees (G26, docs/decisions/0195).
+pub mod worktrees;
 
 use repository::{Location, Opened, Snapshot};
 use run::{PATH_SETTING, Queue, Target};
@@ -156,11 +204,18 @@ pub fn with_views(host: Host) -> (Plugin, Arc<Git>, NativeViews) {
 }
 
 fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git>) {
+    let (project, settings) = (host.project.clone(), host.settings.clone());
     let queue = Queue::new(
         host.processes.clone(),
-        host.project.clone(),
-        host.settings.clone(),
+        Box::new(move || project.is_trusted()),
+        Box::new(move || match settings.get(PATH_SETTING.into()) {
+            Ok(Value::Text(path)) => path,
+            _ => String::new(),
+        }),
     );
+    let accounts = review::accounts::Accounts::new(host.clone());
+    let jira = jira::Jira::new(host.clone());
+    let sonar = sonar::Sonar::new(host.clone());
     let git = Arc::new(Git {
         host,
         queue,
@@ -172,15 +227,30 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
         pushing: Mutex::default(),
+        waiting: Mutex::default(),
+        changes_kept: Mutex::default(),
+        branches_deleted: Mutex::default(),
+        branch_renamed: Mutex::default(),
+        coming_in: Mutex::default(),
+        tags_gone: Mutex::default(),
+        trees: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        annotated: AtomicBool::new(false),
+        hidden: Mutex::default(),
         by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
         pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
+        writing_the_message: commit::by_an_agent::Writing::default(),
+        reviews: Arc::default(),
+        accounts,
+        jira,
+        sonar,
         log_worker: Worker::new("git.log"),
+        file_worker: Worker::new("git.file-history"),
         search: Worker::new("git.search"),
     });
     let plugin = Plugin {
@@ -207,6 +277,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
             document_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
             search_handler: Some(git.clone()),
+            tool_window_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
             ..Handlers::default()
@@ -259,15 +330,33 @@ fn contributions() -> Vec<Contribution> {
     ];
     // The branches and the network (step 7 of stage 3, docs/decisions/0057).
     contributions.extend(actions::contributions());
+    contributions.extend(branch_list::contributions());
+    contributions.extend(smart::contributions());
+    contributions.extend(delete::contributions());
+    contributions.extend(branch_options::contributions());
+    contributions.extend(clean_up::contributions());
+    contributions.extend(ways::contributions());
+    contributions.extend(against::contributions());
+    contributions.extend(incoming::contributions());
+    contributions.extend(tags::contributions());
+    contributions.extend(worktrees::contributions());
+    contributions.extend(branches_together::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::options::contributions());
+    contributions.extend(blame::options::contributions());
+    contributions.extend(lines_history::contributions());
     contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
+    // The message by an agent (L36, docs/decisions/0212).
+    contributions.extend(commit::by_an_agent::contributions());
     // Git ▸ of a file (G4, docs/decisions/0196).
     contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    contributions.extend(log::issues::contributions());
+    contributions.extend(log::look::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
     contributions.push(
         SearchSource {
@@ -279,11 +368,17 @@ fn contributions() -> Vec<Contribution> {
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
+    contributions.extend(shelf::commands::contributions());
+    contributions.extend(patch::contributions());
     contributions.extend(conflicts::contributions());
+    // The window with the files in conflict and the merge of a file (G20, G21, docs/decisions/0198).
+    contributions.extend(merge::commands::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // What is done with a commit of the log (G8, docs/decisions/0197).
+    contributions.extend(history::contributions());
     // The pages on GitLab and GitHub (G31, docs/decisions/0199).
     contributions.extend(hosting::contributions());
     // The window Push Commits (G24, docs/decisions/0199).
@@ -291,6 +386,18 @@ fn contributions() -> Vec<Contribution> {
     // Force Push, and the ways out of a refused push (G25).
     contributions.extend(push::force::contributions());
     contributions.extend(push::rejected::contributions());
+    // The remotes, a new repository, the rest of a short history (G50).
+    contributions.extend(remotes::contributions());
+    contributions.extend(signatures::contributions());
+    contributions.extend(new_files::contributions());
+    contributions.extend(update::contributions());
+    contributions.extend(roots::contributions());
+    // The window Merge Requests (G27, docs/decisions/0200).
+    contributions.extend(review::commands::contributions());
+    contributions.extend(jira::commands::contributions());
+    contributions.extend(sonar::commands::contributions());
+    // The tasks (R33, docs/decisions/0206).
+    contributions.extend(tasks::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -315,10 +422,28 @@ pub struct Git {
     diff_lines: Mutex<HashMap<String, usize>>,
     /// The push that the server refused, and the one the person is asked about (G25).
     pushing: Mutex<push::rejected::Pushing>,
+    /// The files that were made and deleted, until a status says what they are to git (G56).
+    waiting: Mutex<new_files::Waiting>,
+    /// The checkout or the merge that git refused for the changes, and what became of them (G2).
+    changes_kept: Mutex<smart::Kept>,
+    /// The last branches that were deleted, here and on a server (G3).
+    branches_deleted: Mutex<delete::Deleted>,
+    /// The branch that was renamed last and still tracks the one with the old name (G32).
+    branch_renamed: Mutex<Option<String>>,
+    /// When the servers were asked last, and what the last update brought in (G22, G23).
+    coming_in: Mutex<incoming::Incoming>,
+    /// The last tags that were deleted or moved (G46).
+    tags_gone: Mutex<tags::Deleted>,
+    /// What the buttons about the working trees need (G26).
+    trees: Mutex<worktrees::Known>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The differences have who last changed their lines (G47).
+    annotated: AtomicBool,
+    /// The revisions that the annotations look behind, as this run knows them (G47).
+    hidden: Mutex<Vec<String>>,
     /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
     by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
@@ -331,8 +456,19 @@ pub struct Git {
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
     log: Arc<log::LogState>,
+    /// The agent that writes the message of a commit (L36).
+    writing_the_message: commit::by_an_agent::Writing,
+    /// What the commands tell the window Merge Requests, and who the person is on the servers (G27).
+    reviews: Arc<review::ReviewState>,
+    accounts: review::accounts::Accounts,
+    /// The issues of the person (G55).
+    jira: Arc<jira::Jira>,
+    /// SonarQube (L30).
+    sonar: Arc<sonar::Sonar>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
+    /// The thread that reads the history of a file (G15).
+    file_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
     search: Worker,
 }
@@ -345,7 +481,12 @@ struct State {
     is_refreshing: bool,
     /// The real root of the project, once the task asked for it.
     root: Option<PathBuf>,
+    /// The repository the window works with: its branch, its log, its changes.
     repository: Option<Arc<Opened>>,
+    /// Every repository of the project: the one of its root first, then the ones inside by their paths (G51).
+    roots: Vec<Arc<Opened>>,
+    /// The directory of the repository that the person chose in this run (G51).
+    chosen: Option<String>,
     snapshot: Option<Snapshot>,
     /// The flag of the status that runs: a newer one sets it.
     status_stop: Option<Arc<AtomicBool>>,
@@ -378,6 +519,8 @@ impl Default for State {
             is_refreshing: true,
             root: None,
             repository: None,
+            roots: Vec::new(),
+            chosen: None,
             snapshot: None,
             status_stop: None,
             stopped_in_a_row: 0,
@@ -454,13 +597,16 @@ impl Git {
     /// Where the runs of `git` for the repository of the project go.
     pub fn target(&self) -> Option<Target> {
         let state = self.state();
-        state.repository.as_ref().map(|opened| Target {
-            directory: opened.location.workdir.clone(),
-            repository: opened.location.common_dir.clone(),
-            filters: opened.filters.clone(),
-            differs: opened.differs.clone(),
-            unnamed_programs: opened.unnamed_programs,
-        })
+        state.repository.as_ref().map(|opened| opened.target())
+    }
+
+    pub(crate) fn jira(&self) -> &Arc<jira::Jira> {
+        &self.jira
+    }
+
+    /// The state of SonarQube: for its window, its tab and the tests.
+    pub fn sonar(&self) -> &Arc<sonar::Sonar> {
+        &self.sonar
     }
 
     /// The queue of the runs of the system `git`.
@@ -537,12 +683,19 @@ impl Git {
             if wanted.discover {
                 // The grouping of the window Commit kept from the last run (UI-27).
                 self.read_grouping();
+                self.read_show_ignored();
+                self.read_without_hooks();
+                self.read_steps();
+                self.read_previews();
                 self.discover().await;
+                // Each repository has its own (G51).
+                self.read_lists();
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
                 self.changes.everything();
                 // And the log (step 8).
                 self.log.repository_changed();
+                self.reviews.place_changed();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
@@ -550,6 +703,8 @@ impl Git {
             if wanted.snapshot {
                 self.read_snapshot().await;
                 self.show_branch().await;
+                self.look_for_the_review(false);
+                self.look_at_sonar(false);
             }
             if wanted.statuses {
                 self.read_statuses().await;
@@ -557,32 +712,54 @@ impl Git {
         }
     }
 
-    /// Finds the repository of the project and opens it for the trust the project has now.
+    /// Finds the repositories of the project and opens them for the trust the project has now.
     async fn discover(&self) {
         let root = PathBuf::from(self.host.project.root().await);
         let trusted = self.host.project.is_trusted();
         self.state().root = Some(root.clone());
-        // A few `stat` calls, here: a project without a repository starts no thread (docs/decisions/0053).
-        if !repository::is_there_one(&root) {
+        // A few `stat` calls, here (docs/decisions/0053).
+        let is_there_one = repository::is_there_one(&root);
+        let looks_inside = self.looks_inside();
+        if !is_there_one && !looks_inside {
             return self.forget_repository(&root);
         }
-        let opening = root.clone();
-        let opened = self
-            .read
-            .run(move |_| repository::open(&opening, trusted))
-            .await;
-        let opened = match opened {
-            Ok(Ok(opened)) => Arc::new(opened),
-            Ok(Err(error)) => {
-                self.state().last_error = Some(error.0);
-                return self.forget_repository(&root);
-            }
-            Err(worker::Gone) => {
-                self.state().last_error = Some("reading the repository panicked".into());
-                return self.forget_repository(&root);
-            }
+        let directories = match looks_inside {
+            true => self.directories_with_git().await,
+            false => Vec::new(),
         };
-        self.watch(opened.location.watched());
+        let opening = root.clone();
+        let read = self.read.run(move |_| {
+            let main = is_there_one.then(|| repository::open(&opening, trusted));
+            let opened = main.as_ref().and_then(|main| main.as_ref().ok());
+            let inside = match looks_inside {
+                true => roots::inside(&opening, trusted, opened, &directories),
+                false => Vec::new(),
+            };
+            (main, inside)
+        });
+        let Ok((main, inside)) = read.await else {
+            self.state().last_error = Some("reading the repository panicked".into());
+            return self.forget_repository(&root);
+        };
+        let main = match main {
+            Some(Ok(opened)) => Some(Arc::new(opened)),
+            Some(Err(error)) => {
+                self.state().last_error = Some(error.0);
+                None
+            }
+            None => None,
+        };
+        let mut watched = Vec::new();
+        if main.is_none() {
+            // For a repository of the root to come.
+            watched.push(root.join(".git").to_string_lossy().into_owned());
+        }
+        let roots: Vec<Arc<Opened>> = main.into_iter().chain(inside).collect();
+        let Some(opened) = self.the_chosen_of(&roots) else {
+            return self.forget_repository(&root);
+        };
+        watched.extend(roots.iter().flat_map(|opened| opened.location.watched()));
+        self.watch(watched);
         // A commit of the window cut before it set the index (review C, finding 1): set it now.
         let reading = opened.clone();
         let marked = self
@@ -590,14 +767,19 @@ impl Git {
             .run(move |_| Self::has_commit_mark(&reading.repository.to_thread_local()))
             .await
             .unwrap_or(false);
+        let short = trusted.then(|| opened.repository.clone());
         {
             let mut state = self.state();
             state.repository = Some(opened);
+            state.roots = roots;
             state.wanted = state.wanted.with(Wanted::SNAPSHOT).with(Wanted::STATUSES);
         }
         // Another repository, or the filters of another trust: every base may be another one.
         self.bases_changed();
         self.check_git().await;
+        if let Some(short) = short {
+            self.tell_of_a_short_history(&short);
+        }
         if marked && trusted {
             let _ = self.enqueue(operations::Operation::RepairIndex);
         }
@@ -609,6 +791,7 @@ impl Git {
         let (had_repository, had_statuses) = {
             let mut state = self.state();
             state.snapshot = None;
+            state.roots.clear();
             let had = state.repository.take().is_some();
             (had, std::mem::take(&mut state.has_statuses))
         };
@@ -616,6 +799,7 @@ impl Git {
             self.set_statuses(Vec::new());
         }
         self.commit.no_repository();
+        self.forget_the_files();
         if had_repository {
             self.bases_changed();
         }
@@ -642,9 +826,12 @@ impl Git {
                 .operation
                 .filter(|operation| commits_all(*operation)),
         );
+        self.read_start(&snapshot).await;
+        self.read_message_of_git().await;
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
+        self.reviews.place_changed();
         self.commit.shelf_changed();
         self.read_last_commit(snapshot.head.commit().map(str::to_owned))
             .await;
@@ -659,6 +846,8 @@ impl Git {
             }
             commit_changed
         };
+        // Another branch is another task (R33).
+        self.begin_the_message();
         if commit_changed {
             self.bases_changed();
         }
@@ -674,20 +863,33 @@ impl Git {
         };
         let read = self
             .read
-            .run(move |_| commit::last_commit(&opened.repository.to_thread_local(), &commit))
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let last = commit::last_commit(&repository, &commit)?;
+                // A commit whose files cannot be read is amended whole.
+                let files = commit::amended::files_of(&repository, &commit).unwrap_or_default();
+                Ok::<_, repository::ReadError>((last, files))
+            })
             .await;
-        if let Ok(Ok(last)) = read {
+        if let Ok(Ok((last, files))) = read {
             self.commit.set_last_commit(Some(last));
+            self.commit.set_last_files(files);
         }
     }
 
     async fn read_statuses(&self) {
-        let Some(opened) = self.state().repository.clone() else {
-            return;
+        let (current, roots, root) = {
+            let state = self.state();
+            let (Some(current), Some(root)) = (state.repository.clone(), state.root.clone()) else {
+                return;
+            };
+            (current, state.roots.clone(), root)
         };
+        let first = current.clone();
         let pending = self.status.run(move |stop| {
             let began = std::time::Instant::now();
-            (status::statuses(&opened, stop), began.elapsed())
+            let read = roots::statuses(&roots, &first, &root, stop);
+            (read, began.elapsed())
         });
         let stop = pending.stop_flag();
         self.state().status_stop = Some(stop.clone());
@@ -708,7 +910,7 @@ impl Git {
             match read {
                 Ok(Ok(Some(statuses))) => {
                     state.stopped_in_a_row = 0;
-                    state.has_statuses = !statuses.files.is_empty();
+                    state.has_statuses = statuses.iter().any(|(_, it)| !it.files.is_empty());
                     statuses
                 }
                 // Stopped by a newer one, which comes in the next round.
@@ -724,10 +926,50 @@ impl Git {
                 }
             }
         };
-        let statuses = self.names_of_the_disk(statuses).await;
-        self.set_statuses(statuses.files);
+        // The window works with another repository since: the next round is about that one (G51).
+        let is_current = {
+            let state = self.state();
+            let now = state.repository.as_ref();
+            now.is_some_and(|now| Arc::ptr_eq(now, &current))
+        };
+        if !is_current {
+            return;
+        }
+        let (mut files, mut changes) = (Vec::new(), Vec::new());
+        // The changes of the other repositories, for the window Commit (G51).
+        let mut others = Vec::new();
+        let here = (statuses.len() > 1).then(|| roots::name(&current.location));
+        let mut outside = commit::Outside::default();
+        let inner = statuses
+            .iter()
+            .map(|(opened, _)| opened.location.inside.clone());
+        let inner: Vec<String> = inner.filter(|inside| !inside.is_empty()).collect();
+        for (opened, mut statuses) in statuses {
+            for directory in std::mem::take(&mut statuses.split) {
+                let around = self.around(&directory, &inner).await;
+                statuses.outside.ignored.extend(around.iter().cloned());
+                files.extend(around.into_iter().map(|path| FileStatus {
+                    path,
+                    state: FileState::Ignored,
+                }));
+            }
+            let statuses = self.names_of_the_disk(statuses).await;
+            files.extend(statuses.files);
+            match Arc::ptr_eq(&opened, &current) {
+                true => (changes, outside) = (statuses.changes, statuses.outside),
+                false => others.push((opened, statuses.changes)),
+            }
+        }
+        files.sort_by(|one, other| one.path.cmp(&other.path));
+        self.set_statuses(files);
+        self.look_at_the_files(&changes);
         // The same walk for the window Commit (step 6).
-        self.commit.set_changes(statuses.changes);
+        self.commit.set_outside(outside);
+        let others = self.elsewhere(others).await;
+        self.commit.set_elsewhere(here, others);
+        if self.commit.set_changes(changes) {
+            self.keep_lists();
+        }
         if let Some(paths) = self.commit.wish_come_true() {
             self.nothing_to_commit(&paths);
         }
@@ -743,9 +985,14 @@ impl Git {
         for change in &mut statuses.changes {
             change.in_project = disk.name(&change.in_project).await;
         }
-        statuses
-            .files
-            .sort_by(|one, other| one.path.cmp(&other.path));
+        let outside = &mut statuses.outside;
+        for path in outside
+            .ignored
+            .iter_mut()
+            .chain(&mut outside.new_directories)
+        {
+            *path = disk.name(path).await;
+        }
         statuses
     }
 
@@ -802,19 +1049,39 @@ impl Git {
 
     /// What a change in the directories of git means for the plugin.
     fn wanted_by(&self, changes: &[DirectoryChange]) -> Wanted {
-        let Some(location) = self.location() else {
-            // `git init` in the project: its `.git` appeared.
-            return Wanted::DISCOVER;
-        };
-        let git_dir = location.git_dir.to_string_lossy();
-        let common_dir = location.common_dir.to_string_lossy();
+        let current = self.location();
+        let locations = self.locations();
         let mut wanted = Wanted::default();
+        let mut has_other_bases = false;
         for change in changes {
-            let is_own = change.directory == git_dir;
-            let is_common = change.directory == common_dir;
-            for path in &change.paths {
-                wanted = wanted.with(wanted_by_path(path, is_own, is_common));
+            let mut is_known = false;
+            for location in &locations {
+                let is_own = change.directory == location.git_dir.to_string_lossy();
+                let is_common = change.directory == location.common_dir.to_string_lossy();
+                is_known |= is_own || is_common;
+                for path in &change.paths {
+                    let by_path = wanted_by_path(path, is_own, is_common);
+                    wanted = wanted.with(match Some(location) == current.as_ref() {
+                        true => by_path,
+                        // Of another repository only the files are shown (G51).
+                        false => {
+                            has_other_bases |= by_path.snapshot;
+                            Wanted {
+                                snapshot: false,
+                                statuses: by_path.statuses || by_path.snapshot,
+                                ..by_path
+                            }
+                        }
+                    });
+                }
             }
+            // `git init` in the project: its `.git` appeared.
+            if !is_known {
+                wanted = wanted.with(Wanted::DISCOVER);
+            }
+        }
+        if has_other_bases {
+            self.bases_changed();
         }
         wanted
     }
@@ -873,6 +1140,21 @@ impl BackgroundHandler for Git {
                     self.run_operations().await;
                     Ok(())
                 }
+                commit::by_an_agent::TASK => {
+                    self.message_by_an_agent().await;
+                    Ok(())
+                }
+                review::current::TASK => self.find_the_review().await,
+                review::mode::TASK => self.work_for_the_mode().await,
+                worktrees::SETUP_TASK => {
+                    self.set_up_the_trees().await;
+                    Ok(())
+                }
+                sonar::commands::TASK => self.work_for_sonar().await,
+                incoming::TASK => {
+                    self.fetch_by_itself().await;
+                    Ok(())
+                }
                 _ => Ok(()),
             }
         })
@@ -891,13 +1173,20 @@ impl ProjectHandler for Git {
             // The files of the open differences (step 5).
             match &event {
                 ProjectEvent::FilesChanged(changes) => {
-                    changes
-                        .iter()
-                        .for_each(|change| self.changes.file(&change.path));
+                    let paths = || changes.iter().map(|change| change.path.as_str());
+                    paths().for_each(|path| self.changes.file(path));
+                    self.files_of_the_mode(paths());
+                    self.files_of_sonar(paths());
                 }
-                ProjectEvent::Rescan(_) => self.changes.everything(),
+                ProjectEvent::Rescan(_) => {
+                    self.changes.everything();
+                    self.place_the_notes_again();
+                    self.place_the_issues_again();
+                }
                 ProjectEvent::TrustChanged(_) => {}
             }
+            let names_the_submodules = matches!(&event, ProjectEvent::FilesChanged(changes)
+                if changes.iter().any(|change| change.path.ends_with(".gitmodules")));
             let wanted = match event {
                 // Opened again: with or without the programs of its configuration (SEC-2).
                 ProjectEvent::TrustChanged(_) => Wanted::DISCOVER,
@@ -907,7 +1196,10 @@ impl ProjectHandler for Git {
                     if self.state().repository.is_none() {
                         return Ok(()); // nothing to read; `git init` is told by the core through `vcs`
                     }
-                    Wanted::STATUSES
+                    match names_the_submodules {
+                        true => Wanted::DISCOVER,
+                        false => Wanted::STATUSES,
+                    }
                 }
             };
             self.want(wanted)
@@ -918,12 +1210,25 @@ impl ProjectHandler for Git {
 impl SettingsHandler for Git {
     fn changed(&self, key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if diff::options::is_one(&key) {
+                // The open differences are compared and drawn anew.
+                self.changes.everything();
+            }
+            if blame::options::is_one(&key) {
+                self.annotations_changed();
+            }
             if key == PATH_SETTING {
                 self.queue.forget_program();
                 if self.state().repository.is_some() {
                     // Looked for again, and told about, with the next discovery.
                     return self.want(Wanted::DISCOVER);
                 }
+            }
+            if key == roots::INSIDE {
+                return self.want(Wanted::DISCOVER);
+            }
+            if key == log::issues::SETTING {
+                self.issues_changed();
             }
             Ok(())
         })
@@ -937,19 +1242,24 @@ impl VcsHandler for Git {
         path: String,
     ) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
         Box::pin(async move {
-            let (opened, root) = {
+            let known = {
                 let state = self.state();
-                (state.repository.clone(), state.root.clone())
+                let root = state.root.clone();
+                root.and_then(|root| {
+                    let opened = roots::of_path(&state.roots, &root, &path).cloned();
+                    opened.map(|opened| (opened, root))
+                })
             };
-            let (Some(opened), Some(root)) = (opened, root) else {
+            let Some((opened, root)) = known else {
                 return Ok(None); // the core asks again when the bases change
             };
             let Some(in_repository) = opened.location.in_repository(&path, &root) else {
                 return Ok(None);
             };
+            let of_the_review = self.reviews.base_of(&in_repository);
             let read = self
                 .read
-                .run(move |_| base::base(&opened, &in_repository))
+                .run(move |_| base::base(&opened, &in_repository, of_the_review.as_ref()))
                 .await;
             let place = format!("plugin git, base of {path}");
             match read {
@@ -1081,10 +1391,19 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
-        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
-        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
-        assert_eq!(bound, 78);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
+        // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
+        // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
+        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37); Push, the
+        // name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19). Of the log
+        // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
+        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15). The
+        // list of the branches on macOS too (G1). The search, Refresh and the mark of a viewed file of the merge requests
+        // on two kinds of systems (G27, G28). Open Task and Switch Task (R33). The list of a difference
+        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21). Rename
+        // with two keys and Copy Name of a branch on two kinds of systems (G32).
+        assert_eq!(bound, 151);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

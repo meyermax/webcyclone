@@ -81,7 +81,7 @@ context = "find-in-files && !editor"
 [[bindings]]
 command = "ui.open-in-find-window"
 keys = "cmd-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 # OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
 # (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
@@ -136,13 +136,6 @@ context = "tool-window"
 command = "ui.shrink-tool-window"
 keys = "ctrl-alt-down"
 context = "tool-window"
-
-# OpenIDEA, editor.splitRight (see NOTICE): splitting moves the tab into a new split
-# (docs/decisions/0031); the source has no keys for it on Windows and Linux.
-[[bindings]]
-command = "ui.split-and-move-right"
-keys = "cmd-\\"
-context = "editor"
 
 # The actions of the editor (step 4 of stage 2, docs/decisions/0029).
 
@@ -324,6 +317,7 @@ keys = "ctrl-shift-j"
 [[bindings]]
 command = "editor.toggle-case"
 keys = "cmd-shift-u"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, code.startNewLineBefore (see NOTICE).
 [[bindings]]
@@ -455,7 +449,7 @@ keys = "f12"
 [[bindings]]
 command = "editor.go-to-declaration"
 keys = "cmd-b"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.implementation (see NOTICE).
 [[bindings]]
@@ -467,7 +461,7 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-super-method"
 keys = "cmd-u"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).
 [[bindings]]
@@ -594,7 +588,7 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file || find-in-files"
+context = "(find-in-file || find-in-files) && !terminal-find"
 
 [[bindings]]
 command = "editor.find-whole-words"
@@ -620,7 +614,7 @@ keys = "cmd-shift-r"
 [[bindings]]
 command = "editor.replace-match"
 keys = "alt-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 [[bindings]]
 command = "editor.replace-all"
@@ -678,7 +672,7 @@ context = "tool-window == editor.find-results && !editor && !code-preview"
 [[bindings]]
 command = "editor.find-open-source"
 keys = "cmd-down"
-context = "tool-window == editor.find-results && !editor && !code-preview"
+context = "tool-window == editor.find-results && !editor && !code-preview && !terminal"
 
 [[bindings]]
 command = "editor.find-open-at-right"
@@ -939,7 +933,7 @@ context = "editor"
 [[bindings]]
 command = "editor.copy-path"
 keys = "cmd-shift-c"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 [[bindings]]
 command = "editor.copy-reference"
@@ -1045,7 +1039,7 @@ context = "tool-window == editor.problems && !editor && !terminal && !view && !f
 [[bindings]]
 command = "editor.apply-first-fix"
 keys = "alt-shift-enter"
-context = "editor"
+context = "editor && !terminal"
 
 # --- The part `source`.
 
@@ -1053,6 +1047,12 @@ context = "editor"
 [[bindings]]
 command = "editor.reformat-file"
 keys = "alt-shift-cmd-l"
+context = "editor"
+
+# The key that people know from the reference (docs/decisions/0209).
+[[bindings]]
+command = "editor.reformat-with-prettier"
+keys = "alt-shift-cmd-p"
 context = "editor"
 
 # OpenIDEA, GotoTest (see NOTICE).
@@ -1096,7 +1096,7 @@ keys = "alt-cmd-shift-e"
 [[bindings]]
 command = "ui.search-match-case"
 keys = "alt-c"
-context = "search-text && !find-in-file && !find-in-files"
+context = "search-text && !find-in-file && !find-in-files && !terminal-find"
 
 [[bindings]]
 command = "ui.search-words"
@@ -1302,7 +1302,13 @@ context = "tool-window == project-tree.project"
 [[bindings]]
 command = "editor.speed-search"
 keys = "cmd-f"
-context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview && !terminal && tool-window != git.merge-requests && (tool-window != git.log || tool-window-tab != log || git-branches)"
+
+# The HTTP client (R27, docs/decisions/0205): the request at the caret.
+[[bindings]]
+command = "editor.http-send"
+keys = "ctrl-enter"
+context = "editor && editor-language == http"
 
 # --- The mouse (docs/decisions/0191): a click with modifiers in a text of the editor, and the buttons at the side.
 
@@ -1335,3 +1341,36 @@ keys = "button5"
 command = "ui.navigation-bar"
 keys = "cmd-up"
 context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"
+
+# --- Markdown (docs/decisions/0208): the marks around words. What these keys do in the other texts is not for this one:
+# their bindings above say so.
+
+[[bindings]]
+command = "editor.markdown-bold"
+keys = "cmd-b"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-italic"
+keys = "cmd-i"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-strikethrough"
+keys = "cmd-shift-s"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-code"
+keys = "cmd-shift-c"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-link"
+keys = "cmd-shift-u"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-image"
+keys = "cmd-u"
+context = "editor && editor-language == markdown"

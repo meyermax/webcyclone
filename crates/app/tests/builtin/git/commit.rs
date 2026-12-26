@@ -28,7 +28,7 @@ pub(super) fn start_on(fixture: &Fixture, root: &Path) -> Running {
     start_with(fixture, root, Start::default())
 }
 
-fn start_with(fixture: &Fixture, root: &Path, how: Start) -> Running {
+pub(super) fn start_with(fixture: &Fixture, root: &Path, how: Start) -> Running {
     start_in(
         fixture,
         root,
@@ -116,7 +116,7 @@ pub(super) fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
 
 impl Fixture {
     /// The output of `git`, without trimming it.
-    fn git_raw(&self, directory: &Path, arguments: &[&str]) -> String {
+    pub fn git_raw(&self, directory: &Path, arguments: &[&str]) -> String {
         let output = self.git_output(directory, arguments);
         assert!(output.status.success(), "git {arguments:?}: {output:?}");
         String::from_utf8_lossy(&output.stdout).into_owned()
@@ -189,7 +189,7 @@ fn git2_exactly_the_chosen_group_is_committed_and_the_index_of_the_user_stays() 
     assert_eq!(
         running.told(),
         [format!(
-            "git.committed: Committed {}: The middle only",
+            "git.committed: Committed {}, files: 1. The middle only",
             fixture.git(&root, &["rev-parse", "--short", "HEAD"])
         )]
     );
@@ -272,7 +272,8 @@ fn git2_every_kind_of_file_is_committed_whole() {
             "fresh.txt Untracked",
             "gone.txt Deleted",
             "new.txt Renamed { from: \"old.txt\" }",
-            "newdir/ Untracked",
+            "newdir/x.txt Untracked",
+            "newdir/y.txt Untracked",
             "nonl.txt Modified",
             "run.sh Modified",
             "кириллица/файл.txt Modified",
@@ -475,7 +476,10 @@ fn git2_the_first_commit_of_an_empty_repository_and_one_on_a_detached_head() {
     write(&root.join("a.txt"), "a, detached\n");
     running.settled();
     changes_become(&running, &["a.txt Modified", "b.txt Untracked"]);
-    let said = commit(&running, "Detached", "git.commit");
+    // On no branch the commit is made after a word of the person (G40).
+    let failure = refused(commit(&running, "Detached", "git.commit"));
+    assert!(matches!(failure.reason, Reason::Checks { .. }));
+    let said = commit(&running, "Detached", "git.commit-anyway");
     assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
     assert_eq!(fixture.git(&root, &["rev-parse", "HEAD^"]), before);
     assert_eq!(
@@ -1052,18 +1056,14 @@ fn ui27_rollback_takes_the_changes_back_and_deletes_no_file() {
         .commit()
         .set_cursor(Some("section:changes".into()));
     running.command("git.rollback", Vec::new()).unwrap();
-    let log = running.host.take_log();
+    // Several files, two of which git leaves on the disk: the person chooses them in the window (G38).
     assert_eq!(
-        log,
-        [
-            "confirm git.confirm-rollback count=3 files=added.txt, d.txt, new.txt -> git.rollback-confirmed \
-          paths=added.txt\nd.txt\nnew.txt"
-        ]
+        running.host.take_log(),
+        ["show git.commit-window with focus"]
     );
-    let paths = webcyclone_core::api::commands::Argument::new("paths", "added.txt\nd.txt\nnew.txt");
-    running
-        .confirmed("git.confirm-rollback", vec![paths])
-        .unwrap();
+    let choosing = running.git.commit().lock().rollback.clone().unwrap();
+    assert_eq!(choosing.changes().len(), 3);
+    running.command("git.rollback-chosen", Vec::new()).unwrap();
     assert!(
         running
             .the_told()

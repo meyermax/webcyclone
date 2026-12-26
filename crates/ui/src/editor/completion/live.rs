@@ -12,13 +12,12 @@ use webcyclone_core::{
 use super::{own, user};
 use crate::{
     editor::{
-        Editor, language, no_editor,
+        Editor, language, no_editor, own_files,
         templates::{
-            file::{NEW_FILE, entry},
+            file::{FILE, NEW_FILE, entry},
             live::{Live, template_of},
         },
     },
-    projects,
     window::State,
 };
 
@@ -103,7 +102,7 @@ pub fn save_as(s: &mut State, args: &[Argument]) -> Result<(), ApiError> {
         is_own: true,
         ..Live::default()
     };
-    write(s, Some(live))
+    write(s, live)
 }
 
 /// The field for the abbreviation, with why the last one was not taken.
@@ -120,13 +119,13 @@ fn ask(s: &State, typed: &str, wrong: Option<&str>) -> Result<(), ApiError> {
     dialogs.ask_text(NAME.into(), typed.to_owned(), error, Vec::new())
 }
 
-/// Edit Live Templates: the file of the person opens as their settings do, made with an example when there is none.
-pub fn edit_file(s: &State) -> Result<(), ApiError> {
-    write(s, None)
+/// Edit Live Templates: the file of the person opens, made with an example when there is none.
+pub fn edit_file(s: &mut State) -> Result<(), ApiError> {
+    own_files::open_of_the_person(s, FILE, NEW_FILE)
 }
 
-/// Puts the template at the end of the file, on a thread of the core; without one the file opens.
-fn write(s: &State, new: Option<Live>) -> Result<(), ApiError> {
+/// Puts the template at the end of the file, on a thread of the core.
+fn write(s: &State, new: Live) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Ok(());
     };
@@ -139,9 +138,7 @@ fn write(s: &State, new: Option<Live>) -> Result<(), ApiError> {
             "start the application with WEBCYCLONE_CONFIG_DIR set to a directory",
         ));
     };
-    let (messages, root) = (project.messages.clone(), project.root.clone());
-    let open = s.settings_window.open_file.clone();
-    let opens = new.is_none();
+    let messages = project.messages.clone();
     project.runtime.spawn(Box::pin(async move {
         let file = path.clone();
         let written = writes::write(
@@ -150,12 +147,10 @@ fn write(s: &State, new: Option<Live>) -> Result<(), ApiError> {
             writes::Kind::Whole,
             writes::Patience::Once,
             None,
-            move || write_now(&file, new.as_ref()),
+            move || write_now(&file, &new),
         );
-        match written.await {
-            Ok(()) if opens => projects::aside(move || open(&path, Some(&root))),
-            Ok(()) => {}
-            Err(error) => messages.command_failed(not_written(&path, &error)),
+        if let Err(error) = written.await {
+            messages.command_failed(not_written(&path, &error));
         }
     }));
     Ok(())
@@ -180,18 +175,15 @@ fn not_written(path: &Path, error: &io::Error) -> ApiError {
 }
 
 /// One try. What the person wrote in the file stays as it is: the entry goes after it.
-fn write_now(path: &Path, new: Option<&Live>) -> io::Result<()> {
+fn write_now(path: &Path, new: &Live) -> io::Result<()> {
     let mut text = match std::fs::read_to_string(path) {
-        Ok(_) if new.is_none() => return Ok(()),
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => NEW_FILE.to_owned(),
         Err(error) => return Err(error),
     };
-    if let Some(live) = new {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text += &entry(live);
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
     }
+    text += &entry(new);
     write_whole(path, &path.with_extension("toml.partial"), text.as_bytes())
 }

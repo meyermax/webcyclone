@@ -2,7 +2,7 @@
 //! of one are tested beside theirs: `crates/app/tests/find/within.rs`, `crates/app/tests/palettes/todo.rs`,
 //! `crates/ui/src/editor/problems/tests.rs`.
 
-use std::fs;
+use std::{fs, path::Path};
 
 use rune::Runtime;
 
@@ -108,8 +108,20 @@ fn u50_nv187_a_scope_gives_its_files_a_color() {
     }
 }
 
-/// UI-180: Edit Scopes and Edit Scopes of the Project open the file, made with an example when there is none; one that is
-/// there stays as it is.
+/// NV-187: the project itself has no color, not even when a scope has every file of it.
+#[test]
+fn u50_nv187_the_project_has_no_color() {
+    let all = "[[scope]]\nname = \"All\"\nfiles = [\"*\"]\ncolor = \"red\"\n";
+    let project = TestProject::new().file(OF_THE_PROJECT, all);
+    let mut rt = window(&project);
+    until_named(&mut rt, &["All"]);
+    let red = tint(&rt.state.look, ColorRole::AnsiRed);
+    assert_eq!(background(&rt.state, "src", true), Some(red));
+    assert_eq!(background(&rt.state, "", true), None);
+}
+
+/// UI-180: Edit Scopes and Edit Scopes of the Project open the file in the window, made with an example when there is none; one
+/// that is there stays as it is.
 #[test]
 fn u50_ui180_the_files_of_the_scopes_open() {
     for (command, of_the_project) in [(EDIT, false), (EDIT_OF_THE_PROJECT, true)] {
@@ -128,14 +140,14 @@ fn u50_ui180_the_files_of_the_scopes_open() {
             runner
                 .execute_by_person(command.into(), Vec::new())
                 .unwrap();
-            wait_until(&mut rt, "the file opens", |_| {
-                !project.opened_outside().is_empty()
-            });
-            let opened = project.opened_outside();
+            wait_until(&mut rt, "the file opens", |s| s.editor.front().is_some());
+            let front = rt.state.editor.front().unwrap();
+            assert_eq!(Path::new(&front.name).is_relative(), of_the_project);
             // The root of the project may have another name in the window: `/private` of macOS.
-            assert_eq!(opened.len(), 1, "{opened:?}");
-            let same = |path: &std::path::Path| path.canonicalize().unwrap();
-            assert_eq!(same(&opened[0]), same(&file), "{command}");
+            let same = |path: &Path| path.canonicalize().unwrap();
+            let opened = project.root().join(&front.name);
+            assert_eq!(same(&opened), same(&file), "{command}");
+            assert_eq!(project.opened_outside(), Vec::<PathBuf>::new());
             let text = fs::read_to_string(&file).unwrap();
             assert_eq!(text, there.unwrap_or(NEW_FILE), "{command}");
         }

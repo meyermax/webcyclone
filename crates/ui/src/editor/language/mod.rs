@@ -12,12 +12,13 @@ pub mod completion;
 pub mod documentation;
 pub mod hierarchy;
 pub mod link;
-mod package;
+pub mod package;
 pub mod parameters;
 pub mod problems;
 pub mod prose;
 pub mod sample;
 pub mod scenes;
+pub mod simple;
 #[cfg(test)]
 pub(super) mod tests;
 pub mod tools;
@@ -47,7 +48,7 @@ use webcyclone_core::{
 
 use self::{
     ask::{Question, Questions},
-    completion::{Item, Shown, is_part_of_a_name},
+    completion::{Item, Shown, is_part_of_a_name_in},
 };
 use super::{
     Editor,
@@ -58,7 +59,7 @@ use super::{
     },
     sight, source, templates, text,
 };
-use crate::{bell::Bell, window::State};
+use crate::{bell::Bell, shell::power, window::State};
 
 /// The setting: whether the list comes by itself while a name or a trigger character is typed.
 pub const COMPLETE_WHILE_TYPING: &str = "editor.complete-while-typing";
@@ -228,6 +229,8 @@ pub struct Hover {
     pub markdown: String,
     /// The person asked for it with the keys: it stays while the pointer goes elsewhere (N29).
     pub is_asked: bool,
+    /// The popup is the value that the program which is debugged has there (`debugger::quick`), not a documentation.
+    pub is_a_value: bool,
 }
 
 /// What is shown at the caret of the document in front, and the questions on their way.
@@ -294,7 +297,24 @@ impl Language {
             problems,
             markdown: String::new(),
             is_asked: false,
+            is_a_value: false,
         });
+    }
+
+    /// The value of a name of the program that is debugged has the place of its documentation (R10, R11).
+    pub(in crate::editor) fn show_a_value(&mut self, range: Offsets<usize>, is_asked: bool) {
+        self.close_hover();
+        self.hover = Some(Hover {
+            range,
+            problems: Vec::new(),
+            markdown: String::new(),
+            is_asked,
+            is_a_value: true,
+        });
+    }
+
+    pub(in crate::editor) fn has_a_value(&self) -> bool {
+        self.hover.as_ref().is_some_and(|hover| hover.is_a_value)
     }
 
     pub fn hover(&self) -> Option<&Hover> {
@@ -487,7 +507,8 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<&str>) {
     let last = typed
         .and_then(|typed| typed.chars().last())
         .map(String::from);
-    let goes_on = typed.is_some_and(|typed| typed.chars().all(is_part_of_a_name));
+    let is_of_a_name = |sign: char| is_part_of_a_name_in(language, sign);
+    let goes_on = typed.is_some_and(|typed| typed.chars().all(is_of_a_name));
 
     // The list.
     if editor.language.list.is_some() {
@@ -554,7 +575,7 @@ pub(super) fn caret_moved(editor: &mut Editor) {
 }
 
 fn completes_while_typing(editor: &Editor) -> bool {
-    is_on(editor, COMPLETE_WHILE_TYPING)
+    is_on(editor, COMPLETE_WHILE_TYPING) && !is_on(editor, power::SETTING)
 }
 
 /// Whether a setting of the editor that is yes or no is on.
@@ -641,7 +662,16 @@ pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_as
 /// Shows a list with the items of the program for its place among the ones of the provider. Whether what is shown changed.
 fn show(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
     let (start, is_asked) = (list.start, list.is_asked);
-    let own = own::items(editor, start);
+    let mut own = own::items(editor, start);
+    // A variable of the environment that the types declare is there already.
+    own.retain(|own| {
+        let is_known = || {
+            list.items
+                .iter()
+                .any(|item| item.item.label == own.item.label)
+        };
+        !own.is_a_name() || !is_known()
+    });
     list.items.extend(own);
     // A list that came in parts: the methods of the parents are known.
     let last = editor.language.list.take();
@@ -782,7 +812,7 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
     };
     // What is typed at the carets before this one moves the start of the name.
     if here.has_more_carets {
-        list.start = word_start(&here.text, here.caret);
+        list.start = word_start_in(&here.record.language, &here.text, here.caret);
     }
     // What a template goes around is a range of the text as it was.
     let is_old = list.is_around() && list.version != here.record.version;
@@ -790,7 +820,8 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
         return false;
     }
     let query = &here.text[list.start..here.caret];
-    if !query.chars().all(is_part_of_a_name) {
+    let is_of_a_name = |sign: char| is_part_of_a_name_in(&here.record.language, sign);
+    if !query.chars().all(is_of_a_name) {
         return false;
     }
     let stays = list.refine(query);
@@ -908,7 +939,7 @@ pub(super) fn ask_signature(editor: &mut Editor, reason: SignatureReason) {
 }
 
 /// What the provider says about the name at `at`: at the caret from the keyboard, under the pointer after it rested.
-pub(super) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
+pub(in crate::editor) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
     let Some(here) = here(editor) else {
         return;
     };
@@ -980,7 +1011,7 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
 }
 
 /// The pointer came to the popup of the hover, or left it.
-pub(super) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
+pub(in crate::editor) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
     let has_a_menu = editor.parts.code_view.menu.is_some();
     let language = &mut editor.language;
     language.on_the_hover = over;
@@ -1006,7 +1037,9 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         if editor.language.link.is_held() {
             return false;
         }
-        if is_on(editor, documentation::ON_MOUSE_MOVE) {
+        // A program that stands says what the name is now, and asks for the documentation when it does not know.
+        let has_a_value = editor.parts.debugger.points_at(at);
+        if !has_a_value && is_on(editor, documentation::ON_MOUSE_MOVE) {
             ask_hover(editor, Some(at));
         }
         // What is wrong there is known already: it does not wait for the provider.
@@ -1017,6 +1050,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
                 problems,
                 markdown: String::new(),
                 is_asked: false,
+                is_a_value: false,
             });
             return true;
         }
@@ -1068,6 +1102,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 _ => Shown::of(String::new(), version, word_start, Vec::new()),
             };
             list.is_asked = is_asked;
+            list.caret = Some(here.caret);
             // The rest of a list that came in parts: the person is in it still.
             let last = language.list.as_ref();
             list.is_moved = last.is_some_and(|last| last.start == list.start && last.is_moved);
@@ -1207,6 +1242,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 problems: language.problems.at(at),
                 markdown: answer.contents,
                 is_asked,
+                is_a_value: false,
             });
             true
         }
@@ -1346,7 +1382,7 @@ pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
     };
     editor.language.close_list();
     let version = here.record.version;
-    let end = word_end(&here.text, here.caret);
+    let end = word_end_in(&here.record.language, &here.text, here.caret);
     if let Some(own) = list.chosen().and_then(|item| item.own.as_ref()) {
         let end = if replace { end } else { here.caret };
         let put = own::put_of(editor, own, list.start, end);
@@ -1415,18 +1451,27 @@ fn here_version(editor: &Editor) -> Option<u32> {
 
 /// The bytes where the word at the caret starts and ends.
 pub(crate) fn word_start(text: &str, caret: usize) -> usize {
+    word_start_in("", text, caret)
+}
+
+pub(crate) fn word_end(text: &str, caret: usize) -> usize {
+    word_end_in("", text, caret)
+}
+
+/// The same for a name of a language ([`is_part_of_a_name_in`]).
+fn word_start_in(language: &str, text: &str, caret: usize) -> usize {
     let before = text[..caret].chars().rev();
     let length: usize = before
-        .take_while(|character| is_part_of_a_name(*character))
+        .take_while(|character| is_part_of_a_name_in(language, *character))
         .map(char::len_utf8)
         .sum();
     caret - length
 }
 
-pub(crate) fn word_end(text: &str, caret: usize) -> usize {
+fn word_end_in(language: &str, text: &str, caret: usize) -> usize {
     let after = text[caret..].chars();
     let length: usize = after
-        .take_while(|character| is_part_of_a_name(*character))
+        .take_while(|character| is_part_of_a_name_in(language, *character))
         .map(char::len_utf8)
         .sum();
     caret + length

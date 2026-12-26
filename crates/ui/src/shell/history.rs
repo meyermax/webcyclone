@@ -60,7 +60,7 @@ const PADDING: f32 = 12.;
 const WAKE: WakeKey = WakeKey::new(0x5512_0001);
 
 /// The command, the window and the setting of the kinds, for the plugin `ui`.
-pub(crate) fn contributions() -> [Contribution; 3] {
+pub(crate) fn contributions() -> [Contribution; 4] {
     let toggle = Command {
         id: TOGGLE.into(),
         title_key: "commands.toggle_notifications".into(),
@@ -78,7 +78,8 @@ pub(crate) fn contributions() -> [Contribution; 3] {
         open_at_start: false,
         actions: Vec::new(),
     };
-    [toggle.into(), window.into(), kinds::contribution()]
+    let signals = super::signals::contribution();
+    [toggle.into(), window.into(), kinds::contribution(), signals]
 }
 
 /// Whose an entry is.
@@ -121,7 +122,7 @@ pub struct Entry {
     /// It waits for the person: nobody has pressed its buttons.
     pub is_suggestion: bool,
     pub is_read: bool,
-    at: SystemTime,
+    pub(super) at: SystemTime,
 }
 
 /// A message of the window, kept.
@@ -145,6 +146,8 @@ pub struct History {
     kinds: Vec<Kind>,
     /// Grows with every change.
     version: u64,
+    /// How old the latest one is, as the status bar says it.
+    age: Option<Age>,
 }
 
 impl History {
@@ -162,6 +165,12 @@ impl History {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// The latest one, and how long ago it was.
+    pub(super) fn latest(&self) -> Option<(&Entry, String)> {
+        let latest = self.entries.first()?;
+        Some((latest, ago(latest.at, SystemTime::now())))
     }
 
     /// The most severe of what was not read.
@@ -298,6 +307,11 @@ fn seconds(at: SystemTime, now: SystemTime) -> u64 {
     now.duration_since(at).unwrap_or_default().as_secs()
 }
 
+/// How long ago something was, in words: `5 min ago`.
+pub(crate) fn ago(at: SystemTime, now: SystemTime) -> String {
+    Age::of(at, now).text()
+}
+
 impl Age {
     fn of(at: SystemTime, now: SystemTime) -> Self {
         match seconds(at, now) {
@@ -335,9 +349,18 @@ pub(super) fn poll(s: &mut State, is_news: bool, tx: &mut Tx) -> bool {
     let Some(project) = &s.project else {
         return false;
     };
+    let is_in_the_bar = super::last_message::is_seen(s);
     let mut history = s.shell.history.borrow_mut();
     let mut changed = is_news && history.refresh(project);
+    let now = SystemTime::now();
+    let latest = history.entries.first().filter(|_| is_in_the_bar);
+    let latest = latest.map(|latest| latest.at);
+    let age = latest.map(|at| Age::of(at, now));
+    changed |= std::mem::replace(&mut history.age, age) != age;
     if !s.shell.shown.iter().any(|shown| shown == WINDOW) {
+        if let Some(at) = latest {
+            tx.wake_after_key(WAKE, Age::lasts(at, now));
+        }
         return changed;
     }
     if history.unread().is_some() {
@@ -345,7 +368,6 @@ pub(super) fn poll(s: &mut State, is_news: bool, tx: &mut Tx) -> bool {
         history.read_messages(|_| true);
         changed |= history.refresh(project);
     }
-    let now = SystemTime::now();
     let next = history.entries.iter().map(|it| Age::lasts(it.at, now));
     if let Some(next) = next.min() {
         tx.wake_after_key(WAKE, next);
@@ -495,7 +517,7 @@ fn entry((entry, age): (&Entry, &Age), look: &Look) -> El {
     let key = entry.source.key();
     let plain = |words: &str, size: f32, weight: f32, color: Color| {
         text(words.to_owned())
-            .wrap()
+            .wrap_anywhere()
             .selectable(true)
             .font(TextStyle::new(size, weight))
             .color(color)

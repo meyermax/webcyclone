@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod controls;
+pub mod dates;
 mod host;
 mod says;
 
@@ -22,6 +23,12 @@ mod says;
 /// the person's programs, keys and passwords among it. The texts a person types into fields need no mark: no agent reads
 /// them.
 pub const PRIVATE: &str = "webcyclone-private";
+
+/// A variable of a program that a person runs (`crates/ui/src/editor/runs`, docs/decisions/0201): the terminal takes it out and
+/// gives the program a tab of the window Run, not of the window Terminal. The contract has no word for the place of a run.
+pub const OF_A_RUN: &str = "WEBCYCLONE_RUN";
+/// The value of [`OF_A_RUN`] that leaves the window Run where it is: the person looks at the runs in another window, Services.
+pub const BEHIND: &str = "behind";
 
 /// The layer over the whole window (`El::portal`): what a view hangs over its own edges, such as a list at the cursor.
 pub const OVERLAYS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
@@ -33,7 +40,7 @@ mod measures;
 pub mod theme;
 mod views;
 
-pub use host::{CodeColors, CodeKinds, Glyph, MenuLine, ViewHost};
+pub use host::{CodeColors, CodeKinds, FileRead, Glyph, MenuLine, ViewHost};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };

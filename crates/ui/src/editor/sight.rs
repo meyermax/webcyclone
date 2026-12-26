@@ -190,9 +190,13 @@ pub(super) fn keep_clear(tab: &Tab, height: &Height, row: usize, above: usize) -
 pub(super) fn follow(tab: &Tab, height: &Height, line: f32) -> impl Fn(ScrollPos) + 'static {
     let (id, scroll, height) = (tab.id, tab.scroll.clone(), height.clone());
     let held = tab.parts.code_view.sticky.held.clone();
+    let beside = tab.parts.beside.heard();
     height.set_line(tab, line);
     move |at: ScrollPos| {
         let before = scroll.replace(at.offset);
+        if before[1] != at.offset[1] {
+            beside.moved(&height.bell);
+        }
         if held.differs(before[1], at.offset[1]) {
             height.bell.ring();
         }
@@ -279,12 +283,12 @@ pub fn place(
         return None;
     }
     let caret_line = rows.shown(tab.caret_line);
-    let (part, before) = tab.in_its_row(caret_line, tab.edit.focus);
+    let (part, from_left) = tab.in_its_row(caret_line, tab.edit.focus, style);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
-                Some(rune::text::advance(&before, style)),
+                Some(from_left),
                 Some(view::PAD_Y + (rows.of(caret_line) + part) as f32 * line),
                 None,
                 None,

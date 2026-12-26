@@ -21,9 +21,9 @@ use webcyclone_core::{
         documents::{
             Document as Record, DocumentEdits, DocumentEvent, Documents as _, Indentation,
         },
-        languages::{CodeActionKind, Feature},
+        languages::Feature,
         project::{EntryKind, Project as _},
-        text::{Position, Range as Place, TextEdit as Edit},
+        text::{Range as Place, TextEdit as Edit},
         themes::ColorRole,
         vcs::FileState,
     },
@@ -33,6 +33,7 @@ use webcyclone_core::{
 use super::{
     Said, ask,
     controls::{Line, Sign, option},
+    prettier::{self, may_format},
     saving,
     tidy::{self, Parts, Step, Then},
 };
@@ -82,9 +83,22 @@ const NAMED: usize = 6;
 const PASSED: [&str; 4] = [".git", ".hg", ".svn", "node_modules"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum What {
+pub(in crate::editor) enum What {
     Reformat,
+    /// Reformat with Prettier (L8).
+    Prettier,
     Imports,
+}
+
+impl What {
+    /// What a command does.
+    pub(in crate::editor) fn of(command: &str) -> Self {
+        match command {
+            OPTIMIZE => Self::Imports,
+            prettier::REFORMAT_FILES => Self::Prettier,
+            _ => Self::Reformat,
+        }
+    }
 }
 
 /// What a person chose the last time.
@@ -133,7 +147,6 @@ struct Open {
     has_statuses: bool,
     services: Services,
     root: std::path::PathBuf,
-    paths: Arc<ProjectPaths>,
     statuses: Arc<Statuses>,
     stage: Stage,
 }
@@ -250,30 +263,22 @@ fn is_changed(state: Option<FileState>) -> bool {
 pub(in crate::editor) fn open(
     editor: &mut Editor,
     project: Option<&Project>,
-    is_imports: bool,
+    what: What,
     directory: Option<String>,
     path: Option<String>,
 ) {
     let (Some(project), Some(services)) = (project, tools::services(editor)) else {
         return;
     };
-    let Some(paths) = editor.link.as_ref().map(|link| link.paths.clone()) else {
-        return;
-    };
     let vcs = &project.services.vcs;
     let is_directory = path.is_none();
     let open = Open {
-        what: if is_imports {
-            What::Imports
-        } else {
-            What::Reformat
-        },
+        what,
         path: path.or(directory).unwrap_or_default(),
         is_directory,
         has_statuses: vcs.provider().is_some(),
         services,
         root: project.root.clone(),
-        paths,
         statuses: vcs.statuses(),
         stage: Stage::Asking,
     };
@@ -413,13 +418,20 @@ fn take(editor: &mut Editor, files: Vec<String>) {
     let Some(open) = &editor.parts.source.bulk.open else {
         return;
     };
-    let feature = match open.what {
-        What::Reformat => Feature::Formatting,
-        What::Imports => Feature::CodeActions,
-    };
+    let what = open.what;
     let calls = open.services.calls.clone();
+    // Who asks about one file hears why it is not done.
+    let is_one = !open.is_directory && what == What::Prettier;
     let can = |file: &String| {
-        calls.has_feature(&language_of(editor, file), feature) && !is_protected(editor, file)
+        let language = language_of(editor, file);
+        let can = match what {
+            What::Reformat => {
+                calls.has_feature(&language, Feature::Formatting) && may_format(&language, file)
+            }
+            What::Prettier => is_one || may_format(&language, file),
+            What::Imports => calls.has_feature(&language, Feature::CodeActions),
+        };
+        can && !is_protected(editor, file)
     };
     let files: VecDeque<String> = files.into_iter().filter(can).collect();
     if let Some(running) = running(editor) {
@@ -493,27 +505,40 @@ fn question(editor: &mut Editor, file: String) -> Option<Question> {
     let open = bulk.open.as_ref()?;
     let steps = match open.what {
         What::Imports => vec![Step::Imports],
+        What::Prettier if open.is_directory => vec![Step::PrettierOfMany],
+        What::Prettier => vec![Step::Prettier(Parts::Whole)],
         What::Reformat if bulk.chosen.imports && open.is_directory => {
             vec![Step::Imports, Step::Format(Parts::Whole)]
         }
         What::Reformat => vec![Step::Format(Parts::Whole)],
     };
+    of_file(editor, file, steps, Said::Bulk)
+}
+
+/// Asks for the steps of one file, with a tab or without; `say` makes of what comes of it what the window hears.
+pub(super) fn of_file(
+    editor: &mut Editor,
+    file: String,
+    steps: Vec<Step>,
+    say: fn(Found) -> Said,
+) -> Option<Question> {
     if let Some(id) = editor.named(&file).map(|tab| tab.id) {
         let (told, heard) = async_channel::bounded(1);
         tidy::start(editor, id, steps, Then::Tell(told), None);
         let task = async move {
             let said = heard.recv().await;
-            Said::Bulk(Found::Tab(file, said.unwrap_or(Ok(false))))
+            say(Found::Tab(file, said.unwrap_or(Ok(false))))
         };
         return ask(editor, task);
     }
+    let services = tools::services(editor)?;
     let link = editor.link.as_ref()?;
     let says = is_on(&link.settings, saving::EDITORCONFIG);
     let detects = is_on(&link.settings, kinds::settings::DETECTS);
     let by_default = kinds::settings::indentation_of(editor, indents::Said::default());
     let work = Work {
-        services: open.services.clone(),
-        paths: open.paths.clone(),
+        services,
+        paths: link.paths.clone(),
         store: link.store.clone(),
         language: language_of(editor, &file),
         indentation: move |mut said: indents::Said| {
@@ -526,7 +551,7 @@ fn question(editor: &mut Editor, file: String) -> Option<Question> {
     };
     ask(editor, async move {
         let found = work.done(&file).await;
-        Said::Bulk(Found::File(file, found))
+        say(Found::File(file, found))
     })
 }
 
@@ -660,24 +685,18 @@ impl<F: Fn(indents::Said) -> Indentation> Work<F> {
 
     /// What the providers say to a step.
     async fn edits(&self, record: &Record, step: &Step) -> Result<Vec<Edit>, String> {
-        let calls = &self.services.calls;
         let answer = match step {
-            Step::Imports => {
-                let start = Place::at(Position::new(0, 0));
-                let kind = Some(CodeActionKind::OrganizeImports);
-                match calls.code_actions(record, start, kind) {
-                    Ok(request) => tidy::organized(&self.services, record, request.await).await,
-                    // Nobody has imports in this language.
-                    Err(_) => return Ok(Vec::new()),
+            Step::Imports | Step::Fixes => match tidy::acted(&self.services, record, step) {
+                Ok(edits) => edits.await,
+                // Nobody has imports in this language.
+                Err(_) => return Ok(Vec::new()),
+            },
+            Step::Format(_) | Step::Prettier(_) | Step::PrettierOfMany => {
+                match tidy::formatted(&self.services.calls, record, step, None) {
+                    Ok(edits) => edits.await.map(Option::unwrap_or_default),
+                    Err(error) => Err(error),
                 }
             }
-            Step::Format(_) => match calls.format(record, None) {
-                Ok(request) => request.await.map(|answer| {
-                    let answer = answer.map(|answer| answer.value);
-                    answer.unwrap_or_default()
-                }),
-                Err(error) => Err(error),
-            },
         };
         answer.map_err(|error| error.message)
     }
@@ -690,7 +709,7 @@ fn hash(text: &str) -> u64 {
 }
 
 /// Writes the files, all of them at once; a file that is another one by now stays.
-async fn write(services: &Services, ready: Vec<Ready>) -> Found {
+pub(super) async fn write(services: &Services, ready: Vec<Ready>) -> Found {
     let documents = &services.shared.documents;
     let (mut edits, mut failed) = (Vec::new(), Vec::new());
     for Ready {
@@ -734,6 +753,7 @@ fn title(open: &Open) -> String {
     };
     let title = match open.what {
         What::Reformat => t!("editor.source.bulk.reformat", name = name),
+        What::Prettier => t!("editor.source.bulk.prettier", name = name),
         What::Imports => t!("editor.source.bulk.imports", name = name),
     };
     title.into_owned()

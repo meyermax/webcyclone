@@ -9,6 +9,10 @@
 //! | The index against HEAD | 6 | [`DiffKey::staged`] |
 //! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
+//! | A file of a merge request, between two commits that may be on its server only (G28, docs/decisions/0200) | — | [`DiffKey::between`] |
+//! | A file of several selected commits, and of two versions (G10, docs/decisions/0197) | — | [`DiffKey::of_several`], [`DiffKey::of_versions`] |
+//! | The working file against the one before a commit (G14, docs/decisions/0197) | — | [`DiffKey::before_against_working`] |
+//! | A file as a commit has it, against nothing (G14) | — | [`DiffKey::at`] |
 //! | A file of several commits, before they are pushed (G24, docs/decisions/0199) | — | [`DiffKey::of_commits`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 //! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
@@ -42,12 +46,26 @@ pub enum Revision {
 }
 
 impl Revision {
+    fn commit(&self) -> Option<&str> {
+        match self {
+            Self::Commit(id) | Self::ParentOf(id) => Some(id),
+            _ => None,
+        }
+    }
+
     /// The plugin keeps the text of the side ([`super::texts`]): it is in no file and no repository.
     pub fn is_given(&self) -> bool {
         matches!(
             self,
             Self::Text | Self::Clipboard | Self::Selection | Self::Pasted
         )
+    }
+}
+
+impl DiffKey {
+    /// The full id of a commit that the key names: its repository has the files.
+    pub(crate) fn commit(&self) -> Option<&str> {
+        self.new.commit().or_else(|| self.old.commit())
     }
 }
 
@@ -90,13 +108,37 @@ impl DiffKey {
 
     /// A file of a commit against the first parent (step 8); `old_path` when the commit renamed it.
     pub fn in_commit(commit: &str, path: impl Into<String>, old_path: Option<String>) -> Self {
+        Self::of_several(commit, commit, path, old_path)
+    }
+
+    /// A file from before the commit `oldest` to after `newest`: what the selected commits did to it (G10).
+    pub fn of_several(
+        oldest: &str,
+        newest: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        let (old, new) = (
+            Revision::ParentOf(oldest.into()),
+            Revision::Commit(newest.into()),
+        );
         Self {
             old_path,
-            ..Self::new(
-                Revision::ParentOf(commit.into()),
-                Revision::Commit(commit.into()),
-                path,
-            )
+            ..Self::new(old, new, path)
+        }
+    }
+
+    /// A file in two commits: Compare Versions of the log (G10).
+    pub fn of_versions(
+        old: &str,
+        new: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        let (old, new) = (Revision::Commit(old.into()), Revision::Commit(new.into()));
+        Self {
+            old_path,
+            ..Self::new(old, new, path)
         }
     }
 
@@ -118,10 +160,55 @@ impl DiffKey {
         }
     }
 
+    /// A file between two commits of a merge request (G28, docs/decisions/0200): the only key with a commit on both sides, so
+    /// one that the repository does not have is asked of the server.
+    pub fn between(
+        old: &str,
+        new: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::Commit(old.into()),
+                Revision::Commit(new.into()),
+                path,
+            )
+        }
+    }
+
     /// The working file against a commit, such as the one of a branch: Show Diff with Working Tree of the tree of the
     /// branches (UI-24, docs/decisions/0149).
     pub fn against_working(commit: &str, path: impl Into<String>) -> Self {
         Self::new(Revision::Commit(commit.into()), Revision::WorkingTree, path)
+    }
+
+    /// The working file against what it was before a commit; `old_path` when the commit renamed it (G14).
+    pub fn before_against_working(
+        commit: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::ParentOf(commit.into()),
+                Revision::WorkingTree,
+                path,
+            )
+        }
+    }
+
+    /// A file as a commit has it, alone (G14): both sides are the same version, and the tab shows it whole.
+    pub fn at(commit: &str, path: impl Into<String>) -> Self {
+        let commit = Revision::Commit(commit.into());
+        Self::new(commit.clone(), commit, path)
+    }
+
+    /// The tab shows one version of a file and compares nothing.
+    pub fn is_one(&self) -> bool {
+        matches!(self.old, Revision::Commit(_)) && self.old == self.new && self.old_path.is_none()
     }
 
     /// Two files as the documents name them; `/dev/null` is a file that is not there.
@@ -345,6 +432,10 @@ mod tests {
             DiffKey::for_commit("src/a b.ts"),
             DiffKey::in_commit(id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::in_commit(id, "src/x:y.ts", None),
+            DiffKey::of_several(id, "abc", "src/a.ts", None),
+            DiffKey::of_versions("abc", id, "src/new.ts", Some("src/old.ts".into())),
+            DiffKey::at(id, "src/a.ts"),
+            DiffKey::before_against_working(id, "src/new.ts", Some("src/old.ts".into())),
             DiffKey::of_commits("abc", id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::files("/tmp/old name.ts", "src/new.ts"),
             DiffKey::text("On Disk", "src/new.ts"),
@@ -356,6 +447,7 @@ mod tests {
         for key in keys {
             let text = key.encode();
             assert_eq!(DiffKey::decode(&text).as_ref(), Some(&key), "{text}");
+            assert_eq!(key.is_one(), key == DiffKey::at(id, "src/a.ts"), "{text}");
         }
         assert_eq!(
             DiffKey::working("src/main.ts").encode(),

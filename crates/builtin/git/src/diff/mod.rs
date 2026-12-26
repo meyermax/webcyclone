@@ -10,26 +10,33 @@
 //!   new side with some groups only (a commit of chosen groups) and the edit that reverts a group;
 //! - [`Changes`]: what tells an open difference that one of its sides changed.
 
-use std::{ops::Range, sync::Arc};
+use std::{borrow::Cow, ops::Range, sync::Arc};
 
 use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
-use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
+use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message, vcs::Annotation};
+
+use crate::review::{ReviewState, detail::Say, lines::Talk, server::Trouble};
 
 pub mod changes;
 pub mod commands;
 pub mod compare;
 pub(crate) mod files;
+pub mod ignore;
 pub mod key;
 mod lines;
+pub mod options;
 mod patch;
 pub(crate) mod sides;
 pub mod tabs;
 pub mod texts;
 pub mod three;
 
+use ignore::{Rule, Told};
+
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
 pub use lines::{Lines, Takes};
+pub use options::{Highlighting, Ignore, Options};
 pub use tabs::DiffTabs;
 
 /// Question 5 of docs/decisions/0050, by its recommendation, and the only place of it: a file of up to this
@@ -65,6 +72,8 @@ pub struct Side {
     /// What the user reads about this side, `HEAD 1a2b3c4` or `Working Tree`: a text of the resources of the
     /// plugin (QA-4) with the revision as data.
     pub label: Message,
+    /// Whose the revision is, when and why, under the pointer (GT-142); nothing for a side that is no commit.
+    pub about: Option<Message>,
     pub content: Content,
 }
 
@@ -73,6 +82,7 @@ impl Side {
         Self {
             path: path.into(),
             label,
+            about: None,
             content,
         }
     }
@@ -196,6 +206,75 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Edit (G18): opens the working file of `key` in the editor at the line of its new side, from zero, with its old
+    /// version beside it.
+    fn edit(&self, _key: &DiffKey, _line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Whether the differences have who last changed their lines (G47, GT-133): what the last switch chose.
+    fn annotated(&self) -> bool {
+        false
+    }
+
+    fn set_annotated(&self, _annotated: bool) {}
+
+    /// Opens all the files of the list of `key` in one tab (G49), and one of them in a tab of its own.
+    fn open_all(&self, _key: &DiffKey) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    fn open_one(&self, _key: &DiffKey) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    /// Who last changed the lines of the old side and of the new one. A side that is no revision has none: the view takes
+    /// the ones of the old side for the lines that did not change.
+    fn annotations(
+        &self,
+        _key: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        Box::pin(std::future::ready(Ok(Default::default())))
+    }
+
+    /// What is said at the lines of the reviews (G29): of a difference that is of one, `ReviewState::talk_of` has it.
+    fn reviews(&self) -> Option<Arc<ReviewState>> {
+        None
+    }
+
+    /// Says something there. Other people see it, but a draft.
+    fn say(&self, _talk: &Talk, _say: Say) -> BoxFuture<'static, Result<(), Trouble>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Whether an agent reads the notes that the person writes at the lines of their changes (L37).
+    fn has_an_agent(&self) -> bool {
+        false
+    }
+
+    /// Gives it all of them.
+    fn send_the_notes(&self) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    /// Shows a commit of a line in the log.
+    fn show_commit(
+        &self,
+        _key: &DiffKey,
+        _revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Opens the difference that a commit made to the file, with its annotations (GT-131).
+    fn annotate_before(
+        &self,
+        _key: &DiffKey,
+        _revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Swap Sides (U19): the key of the same comparison with its sides in the places of each other, whose texts are kept
     /// for it. `None`: nothing to swap.
     fn swap(&self, _key: &DiffKey) -> Option<DiffKey> {
@@ -218,6 +297,11 @@ pub trait DiffSource: Send + Sync + 'static {
     }
 
     fn set_collapsed(&self, _collapsed: bool) {}
+
+    /// What a person chose for all the differences (G19, G48): asked at every reading.
+    fn options(&self) -> Options {
+        Options::default()
+    }
 
     /// Whether the lines of a tab of a commit have a flag each: what the last switch chose (G5).
     fn by_lines(&self) -> bool {
@@ -257,6 +341,8 @@ pub enum Problem {
     UnknownRevision,
     /// The text that came with the command is not kept any more ([`texts`]).
     GoneText,
+    /// The server of a merge request did not give the file, and why (G28).
+    OfTheServer(Message),
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
 }
@@ -269,6 +355,7 @@ impl Problem {
             Self::OutsideOfTheRepository => Message::new("diff.problem.outside"),
             Self::UnknownRevision => Message::new("diff.problem.unknown-revision"),
             Self::GoneText => Message::new("diff.problem.gone-text"),
+            Self::OfTheServer(why) => why.clone(),
             Self::Unreadable(reason) => {
                 Message::new("diff.problem.unreadable").with("reason", reason.as_str())
             }
@@ -283,7 +370,10 @@ pub struct Difference {
     old: Side,
     new: Side,
     binary: bool,
-    groups: Vec<Group>,
+    /// The groups of git: what a commit takes.
+    exact: Vec<Group>,
+    /// What is shown of them.
+    told: Told,
     /// Where each line begins, and the length of the text at the end.
     old_lines: Vec<usize>,
     new_lines: Vec<usize>,
@@ -292,8 +382,14 @@ pub struct Difference {
 impl Difference {
     /// Compares the sides. A side that is binary makes the whole difference binary: no groups.
     pub fn new(old: Side, new: Side) -> Self {
+        Self::by(old, new, "", Ignore::Nothing)
+    }
+
+    /// Compares the sides without what `ignore` says is no difference (G19). The language is the one of the code, as
+    /// `documents.wit` names it.
+    pub fn by(old: Side, new: Side, language: &str, ignore: Ignore) -> Self {
         let binary = old.is_binary() || new.is_binary();
-        let (groups, old_lines, new_lines) = match binary {
+        let (exact, old_lines, new_lines) = match binary {
             true => (Vec::new(), vec![0], vec![0]),
             false => (
                 groups(old.text(), new.text()),
@@ -301,14 +397,46 @@ impl Difference {
                 line_starts(new.text()),
             ),
         };
-        Self {
+        let mut made = Self {
             old,
             new,
             binary,
-            groups,
+            told: Told::all(&exact),
+            exact,
             old_lines,
             new_lines,
+        };
+        if ignore != Ignore::Nothing && !made.exact.is_empty() {
+            let told = {
+                let (old, new) = (made.line_count(true), made.line_count(false));
+                let (old, new) = (made.texts(true, 0..old), made.texts(false, 0..new));
+                let (old, new) = (strs(&old), strs(&new));
+                Told::new(&made.exact, &Rule::new(ignore, (&old, &new), language))
+            };
+            made.told = told;
         }
+        made
+    }
+
+    /// The lines of a side as they are read, without their line breaks.
+    pub fn texts(&self, old: bool, lines: Range<usize>) -> Vec<Cow<'_, str>> {
+        let lines = self.lines(old, lines).into_iter().map(|line| {
+            let line = line.strip_suffix(b"\n").unwrap_or(line);
+            String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line))
+        });
+        lines.collect()
+    }
+
+    /// Cuts the changes into smaller ones: `cut` is given the lines of the two sides of one and says its pieces, the
+    /// lines counted from its start.
+    pub fn cut(&mut self, cut: impl Fn(&[&str], &[&str]) -> Vec<Group>) {
+        let mut told = std::mem::take(&mut self.told);
+        told.cut(|group| {
+            let old = self.texts(true, group.old.clone());
+            let new = self.texts(false, group.new.clone());
+            cut(&strs(&old), &strs(&new))
+        });
+        self.told = told;
     }
 
     pub fn old(&self) -> &Side {
@@ -323,8 +451,24 @@ impl Difference {
         self.binary
     }
 
+    /// The changes that are shown: the groups of git, or their parts when some of the changes are ignored.
     pub fn groups(&self) -> &[Group] {
-        &self.groups
+        &self.told.groups
+    }
+
+    /// The lines that are other ones and are no difference, where a side has more of them than the other.
+    pub fn quiet(&self) -> &[Group] {
+        &self.told.quiet
+    }
+
+    /// The groups of git.
+    pub fn exact(&self) -> &[Group] {
+        &self.exact
+    }
+
+    /// The group of git that a shown one is of.
+    pub fn exact_of(&self, group: usize) -> usize {
+        self.told.of.get(group).copied().unwrap_or(group)
     }
 
     pub fn change(&self) -> Change {
@@ -378,7 +522,7 @@ impl Difference {
 
     /// The edit of the new side that takes the group back (GIT-3), `None` for a group that is not there.
     pub fn revert(&self, group: usize) -> Option<Revert> {
-        let group = self.groups.get(group)?;
+        let group = self.told.groups.get(group)?;
         let text = String::from_utf8_lossy(self.bytes_of(true, group.old.clone()));
         let on = match &self.new.content {
             Content::Bytes(bytes) => Some(bytes.clone()),
@@ -396,9 +540,38 @@ impl Difference {
     pub fn group_at(&self, line: usize) -> Option<usize> {
         // A group that is not all before the line; one without new lines is at the line before which the old
         // ones were.
-        let after =
-            (self.groups.iter()).position(|group| group.new.end > line || group.new.start >= line);
-        after.or_else(|| self.groups.len().checked_sub(1))
+        let after = (self.groups().iter())
+            .position(|group| group.new.end > line || group.new.start >= line);
+        after.or_else(|| self.groups().len().checked_sub(1))
+    }
+
+    /// The lines of the old side that some lines of the new side came from; `None` when all of them are new.
+    pub fn lines_on_old(&self, lines: Range<usize>) -> Option<Range<usize>> {
+        let mut old: Option<Range<usize>> = None;
+        let mut add = |range: Range<usize>| {
+            if !range.is_empty() {
+                let start = old.as_ref().map_or(range.start, |old| old.start);
+                old = Some(start..range.end);
+            }
+        };
+        let (mut at_old, mut at_new) = (0, 0);
+        let end = Group {
+            old: self.line_count(true)..self.line_count(true),
+            new: self.line_count(false)..self.line_count(false),
+        };
+        for group in self.exact.iter().chain([&end]) {
+            // The lines that did not change before the group, then the ones the group came from.
+            let first = lines.start.max(at_new);
+            let last = lines.end.min(group.new.start);
+            if first < last {
+                add(at_old + first - at_new..at_old + last - at_new);
+            }
+            if group.new.start < lines.end && group.new.end > lines.start {
+                add(group.old.clone());
+            }
+            (at_old, at_new) = (group.old.end, group.new.end);
+        }
+        old
     }
 
     /// The line of the new side, from zero, where a line of the old side is: the first line of its group when it is
@@ -406,7 +579,7 @@ impl Difference {
     /// revision goes to the line of the working file that is there now). Never past the last line of the new side.
     pub fn line_on_new(&self, old_line: usize) -> usize {
         let mut line = old_line;
-        for group in &self.groups {
+        for group in &self.exact {
             if old_line < group.old.start {
                 break;
             }
@@ -418,6 +591,10 @@ impl Difference {
         }
         line.min(self.line_count(false).saturating_sub(1))
     }
+}
+
+fn strs<'a>(texts: &'a [Cow<'_, str>]) -> Vec<&'a str> {
+    texts.iter().map(AsRef::as_ref).collect()
 }
 
 /// The groups of changed lines: Myers with the heuristics of git that move a group to where a reader expects
@@ -618,5 +795,24 @@ mod tests {
         let on_new: Vec<usize> = (0..7).map(|line| difference.line_on_new(line)).collect();
         assert_eq!(on_new, [0, 3, 4, 4, 5, 6, 6]);
         assert_eq!(self::difference("a\n", "").line_on_new(0), 0);
+    }
+    /// GT-123: the selected lines in the last commit: the ones that did not change, and what a changed one was; new lines
+    /// alone were nothing.
+    #[test]
+    fn g47_gt123_the_lines_of_the_document_in_the_last_commit() {
+        // Two lines come after `a`, `c` goes, `e` changes.
+        let difference = difference("a\nb\nc\nd\ne\nf\n", "a\nx\ny\nb\nd\nE\nf\n");
+        let on_old = |lines| difference.lines_on_old(lines);
+        assert_eq!(on_old(0..1), Some(0..1));
+        assert_eq!(on_old(1..3), None);
+        assert_eq!(on_old(2..4), Some(1..2));
+        assert_eq!(
+            on_old(3..5),
+            Some(1..4),
+            "with the one that went between them"
+        );
+        assert_eq!(on_old(5..6), Some(4..5));
+        assert_eq!(on_old(6..7), Some(5..6));
+        assert_eq!(on_old(0..7), Some(0..6));
     }
 }

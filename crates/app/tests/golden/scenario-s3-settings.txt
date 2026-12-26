@@ -22,8 +22,8 @@
                   ],
                   "value": "double-tap",
                   "key": "settings-search",
-                  "name": "Search settings",
-                  "placeholder": "Search settings",
+                  "name": "Search settings, or @changed",
+                  "placeholder": "Search settings, or @changed",
                   "role": "text-input"
                 },
                 {

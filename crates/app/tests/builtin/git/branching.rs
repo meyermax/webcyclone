@@ -215,14 +215,16 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
     assert_eq!(
         running.picks(None),
         [
-            "!New Branch…",
-            "!Fetch",
             "!Update Project",
+            "!Commit…",
             "!Push…",
-            "[Local] main (current) — origin/main ↑1",
+            "!New Branch…",
+            "!Checkout Tag or Revision…",
+            "!Fetch",
+            "[Local] main (current) — ★ origin/main ↑1",
             "[Local] alpha",
             "[Local] zeta",
-            "[Remote] origin/main",
+            "[Remote] origin/main — ★",
             "[Remote] origin/zeta",
         ]
     );
@@ -241,8 +243,12 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
         [
             "Checkout",
             "New Branch from origin/zeta…",
+            "New Branch from origin/zeta without Checkout…",
+            "New Worktree…",
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
+            "Delete on the Server…",
+            "Mark as Favorite",
         ]
     );
     assert_eq!(
@@ -250,14 +256,22 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
         [
             "Checkout",
             "New Branch from alpha…",
+            "New Branch from alpha without Checkout…",
+            "New Worktree…",
             "Merge alpha into main",
             "Rebase main onto alpha",
             "Delete",
+            "Mark as Favorite",
         ]
     );
     assert_eq!(
         running.picks(Some("refs/heads/main")),
-        ["New Branch from main…"]
+        [
+            "New Branch from main…",
+            "New Branch from main without Checkout…",
+            "New Worktree…",
+            "Unmark as Favorite"
+        ]
     );
 }
 
@@ -290,7 +304,7 @@ fn git4_a_new_branch_is_checked_by_name_and_becomes_the_current_one() {
     assert_eq!(
         running.host.take_log(),
         [
-            "ask-text git.new-branch-name \"a b\" error branches.errors.invalid",
+            "ask-text git.new-branch-name \"a-b\" error branches.errors.cleaned",
             "ask-text git.new-branch-name \"\" error branches.errors.empty",
             "ask-text git.new-branch-name \"other\" error branches.errors.taken",
         ]
@@ -387,7 +401,8 @@ fn git4_checkout_of_a_local_and_a_remote_branch_and_what_keeps_it_from_happening
     assert_eq!(fixture.head(&root), "main", "not checked out");
     assert_eq!(
         running.the_told(),
-        "git.failed.local-changes: Your local changes would be overwritten: a.txt. Commit or stash them first"
+        "git.checkout-refused: remote-only is not checked out: it would overwrite your changes in a.txt. Smart \
+         Checkout takes them along"
     );
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
@@ -395,7 +410,7 @@ fn git4_checkout_of_a_local_and_a_remote_branch_and_what_keeps_it_from_happening
     );
 }
 
-/// GIT-4: a branch that is not merged is not deleted, and the user is told why and what to do; a merged one is;
+/// GIT-4: a branch that is not merged is not deleted without an answer; a merged one is;
 /// one that another working tree has is not checked out.
 #[test]
 fn git4_delete_and_the_branch_of_another_working_tree() {
@@ -409,11 +424,8 @@ fn git4_delete_and_the_branch_of_another_working_tree() {
     running
         .command("git.delete-branch", branch("refs/heads/unmerged"))
         .unwrap();
-    assert_eq!(
-        running.the_told(),
-        "git.failed.not-fully-merged: The branch unmerged is not deleted: it is not fully merged, and its \
-         commits would be lost. Merge it first, or delete it in a terminal with git branch -D unmerged"
-    );
+    // The person is asked first (G3, `delete.rs`).
+    assert!(running.told().is_empty());
     assert!(
         fixture
             .git(&root, &["branch", "--list", "unmerged"])
@@ -514,16 +526,6 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
     fixture.git(&root, &["rebase", "--abort"]);
     running.settled();
     assert_eq!(running.branch_item().as_deref(), Some("topic"));
-
-    // A rebase needs the changes committed.
-    write(&root.join("t.txt"), "changed\n");
-    running
-        .command("git.rebase", branch("refs/heads/main"))
-        .unwrap();
-    assert_eq!(
-        running.the_told(),
-        "git.failed.unstaged-changes: There are uncommitted changes: a rebase needs them committed or stashed first"
-    );
 }
 
 /// SEC-2: in a project that is not trusted the list of branches and the status item work, the writes and the
@@ -544,7 +546,7 @@ fn sec2_an_untrusted_project_lists_the_branches_and_writes_nothing() {
         },
     );
     assert_eq!(running.branch_item().as_deref(), Some("main"));
-    assert_eq!(running.picks(None).len(), 6, "{:?}", running.picks(None));
+    assert_eq!(running.picks(None).len(), 8, "{:?}", running.picks(None));
     for (command, args) in [
         ("git.checkout", branch("refs/heads/other")),
         ("git.fetch", Vec::new()),
@@ -577,7 +579,7 @@ fn git4_no_git_or_an_old_one_says_so() {
             ..Start::default()
         },
     );
-    assert_eq!(running.picks(None).len(), 6);
+    assert_eq!(running.picks(None).len(), 8);
     running.told();
     running
         .command("git.checkout", branch("refs/heads/other"))

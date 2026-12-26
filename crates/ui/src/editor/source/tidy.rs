@@ -12,8 +12,9 @@ use std::{
 use async_channel::Sender;
 use rust_i18n::t;
 use webcyclone_core::{
-    Answer as Answered,
+    Answer as Answered, Calls,
     api::{
+        BoxFuture,
         documents::{Document as Record, DocumentEdits},
         errors::ApiError,
         languages::{CodeAction, CodeActionKind},
@@ -22,7 +23,7 @@ use webcyclone_core::{
     line_changes::{self, Group},
 };
 
-use super::{Said, ask, saving};
+use super::{Said, ask, prettier, saving};
 use crate::editor::{
     Editor,
     language::{ask::Question, tools},
@@ -39,7 +40,13 @@ const MOST_PARTS: usize = 8;
 pub(in crate::editor) enum Step {
     /// Optimize Imports.
     Imports,
+    /// What the linter of the project corrects by itself, `eslint --fix`: the preferred action of the kind Source.
+    Fixes,
     Format(Parts),
+    /// Reformat with Prettier: nobody else formats then.
+    Prettier(Parts),
+    /// The same of a whole file among many: one that is not for Prettier stays as it is, and nothing is said.
+    PrettierOfMany,
 }
 
 /// How much of a document is formatted.
@@ -195,21 +202,25 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
         }
         Ok(Vec::new())
     };
-    Ok(match step {
-        Step::Imports => {
-            let start = Place::at(Position::new(0, 0));
-            let kind = Some(CodeActionKind::OrganizeImports);
-            let request = services.calls.code_actions(&record, start, kind)?;
-            let organized = async move {
-                let edits = organized(&services, &record, request.await).await;
-                edits.map_err(|error| {
-                    tools::failed(&t!("editor.commands.optimize_imports"), &error.message)
-                })
+    Ok(match &step {
+        Step::Imports | Step::Fixes => {
+            let what = match step {
+                Step::Fixes => t!("editor.source.tidy.fixes"),
+                _ => t!("editor.commands.optimize_imports"),
             };
-            let task = futures_lite::future::or(organized, limit);
+            let edits = acted(&services, &record, &step)?;
+            let done = async move {
+                let edits = edits.await;
+                edits.map_err(|error| tools::failed(&what, &error.message))
+            };
+            let task = futures_lite::future::or(done, limit);
             ask(editor, async move { Said::Tidied(task.await) })
         }
-        Step::Format(parts) => {
+        Step::Format(_) | Step::Prettier(_) | Step::PrettierOfMany => {
+            let parts = match &step {
+                Step::Format(parts) | Step::Prettier(parts) => parts,
+                _ => &Parts::Whole,
+            };
             let places = match parts {
                 Parts::Whole => vec![None],
                 Parts::Changed => match changed(tab) {
@@ -223,29 +234,30 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
                 }
             };
             let requests = places.into_iter();
-            let requests = requests.map(|place| services.calls.format(&record, place));
+            let requests = requests.map(|place| formatted(&services.calls, &record, &step, place));
             let requests = requests.collect::<Result<Vec<_>, _>>()?;
             if requests.is_empty() {
                 return Ok(None);
             }
             let is_asked_for = matches!(run.then, Then::Say);
+            let what = match step {
+                Step::Prettier(_) | Step::PrettierOfMany => {
+                    t!("editor.source.commands.reformat_with_prettier")
+                }
+                _ => t!("editor.commands.reformat"),
+            };
             let formatted = async move {
                 let mut edits = Vec::new();
                 let mut is_done = false;
                 for request in requests {
                     let answer = request.await;
-                    let answer = answer.map_err(|error| {
-                        tools::failed(&t!("editor.commands.reformat"), &error.message)
-                    })?;
+                    let answer = answer.map_err(|error| tools::failed(&what, &error.message))?;
                     is_done |= answer.is_some();
-                    edits.extend(answer.into_iter().flat_map(|answer| answer.value));
+                    edits.extend(answer.into_iter().flatten());
                 }
                 match is_done || !is_asked_for {
                     true => Ok(edits),
-                    false => Err(tools::failed(
-                        &t!("editor.commands.reformat"),
-                        &t!("editor.source.tidy.no_formatter"),
-                    )),
+                    false => Err(tools::failed(&what, &t!("editor.source.tidy.no_formatter"))),
                 }
             };
             let task = futures_lite::future::or(formatted, limit);
@@ -254,10 +266,90 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
     })
 }
 
+/// The edits that a provider is asked for, or why nobody can be asked. `None`: nobody formats the document.
+type Asked<T> = Result<BoxFuture<'static, Result<T, ApiError>>, ApiError>;
+
+/// The formatting of a document by whoever does it, or by the one that the step names.
+pub(super) fn formatted(
+    calls: &Calls,
+    record: &Record,
+    step: &Step,
+    place: Option<Place>,
+) -> Asked<Option<Vec<Edit>>> {
+    if let Step::Prettier(_) | Step::PrettierOfMany = step {
+        let request = calls.format_by(prettier::PROVIDER, record, place)?;
+        let is_of_many = *step == Step::PrettierOfMany;
+        return Ok(Box::pin(async move {
+            match request.await {
+                Err(error) if is_of_many && error.code == prettier::SKIPPED => Ok(Some(Vec::new())),
+                answer => answer,
+            }
+        }));
+    }
+    let request = calls.format(record, place)?;
+    Ok(Box::pin(async move {
+        Ok(request.await?.map(|answer| answer.value))
+    }))
+}
+
+/// The edits of the action that puts the imports in order, or of the one that corrects the document.
+pub(super) fn acted(services: &tools::Services, record: &Record, step: &Step) -> Asked<Vec<Edit>> {
+    let start = Place::at(Position::new(0, 0));
+    let is_fix = matches!(step, Step::Fixes);
+    let kind = match is_fix {
+        true => CodeActionKind::Source,
+        false => CodeActionKind::OrganizeImports,
+    };
+    let request = services.calls.code_actions(record, start, Some(kind))?;
+    let (services, record) = (services.clone(), record.clone());
+    Ok(Box::pin(async move {
+        let mut actions = request.await;
+        if let (true, Ok(actions)) = (is_fix, &mut actions) {
+            // A language server has others of this kind, which nobody asked for.
+            actions.retain(|action| action.value.preferred && action.value.kind == kind);
+        }
+        match is_fix {
+            true => corrected(&services, &record, actions?).await,
+            false => organized(&services, &record, actions).await,
+        }
+    }))
+}
+
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
-/// The edits of the action that puts the imports in order, in this document.
-pub(super) async fn organized(
+/// What each linter corrects in this document: a project may have two of them (L46).
+async fn corrected(
+    services: &tools::Services,
+    record: &Record,
+    actions: Vec<Answered<CodeAction>>,
+) -> Result<Vec<Edit>, ApiError> {
+    let mut of_each = Vec::new();
+    for action in actions {
+        of_each.push(organized(services, record, Ok(vec![action])).await?);
+    }
+    Ok(together(of_each))
+}
+
+/// The corrections of several linters, which all are of one text. The ones of a linter belong together, so if one of them
+/// touches what another linter corrects, they wait for the next save.
+fn together(of_each: Vec<Vec<Edit>>) -> Vec<Edit> {
+    let mut all: Vec<Edit> = Vec::new();
+    for edits in of_each {
+        let touches = |edit: &Edit| {
+            all.iter().any(|other| {
+                edit.range.start <= other.range.end && other.range.start <= edit.range.end
+            })
+        };
+        if !edits.iter().any(touches) {
+            all.extend(edits);
+        }
+    }
+    all.sort_by_key(|edit| edit.range.start);
+    all
+}
+
+/// The edits of the first action in this document.
+async fn organized(
     services: &tools::Services,
     record: &Record,
     actions: Actions,
@@ -483,6 +575,27 @@ mod tests {
             }
             assert_eq!(text, after);
         }
+    }
+
+    /// L46: what two linters correct in one text goes in together, in its order; the one whose corrections touch the ones of the
+    /// other waits, with all of its own.
+    #[test]
+    fn l46_the_corrections_of_two_linters() {
+        let edit = |line: u32, new: &str| {
+            let place = Place::new(Position::new(line, 0), Position::new(line, 3));
+            Edit::new(place, new)
+        };
+        let lines = |of_each: Vec<Vec<Edit>>| -> Vec<(u32, String)> {
+            let all = together(of_each).into_iter();
+            all.map(|edit| (edit.range.start.line, edit.new_text))
+                .collect()
+        };
+        let line = |line: u32, new: &str| (line, new.to_owned());
+        let apart = vec![vec![edit(4, "a"), edit(9, "a")], vec![edit(1, "b")]];
+        assert_eq!(lines(apart), [line(1, "b"), line(4, "a"), line(9, "a")]);
+        let touching = vec![vec![edit(4, "a")], vec![edit(1, "b"), edit(4, "b")]];
+        assert_eq!(lines(touching), [line(4, "a")]);
+        assert!(lines(vec![Vec::new(), Vec::new()]).is_empty());
     }
 
     /// N22: the changed lines go to the provider in a few parts: the nearest ones are joined, the deleted ones are none.

@@ -25,7 +25,61 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
+              ],
+              "role": "button",
+              "description": "Git branch main, without an upstream. Click to see the branches",
+              "key": "title-branch",
+              "name": "main"
+            },
+            {
+              "actions": [
+                "context-menu"
+              ],
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
+              "actions": [
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -33,7 +87,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -85,6 +140,18 @@
                       ],
                       "key": "stripe-button-git.commit-window",
                       "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
                       "role": "button"
                     },
                     {
@@ -181,6 +248,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -195,6 +274,18 @@
                       ],
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-debugger.window",
+                      "name": "Debug",
                       "role": "button"
                     },
                     {
@@ -377,6 +468,14 @@
                                                             "scroll-into-view"
                                                           ],
                                                           "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-/kind",
+                                                          "name": "main"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
                                                           "key": "tool-window-row-project-tree.project-/detail",
                                                           "name": "<sample>"
                                                         }
@@ -384,6 +483,7 @@
                                                       "key": "tool-window-row-project-tree.project-/plate"
                                                     }
                                                   ],
+                                                  "description": "main",
                                                   "key": "tool-window-row-project-tree.project-",
                                                   "level": 1,
                                                   "name": "sample",
@@ -761,6 +861,19 @@
                                             "focus",
                                             "scroll-into-view"
                                           ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "key": "git-log-strip:git.branches-show-mine",
+                                          "name": "Show Only My Branches",
+                                          "role": "button"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus",
+                                            "scroll-into-view"
+                                          ],
                                           "role": "button",
                                           "key": "git-log-strip:git.branches-expand-all",
                                           "name": "Expand All"
@@ -897,11 +1010,18 @@
                                                           ],
                                                           "role": "label",
                                                           "name": "main"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "★"
                                                         }
                                                       ],
                                                       "key": "git-log-branch-refs%2Fheads%2Fmain",
                                                       "level": 2,
-                                                      "name": "main, the current branch",
+                                                      "name": "main, the current branch, favorite",
                                                       "position": 3,
                                                       "role": "tree-item"
                                                     },
@@ -1054,6 +1174,15 @@
                                               "role": "button",
                                               "key": "git-log-filter:git.log-choose-paths",
                                               "name": "Paths"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git-log-options",
+                                              "name": "View Options"
                                             },
                                             {
                                               "actions": [
@@ -1442,6 +1571,14 @@
                                                       "role": "button",
                                                       "key": "git-log-copy-id",
                                                       "name": "Copy Revision Number"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "key": "git-log-branches-with",
+                                                      "name": "In the branch main"
                                                     }
                                                   ],
                                                   "key": "git-log-words",
@@ -1497,6 +1634,18 @@
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-right-top"
@@ -1538,7 +1687,20 @@
             },
             {
               "role": "group",
+              "key": "status-middle"
+            },
+            {
+              "role": "group",
               "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                },
                 {
                   "actions": [
                     "click"
@@ -1575,6 +1737,193 @@
                   "description": "⌥⇧⌘C",
                   "key": "tool-window-menu-item-git.log-git.log-copy-revision",
                   "name": "Copy Revision Number"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.create-patch-of-commit",
+                  "name": "Create Patch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.copy-patch-of-commit",
+                  "name": "Copy as Patch to Clipboard"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-git.log-git.log-cherry-pick",
+                  "name": "Cherry-Pick",
+                  "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-checkout-revision",
+                  "name": "Checkout Revision '<head>'"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-show-repository",
+                  "name": "Show Repository at Revision"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-compare-local",
+                  "name": "Compare with Local"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-reset-to-here",
+                  "name": "Reset Current Branch to Here…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-revert",
+                  "name": "Revert Commit"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-undo-commit",
+                  "name": "Undo Commit"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F2"
+                    }
+                  ],
+                  "description": "F2",
+                  "key": "tool-window-menu-item-git.log-git.log-edit-message",
+                  "name": "Edit Commit Message…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-fixup",
+                  "name": "Fixup…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-squash-into",
+                  "name": "Squash Into…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-drop",
+                  "name": "Drop Commit"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-rebase-interactively",
+                  "name": "Interactively Rebase from Here…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-git.log-git.log-rebase-onto",
+                  "name": "Rebase 'main' onto Selected Commit…",
+                  "role": "menu-item"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-push-up-to-here",
+                  "name": "Push All up to Here…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "expand"
+                  ],
+                  "states": [
+                    "collapsed"
+                  ],
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "›"
+                    }
+                  ],
+                  "key": "tool-window-menu-theme-git.log-refs/heads/main",
+                  "name": "Branch 'main'",
+                  "role": "menu-item"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-new-branch",
+                  "name": "New Branch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-new-tag",
+                  "name": "New Tag…"
+                },
+                {
+                  "role": "splitter"
                 },
                 {
                   "actions": [

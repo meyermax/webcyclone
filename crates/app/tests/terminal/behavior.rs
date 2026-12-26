@@ -1,7 +1,8 @@
 //! The settings of the behavior of the terminal (U30, UI-154, UI-155, docs/decisions/0190): they work without a restart.
 
 use rune::PointerButton::{Middle, Primary};
-use webcyclone_builtin_terminal::views::bell_key;
+use webcyclone_builtin_terminal::{RING_RUN, rang::RANG, views::bell_key};
+use webcyclone_core::api::values::Value as CommandValue;
 
 use super::*;
 
@@ -164,6 +165,85 @@ fn u30_ui154_the_bell_marks_a_tab() {
     // The title comes after the bell.
     played().say("\x07\x1b]0;rang\x07");
     wait(&mut rt, "the title", |rt| tabs(rt) == ["Local*", "rang"]);
+}
+
+/// U40, UI-88: a program that rings while no window is in front is heard at once, by the name WebCyclone gave the tab and
+/// not by the title the program gave itself, once of many bells; not at a window in front, and not without the setting.
+#[test]
+fn u40_the_bell_is_heard_when_no_window_is_in_front() {
+    let project = with("");
+    let mut rt = open(&project);
+    let heard = |rt: &Runtime<Host>| {
+        let past = rt.state.project.services.notifications.past("en");
+        let bells = past.into_iter().map(|past| past.notification);
+        let bells = bells.filter(|shown| shown.id == RANG);
+        bells.map(|shown| shown.text).collect::<Vec<_>>()
+    };
+    // One bell of a second is heard.
+    let later = || std::thread::sleep(Duration::from_millis(1_100));
+    played().say("\x07first\r\n");
+    wait_for_screen(&mut rt, "first");
+    assert!(heard(&rt).is_empty(), "the window is in front");
+
+    rt.state.project.signals.set_in_front(false);
+    later();
+    played().say("\x1b]0;a secret\x07\x07\x07second\r\n");
+    wait_for_screen(&mut rt, "second");
+    assert_eq!(heard(&rt), ["Local in the terminal asks for you"]);
+
+    change(&mut rt, &project, "bell = false");
+    later();
+    played().say("\x07third\r\n");
+    wait_for_screen(&mut rt, "third");
+    assert_eq!(heard(&rt).len(), 1);
+}
+
+/// L38, U40: a plugin that hears that the program of its run asks for the person rings for it: the tab has the mark, and with
+/// no window in front the system says it, by the name the plugin gave; not without the setting.
+#[test]
+fn l38_u40_a_plugin_rings_for_its_run() {
+    SEEN.lock().unwrap().clear();
+    let project = with("");
+    let mut rt = open(&project);
+    rt.state.execute("runner.build", Vec::new());
+    wait(&mut rt, "the run", |rt| {
+        SEEN.lock().unwrap().len() == 1 && tabs(rt) == ["Local", "build*"]
+    });
+    let run = SEEN.lock().unwrap()[0].clone();
+    let run: i64 = run.strip_prefix("run ").unwrap().parse().unwrap();
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the shell", |rt| tabs(rt) == ["Local*", "build"]);
+    let rings = |rt: &mut Runtime<Host>| {
+        let arguments = vec![
+            Argument::new("run", CommandValue::Integer(run)),
+            Argument::new("text", "Claude Code".to_owned()),
+        ];
+        rt.state.execute(RING_RUN, arguments);
+    };
+    let heard = |rt: &Runtime<Host>| {
+        let past = rt.state.project.services.notifications.past("en");
+        let bells = past.into_iter().map(|past| past.notification);
+        let bells = bells.filter(|shown| shown.id == RANG);
+        bells.map(|shown| shown.text).collect::<Vec<_>>()
+    };
+    rings(&mut rt);
+    wait(&mut rt, "the mark", |rt| {
+        tabs(rt) == ["Local*", "build, the bell rang"]
+    });
+    assert!(heard(&rt).is_empty(), "the window is in front");
+    rt.state.project.signals.set_in_front(false);
+    rings(&mut rt);
+    let words = ["Claude Code in the terminal asks for you"];
+    wait(&mut rt, "the system", |rt| heard(rt) == words);
+
+    rt.state.execute(NEXT_TAB, Vec::new());
+    wait(&mut rt, "it is seen", |rt| tabs(rt) == ["Local", "build*"]);
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    change(&mut rt, &project, "bell = false");
+    rings(&mut rt);
+    a_while(&mut rt);
+    assert_eq!(tabs(&rt), ["Local*", "build"]);
+    assert_eq!(heard(&rt).len(), 1);
 }
 
 /// UI-154: with the setting the tab of a shell that ended closes, the last one with its window; a program of another

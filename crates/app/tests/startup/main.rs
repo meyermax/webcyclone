@@ -2,8 +2,7 @@
 //! registry, the built-in plugins, the settings and the theme of the person; without a path the window without a
 //! project, with its button "Open Project".
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use rune::Runtime;
 use webcyclone_core::api::{errors::ApiError, tool_windows::ToolWindow};
@@ -13,9 +12,11 @@ use webcyclone_ui::{
 };
 
 /// The plugins of the core and the built-in ones of a full build.
-const PLUGINS: [&str; 9] = [
+const PLUGINS: [&str; 11] = [
     "ui",
+    "biome",
     "lsp",
+    "oxlint",
     "project-tree",
     "search",
     "themes",

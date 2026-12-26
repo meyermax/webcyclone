@@ -11,7 +11,7 @@ Other third-party materials are described in `NOTICE`.
 | License | Crates |
 | --- | --- |
 | Apache License 2.0 (`Apache-2.0`) | 311 |
-| MIT License (`MIT`) | 101 |
+| MIT License (`MIT`) | 103 |
 | Unicode License v3 (`Unicode-3.0`) | 21 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 8 |
 | ISC License (`ISC`) | 2 |
@@ -6662,6 +6662,8 @@ SOFTWARE.
 - [rune-markdown 0.1.0](https://crates.io/crates/rune-markdown)
 - [rune-media-av 0.0.1](https://crates.io/crates/rune-media-av)
 - [rune-media-surface 0.0.1](https://crates.io/crates/rune-media-surface)
+- [rune-mermaid 0.0.1](https://crates.io/crates/rune-mermaid)
+- [rune-notify 0.0.1](https://crates.io/crates/rune-notify)
 - [rune-objc 0.1.0](https://crates.io/crates/rune-objc)
 - [rune-paint 0.0.1](https://crates.io/crates/rune-paint)
 - [rune-present 0.0.1](https://crates.io/crates/rune-present)

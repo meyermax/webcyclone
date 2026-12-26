@@ -2,10 +2,10 @@
 //! from its top, over the window it dims, with the row of the query and the rows below it. It springs in and out, opaque
 //! from its first frame, so no text of the window is seen through it; it is modal: the window under it takes no input,
 //! Escape and a press outside close it and the focus goes back where it was. A list asked for from an item of the status
-//! bar is above the item and dims nothing.
+//! bar is above the item, the one of the branch under the branch in the title bar, and dims nothing.
 
 use rune::{
-    Align, Color, Cx, El, GrowthSpec, KeyEvent, PointerPress, ScrollSpec, Side, Span, TextStyle,
+    Align, Color, Cx, El, GrowthSpec, KeyEvent, PointerPress, ScrollSpec, Span, TextStyle,
     Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     icons, scroll_bars,
-    shell::status_bar,
+    shell::title_branch,
     surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
 };
@@ -42,13 +42,16 @@ const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 const SMALL: TextStyle = TextStyle::new(12., 400.);
 /// No label of a list of a plugin is wider: the rest of the row is for its detail.
 const LABEL_WIDTH: f32 = 300.;
+/// How much faster the detail of a row gives up its width than the name does. A part of a point is enough for a name to
+/// lose its last letters, so the name gives nothing while there is a detail to take from.
+const DETAIL_SHRINKS_FIRST: f32 = 1_000_000.;
 
 /// The width of a palette.
 fn width(palette: &Palette) -> f32 {
     match palette.kind {
         Kind::Everywhere(_) | Kind::RecentLocations => 720.,
         Kind::RecentFiles => 560. + side::WIDTH,
-        Kind::FindAction => 640.,
+        Kind::FindAction | Kind::RunAnything => 640.,
         Kind::PickList if palette.above.is_some() => 440.,
         Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
         Kind::Prompt => 480.,
@@ -167,16 +170,21 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                     palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
                 card = card.child(rows(s, palette, &title, most, is_private, look));
             }
-            let hint = (palette.kind == Kind::FindAction && !palette.rows.is_empty())
-                .then(|| keys_hint(look));
+            let hint = match palette.kind {
+                _ if palette.rows.is_empty() => None,
+                Kind::FindAction => Some(keys_hint(look)),
+                Kind::RunAnything => Some(debug_hint(look)),
+                _ => None,
+            };
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
                 .children(code)
                 .children(hint)
         }
     };
     if let Some(item) = &palette.above {
-        // Over the item it was asked for from, as the lists of the reference.
-        return Some(card.anchored(status_bar::item_key(item), Side::Top, Align::Start, 6.));
+        // At the item it was asked for from, as the lists of the reference.
+        let (key, side) = title_branch::place_of_a_list(s, item);
+        return Some(card.anchored(key, side, Align::Start, 6.));
     }
     Some(surface::over(LAYER_ID, look, card))
 }
@@ -187,6 +195,18 @@ fn keys_hint(look: &Look) -> El {
     let says = rust_i18n::t!("find_action.assign_keys", keys = keys.unwrap_or_default());
     text(says.into_owned())
         .key("find-action-keys-hint")
+        .font(SMALL)
+        .color(look.muted())
+        .px(16.)
+        .py(8.)
+}
+
+/// The line under the list of Run Anything: what debugs the highlighted row (RN-27).
+fn debug_hint(look: &Look) -> El {
+    let keys = webcyclone_core::Keys::parse("shift-enter").map(|keys| super::keys::label(&keys));
+    let says = rust_i18n::t!("editor.runs.anything.hint", keys = keys.unwrap_or_default());
+    text(says.into_owned())
+        .key("run-anything-hint")
         .font(SMALL)
         .color(look.muted())
         .px(16.)
@@ -476,6 +496,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     }
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))
+        .help_when_truncated(found.label.as_str())
         .truncate()
         .font(TEXT)
         .color(color);
@@ -483,9 +504,10 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         name = name.strike(0, found.label.len(), None);
     }
     let is_list = palette.kind == Kind::PickList;
-    // The detail gives its room up before the name does.
+    // The detail gives its room up before the name does. A name without one has the whole row.
     line = line.child(match is_list {
-        true => name.max_w(LABEL_WIDTH).shrink(),
+        true if found.detail.is_some() => name.max_w(LABEL_WIDTH).shrink(),
+        true => name.shrink(),
         false => name.shrink_by(0.01),
     });
     if is_list {
@@ -496,8 +518,9 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         line = line.child(
             text(detail.as_str())
                 .key(format!("palette-row-{index}-detail"))
+                .help_when_truncated(detail.as_str())
                 .truncate()
-                .shrink()
+                .shrink_by(DETAIL_SHRINKS_FIRST)
                 .font(style)
                 .color(look.muted()),
         );

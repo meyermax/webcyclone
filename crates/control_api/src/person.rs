@@ -39,6 +39,12 @@ pub struct OpenPath {
     /// Absolute: the old file of a comparison, whose new one is `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub against: Option<String>,
+    /// Absolute: the text between both in a comparison of three.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub middle: Option<String>,
+    /// git keeps a conflict of the file: it opens in the window of a merge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_in_conflict: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -77,6 +83,51 @@ pub struct VisitAnswer {
     pub failed: Option<String>,
 }
 
+/// An edit that Claude Code asks the person about (L11, LG-135, docs/decisions/0212): the hook of its session asks for the
+/// answer with [`crate::hook`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProposeEditInput {
+    /// The root of the project, absolute.
+    pub project: String,
+    /// Of the file, from the root.
+    pub path: String,
+    /// The text of the file now, empty for a new one, and the one after the edit.
+    pub old: String,
+    pub new: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProposeEditAnswer {
+    /// What to ask [`EditIsAnswered`] about; absent: no window has the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditInput {
+    pub edit: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Answered {
+    NotYet,
+    Accepted,
+    Rejected,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EditAnswer {
+    /// Absent: nobody is asked about it any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<Answered>,
+    /// What the person says to the agent with it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub words: String,
+}
+
 methods! {
     OpenPaths(OpenPathsInput) -> OpenPathsAnswer {
         name: "person.open-paths",
@@ -107,6 +158,34 @@ methods! {
         errors: &[],
         since: "0.1.0",
     }
+    ProposeEdit(ProposeEditInput) -> ProposeEditAnswer {
+        name: "person.propose-edit",
+        summary: "Shows the person how an edit of Claude Code changes a file, and asks whether it may.",
+        text: "Nothing is written: Claude Code edits the file itself when the person agreed.",
+        kind: Kind::Read(&[Source::Application]),
+        scope: Scope::Application,
+        runs: Runs::Main,
+        limits: Limits { input: 4 * MIB, output: KIB, time: Duration::from_secs(15) },
+        example: Example {
+            input: r#"{"project":"/Users/me/projects/shop","path":"src/app.ts","old":"let a;\n","new":"let b;\n"}"#,
+            output: r#"{"edit":1}"#,
+        },
+        errors: &[],
+        since: "0.12.0",
+    }
+    EditIsAnswered(EditInput) -> EditAnswer {
+        name: "person.edit-is-answered",
+        summary: "What the person answered about an edit of Claude Code.",
+        text: "The answer is told once.",
+        kind: Kind::Read(&[Source::Application]),
+        scope: Scope::Application,
+        // Asked several times a second, also while the window is busy.
+        runs: Runs::Server,
+        limits: Limits { input: KIB, output: 64 * KIB, time: Duration::from_secs(5) },
+        example: Example { input: r#"{"edit":1}"#, output: r#"{"answered":"not-yet"}"# },
+        errors: &[],
+        since: "0.12.0",
+    }
 }
 
 pub(crate) fn find(name: &str) -> Option<&'static Method> {
@@ -114,7 +193,7 @@ pub(crate) fn find(name: &str) -> Option<&'static Method> {
 }
 
 /// How often a command that waits asks whether the person is done.
-const LOOK_EVERY: Duration = Duration::from_millis(200);
+pub(crate) const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 /// What the program answered, and the connection for the questions after it.
 pub struct Opened {
@@ -164,7 +243,7 @@ pub fn ask_to_open(data_dir: &Path, input: &OpenPathsInput) -> Result<Opened, Ap
 }
 
 /// Calls a method of the person.
-fn ask<M: Spec>(
+pub(crate) fn ask<M: Spec>(
     client: &mut Client,
     caller: &Caller,
     input: &impl Serialize,
@@ -205,6 +284,8 @@ mod tests {
         let mut handlers = Handlers::<()>::new();
         handlers.main::<OpenPaths>(|_, _, _| Ok(OpenPathsAnswer::default()));
         handlers.server::<VisitLasts>(|_, _| Ok(VisitAnswer::default()));
+        handlers.main::<ProposeEdit>(|_, _, _| Ok(ProposeEditAnswer::default()));
+        handlers.server::<EditIsAnswered>(|_, _| Ok(EditAnswer::default()));
         for method in METHODS {
             assert!(handlers.get(method.name).is_some(), "{}", method.name);
             assert!(table::find(method.name).is_none(), "{}", method.name);

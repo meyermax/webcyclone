@@ -239,6 +239,8 @@ fn of_a_declaration(code: &Code<'_>, last: usize) -> Holder {
 pub struct Signature {
     /// The names of its parameters, the ones of an object that is taken apart each.
     pub parameters: Vec<String>,
+    /// A parameter is taken apart into some of the names: it has no name of its own.
+    pub has_patterns: bool,
     /// Whether it gives a value back.
     pub returns: bool,
     /// Where its declaration starts and its body, or the declaration without one, ends.
@@ -298,6 +300,7 @@ pub fn signature(code: &Code<'_>, first: usize) -> Option<Signature> {
             let name = code.text_of(statement[one]).to_owned();
             return Some(Signature {
                 parameters: vec![name],
+                has_patterns: false,
                 returns: gives_back(code, &statement[one + 1..]),
                 range: code.tokens[first].start..code.end_of(*statement.last()?),
             });
@@ -317,21 +320,24 @@ pub fn signature(code: &Code<'_>, first: usize) -> Option<Signature> {
     let before = at_word.checked_sub(1).map(|at| statement[at]);
     let is_a_setter = before.is_some_and(|before| code.is(before, "set"));
     let is_a_constructor = word == "constructor" || is_a_setter;
+    let (parameters, has_patterns) = parameters(code, statement[at]);
     Some(Signature {
-        parameters: parameters(code, statement[at]),
+        parameters,
+        has_patterns,
         returns: !is_a_constructor && gives_back(code, &statement[at + 1..]),
         range: code.tokens[first].start..code.end_of(*statement.last()?),
     })
 }
 
-/// The names between the parentheses `open`.
-fn parameters(code: &Code<'_>, open: usize) -> Vec<String> {
+/// The names between the parentheses `open`, and whether some of them are parts of one parameter.
+fn parameters(code: &Code<'_>, open: usize) -> (Vec<String>, bool) {
     // `private a: B`; a parameter may have the name `get`.
     let is_a_modifier = |token: usize| {
         let next = code.tokens.get(token + 1);
         MODIFIERS.contains(&code.text_of(token)) && next.is_some_and(|next| next.kind == Kind::Word)
     };
     let mut names = Vec::new();
+    let mut has_patterns = false;
     let mut is_at_a_name = true;
     let mut depth = 0_i32;
     for token in code.children(Some(open), open) {
@@ -342,6 +348,7 @@ fn parameters(code: &Code<'_>, open: usize) -> Vec<String> {
             Kind::Sign if text == ">" => depth -= 1,
             Kind::Sign if text == "," && depth <= 0 => is_at_a_name = true,
             Kind::Open(b'{' | b'[') if is_at_a_name => {
+                has_patterns = true;
                 names.extend(names_of_a_pattern(code, token));
                 is_at_a_name = false;
             }
@@ -354,7 +361,7 @@ fn parameters(code: &Code<'_>, open: usize) -> Vec<String> {
             _ => {}
         }
     }
-    names
+    (names, has_patterns)
 }
 
 /// The names an object or an array is taken apart into: of `{a, b: c, ...d}` `a`, `c` and `d`.

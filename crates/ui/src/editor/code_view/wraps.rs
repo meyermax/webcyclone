@@ -38,6 +38,8 @@ use crate::{
 
 /// Whether the files of the masks wrap by themselves.
 pub const SOFT_WRAP: &str = "editor.soft-wrap";
+/// Whether the rows after the first one of a line begin where its letters do.
+pub const INDENT: &str = "editor.soft-wrap-indent";
 pub const MASKS: &str = "editor.soft-wrap-files";
 /// A text with a longer line wraps whatever its name is.
 pub const LONGER_THAN: &str = "editor.soft-wrap-longer-than";
@@ -69,18 +71,27 @@ thread_local! {
     pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How the lines are broken: as the field does it.
+/// What the settings, the place and the font want of the rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Measure {
+struct Wanted {
     width: f32,
     style: TextStyle,
     tab_size: usize,
+    /// The rows after the first one begin under the first letter of the line.
+    is_indented: bool,
+}
+
+/// How the lines are broken: as the field does it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measure {
+    of: Wanted,
     /// A row has room for so many letters whatever they are.
     fits: usize,
 }
 
 impl Measure {
-    fn new(width: f32, style: TextStyle, tab_size: usize) -> Self {
+    fn new(of: Wanted) -> Self {
+        let style = of.style;
         let [narrow, digit, wide] = ["i", "0", "W"].map(|sign| rune::text::advance(sign, style));
         // A font a person chose may have letters of different widths: the widest are less than three digits.
         let cell = match (wide - narrow).abs() < 0.01 {
@@ -88,10 +99,8 @@ impl Measure {
             false => 3. * digit,
         };
         Self {
-            width,
-            style,
-            tab_size,
-            fits: (width / cell.max(1.)) as usize,
+            of,
+            fits: (of.width / cell.max(1.)) as usize,
         }
     }
 
@@ -102,28 +111,56 @@ impl Measure {
         }
         #[cfg(test)]
         MEASURED.set(MEASURED.get() + 1);
-        let options = RichLayoutOptions::new()
-            .direction(Direction::Ltr)
-            .wrap_anywhere();
-        let rows = rune::text::measure_lines_with(cells, self.style, Some(self.width), options);
-        let starts: Vec<usize> = rows.into_iter().map(|(row, _)| row.start).collect();
+        let measured = |cells: &str, width: f32| -> Vec<usize> {
+            let options = RichLayoutOptions::new()
+                .direction(Direction::Ltr)
+                .wrap_anywhere();
+            let rows = rune::text::measure_lines_with(cells, self.of.style, Some(width), options);
+            rows.into_iter().map(|(row, _)| row.start).collect()
+        };
+        let mut starts = measured(cells, self.of.width);
+        let indent = self.indent_of(cells);
+        if let Some(&second) = starts.get(1).filter(|_| indent > 0.) {
+            // The other rows are narrower than the first one.
+            let rest = measured(&cells[second..], self.of.width - indent);
+            starts.truncate(1);
+            starts.extend(rest.into_iter().map(|start| second + start));
+        }
         match starts.is_empty() {
             true => vec![0],
             false => starts,
         }
     }
 
+    /// How far from the left the rows after the first one of a line of cells begin: under its first letter, and not
+    /// behind the middle, as the field has them.
+    fn indent_of(&self, cells: &str) -> f32 {
+        if !self.of.is_indented {
+            return 0.;
+        }
+        let blanks = cells.bytes().take_while(|&byte| byte == b' ').count();
+        rune::text::advance(&cells[..blanks], self.of.style).min(self.of.width / 2.)
+    }
+
+    /// Where a row of a line of cells begins: `part` is its number in the line, from zero.
+    fn left_of(&self, cells: &str, part: usize) -> f32 {
+        match part {
+            0 => 0.,
+            _ => self.indent_of(cells),
+        }
+    }
+
     fn rows_of(&self, line: &str) -> usize {
         // No letter is wider than its bytes, but a tab is.
         let fits = |line: &str| {
-            line.len() <= self.fits / self.tab_size || {
+            line.len() <= self.fits / self.of.tab_size || {
                 let tabs = line.bytes().filter(|&byte| byte == b'\t').count();
-                line.len() + tabs * (self.tab_size - 1) <= self.fits
+                line.len() + tabs * (self.of.tab_size - 1) <= self.fits
             }
         };
         match fits(line) {
             true => 1,
-            false => self.starts(&cells(line, self.tab_size)).len(),
+            false => self.starts(&cells(line, self.of.tab_size)).len(),
         }
     }
 
@@ -166,7 +203,12 @@ impl Wraps {
 
     /// How wide the field is; `None`: as wide as its longest line.
     pub(in crate::editor) fn width_of_the_field(&self) -> Option<f32> {
-        self.measure.map(|measure| measure.width + 2. * PAD_X)
+        self.measure.map(|measure| measure.of.width + 2. * PAD_X)
+    }
+
+    /// Whether the field begins the rows after the first one of a line under its first letter.
+    pub(in crate::editor) fn is_indented(&self) -> bool {
+        self.measure.is_some_and(|measure| measure.of.is_indented)
     }
 
     /// How many rows a line would have without the hints in it.
@@ -233,6 +275,16 @@ pub(in crate::editor) fn is_among(masks: &[String], path: &str) -> bool {
         let mask: Vec<char> = mask.trim().to_lowercase().chars().collect();
         !mask.is_empty() && fits(&mask, &name)
     })
+}
+
+/// Whether a mask is the one of a file: of its name, and with a slash of its whole path.
+pub(in crate::editor) fn is_of_a_file(mask: &str, path: &str) -> bool {
+    let of = match mask.contains('/') {
+        true => path,
+        false => path.rsplit('/').next().unwrap_or(path),
+    };
+    let letters = |text: &str| text.to_lowercase().chars().collect::<Vec<char>>();
+    fits(&letters(mask), &letters(of))
 }
 
 /// Whether a name is the one of a mask, where `*` is any letters and `?` one.
@@ -381,11 +433,15 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
         let centered = tab.parts.code_view.centered;
         let width = centered.map_or(width, |centered| width.min(centered.width));
         let tab_size = tab.indentation.size.max(1) as usize;
-        (width.max(LEAST), style, tab_size)
+        Wanted {
+            width: width.max(LEAST),
+            style,
+            tab_size,
+            is_indented: is_on(settings, INDENT),
+        }
     });
     let wraps = &tab.parts.code_view.wraps;
-    let now = wraps.measure;
-    let now = now.map(|now| (now.width, now.style, now.tab_size));
+    let now = wraps.measure.map(|measure| measure.of);
     let is_same = now == wanted;
     let of = stamp(&tab.parts.code_view.folding);
     if is_same && (wanted.is_none() || wraps.of == Some(of)) {
@@ -393,7 +449,7 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
     }
     let top = height.top_of(tab);
     if !is_same {
-        let measure = wanted.map(|(width, style, tab_size)| Measure::new(width, style, tab_size));
+        let measure = wanted.map(Measure::new);
         let own = measure.map(|measure| measure.wrapped(tab.snapshot.split('\n'), 0));
         let wraps = &mut tab.parts.code_view.wraps;
         wraps.measure = measure;
@@ -445,7 +501,7 @@ pub(in crate::editor) fn signs(
     let ends = starts.windows(2).take(count - 1).enumerate();
     let signs = ends.map(|(at, row)| {
         let shown = whole[row[0]..row[1]].trim_end();
-        let x = left + PAD_X + rune::text::advance(shown, style);
+        let x = left + PAD_X + measure.left_of(&whole, at) + rune::text::advance(shown, style);
         el().key(sign_key(first + at))
             .pin(
                 Some(x),
@@ -478,31 +534,41 @@ impl Tab {
         self.before_in_row(end.map_or(content.len(), |end| start + end))
     }
 
-    /// In which of the rows of its line a place is, from zero, and what stands before it there. `line`: the line that has
-    /// the row.
-    pub(in crate::editor) fn in_its_row(&self, line: usize, at: usize) -> (usize, String) {
-        let mut before = self.before_in_row(at);
+    /// In which of the rows of its line a place is, from zero, and how far from the left of the text it is there.
+    /// `line`: the line that has the row.
+    pub(in crate::editor) fn in_its_row(
+        &self,
+        line: usize,
+        at: usize,
+        style: TextStyle,
+    ) -> (usize, f32) {
+        let before = self.before_in_row(at);
         let Some(measure) = &self.parts.code_view.wraps.measure else {
-            return (0, before);
+            return (0, rune::text::advance(&before, style));
         };
-        let starts = measure.starts(&self.whole_row(line));
+        let whole = self.whole_row(line);
+        let starts = measure.starts(&whole);
         let part = starts.partition_point(|start| *start <= before.len());
         let part = part.saturating_sub(1);
-        let start = starts[part];
-        match before.is_char_boundary(start) {
-            true => (part, before.split_off(start)),
-            false => (0, before),
+        match before.get(starts[part]..) {
+            Some(before) => {
+                let left = measure.left_of(&whole, part);
+                (part, left + rune::text::advance(before, style))
+            }
+            None => (0, rune::text::advance(&before, style)),
         }
     }
 
-    /// The bytes of the cells of a line, without folds, that one of its rows has.
-    pub(super) fn part_of(&self, line: &str, part: usize) -> Range<usize> {
+    /// The bytes of the cells of a line, without folds, that one of its rows has, and where the row begins.
+    pub(super) fn part_of(&self, line: &str, part: usize) -> (Range<usize>, f32) {
         let Some(measure) = &self.parts.code_view.wraps.measure else {
-            return 0..usize::MAX;
+            return (0..usize::MAX, 0.);
         };
-        let starts = measure.starts(&cells(line, measure.tab_size));
+        let cells = cells(line, measure.of.tab_size);
+        let starts = measure.starts(&cells);
         let start = starts.get(part).copied().unwrap_or(usize::MAX);
-        start..starts.get(part + 1).copied().unwrap_or(usize::MAX)
+        let end = starts.get(part + 1).copied().unwrap_or(usize::MAX);
+        (start..end, measure.left_of(&cells, part))
     }
 }
 

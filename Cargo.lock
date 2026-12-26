@@ -3432,6 +3432,7 @@ dependencies = [
  "rune-headless",
  "rune-highlights",
  "rune-markdown",
+ "rune-mermaid",
  "rune-motion",
  "rune-unicode",
 ]
@@ -3486,11 +3487,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-mermaid"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
+dependencies = [
+ "js-sys",
+ "procwatch",
+ "rune",
+ "rune-core",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "rune-motion"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
 dependencies = [
  "rune-alloc",
+]
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -5513,6 +5540,7 @@ dependencies = [
  "jiff",
  "regex",
  "rune",
+ "serde_json",
  "webcyclone-plugin-api",
  "webcyclone-view-api",
 ]
@@ -5685,6 +5713,7 @@ dependencies = [
  "regex",
  "rune",
  "rune-kit",
+ "rune-notify",
  "rust-i18n",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",

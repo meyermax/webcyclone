@@ -30,6 +30,7 @@ use crate::{
     Lsp, State,
     conversation::{Told, range, settings, wake},
     imports::Imports,
+    style::Style,
     sync,
 };
 
@@ -255,6 +256,35 @@ impl Lsp {
             held.paths.push(path.clone());
         }
         Ok(Some(held))
+    }
+
+    /// Gives the server a file that no editor has, as it is on the disk, for one question about it: an agent asks about any
+    /// file (L12, docs/decisions/0212). `None`: another question holds it already.
+    pub(crate) async fn hold(&self, document: &Document) -> Result<Option<Held<'_>>, ApiError> {
+        let path = document.path.clone();
+        if self.state().held.contains(&path) {
+            return Ok(None);
+        }
+        let text = self.host.documents.read(path.clone()).await?;
+        let mut state = self.state();
+        if state.ready.is_none() {
+            return Err(self.not_running());
+        }
+        // Opened by the person meanwhile, or held: the server has it.
+        let is_there = state.sent.contains_key(&path) || state.held.contains(&path);
+        let uri = state.uri(&path).filter(|_| !is_there);
+        let Some(uri) = uri else {
+            return Ok(None);
+        };
+        let opened = json!({"textDocument": {
+            "uri": uri, "languageId": document.language, "version": document.version, "text": text,
+        }});
+        state.notify("textDocument/didOpen", opened);
+        state.held.insert(path.clone());
+        Ok(Some(Held {
+            lsp: self,
+            paths: vec![path],
+        }))
     }
 
     /// Whether the server has every project of TypeScript there is here, without a question that loads them
@@ -506,6 +536,19 @@ impl Lsp {
         at: Range,
         kind: Option<CodeActionKind>,
     ) -> Result<Vec<CodeAction>, ApiError> {
+        let fixes = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
+        self.actions_of(document, at, kind.map(lsp_kind), fixes)
+            .await
+    }
+
+    /// The actions of a kind as the server names it; `with_own`: the fixes of the plugin itself too.
+    pub(crate) async fn actions_of(
+        &self,
+        document: Document,
+        at: Range,
+        only: Option<&str>,
+        with_own: bool,
+    ) -> Result<Vec<CodeAction>, ApiError> {
         let path = document.path.clone();
         let version = document.version;
         let mut versions = BTreeMap::new();
@@ -524,8 +567,8 @@ impl Lsp {
                     });
                 let mut context =
                     json!({"diagnostics": here.cloned().collect::<Vec<_>>(), "triggerKind": 1});
-                if let Some(kind) = kind {
-                    context["only"] = json!([lsp_kind(kind)]);
+                if let Some(only) = only {
+                    context["only"] = json!([only]);
                 }
                 json!({
                     "textDocument": {"uri": state.uri(&path)},
@@ -535,7 +578,7 @@ impl Lsp {
             })
             .await?;
         let mut found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
-        if kind.is_none_or(|kind| kind == CodeActionKind::QuickFix) {
+        if with_own {
             found.extend(self.own_fixes(&document, at));
         }
         Ok(self.state().actions.keep(found, versions))
@@ -648,6 +691,10 @@ impl Lsp {
                 params
             })
             .await?;
+        // The formatter of a package says so when its configuration turns it off: another one formats the file.
+        if answer.is_null() && self.own().is_some() {
+            return Ok(None);
+        }
         let edits = answer.as_array().map(Vec::as_slice).unwrap_or_default();
         Ok(Some(
             edits
@@ -696,6 +743,7 @@ impl Lsp {
         let told = Told {
             indentation: self.current_indentation(),
             imports: Imports::of(&self.host),
+            style: Style::of(&self.host),
             with_libraries,
         };
         let mut state = self.state();

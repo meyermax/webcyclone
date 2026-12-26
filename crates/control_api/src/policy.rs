@@ -21,7 +21,7 @@
 //!    name or any property of the answer of a method that reads, speaks of those things.
 
 use serde_json::Value;
-use webcyclone_core::{ErrorCode, api::errors::ApiError};
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, QUICK_LIST, api::errors::ApiError};
 
 use crate::{
     handler::Input,
@@ -169,18 +169,63 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
+const TRY_IT_YOURSELF: &str = "try the regular expression yourself";
 const TYPE: &str = "opens a field where a person types";
+const DO_IT_YOURSELF: &str = "you are an agent: do it yourself, or ask the person";
+const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
+const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
+/// The working trees (G26).
+const ANOTHER_PROJECT: &str = "opens a window with another project in front of the person";
+const MAKE_A_TREE: &str =
+    "run `git worktree list` or `git worktree add` in the directory of the project";
+/// Tags (G46).
+const MAKE_A_TAG: &str = "git.make-tag with `tag`, `commit` and `text`, the message or nothing";
+const SENDS_A_TAG: &str = "sends a tag to the server, where other people see it";
+const TAGS_OF_THE_SERVER: &str = "tell the person that the tag is ready to be pushed";
+const GOES_ON_THE_SERVER: &str = "asks the person to confirm that a tag goes on the server";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
+const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
+const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
+const OF_THE_WINDOW: &str = "says what the person did in the window";
+const ANSWERS_FOR: &str = "answers a question that WebCyclone asked the person";
+const ADD_IT_YOURSELF: &str = "run `git add` or `git rm --cached` in the directory of the project";
+const OTHER_REPOSITORY: &str = "changes which repository the person works with";
+const ANY_DIRECTORY: &str = "run `git` in the directory of the repository";
+const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
+const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
+const NEW_SET: &str = "git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value`";
+const CHANGES_AN_ISSUE: &str =
+    "may change the state of an issue on the server, where other people see it";
+const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
+const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+/// The commands of the plugin `tests`: an agent has the terminal, where it reads the output too.
+const RUNS_TESTS: &str = "runs the tests of the project in the window of the person";
+const RUN_THE_TESTS: &str = "run the tests yourself, with the framework that package.json names";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const CHECKS: &str = "changes what is looked at before the commits of a person";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
+
+/// The menus, the title bar and the quick lists of the person (U57).
+const THE_TOOLBAR: &str = "settings.set of `ui.toolbar-items`";
+const THE_MENUS: &str = "settings.set of `ui.added-menu-items`";
+const THE_HIDDEN_ITEMS: &str = "settings.set of `ui.hidden-menu-items`";
+const THE_QUICK_LISTS: &str = "settings.set of `ui.quick-lists`";
+
+/// What the commands of the runs do.
+const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
+
+/// What the commands of the debugger do.
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
+const WATCHES: &str = "changes the watches of the person";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -282,6 +327,126 @@ pub const CLOSED: &[Closed] = &[
         "you are connected already; ask the person if another session is needed",
     ),
     person(
+        "agent.open-claude-code",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.insert-reference",
+        "writes into the prompt of Claude Code, where a person writes",
+        "documents.list says which file and lines the person is at",
+    ),
+    // The message of a commit (L36).
+    person(
+        "git.write-commit-message",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The other agents (L39).
+    person("agent.start-an-agent", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.start-other",
+        "starts an agent, a program, in a tab of the terminal",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "app.copy-mcp-settings",
+        "writes the clipboard of the system",
+        "docs.get with port.md says how an agent is connected",
+    ),
+    // The answers to the edits of Claude Code (L11).
+    person(
+        "app.accept-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "app.reject-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("app.reject-agent-edit-with", TYPE, ASK),
+    person(
+        "app.reject-agent-edit-saying",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    // The window with the sessions of Claude Code (L38).
+    person(
+        "agent.open-session",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.forget-session",
+        "is about the list of the person",
+        ASK,
+    ),
+    // A session in a new worktree (L38).
+    person("agent.start-in-worktree", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.begin-in-directory",
+        "starts Claude Code, a program, in a tab of the terminal: an agent would start another agent",
+        DO_IT_YOURSELF,
+    ),
+    person("git.new-worktree-for-an-agent", TYPE, DO_IT_YOURSELF),
+    // The requests of a person about the code (L35).
+    person("agent.actions", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.ask",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.fix-problem",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.explain-output",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "terminal.explain-with-ai",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The notes of the person about the changes (L37).
+    person(
+        "agent.tell",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "git.send-notes-to-the-agent",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    // The edit of the code where it stands (L34).
+    person("agent.edit-here", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.edit-here-as",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.accept-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "agent.discard-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("agent.ask-for-the-edit-again", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.stop-edit",
+        "stops what the person asked an agent for",
+        ASK,
+    ),
+    person(
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
@@ -374,6 +539,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     person(
         "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-turn",
         "writes over the files of the project with what they were",
         "write the text you want into the file",
     ),
@@ -499,6 +669,12 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    clipboard("git.copy-selected-path"),
+    clipboard("git.copy-selected-relative-path"),
+    clipboard("git.copy-as-patch"),
+    clipboard("git.copy-patch-of-file"),
+    clipboard("git.copy-patch-of-commit"),
+    clipboard("git.apply-patch-from-clipboard"),
     // What is compared with the clipboard (U19, docs/decisions/0193).
     clipboard("git.compare-with-clipboard"),
     clipboard("git.diff-paste"),
@@ -506,7 +682,82 @@ pub const CLOSED: &[Closed] = &[
     clipboard("git.copy-hosting-link"),
     clipboard("git.log-copy-link"),
     asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.open-issue-of-revision", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
+    // The tests of the project in the window of the person (docs/decisions/0204).
+    // What the person runs (docs/decisions/0201).
+    asks("runs.run", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.rerun", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.run-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.cover-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.run-row", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug-row", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.cover-row", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.stop", "ends a program that the person runs", ASK),
+    asks(
+        "runs.edit-configurations",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
+    asks(
+        "runs.modify-at-caret",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
+    asks(
+        "runs.modify-row",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
+    asks("runs.run-anything", CHOOSE, RUN_IT_YOURSELF),
+    asks("runs.run-script", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.run-line", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.choose-and-run", CHOOSE, RUN_IT_YOURSELF),
+    asks("runs.choose-and-debug", CHOOSE, RUN_IT_YOURSELF),
+    asks("runs.show-running", CHOOSE, ASK),
+    asks("runs.choose-runtime", CHOOSE, ASK),
+    asks(
+        "runs.use-runtime",
+        "says which program runs the files of the person",
+        ASK,
+    ),
+    asks(
+        "runs.use-manager",
+        "says which program runs the scripts of the person",
+        ASK,
+    ),
+    asks("service-tree.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("service-tree.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("service-tree.restart", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks(
+        "service-tree.stop",
+        "ends a program that the person runs",
+        ASK,
+    ),
+    asks(
+        "service-tree.edit-configuration",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
+    asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.cover-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-failed", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-selected", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.debug-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.debug-failed", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.debug-selected", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.show-report", "opens the browser of the person", ASK),
+    asks("tests.show-trace", "opens the browser of the person", ASK),
+    asks("tests.stop", "stops the tests that the person runs", ASK),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -529,6 +780,17 @@ pub const CLOSED: &[Closed] = &[
     person(
         "terminal.new-ssh-session",
         "connects to a server with the keys of the person",
+        RUN_IT_YOURSELF,
+    ),
+    // Of the plugin that ran a program there (L10).
+    person(
+        "terminal.show-run",
+        "takes the focus of the person to a program",
+        IN_THE_TERMINAL,
+    ),
+    person(
+        "terminal.type-into-run",
+        "writes to a program that the person works with",
         RUN_IT_YOURSELF,
     ),
     // A window for a person.
@@ -610,6 +872,7 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks("navigation.structure-toggle-bookmark", MARKS, ASK),
+    asks("navigation.structure-run", RUNS_TESTS, RUN_THE_TESTS),
     asks(
         "navigation.select-in",
         CHOOSE,
@@ -649,6 +912,51 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The breakpoints of the person and the program that they debug (docs/decisions/0203).
+    asks("debugger.toggle-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-temporary-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
+    asks("debugger.add-conditional-breakpoint", TYPE, ASK),
+    asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.restore-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
+    asks("debugger.set-condition", BREAKPOINTS, ASK),
+    asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.set-value", TYPE, ASK),
+    asks("debugger.set-value-to", DEBUGS, ASK),
+    asks("debugger.evaluate-expression", TYPE, ASK),
+    asks("debugger.quick-evaluate", DEBUGS, ASK),
+    asks("debugger.show-console", TYPE, ASK),
+    asks("debugger.add-to-watches", WATCHES, ASK),
+    asks("debugger.new-watch", TYPE, ASK),
+    asks("debugger.add-inline-watch", TYPE, ASK),
+    asks("debugger.edit-watch", TYPE, ASK),
+    asks("debugger.set-watch", WATCHES, ASK),
+    asks("debugger.remove-watch", WATCHES, ASK),
+    asks("debugger.remove-all-watches", WATCHES, ASK),
+    asks("debugger.move-watch-up", WATCHES, ASK),
+    asks("debugger.move-watch-down", WATCHES, ASK),
+    asks("debugger.pause-watches", WATCHES, ASK),
+    clipboard("debugger.copy-value"),
+    clipboard("debugger.copy-name"),
+    asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.attach-to-process", CHOOSE, ASK),
+    asks("debugger.attach-to-another-port", TYPE, ASK),
+    asks("debugger.attach-to", DEBUGS, ASK),
+    asks("debugger.stop", DEBUGS, ASK),
+    asks("debugger.resume", DEBUGS, ASK),
+    asks("debugger.pause", DEBUGS, ASK),
+    asks("debugger.step-over", DEBUGS, ASK),
+    asks("debugger.step-into", DEBUGS, ASK),
+    asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.smart-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-into", DEBUGS, ASK),
+    asks("debugger.force-step-over", DEBUGS, ASK),
+    asks("debugger.run-to-cursor", DEBUGS, ASK),
+    asks("debugger.force-run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(
@@ -696,6 +1004,65 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "look for the notes with a search in the files",
     ),
+    // The routes of the servers (R29, docs/decisions/0205).
+    asks(
+        "endpoints.filter",
+        CHOOSE,
+        "look for the routes with a search in the files",
+    ),
+    asks(
+        "endpoints.new-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    asks(
+        "endpoints.open-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    clipboard("endpoints.copy-path"),
+    // Docker (R31, docs/decisions/0205).
+    person(
+        "docker.build-image",
+        "runs the instructions of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.compose-up",
+        "runs the services of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.start", "starts a container", RUN_IT_YOURSELF),
+    person("docker.stop", "stops a container", RUN_IT_YOURSELF),
+    person(
+        "docker.restart",
+        "starts a container again",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.open-terminal",
+        "opens a terminal in a container",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.delete", "deletes from Docker", RUN_IT_YOURSELF),
+    person("docker.delete-now", "deletes from Docker", RUN_IT_YOURSELF),
+    asks(
+        "docker.show-log",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.inspect",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.open-in-browser",
+        "opens the browser of the person",
+        ASK,
+    ),
+    clipboard("docker.copy-name"),
+    asks("shell.explain", "opens the browser of the person", ASK),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",
@@ -707,6 +1074,28 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("app.recent-projects", CHOOSE, ASK),
+    asks(
+        "app.new-project",
+        TYPE,
+        "make the files yourself, then ask the person to open the directory",
+    ),
+    asks("app.save-as-template", TYPE, ASK),
+    asks(
+        "app.save-as-template-called",
+        "makes a template of the project in the settings of the person",
+        ASK,
+    ),
+    asks("app.rename-project", TYPE, ASK),
+    asks(
+        "app.rename-project-to",
+        "changes what the person calls the project",
+        ASK,
+    ),
+    asks(
+        "app.clone-repository",
+        TYPE,
+        "run `git clone` yourself, then ask the person to open the directory",
+    ),
     asks(
         "app.quit",
         "ends WebCyclone, asking the person about unsaved documents and work that is not finished",
@@ -732,6 +1121,20 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "settings.set of `ui.hidden-status-widgets`",
     ),
+    asks(
+        "ui.set-background-picture",
+        CHOOSE,
+        "settings.set of `ui.background-picture`",
+    ),
+    asks("own-menus.new-list", TYPE, THE_QUICK_LISTS),
+    asks("own-menus.make-list", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.add-to-list", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.choose-action", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.put", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.add-to-toolbar", CHOOSE, THE_TOOLBAR),
+    asks("own-menus.add-to-menu", CHOOSE, THE_MENUS),
+    asks("own-menus.hide-item", CHOOSE, THE_HIDDEN_ITEMS),
+    asks("own-menus.toggle-item", CHOOSE, THE_HIDDEN_ITEMS),
     asks(
         "ui.quick-switch-scheme",
         CHOOSE,
@@ -768,6 +1171,16 @@ pub const CLOSED: &[Closed] = &[
         "settings.set, or edit the file yourself and call changes.commit",
     ),
     asks(
+        "ui.show-changed-settings",
+        "opens the settings window for a person",
+        "settings.list says which layer a value comes from",
+    ),
+    asks(
+        "ui.keymap-sheet",
+        "opens the browser of the person",
+        "commands.list says the keys of every command",
+    ),
+    asks(
         "ui.open-keymap-file",
         "opens the keymap file of the user in the editor for a person, making it if there is none",
         "keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit",
@@ -798,6 +1211,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-on-hosting",
         "opens a page in the browser of the person",
         ASK,
+    ),
+    person(
+        "packages.install",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
+    person(
+        "packages.install-types",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
     ),
     asks("editor.open-file-path", CHOOSE, ASK),
     asks(
@@ -956,6 +1379,118 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.create-branch with `text`, the name",
     ),
+    asks(
+        "git.checkout-revision",
+        TYPE,
+        "git.checkout-revision-named with `text`: a tag, a branch or a hash",
+    ),
+    asks(
+        "git.force-checkout",
+        "asks the person to confirm that the changes of files are thrown away",
+        "git.smart-checkout, which keeps the changes",
+    ),
+    asks(
+        "git.show-files-in-the-way",
+        CHOOSE,
+        "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
+    ),
+    clipboard("git.branch-copy-name"),
+    asks(
+        "git.compare-with-revision",
+        CHOOSE,
+        "git.compare-file-against with `path` and `revision`, any name git knows",
+    ),
+    asks(
+        "git.compare-with-branch",
+        CHOOSE,
+        "git.compare-file-against with `path` and `revision`, any name git knows",
+    ),
+    asks(
+        "git.get-from-branch",
+        CHOOSE,
+        "git.take-file-from with `path` and `revision`: the person is asked when changes would be lost",
+    ),
+    asks(
+        "git.branch-files-diff",
+        CHOOSE,
+        "git.versions-diff with `old`, `new` and `path`",
+    ),
+    asks(
+        "git.merge-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` merge and `way`: merge, no-ff, ff-only, squash or no-commit",
+    ),
+    asks(
+        "git.rebase-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` rebase and `way`: rebase, rebase-merges, update-refs or autosquash",
+    ),
+    asks(
+        "git.pull-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` pull and `way`: merge, rebase, no-ff, ff-only, squash or no-commit",
+    ),
+    asks(
+        "git.reset-to-remote-branch",
+        "asks the person to confirm that local commits are dropped",
+        ASK,
+    ),
+    asks(
+        "git.branch-reset-to-tracked",
+        "asks the person to confirm that local commits are dropped",
+        ASK,
+    ),
+    asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
+    asks(
+        "git.branch-tracked",
+        CHOOSE,
+        "git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none",
+    ),
+    asks(
+        "git.delete-tracked-branch",
+        "asks the person to confirm that a branch goes on the server",
+        ASK,
+    ),
+    asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
+    // The working trees (G26, docs/decisions/0195).
+    asks("app.open-directory", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree-of-branch", ANOTHER_PROJECT, ASK),
+    asks("git.make-worktree", ANOTHER_PROJECT, MAKE_A_TREE),
+    asks("git.worktrees", CHOOSE, MAKE_A_TREE),
+    asks("git.worktree-actions", CHOOSE, MAKE_A_TREE),
+    asks("git.new-worktree", TYPE, MAKE_A_TREE),
+    asks("git.new-worktree-named", TYPE, MAKE_A_TREE),
+    asks("git.branch-new-worktree", TYPE, MAKE_A_TREE),
+    asks(
+        "git.delete-worktree",
+        "asks the person to confirm that a directory goes with its files",
+        ASK,
+    ),
+    // Tags (G46, docs/decisions/0195).
+    asks("git.new-tag", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-named", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-at", TYPE, MAKE_A_TAG),
+    asks("git.push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.branch-push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.delete-last-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.branch-delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.restore-tag-on-server", SENDS_A_TAG, TAGS_OF_THE_SERVER),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",
@@ -971,6 +1506,112 @@ pub const CLOSED: &[Closed] = &[
         "git.branch-diff",
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
+    ),
+    // A commit of the log (G8, docs/decisions/0197): the actions that ask a person.
+    asks(
+        "git.log-new-branch",
+        TYPE,
+        "git.create-branch with `text`, the name, and `from`, the commit",
+    ),
+    asks(
+        "git.log-new-tag",
+        TYPE,
+        "git.create-tag with `text`, the name, and `commit`",
+    ),
+    asks(
+        "git.log-push-up-to-here",
+        "shows the person the window where a part of the branch is pushed",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-onto",
+        "asks the person to confirm that the commits of the branch are made anew",
+        ASK,
+    ),
+    asks(
+        "git.log-reset-to-here",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-head",
+        TYPE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.choose-reset",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-hard",
+        "asks the person to confirm that the changes of files are thrown away",
+        ASK,
+    ),
+    // The lists of the files that differ (G10, docs/decisions/0197).
+    asks(
+        "git.log-compare-versions",
+        CHOOSE,
+        "git.versions-diff with `old`, `new` and `path`",
+    ),
+    asks(
+        "git.log-compare-local",
+        CHOOSE,
+        "git.branch-file-diff with `branch`, the commit, and `path`",
+    ),
+    // A file of a commit goes back into the working tree (G14).
+    asks(
+        "git.log-file-get",
+        "asks the person to confirm that the changes of the file are thrown away",
+        "git restore --source=<commit> --worktree -- <path> in your own terminal",
+    ),
+    // Commits made anew (G11, G12, docs/decisions/0197).
+    asks(
+        "git.log-edit-message",
+        TYPE,
+        "git commit --amend or git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-squash",
+        TYPE,
+        "git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-drop",
+        "asks the person to confirm that commits leave the branch",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-interactively",
+        CHOOSE,
+        "git rebase --interactive in your own terminal",
+    ),
+    // What the log looks like (G45, docs/decisions/0197).
+    asks(
+        "git.log-view-options",
+        CHOOSE,
+        "git log in your own terminal: the look of the window is the person's",
+    ),
+    // The fields of the filters of the log and Go to Hash/Branch/Tag (G44, docs/decisions/0197).
+    asks(
+        "git.log-select-branches",
+        TYPE,
+        "git.log-branches-typed with `text`, such as main, -topic, a..b",
+    ),
+    asks(
+        "git.log-select-users",
+        TYPE,
+        "git.log-authors-typed with `text`, the names with commas between them",
+    ),
+    asks(
+        "git.log-select-paths",
+        TYPE,
+        "git.log-paths-typed with `text`, the paths with commas between them",
+    ),
+    asks(
+        "git.log-go-to",
+        TYPE,
+        "git.log-go-to-revision with `text`: a hash, a branch, a tag",
     ),
     // One file of the window Project is compared with another one (U19, docs/decisions/0193).
     asks(
@@ -988,6 +1629,11 @@ pub const CLOSED: &[Closed] = &[
         "git.log-choose-branch",
         CHOOSE,
         "git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all",
+    ),
+    asks(
+        "git.log-choose-root",
+        CHOOSE,
+        "git.log-root with `root`: / and the directory of the repository in the project, or empty for all",
     ),
     asks(
         "git.log-choose-user",
@@ -1021,7 +1667,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.stash-drop",
-        "asks the person to confirm that a stash is dropped for good",
+        "asks the person to confirm that a stash is dropped",
         ASK,
     ),
     // The window Commit and its shelf (UI-27, docs/decisions/0153): what rewrites the files or drops an entry is asked;
@@ -1038,14 +1684,147 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "git.rollback-chosen",
+        "rolls back the files a person checked in the window Commit",
+        ASK,
+    ),
+    asks(
+        "git.delete-selected",
+        "asks the person to confirm that files go to the Trash",
+        ASK,
+    ),
+    // Add of what the repository ignores is a question (G6).
+    asks(
+        "git.add-file",
+        "adds new files to git, and asks the person about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    asks(
+        "git.add-selected",
+        "adds the files a person selected in the window Commit, and asks about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    // The message of a commit and its hooks (G7).
+    asks(
+        "git.message-history",
+        CHOOSE,
+        "git.use-message with `text`, the message",
+    ),
+    asks(
+        "git.amend-earlier",
+        CHOOSE,
+        "git.amend-this with `commit`, its id",
+    ),
+    asks(
+        "git.toggle-hooks",
+        "turns off the hooks that check the commits of a person",
+        ASK,
+    ),
+    // The checks before a commit (G40).
+    asks("git.check-imports", CHECKS, ASK),
+    asks("git.check-format", CHECKS, ASK),
+    asks("git.check-errors", CHECKS, ASK),
+    asks("git.check-notes", CHECKS, ASK),
+    asks("git.check-tests", CHECKS, ASK),
+    asks(
+        "git.commit-anyway",
+        "commits what the checks of a person held back",
+        "put right what the window Commit says, then git.commit",
+    ),
+    asks(
+        "git.commit-prepared",
+        "is the answer of WebCyclone to its own question about the files of a commit",
+        "git.commit",
+    ),
+    asks(
         "git.drop-shelved",
-        "asks the person to confirm that shelved changes are dropped for good",
+        "asks the person to confirm that shelved changes are dropped",
         ASK,
     ),
     asks(
         "git.shelve",
         "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
         "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
+    ),
+    // The shelf and the options of the stash (G41).
+    asks(
+        "git.save-to-shelf",
+        "copies the files a person checked in the window Commit, or opens a field where a person types the name",
+        "git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line",
+    ),
+    asks(
+        "git.rename-shelved",
+        TYPE,
+        "git.rename-shelved-to with `text`, the name, and `stash`, its id",
+    ),
+    asks(
+        "git.branch-from-shelved",
+        TYPE,
+        "git.branch-from-stash with `text`, the name of the branch, and `stash`, its id",
+    ),
+    asks(
+        "git.drop-unshelved",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.clear-stashes",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.stash-with-untracked",
+        TYPE,
+        "git.stash-create with `text`, the message, and `untracked`, true",
+    ),
+    asks(
+        "git.stash-keep-index",
+        TYPE,
+        "git.stash-create with `text`, the message, and `keep-index`, true",
+    ),
+    // The changelists (G37).
+    asks(
+        "git.new-changelist",
+        TYPE,
+        "git.create-changelist with `text`, the name, and `paths`, one a line",
+    ),
+    asks(
+        "git.edit-changelist",
+        TYPE,
+        "git.rename-changelist with `text`, the name, and `list`, its number",
+    ),
+    asks(
+        "git.move-to-changelist",
+        CHOOSE,
+        "git.move-files-to-changelist with `list`, its number, and `paths`, one a line",
+    ),
+    // The patches (G42).
+    asks("git.create-patch", TYPE, "run git diff in a terminal"),
+    asks(
+        "git.create-patch-of-file",
+        TYPE,
+        "run git diff in a terminal",
+    ),
+    asks(
+        "git.create-patch-of-commit",
+        TYPE,
+        "run git format-patch in a terminal",
+    ),
+    asks(
+        "git.create-patch-as",
+        "writes a file where a person said",
+        "run git diff in a terminal",
+    ),
+    asks("git.apply-patch", TYPE, "run git apply in a terminal"),
+    asks(
+        "git.apply-patch-from",
+        CHOOSE,
+        "run git apply in a terminal",
+    ),
+    asks(
+        "git.apply-chosen-patch",
+        "applies the files of a patch that a person checked",
+        "run git apply in a terminal",
     ),
     asks(
         "git.cancel",
@@ -1056,6 +1835,43 @@ pub const CLOSED: &[Closed] = &[
         "git.abort",
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
+    ),
+    // The conflicts and the lists of a difference (docs/decisions/0198).
+    asks(
+        "git.skip-commit",
+        "asks the person to confirm that a commit is left out of a rebase",
+        ASK,
+    ),
+    asks(
+        "git.resolve-conflicts",
+        "opens a tab where a person resolves the conflicts",
+        "resolve the conflicts in the files yourself",
+    ),
+    asks(
+        "git.conflicts-merge",
+        "opens a tab where a person merges a file",
+        "resolve the conflicts in the file yourself",
+    ),
+    asks(
+        "git.merge-of-path",
+        "opens a tab where a person merges a file",
+        "resolve the conflicts in the file yourself",
+    ),
+    asks("git.merge-compare", CHOOSE, "compare the files yourself"),
+    asks(
+        "git.merge-edit",
+        TYPE,
+        "resolve the conflicts in the file yourself",
+    ),
+    asks(
+        "git.diff-ignore-differences",
+        CHOOSE,
+        "set the setting git.diff-ignore",
+    ),
+    asks(
+        "git.diff-options",
+        CHOOSE,
+        "set the settings git.diff-highlighting, git.diff-context-lines and the others of git.diff-*",
     ),
     // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
     // and sends them; an agent shows it with git.push.
@@ -1071,6 +1887,119 @@ pub const CLOSED: &[Closed] = &[
     asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
     asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
     asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
+    // Where the commits of the person go is theirs to say (G50).
+    asks("git.manage-remotes", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-actions", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-add", TYPE, ASK),
+    asks("git.remote-add-name", TYPE, ASK),
+    asks("git.remote-add-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-edit", TYPE, ASK),
+    asks("git.remote-set-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-rename", TYPE, ASK),
+    asks(
+        "git.remote-remove",
+        "asks the person to confirm that a remote is removed",
+        ASK,
+    ),
+    // The signatures of the commits, new files and the way of an update are the person's to say (G56).
+    asks("git.configure-gpg-key", CHOOSE, ASK),
+    asks(
+        "git.gpg-key-chosen",
+        "changes who the commits of the person are signed by",
+        ASK,
+    ),
+    asks("git.files-made", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.files-deleted", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.add-new-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.remove-deleted-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.update-by", ANSWERS_FOR, "git.pull"),
+    // The person sees one repository of several: the branch, the log, the changes (G51).
+    asks("git.choose-repository", CHOOSE, ASK),
+    asks("git.work-with-repository", OTHER_REPOSITORY, ANY_DIRECTORY),
+    // The window Merge Requests (G27, docs/decisions/0200): who the person is on a server is theirs to say.
+    asks("git.reviews-choose-state", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-author", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-assignee", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-reviewer", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-label", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.review-browse", BROWSER, GIVE_THE_ADDRESS),
+    clipboard("git.review-copy-url"),
+    // The page of a merge request (G28): what other people see is done by the person only.
+    asks("git.review-approve", OTHERS_SEE, ASK),
+    asks("git.review-take-approval-back", OTHERS_SEE, ASK),
+    asks("git.review-merge", OTHERS_SEE, ASK),
+    asks("git.review-rebase", OTHERS_SEE, ASK),
+    asks("git.review-close", OTHERS_SEE, ASK),
+    asks("git.review-reopen", OTHERS_SEE, ASK),
+    asks("git.review-post", OTHERS_SEE, ASK),
+    asks("git.review-toggle-reviewer", OTHERS_SEE, ASK),
+    asks("git.review-myself", OTHERS_SEE, ASK),
+    asks("git.review-ask-again", OTHERS_SEE, ASK),
+    asks("git.review-request", CHOOSE, ASK),
+    asks(
+        "git.review-choose-commit",
+        CHOOSE,
+        "git.review-show-commit with `commit`, the id of the commit",
+    ),
+    asks("git.review-open-pipeline", BROWSER, ASK),
+    asks("git.review-open-issue", BROWSER, ASK),
+    // The issues of Jira (G55): who the person is there is theirs to say.
+    asks("git.jira-log-in", TYPE, ASK),
+    asks("git.jira-log-out", ACCOUNTS, ASK),
+    // SonarQube (L30, docs/decisions/0209): the issues of the server are read by their window and by the diagnostics.
+    asks("git.sonar-log-in", TYPE, ASK),
+    asks("git.sonar-log-out", ACCOUNTS, ASK),
+    asks("git.sonar-choose-project", CHOOSE, ASK),
+    asks("git.sonar-search-projects", TYPE, ASK),
+    asks("git.sonar-search-projects-by", CHOOSE, ASK),
+    asks("git.sonar-take-project", CHOOSE, ASK),
+    asks("git.sonar-browse", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.sonar-rule", BROWSER, GIVE_THE_ADDRESS),
+    // The tasks (R33): the state of an issue is changed for everybody.
+    asks(
+        "git.open-task",
+        CHOOSE,
+        "git.task-prepare with `issue`, the number of the issue",
+    ),
+    asks("git.search-tasks", TYPE, ASK),
+    asks("git.search-tasks-by", CHOOSE, ASK),
+    asks("git.open-task-now", CHANGES_AN_ISSUE, ASK),
+    asks("git.task-choose-from", CHOOSE, SET_A_TASK),
+    asks("git.task-choose-step", CHOOSE, SET_A_TASK),
+    asks(
+        "git.switch-task",
+        CHOOSE,
+        "git.checkout with `branch`, the branch of the task",
+    ),
+    asks("git.change-task-state", CHOOSE, ASK),
+    asks("git.task-take-step", CHANGES_AN_ISSUE, ASK),
+    asks("git.browse-task", BROWSER, ASK),
+    asks(
+        "git.review-toggle-viewed",
+        "says what the person has read",
+        ASK,
+    ),
+    // A new one (G30).
+    asks("git.review-create-now", OTHERS_SEE, ASK),
+    asks("git.review-new-source", CHOOSE, NEW_SET),
+    asks("git.review-new-target", CHOOSE, NEW_SET),
+    asks("git.review-new-assignees", CHOOSE, NEW_SET),
+    asks("git.review-new-reviewers", CHOOSE, NEW_SET),
+    asks("git.review-new-labels", CHOOSE, NEW_SET),
+    asks("git.review-new-template", CHOOSE, NEW_SET),
+    // What the person says there (G29).
+    asks("git.review-comment", TYPE, ASK),
+    asks("git.review-comment-line", TYPE, ASK),
+    asks("git.review-comment-here", TYPE, ASK),
+    asks("git.review-send-drafts", OTHERS_SEE, ASK),
+    asks("git.review-ask-for-changes", TYPE, ASK),
+    asks("git.review-attach", TYPE, ASK),
+    asks("git.review-attach-file", OTHERS_SEE, ASK),
+    asks("git.review-accounts", CHOOSE, ASK),
+    asks("git.review-use-account", ACCOUNTS, ASK),
+    asks("git.review-log-in", TYPE, ASK),
+    asks("git.review-log-out", ACCOUNTS, ASK),
+    asks("git.review-make-token", BROWSER, ASK),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
@@ -1096,6 +2025,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.edit-live-templates",
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-external-tools",
+        "opens the file of the external tools of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-file-types",
+        "opens the file of the types of files of the user in the editor for a person, making it if there is none",
         ASK,
     ),
     // --- The part `scopes`.
@@ -1180,6 +2119,16 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "editor.add-byte-order-mark or editor.remove-byte-order-mark",
     ),
+    // --- The part `regexp`.
+    asks("editor.check-regexp", TYPE, TRY_IT_YOURSELF),
+    asks("editor.explain-regexp", TYPE, TRY_IT_YOURSELF),
+    // --- The part `injected`.
+    asks(
+        "editor.inject-language",
+        CHOOSE,
+        "write the comment `/* language=SQL */` before the string yourself",
+    ),
+    asks("editor.edit-fragment", TYPE, "edit the file yourself"),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",
@@ -1192,6 +2141,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
     ),
     asks("editor.override-file-type", CHOOSE, ASK),
+    asks(
+        "editor.choose-json-schema",
+        CHOOSE,
+        "settings.set with `data-files.schemas`",
+    ),
     asks("editor.highlighting-level", CHOOSE, ASK),
     person(
         "editor.toggle-read-only",
@@ -1202,6 +2156,27 @@ pub const CLOSED: &[Closed] = &[
         "editor.associate-with-file-type",
         CHOOSE,
         "settings.set with `editor.file-types`",
+    ),
+    // --- The part `http` (R27).
+    person("editor.http-send", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    person("editor.http-send-all", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    asks("editor.http-cancel", "ends the requests of the person", ASK),
+    asks("editor.http-environment", CHOOSE, ASK),
+    asks(
+        "editor.http-open-body",
+        "opens what a server answered the person",
+        ASK,
+    ),
+    clipboard("editor.http-copy-as-curl"),
+    asks(
+        "editor.http-import-postman",
+        "makes files for the person out of the ones of Postman",
+        ASK,
+    ),
+    asks(
+        "editor.http-new-file",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
     ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),
@@ -1239,6 +2214,11 @@ pub const CLOSED: &[Closed] = &[
          editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
     // --- The part `source`.
+    asks(
+        "lsp.services",
+        "opens a list where a person chooses what to do with the language services",
+        "lsp.restart, lsp.restart-checks and lsp.check-project",
+    ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks(
         "project-tree.reformat-code",
@@ -1251,8 +2231,23 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with the `path` of a file, then editor.optimize-imports",
     ),
     asks(
+        "project-tree.reformat-with-prettier",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
+    ),
+    asks(
+        "editor.reformat-files-with-prettier",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
+    ),
+    asks(
         "editor.reformat-files",
         CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.prepare-files",
+        "puts the files of a commit in order when the window Commit asks for it",
         "editor.open-file with the `path` of a file, then editor.reformat",
     ),
     asks(
@@ -1308,10 +2303,26 @@ pub struct Facts {
     pub unsaved: bool,
 }
 
+/// What a command of External Tools does (R32, docs/decisions/0202): they have no rows, a person names them.
+const TOOL: &str = "starts a program that the person wrote into the file of their external tools";
+/// The words `closed.md` says of the commands of the quick lists (U57): they have no rows either.
+pub const RUN_ONE_OF_THEM: &str =
+    "run the command itself: the setting `ui.quick-lists` has the lists";
+
 /// The code `commands.execute` refuses `command` with, and why; `None`: an agent may run it.
 pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &'static str)> {
     if let Some(row) = CLOSED.iter().find(|row| row.command == command) {
         return Some((row.code, row.why, row.instead));
+    }
+    if command.starts_with(EXTERNAL_TOOL) {
+        return Some((
+            ErrorCode::ControlPersonOnly,
+            TOOL,
+            "run the program yourself",
+        ));
+    }
+    if command.starts_with(QUICK_LIST) {
+        return Some((ErrorCode::DialogsNotAsked, CHOOSE, RUN_ONE_OF_THEM));
     }
     if facts.confirmation_answer {
         return Some((
@@ -1357,10 +2368,14 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 3] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
+    },
+    ClosedSetting {
+        key: "data-files.schemas-from-the-network",
+        why: "lets the schemas that a file names come from the network",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",

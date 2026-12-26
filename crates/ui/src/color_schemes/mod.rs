@@ -32,7 +32,7 @@ use webcyclone_view_api::Look;
 
 use crate::{
     bell::Inbox,
-    editor::code::{AS_TEXT, CONSTANT, DOC_COMMENT},
+    editor::code::{AS_TEXT, CONSTANT, DOC_COMMENT, TAG, has_tags},
     schemes, theme,
     window::State,
 };
@@ -58,6 +58,8 @@ pub enum What {
     Text,
     /// The words of a kind.
     Words(Syntax),
+    /// The names of the tags, in the languages that have some (L16): the kind is the one of the links of the others.
+    Tag,
     /// The editor around the words, the same in every language: a color the theme has too.
     Role(ColorRole),
     /// The editor around the words, a color the theme has no role for.
@@ -67,7 +69,7 @@ pub enum What {
 impl What {
     /// Whether a language may have its own.
     pub fn is_of_a_language(self) -> bool {
-        matches!(self, Self::Text | Self::Words(_))
+        matches!(self, Self::Text | Self::Words(_) | Self::Tag)
     }
 }
 
@@ -78,7 +80,7 @@ const LINE_NUMBER: &str = "line-number";
 const CARET_ROW_SHARE: f32 = 0.06;
 
 /// What has a color in a scheme, in the order of the page, by its key in the file.
-pub const PARTS: [(&str, What); 23] = [
+pub const PARTS: [(&str, What); 24] = [
     ("background", What::Role(ColorRole::Background)),
     (CARET_ROW, What::Place),
     ("selection", What::Role(ColorRole::Selection)),
@@ -99,13 +101,14 @@ pub const PARTS: [(&str, What); 23] = [
     ("operator", What::Words(Syntax::Operator)),
     ("punctuation", What::Words(Syntax::Punctuation)),
     ("regexp", What::Words(Syntax::Regex)),
+    ("tag", What::Tag),
     ("attribute", What::Words(Syntax::Attribute)),
     ("heading", What::Words(Syntax::Heading)),
     ("link", What::Words(Syntax::Link)),
 ];
 
 /// The languages that may have colors of their own, by their key in the file, with the languages of the contract
-/// (`documents.wit`) each stands for.
+/// (`documents.wit`) and of the files beside the code (`editor::data`) each stands for.
 pub const LANGUAGES: [(&str, &[&str]); 5] = [
     (
         "typescript",
@@ -117,8 +120,8 @@ pub const LANGUAGES: [(&str, &[&str]); 5] = [
         ],
     ),
     ("json", &["json", "jsonc"]),
-    ("css", &["css", "scss"]),
-    ("html", &["html"]),
+    ("css", &["css", "scss", "less", "sass", "postcss"]),
+    ("html", &["html", "vue", "svelte", "astro", "xml"]),
     ("markdown", &["markdown"]),
 ];
 
@@ -193,7 +196,14 @@ pub fn paint(look: &Look, language: &str, mut theme: SyntaxTheme) -> SyntaxTheme
         }
     }
     for (part, what) in PARTS {
-        if let (What::Words(kind), Some(color)) = (what, scheme.color(part, group)) {
+        let has_tags = has_tags(language);
+        let kind = match what {
+            What::Tag => has_tags.then_some(TAG),
+            // The links of a language with tags are its tags.
+            What::Words(kind) => (kind != TAG || !has_tags).then_some(kind),
+            _ => None,
+        };
+        if let (Some(kind), Some(color)) = (kind, scheme.color(part, group)) {
             theme = theme.with(kind, Color::srgb(color));
         }
     }
@@ -216,7 +226,7 @@ pub fn on_code(look: &Look) -> Cow<'_, Look> {
     let own = |(part, what): &(&str, What)| match what {
         What::Role(role) => Some((*role, scheme.color(part, None)?)),
         What::Text => Some((ColorRole::Foreground, scheme.color(part, None)?)),
-        What::Words(_) | What::Place => None,
+        What::Words(_) | What::Tag | What::Place => None,
     };
     let own: Vec<(ColorRole, u32)> = PARTS.iter().filter_map(own).collect();
     let is_of_the_window = scheme.is_dark == look.dark;

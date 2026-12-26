@@ -47,7 +47,10 @@ pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
+pub use menu::{
+    MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_item_of_key, menu_key, menu_value_key, shown_keys,
+    submenu_key,
+};
 pub(crate) use menu::{
     contributions as list_of_new, lines as lines_of_the_menu, on_key as key_of_the_menu, open_list,
     overlay as menus_of_a_view,
@@ -189,6 +192,13 @@ impl ToolWindows {
 
     fn panel(&self, id: &str) -> Option<&Panel> {
         self.panels.get(id)
+    }
+
+    /// Whether a selected path of a window is a directory; `None`: it is not selected there.
+    pub(crate) fn is_a_directory(&self, window: &str, path: &str) -> Option<bool> {
+        let selected = self.panel(window)?.selected_paths();
+        let mut selected = selected.into_iter();
+        selected.find_map(|(own, is_directory)| (own == path).then_some(is_directory))
     }
 }
 
@@ -388,6 +398,43 @@ fn follow_the_marks(tool_windows: &mut ToolWindows, project: &Project) -> bool {
     true
 }
 
+/// The window asks for its content, and a native one makes its view. Returns whether anything changed.
+fn display(
+    tool_windows: &mut ToolWindows,
+    project: &Project,
+    id: &str,
+    requester: &Requester,
+) -> bool {
+    if panel_of(tool_windows, project, id).is_none() {
+        return false;
+    }
+    let ToolWindows {
+        panels,
+        native_views,
+        bell,
+        host,
+        ..
+    } = tool_windows;
+    let (Some(panel), Some(host)) = (panels.get_mut(id), host) else {
+        return false;
+    };
+    let maker = ViewMaker {
+        views: native_views,
+        host: host.clone(),
+        bell,
+        registry: &project.registry,
+    };
+    let plugin = panel.entry.plugin.to_string();
+    panel.display(true, requester, |id| maker.make(id, "", &plugin))
+}
+
+/// Makes the view of a window that stays hidden: what its plugin passes to it does not wait until someone looks at it.
+pub fn make_behind(s: &mut State, id: &str) {
+    if let (Some(project), Some(requester)) = (&s.project, s.tool_windows.requester.clone()) {
+        display(&mut s.tool_windows, project, id, &requester);
+    }
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
@@ -401,26 +448,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     // The windows in front of their places ask for their content; the others stop asking.
     for id in &shown {
-        if panel_of(tool_windows, &project, id).is_none() {
-            continue;
-        }
-        let ToolWindows {
-            panels,
-            native_views,
-            bell,
-            host,
-            ..
-        } = &mut *tool_windows;
-        if let (Some(panel), Some(host)) = (panels.get_mut(id), host) {
-            let maker = ViewMaker {
-                views: native_views,
-                host: host.clone(),
-                bell,
-                registry: &project.registry,
-            };
-            let plugin = panel.entry.plugin.to_string();
-            changed |= panel.display(true, &requester, |id| maker.make(id, "", &plugin));
-        }
+        changed |= display(tool_windows, &project, id, &requester);
     }
     for (id, panel) in &mut tool_windows.panels {
         if !shown.contains(id) {
@@ -696,6 +724,7 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(element) = panel.selected_element() {
         keys.set_element(element);
     }
+    crate::editor::debugger::add_the_row(id, panel.selected_element().as_deref(), &mut keys);
     let several = panel.several_selected();
     if !several.is_empty() {
         keys.add(key_contexts::SEVERAL_ELEMENTS);
@@ -717,6 +746,13 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
         && crate::editor::refactor::preview::is_shown(s)
     {
         keys.add(key_contexts::REFACTORING_PREVIEW);
+    }
+    let front = s
+        .editor
+        .front()
+        .filter(|_| id == crate::navigation::STRUCTURE);
+    if front.is_some_and(|tab| tab.parts.test_runs.has_marks()) {
+        keys.add(key_contexts::TESTS);
     }
     keys
 }

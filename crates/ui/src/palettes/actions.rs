@@ -17,7 +17,7 @@ use webcyclone_core::{
 
 use super::{Decor, Kind, Row, Tab, Target, find_actions, matched, slash};
 use crate::{
-    assign_keys,
+    abbreviations, assign_keys,
     project::Project,
     projects::{
         Program,
@@ -100,7 +100,8 @@ pub(super) fn rows(
     }
     let actions = find_actions(query, project, context);
     let settings = settings(query, project);
-    if actions.is_empty() && settings.is_empty() {
+    let meant = abbreviations::meant(&project.settings, query);
+    if actions.is_empty() && settings.is_empty() && meant.is_empty() {
         let mut meant: Vec<(u32, Row)> = find_actions("", project, context)
             .into_iter()
             .filter_map(|row| Some((slips(query, &row.label)?, row)))
@@ -115,8 +116,21 @@ pub(super) fn rows(
         _ => None,
     };
     let mut rows: Vec<Row> = actions.into_iter().map(say_more).chain(settings).collect();
+    // The action of an abbreviation is above all the others, whatever its title is (UI-133).
+    let is_meant = |row: &Row| match &row.target {
+        Target::Action(command) => meant.contains(command),
+        _ => false,
+    };
+    if !meant.is_empty() {
+        rows.retain(|row| !is_meant(row));
+        let all = find_actions("", project, context).into_iter();
+        rows.extend(all.filter(|row| is_meant(row)).map(say_more));
+    }
     // Of equal ones an action of the last ones first, then the other actions, then the settings.
-    rows.sort_by_key(|row| (Reverse(score(row)), place(row).unwrap_or(usize::MAX)));
+    rows.sort_by_key(|row| {
+        let place = place(row).unwrap_or(usize::MAX);
+        (!is_meant(row), Reverse(score(row)), place)
+    });
     rows
 }
 

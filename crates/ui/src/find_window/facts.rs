@@ -5,13 +5,13 @@
 use std::{collections::HashMap, ops::Range};
 
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{icons::Icon, languages::SymbolKind, positions::Lines},
-    language_of,
-};
+use webcyclone_core::api::{icons::Icon, languages::SymbolKind, positions::Lines};
 
 use super::{found::Place, tree::Key};
-use crate::editor::structure::{Context, Kind, ScopeKind, Structure};
+use crate::editor::{
+    data::language_of,
+    structure::{Context, Kind, ScopeKind, Structure},
+};
 
 /// How a name or a text is used at a place, in the order of the groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -72,7 +72,7 @@ pub fn of_file<'a>(
     places: impl Iterator<Item = (usize, &'a Place)>,
     is_a_name: bool,
 ) -> OfFile {
-    let structure = Structure::of(language_of(path), text);
+    let structure = Structure::of(&language_of(path), text);
     let lines = Lines::new(text);
     let imports = imports(text, &structure);
     let places = places.map(|(number, place)| {

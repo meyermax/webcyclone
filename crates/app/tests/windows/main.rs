@@ -3,6 +3,14 @@
 //! tested beside it (`crates/ui/src/settings_window/tests.rs`).
 
 #[cfg(all(
+    target_os = "macos",
+    feature = "builtin-git",
+    feature = "builtin-terminal",
+    feature = "builtin-agent",
+    feature = "builtin-project-tree"
+))]
+mod guide;
+#[cfg(all(
     feature = "builtin-git",
     feature = "builtin-terminal",
     feature = "builtin-agent",
@@ -14,8 +22,7 @@ mod menu;
 mod restored;
 #[cfg(feature = "builtin-terminal")]
 mod running;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use rune::Runtime;
 #[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
@@ -113,7 +120,24 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     ];
     assert_eq!(settings(&rt).shown(), terminal);
     page(&mut rt, "Git");
-    assert_eq!(settings(&rt).shown(), ["git.path"]);
+    let of_git = [
+        "git.path",
+        "git.repositories-inside",
+        "git.cherry-pick-suffix",
+        "git.cherry-pick-empty",
+        "git.issue-links",
+        "git.log-branch-click",
+    ];
+    let git = settings(&rt).shown();
+    assert_eq!(git[..of_git.len()], of_git);
+    // Who changed a line, the differences and the merges (G16, G48, G21) have their parts of the page.
+    for key in [
+        "editor.inline-blame",
+        "git.diff-ignore",
+        "git.merge-takes-changes",
+    ] {
+        assert!(git.iter().any(|it| it == key), "{key}: {git:?}");
+    }
     for (query, found) in [
         (
             "shell of a new tab",
@@ -132,6 +156,38 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
         search(&mut rt, SETTINGS_SEARCH_ID, query);
         assert_eq!(settings(&rt).found(), found, "{query}");
     }
+}
+
+/// U45: no setting of git is left on the page of the plugin among the others: the ones of a commit and of the tasks have
+/// pages of their own.
+#[cfg(feature = "builtin-git")]
+#[test]
+fn g40_u45_every_setting_of_git_is_on_a_page_of_the_tree() {
+    use webcyclone_core::api::settings::Setting;
+
+    let project = support::project();
+    let mut rt = window(&project);
+    let registry = &rt.state.project.as_ref().expect("the project").registry;
+    let of_git = registry.all::<Setting>().into_iter();
+    let of_git = of_git.filter(|entry| entry.plugin.as_str() == "git");
+    let keys: Vec<String> = of_git.map(|entry| entry.value.key.clone()).collect();
+    assert!(keys.len() > 40, "{keys:?}");
+    let without: Vec<&String> = keys
+        .iter()
+        .filter(|key| settings_window::pages::place_of(key).is_none())
+        .collect();
+    assert_eq!(without, Vec::<&String>::new());
+
+    page(&mut rt, "Commit");
+    let commit = settings(&rt).shown();
+    assert_eq!(commit[..2], ["git.changes-open", "git.subject-limit"]);
+    assert!(
+        commit.iter().any(|key| key == "git.warn-crlf"),
+        "{commit:?}"
+    );
+    page(&mut rt, "Tasks");
+    let tasks = ["git.task-query", "git.task-branch", "git.task-message"];
+    assert_eq!(settings(&rt).shown(), tasks);
 }
 
 /// UI-1: every command of the build is on the keymap page by its title and with its keys, and nothing is wrong with the

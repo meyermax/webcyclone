@@ -8,7 +8,11 @@
 //! | [`DiffKey::for_commit`] | the window Commit | the files of the window, in its order with every folder open: by name in the list, under their directories in the tree (UI-27) |
 //! | [`DiffKey::in_commit`] of an entry of the stash | the tab Shelf of the window Commit | the files of the entry, as the shelf lists them, its untracked files too (UI-27) |
 //! | [`DiffKey::in_commit`] | the files of a commit of the log | the files of the commit, by their paths |
+//! | [`DiffKey::of_several`] | the files of several commits of the log (G10) | the files as the log had them then |
+//! | [`DiffKey::of_versions`] | Compare Versions of the log (G10) | the files that differ in the two commits |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
+//! | [`DiffKey::between`] | a merge request | its files, or the ones of its commit, as its page shows them (G28) |
+//! | [`DiffKey::before_against_working`], [`DiffKey::at`] | a file of a commit of the log (G14) | none |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
 
 use std::collections::BTreeSet;
@@ -23,11 +27,11 @@ use crate::{
 };
 
 /// The command of the core that opens a file of the project in the editor at a place.
-const OPEN_FILE: &str = "editor.open-file";
+pub(crate) const OPEN_FILE: &str = "editor.open-file";
 
 /// The files of the window Commit in the order it shows them with every folder open: the changes of the repository,
 /// then the files git does not track; in the list by their names, grouped by directory under their directories, as the
-/// window shows them now (UI-27, docs/decisions/0153). A directory of untracked files has no difference of its own.
+/// window shows them now (UI-27, docs/decisions/0153); then the ones of the other repositories (G51). A directory of untracked files has no difference of its own.
 pub(crate) fn commit_window_files(commit: &Commit) -> Vec<DiffKey> {
     let state = commit.lock();
     let Some(tree) = state.tree.clone() else {
@@ -46,6 +50,7 @@ pub(crate) fn commit_window_files(commit: &Commit) -> Vec<DiffKey> {
             RowKind::File { change } => changes.get(change),
             _ => None,
         })
+        .chain(state.elsewhere().iter().flat_map(|other| &other.changes))
         .filter(|change| !change.in_project.ends_with('/'))
         .map(|change| DiffKey::for_commit(change.in_project.clone()))
         .collect()
@@ -58,6 +63,13 @@ impl Git {
         if key.for_commit {
             return Some(commit_window_files(&self.commit));
         }
+        // Several commits of the log: a file may be of one of them, and the list is of all.
+        if let Some(files) = self.log.compared_with(key) {
+            return Some(files);
+        }
+        if key.is_one() {
+            return None;
+        }
         match (&key.old, &key.new) {
             (Revision::ParentOf(parent), Revision::Commit(id)) if parent == id => {
                 // A file of an entry of the stash, from the tab Shelf: the files of the entry (UI-27).
@@ -65,6 +77,16 @@ impl Git {
                     return Some(files);
                 }
                 self.files_of_commit(id).await
+            }
+            (Revision::Commit(old), Revision::Commit(new)) => {
+                // The files of a merge request are the ones its page has; its commits may be on the server only (G28).
+                if let Some(keys) = self.reviews.files_of(key) {
+                    return Some(keys);
+                }
+                let files = self.files_between(old, new).await.ok()?.into_iter();
+                let keys =
+                    files.map(|file| DiffKey::of_versions(old, new, file.path, file.old_path));
+                Some(keys.collect())
             }
             (Revision::Commit(id), Revision::WorkingTree) => {
                 let files = self.files_differing_from(id).await.ok()?;
@@ -80,7 +102,7 @@ impl Git {
     /// The files of the entry of the stash whose commit, or the commit of whose untracked files, `id` is, as the tab
     /// Shelf lists them; `None` when `id` is no such commit.
     async fn shelved_files_of(&self, id: &str) -> Option<Vec<DiffKey>> {
-        let (opened, _) = self.known_repository().await?;
+        let (opened, _) = self.known_repository_with(Some(id)).await?;
         let id = id.to_owned();
         let read = self
             .read
@@ -104,7 +126,7 @@ impl Git {
 
     /// The files a commit changed, as the panel of the commit of the log reads them.
     async fn files_of_commit(&self, id: &str) -> Option<Vec<DiffKey>> {
-        let (opened, _) = self.known_repository().await?;
+        let (opened, _) = self.known_repository_with(Some(id)).await?;
         let commit = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
         let read = self
             .read
@@ -129,10 +151,10 @@ impl Git {
         let (path, line) = match key.is_working() {
             true => (key.path.clone(), line),
             false => {
-                let location = self
-                    .location()
-                    .ok_or_else(|| not_there(key, "no repository"))?;
-                let path = location
+                let known = self.known_repository_with(key.commit()).await;
+                let (opened, _) = known.ok_or_else(|| not_there(key, "no repository"))?;
+                let path = opened
+                    .location
                     .in_project(&key.path)
                     .ok_or_else(|| not_there(key, "the file is outside of the project"))?;
                 let to_working = key.to_the_working_tree(path.clone());

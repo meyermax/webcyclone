@@ -34,6 +34,9 @@ use crate::{
 /// How long [`wait_until`] waits for the core before the test fails: the threads of the core are real.
 pub const WAIT: Duration = Duration::from_secs(20);
 
+/// Where the system has its programs.
+const USER_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
 /// A project on a temporary directory, with a temporary directory for the configuration and the data of the person.
 /// Both go when it is dropped.
 pub struct TestProject {
@@ -46,6 +49,7 @@ pub struct TestProject {
     /// What would open in the applications of the system.
     opened: Arc<Mutex<Vec<PathBuf>>>,
     links: Arc<Mutex<Vec<String>>>,
+    user_path: String,
 }
 
 impl Default for TestProject {
@@ -71,6 +75,7 @@ impl TestProject {
             revealed: Arc::default(),
             opened: Arc::default(),
             links: Arc::default(),
+            user_path: USER_PATH.into(),
         }
     }
 
@@ -100,6 +105,12 @@ impl TestProject {
     ) -> Self {
         self.register_plugins = plugins;
         self.register_plugins_with_views = with_views;
+        self
+    }
+
+    /// The `PATH` of the shell of the person, instead of the one of the system.
+    pub fn with_user_path(mut self, path: String) -> Self {
+        self.user_path = path;
         self
     }
 
@@ -146,13 +157,14 @@ impl TestProject {
             fetch: Arc::new(NoNetwork),
             watch_the_disk: true,
             secrets: secrets_in_memory(),
-            user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
+            user_path: Some(UserPath::given(self.user_path.as_str())),
             runtime: None,
             reveal: Some(Arc::new(reveal)),
             open_file: Arc::new(move |file, _| {
                 let mut opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
                 opened.push(file.to_owned());
             }),
+            signal: Arc::new(|_| {}),
             system: Some(SystemService::with_opener(move |link| {
                 let mut links = links.lock().unwrap_or_else(PoisonError::into_inner);
                 links.push(link.to_owned());
@@ -471,10 +483,9 @@ pub fn sample_views(
             SAMPLE_TITLE.into()
         }
 
-        fn view(&self, look: &webcyclone_view_api::Look) -> rune::El {
-            rune::text(SAMPLE_TITLE)
-                .key("sample-view")
-                .color(look.text())
+        /// A word without a color of its own.
+        fn view(&self, _look: &webcyclone_view_api::Look) -> rune::El {
+            rune::text(SAMPLE_TITLE).key("sample-view")
         }
     }
 
@@ -579,6 +590,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         runtime: None,
         reveal: Some(Arc::new(|_: &Path| Ok(()))),
         open_file: Arc::new(|_, _| {}),
+        signal: Arc::new(|_| {}),
         system: Some(SystemService::with_opener(|_| Ok(()))),
         shared: None,
     }

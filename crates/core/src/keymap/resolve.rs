@@ -7,6 +7,7 @@ use super::{
     file::{self, KeymapFile},
     keys::Keys,
     reserved::reserved,
+    scheme::takes,
 };
 use crate::{
     api::{
@@ -40,6 +41,8 @@ pub(super) fn default_keymap(platform: Platform) -> file::ParsedFile {
 pub(super) struct Layers<'a> {
     pub(super) platform: Platform,
     pub(super) default: &'a KeymapFile,
+    /// The ready keymap that the person chose.
+    pub(super) scheme: &'a KeymapFile,
     pub(super) user: &'a KeymapFile,
     /// What the errors call the file of the user.
     pub(super) user_file: &'a str,
@@ -67,14 +70,22 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
             }
         }
     }
-    // Keys of the default keymap and of the plugins, also the ones the file of the user takes away: a person presses
-    // them for what these layers bind, and may get it back (AG-5, review A of stage 5).
-    let below = lower.iter().map(|binding| Below {
+    let commands: HashMap<_, _> = registry
+        .all::<Command>()
+        .into_iter()
+        .map(|entry| (entry.value.id.clone(), entry))
+        .collect();
+    let scheme = file_bindings(layers.scheme, |_| Source::Default, is_here);
+    // Keys of the lower layers, also the ones the file of the user takes away: a person presses them for what these layers
+    // bind, and may get it back (AG-5, review A of stage 5).
+    let below = lower.iter().chain(&scheme).map(|binding| Below {
         command: binding.command.clone(),
         keys: binding.keys.clone(),
         context: binding.context.clone(),
     });
     let below = below.collect();
+    lower.retain(|below| !scheme.iter().any(|over| takes(over, below, &commands)));
+    lower.extend(scheme);
     lower.retain(|binding| {
         !layers.user.unbind.iter().any(|unbind| {
             unbind.command == binding.command
@@ -87,8 +98,7 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     // keymap that binds them later keeps them, so that the person never runs it meaning another command — whoever
     // wrote the binding (AG-5, review A of stage 5). The person unbinds the lower binding first to have it there.
     user.retain(|binding| {
-        let person_only =
-            crate::permissions::PERSON_ONLY_COMMANDS.contains(&binding.command.as_str());
+        let person_only = crate::permissions::is_for_a_person(&binding.command);
         let below = lower.iter().find(|lower| {
             lower.keys.starts_with(&binding.keys) || binding.keys.starts_with(&lower.keys)
         });
@@ -101,11 +111,6 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
         }
     });
 
-    let commands: HashMap<_, _> = registry
-        .all::<Command>()
-        .into_iter()
-        .map(|entry| (entry.value.id.clone(), entry))
-        .collect();
     let mut bindings = Vec::new();
     for mut binding in lower.into_iter().chain(user) {
         // The plugin that has the command may be absent.

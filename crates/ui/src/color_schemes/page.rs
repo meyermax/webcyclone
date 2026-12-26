@@ -141,6 +141,7 @@ fn title_of(part: &str) -> Cow<'static, str> {
         "operator" => t!("color_scheme.operator"),
         "punctuation" => t!("color_scheme.punctuation"),
         "regexp" => t!("color_scheme.regexp"),
+        "tag" => t!("color_scheme.tag"),
         "attribute" => t!("color_scheme.attribute"),
         "heading" => t!("color_scheme.heading"),
         "link" => t!("color_scheme.link"),
@@ -192,6 +193,11 @@ fn color_of(look: &Look, part: usize, group: Option<usize>) -> Color {
     let look = &*on_code(look);
     match PARTS[part] {
         (_, What::Words(kind)) => code::syntax_theme(look, language).color(kind),
+        // Of every language at once: as in the first one that has tags.
+        (_, What::Tag) => {
+            let language = if group.is_none() { "html" } else { language };
+            code::syntax_theme(look, language).color(code::TAG)
+        }
         (_, What::Text) => super::text_of(look, language).unwrap_or_else(|| look.text()),
         (_, What::Role(role)) => look.color(role),
         (super::LINE_NUMBER, _) => line_number(look),

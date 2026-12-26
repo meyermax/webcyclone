@@ -2,6 +2,9 @@
 //! the real plugin `git` on a real repository. What its commands do with git is in `tests/builtin/git/files.rs`.
 
 use rune::{Mods, PhysicalInput, Runtime};
+#[cfg(not(target_os = "macos"))]
+use webcyclone_core::api::commands::Argument;
+use webcyclone_core::api::vcs::FileState;
 use webcyclone_ui::{
     State,
     editor::{
@@ -9,6 +12,7 @@ use webcyclone_ui::{
         tabs::{menu::Shown, overlay as tab_menu},
     },
     menus::Line,
+    palettes::Kind,
     testing::{
         TestProject, click, open_file, open_the_submenu_of, settle, shown_in_menu, wait_until,
     },
@@ -17,11 +21,11 @@ use webcyclone_ui::{
 
 use webcyclone_builtin_git::views::commit::{COMMIT_BUTTON, MESSAGE, SAID, change_key};
 
-use crate::{
+use crate::git_views::{
     diff::wait_for_differences,
     kit::{
-        FILE, HEAD, OTHER_FILE, git, has, repository, trusted, type_text, wait_for, window, words,
-        write,
+        FILE, HEAD, OTHER_FILE, answer, dialog, git, has, on_the_disk, repository, trusted,
+        type_text, wait_for, window, words, write,
     },
     support,
 };
@@ -89,7 +93,7 @@ fn menu_of_text(rt: &mut Runtime<State>) -> Vec<Line> {
 }
 
 fn close(rt: &mut Runtime<State>) {
-    crate::kit::press(rt, rune::Key::Escape, Mods::NONE);
+    crate::git_views::kit::press(rt, rune::Key::Escape, Mods::NONE);
 }
 
 /// The files of the commit that the window makes with this message.
@@ -117,22 +121,33 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
         close(rt);
         shown
     };
+    let patches = "Create Patch…, Copy as Patch to Clipboard";
+    let no_patches = "Create Patch… (off), Copy as Patch to Clipboard (off)";
     let rest = "—, Push…, Update Project, Fetch";
+    let ignore = "Add to .gitignore, Add to .git/info/exclude";
     assert_eq!(
         of(&mut rt, FILE),
-        format!("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, {rest}")
+        format!(
+            "Git ▸ Commit File…, Add (off), —, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit File…, Add, —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback… (off), {patches}, {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, OTHER_FILE),
-        format!("Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback… (off), {no_patches}, {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, "src"),
-        format!("Git ▸ Commit Directory…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!(
+            "Git ▸ Commit Directory…, Add, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
+        )
     );
     click(&mut rt, &row_key(TREE, FILE));
     let held = Mods {
@@ -147,7 +162,9 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     settle(&mut rt, 1);
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit Files…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!(
+            "Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
+        )
     );
 
     click(&mut rt, &row_key(TREE, OTHER_FILE));
@@ -163,6 +180,54 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     assert_eq!(files, "src/new.ts\n");
 }
 
+/// G6, GT-29, GT-31: the keys of Add put the selected row of the window Project into the index; Add to .gitignore of
+/// Git ▸ makes the file, and the row has the color of what is ignored. Add is not gray for it: it asks.
+#[test]
+fn g6_gt29_gt31_add_and_ignore_in_the_window_project() {
+    let (project, mut rt) = started();
+    write(&project, "src/scratch.ts", "s\n");
+    wait_for(&mut rt, "the new file", |rt| {
+        has(rt, &row_key(TREE, "src/scratch.ts"))
+    });
+    let state_of = |rt: &Runtime<State>, path: &str| {
+        let project = rt.state.project.as_ref().expect("a project");
+        project.services.vcs.statuses().of(path)
+    };
+    click(&mut rt, &row_key(TREE, NEW));
+    #[cfg(target_os = "macos")]
+    crate::git_views::kit::command_key(&mut rt, 'a', true, false);
+    #[cfg(not(target_os = "macos"))]
+    crate::git_views::kit::execute(&mut rt, "git.add-file", vec![Argument::new("element", NEW)]);
+    wait_for(&mut rt, "the file is added", |rt| {
+        state_of(rt, NEW) == Some(FileState::Added)
+    });
+
+    let lines = menu_of_row(&mut rt, "src/scratch.ts");
+    open_the_submenu_of(&mut rt, &lines, "git.ignore-file", |name| {
+        submenu_key(TREE, name)
+    });
+    click(&mut rt, &menu_item_key(TREE, "git.ignore-file"));
+    wait_for(&mut rt, "the file is ignored", |rt| {
+        state_of(rt, "src/scratch.ts") == Some(FileState::Ignored)
+    });
+    assert_eq!(on_the_disk(&project, ".gitignore"), "/src/scratch.ts\n");
+    let lines = menu_of_row(&mut rt, "src/scratch.ts");
+    let shown = git_of(&lines).expect("the submenu");
+    assert!(
+        shown.starts_with("Git ▸ Commit File… (off), Add, —,"),
+        "{shown}"
+    );
+    open_the_submenu_of(&mut rt, &lines, "git.add-file", |name| {
+        submenu_key(TREE, name)
+    });
+    click(&mut rt, &menu_item_key(TREE, "git.add-file"));
+    dialog(&mut rt, Kind::Confirm, "Add Ignored Files");
+    answer(&mut rt, "Add");
+    wait_for(&mut rt, "the file is added by force", |rt| {
+        state_of(rt, "src/scratch.ts") == Some(FileState::Added)
+    });
+}
+
 /// GT-22: a tab has the submenu too, about its own file and not about the one in front, and so has the text. What is
 /// typed is a change that a commit of the file has.
 #[test]
@@ -170,10 +235,11 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let (project, mut rt) = started();
     open_file(&mut rt, FILE);
     open_file(&mut rt, OTHER_FILE);
-    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, —, Push…, Update \
-                          Project, Fetch";
-    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), —, \
-                       Push…, Update Project, Fetch";
+    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, Create Patch…, \
+                          Copy as Patch to Clipboard, —, Push…, Update Project, Fetch";
+    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Annotate with Git Blame, Show Diff (off), \
+                       Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Show History for Selection, Rollback… (off), Create Patch… (off), Copy as \
+                       Patch to Clipboard (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);
@@ -187,7 +253,11 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     type_text(&mut rt, "/* typed */ ");
     let lines = menu_of_text(&mut rt);
     let shown = git_of(&lines).expect("the submenu");
-    assert!(shown.starts_with("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback… (off)"));
+    assert!(
+        shown.starts_with(
+            "Git ▸ Commit File…, Add (off), —, Annotate with Git Blame, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Show History for Selection, Rollback… (off)"
+        )
+    );
     open_the_submenu_of(&mut rt, &lines, "git.commit-file", text_menu::submenu_key);
     click(&mut rt, &text_menu::item_key("git.commit-file"));
     wait_for(&mut rt, "the change is read", |rt| {

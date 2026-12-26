@@ -16,7 +16,7 @@ use webcyclone_core::{
     },
 };
 
-use crate::{
+use crate::agents::{
     control_calls::{Face, api, api_with, schema_problems},
     support::{FILE, OTHER_FILE, Profile, Running},
 };
@@ -392,6 +392,16 @@ fn ag2_ag6_sec1_the_diagnostics_of_the_files_of_the_project() {
         None,
         vec![diagnostic(0, Severity::Error, "the secret too")],
     );
+    // GT-186: what other people say in a review is for the person.
+    #[cfg(feature = "builtin-git")]
+    {
+        let store = &running.app.services.diagnostics;
+        let comment = vec![diagnostic(0, Severity::Information, "Delete the secret")];
+        let of_a_review = webcyclone_builtin_git::review::mode::PROVIDER;
+        store
+            .publish(of_a_review.into(), FILE.into(), None, comment)
+            .unwrap();
+    }
     let all = api.faces("diagnostics.list", json!({})).unwrap();
     assert_eq!(all["truncated"], json!(false));
     let files: Vec<&str> = all["files"]
@@ -814,7 +824,7 @@ fn ar4_the_methods_that_read_start_nothing_that_stays() {
 }
 
 /// The engine and the converter compiled once for the tests of a run.
-use crate::support::cache;
+use crate::agents::support::cache;
 
 /// A global third-party plugin in TypeScript with the command `<id>.go`, whose handler is `run`.
 fn write_plugin(profile: &Profile, id: &str, permissions: &str, run: &str) {
@@ -882,7 +892,7 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     )
     .unwrap();
     // What the person sees of a plugin (docs/decisions/0107).
-    crate::visible::write_the_plugin(&profile);
+    crate::agents::visible::write_the_plugin(&profile);
     let mut startup = profile.startup();
     startup.plugins.cache = Some(cache());
     let running = profile.start_with(startup);
@@ -993,7 +1003,11 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     // Only the program draws the pixels: `tests/control/window.rs` checks this answer.
     skipped.push("window.picture");
     // What the person sees of the plugins (docs/decisions/0107).
-    for (method, answer) in crate::visible::reads(&api, &running) {
+    for (method, answer) in crate::agents::visible::reads(&api, &running) {
+        answers.insert(method, answer);
+    }
+    // What the language servers know of the code (L12, docs/decisions/0212).
+    for (method, answer) in crate::agents::code::reads(&api, &running) {
         answers.insert(method, answer);
     }
     // What a person does in a tool window, told by the agent: the table `reads` opened (review B of stage 6).
@@ -1001,7 +1015,7 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
         "tool-windows.event",
         api.call(
             "tool-windows.event",
-            json!({"window": crate::visible::TABLE, "event": "selected", "element": "src/cart.ts"}),
+            json!({"window": crate::agents::visible::TABLE, "event": "selected", "element": "src/cart.ts"}),
         )
         .unwrap(),
     );
@@ -1053,7 +1067,7 @@ fn sec1_ag5_no_answer_has_a_secret_or_the_clipboard() {
     // A plugin whose window, search source, status item and notification would show the secret and the clipboard, if
     // the code a read of the agent makes run got them; the person's command shows only their lengths
     // (docs/decisions/0107).
-    crate::visible::write(
+    crate::agents::visible::write(
         &profile,
         "acme.shower",
         SHOWER,

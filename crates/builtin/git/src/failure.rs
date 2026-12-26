@@ -93,6 +93,11 @@ pub enum Reason {
     GroupsChanged { files: Vec<String> },
     /// Amend is on, and there is no commit to replace now: the branch has none yet, or a merge waits (UI-27).
     NothingToAmend,
+    /// The checks before a commit found something (G40); `push`: it was to be pushed.
+    Checks {
+        found: Vec<crate::commit::checks::Finding>,
+        push: bool,
+    },
     /// Anything else: the text says what.
     Other,
 }
@@ -145,6 +150,7 @@ impl Reason {
             Self::HeadMoved => "failures.head-moved",
             Self::GroupsChanged { .. } => "failures.groups-changed",
             Self::NothingToAmend => "failures.nothing-to-amend",
+            Self::Checks { .. } => "failures.checks",
             Self::Other => "failures.other",
         }
     }
@@ -152,7 +158,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 35] = [
+pub(crate) const ALL_KEYS: [&str; 36] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -187,6 +193,7 @@ pub(crate) const ALL_KEYS: [&str; 35] = [
     "failures.head-moved",
     "failures.groups-changed",
     "failures.nothing-to-amend",
+    "failures.checks",
     "failures.other",
 ];
 
@@ -211,6 +218,7 @@ impl Failure {
             Reason::Unresolved { files: unresolved } => vec![files(unresolved)],
             Reason::PartialNotPossible { files: whole } => vec![files(whole)],
             Reason::GroupsChanged { files: changed } => vec![files(changed)],
+            Reason::Checks { found, .. } => vec![argument("count", found.len().to_string())],
             Reason::NotFullyMerged { branch } => vec![argument("branch", branch.clone())],
             Reason::BranchInWorktree { branch, worktree } => vec![
                 argument("branch", branch.clone()),
@@ -267,7 +275,7 @@ fn subcommand(arguments: &[String]) -> &str {
     ""
 }
 
-/// What the user reads: the conflicts of the standard output and the error output without its progress;
+/// What the user reads: the conflicts of the standard output, its line about an autostash and the error output without its progress;
 /// the standard output when there is no error output, as for `nothing to commit`.
 fn text(stdout: &str, stderr: &str) -> String {
     let errors: Vec<&str> = stderr
@@ -275,7 +283,10 @@ fn text(stdout: &str, stderr: &str) -> String {
         .map(str::trim_end)
         .filter(|line| !line.is_empty() && progress::Progress::parse(line).is_none())
         .collect();
-    let conflicts = stdout.lines().filter(|line| line.starts_with("CONFLICT"));
+    // That git put the changes away says that they come back (`crate::smart`).
+    let conflicts = stdout
+        .lines()
+        .filter(|line| line.starts_with("CONFLICT") || line.starts_with(crate::smart::AUTOSTASHED));
     let lines: Vec<&str> = conflicts.chain(errors.iter().copied()).collect();
     match lines.is_empty() {
         true => stdout.trim().to_owned(),
@@ -299,6 +310,10 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
     ) {
         return Reason::LocalChanges { files };
     }
+    // The words of `git reset --keep`.
+    if let Some(file) = between(stderr, "error: Entry '", "' not uptodate") {
+        return Reason::LocalChanges { files: vec![file] };
+    }
     if let Some(files) = listed_files(stderr, "untracked working tree files would be") {
         return Reason::UntrackedFiles { files };
     }
@@ -315,7 +330,8 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
     {
         return Reason::Unmerged;
     }
-    if has("You have unstaged changes") {
+    // The second one is of a cherry-pick and a revert when something is staged.
+    if has("You have unstaged changes") || has("local changes would be overwritten by") {
         return Reason::UnstagedChanges;
     }
     if has("Need to specify how to reconcile divergent branches")

@@ -59,8 +59,8 @@ use webcyclone_view_api::{
 
 use completion::Completion;
 pub use completion::{COMPLETIONS, completion_key};
-pub use editor_tab::in_editor_tab;
-use editor_tab::{Common, Hearer};
+use editor_tab::{Common, Hearer, Home};
+pub use editor_tab::{OF_THE_RUNS, in_editor_tab};
 use find::Find;
 pub use find::{FIND_BAR, FIND_CLOSE, FIND_COUNT, FIND_FIELD, find_button_key};
 pub use grid::{Font, Metrics};
@@ -71,16 +71,18 @@ pub use panes::{divider_key, in_slot};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, FIND, FIND_MATCH_CASE,
-    FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_COMMAND,
-    NEXT_FRAME, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PREVIOUS_COMMAND,
-    PREVIOUS_FRAME, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO,
-    RETURN_TO_WINDOW, Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT,
-    Shared, UNSPLIT, WINDOW,
+    CLEAR, CLOSE_OTHERS, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, EXPLAIN,
+    EXPLAIN_OUTPUT, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN,
+    MOVE_RIGHT, NEW_TAB, NEXT_COMMAND, NEXT_FRAME, NEXT_PANE, NEXT_TAB, OF_THE_TERMINAL,
+    OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, PREVIOUS_COMMAND, PREVIOUS_FRAME, PREVIOUS_PANE,
+    PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW,
+    RUN_WINDOW, Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT,
+    STOP_PROGRAM, Shared, Signal, UNSPLIT, WINDOW,
     blocks::Which,
     frames, integration,
     kept::{self, Kept},
     links::{self, Target},
+    rang,
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
     sessions::Runs,
     settings::Settings,
@@ -94,6 +96,9 @@ pub const TABS: &str = "terminal-tabs";
 pub const NEW_TAB_BUTTON: &str = "terminal-new-tab";
 /// The arrow beside it: the list of the other shells and of the servers (U55).
 pub const SESSIONS_BUTTON: &str = "terminal-new-session";
+/// The buttons of the window Run.
+pub const RERUN_BUTTON: &str = "terminal-rerun";
+pub const STOP_BUTTON: &str = "terminal-stop";
 /// The line under the screen ([`Terminal::status_line`]).
 pub const STATUS_ID: &str = "terminal-status";
 /// What scrolls through the scrollback, with the bar beside it: the screen stays at its top ([`history`]).
@@ -147,6 +152,9 @@ pub const BLINK: Duration = Duration::from_millis(500);
 /// or the application quits (`leaving`, docs/decisions/0073).
 pub const LEAVING_INTERVAL: Duration = Duration::from_millis(500);
 
+/// The columns of a program whose lines are not wrapped (R6). A longer line is wrapped all the same: every line of the
+/// scrollback has a place for each column, and ten thousand lines of this take a hundred megabytes.
+const WIDE: usize = 400;
 /// The height of the bar of the tabs.
 const TAB_BAR: f32 = 26.;
 /// The room at the left of the text of the screen, as much as the title of the first tab has.
@@ -156,14 +164,21 @@ const LEFT: f32 = 10.;
 pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
     let mut views = NativeViews::new();
     let common = Rc::new(Common::default());
-    let make = move |tab: Option<&str>| {
+    let make = move |home: Home| {
         let (shared, host, common) = (shared.clone(), host.clone(), common.clone());
-        let view = TerminalView::new(shared, host, common, tab.map(str::to_owned));
+        let view = TerminalView::new(shared, host, common, home);
         Box::new(view) as Box<dyn NativeView>
     };
-    let make_the_window = make.clone();
-    NativeViews::add(&mut views, WINDOW, move |_key: &str| make_the_window(None));
-    NativeViews::add(&mut views, EDITOR_TAB, move |key: &str| make(Some(key)));
+    let (make_the_window, make_the_runs) = (make.clone(), make.clone());
+    NativeViews::add(&mut views, WINDOW, move |_key: &str| {
+        make_the_window(Home::Window)
+    });
+    NativeViews::add(&mut views, RUN_WINDOW, move |_key: &str| {
+        make_the_runs(Home::Runs)
+    });
+    NativeViews::add(&mut views, EDITOR_TAB, move |key: &str| {
+        make(Home::Editor(key.to_owned()))
+    });
     views
 }
 
@@ -191,6 +206,10 @@ struct Tab {
     title: Option<String>,
     /// The run of another plugin (`terminals.run`).
     run: Option<u32>,
+    /// What a person runs (R5): its tab is one of the window Run.
+    is_of_the_runs: bool,
+    /// The person asked the program to stop: the next time it is ended.
+    is_asked_to_stop: bool,
     ended: Option<Ended>,
     /// The last copy of the screen, drawn while the model is busy.
     last: Rc<Snapshot>,
@@ -237,6 +256,8 @@ impl Tab {
             name,
             title: None,
             run: None,
+            is_of_the_runs: false,
+            is_asked_to_stop: false,
             ended: None,
             last: grid::empty(size),
             fresh: true,
@@ -359,8 +380,7 @@ struct Terminal {
     shared: Arc<Shared>,
     common: Rc<Common>,
     background: Arc<Background>,
-    /// What the tab of the editors was opened with; `None`: the view is the window Terminal.
-    editor_tab: Option<String>,
+    home: Home,
     /// The terminals of the window.
     tabs: Vec<Tab>,
     /// The one that has the keys, among them.
@@ -412,7 +432,7 @@ struct Terminal {
     opens: Option<(String, u32)>,
     /// The tab of the editors asked to be closed; its terminals went back into the window, which is shown then.
     closes: bool,
-    returns: bool,
+    returns: Option<&'static str>,
     /// [`Shared::changes_of_the_settings`] as the view saw it last.
     settings_seen: usize,
     /// The code of the view panicked: its programs were ended and it shows why (REL-1).
@@ -424,23 +444,24 @@ struct Terminal {
 }
 
 impl TerminalView {
-    fn new(
-        shared: Arc<Shared>,
-        host: Host,
-        common: Rc<Common>,
-        editor_tab: Option<String>,
-    ) -> Self {
+    fn new(shared: Arc<Shared>, host: Host, common: Rc<Common>, home: Home) -> Self {
         // The settings as they are now, before the first tab.
         shared.read_settings(&host);
         let background = Arc::new(Background::new());
         find_the_root(&host, &background);
         blink(&background);
         follow_what_runs(&host, &shared, common.view(), &background);
-        let is_the_window = editor_tab.is_none();
-        if is_the_window {
-            listen_to_requests(&shared, &background);
-            keeping::keep_later(&background, keeping::KEEP_INTERVAL);
-            common.has_window(&background);
+        match home {
+            Home::Window => {
+                listen_to_requests(&shared, &background, |shared| &shared.signal);
+                keeping::keep_later(&background, keeping::KEEP_INTERVAL);
+                common.has_window(&background);
+            }
+            Home::Runs => {
+                listen_to_requests(&shared, &background, |shared| &shared.signal_of_the_runs);
+                common.has_runs(&background);
+            }
+            Home::Editor(_) => {}
         }
         // The first view says which font the window has.
         let font = font_of(&shared.settings(), &Look::default());
@@ -453,7 +474,7 @@ impl TerminalView {
             shared,
             common: common.clone(),
             background,
-            editor_tab,
+            home: home.clone(),
             tabs: Vec::new(),
             active: 0,
             groups: Vec::new(),
@@ -480,17 +501,21 @@ impl TerminalView {
             is_shown: false,
             opens: None,
             closes: false,
-            returns: false,
+            returns: None,
             failed: false,
             changed: true,
             builds: Vec::new(),
         };
-        match is_the_window {
-            true => terminal.begin(),
-            false => terminal.take_in(),
+        match home {
+            Home::Window => terminal.begin(),
+            Home::Runs => {
+                terminal.take_in();
+                terminal.take_requests();
+            }
+            Home::Editor(_) => terminal.take_in(),
         }
         let state = Rc::new(RefCell::new(terminal));
-        if !is_the_window {
+        if matches!(home, Home::Editor(_)) {
             common.has_editor_tab(&state);
         }
         Self {
@@ -568,7 +593,14 @@ impl NativeView for TerminalView {
                 }
             })
         });
-        of_the_tab.unwrap_or_else(|| texts::text("tool_windows.terminal"))
+        of_the_tab.unwrap_or_else(|| {
+            let is_run = self.state.try_borrow();
+            let is_run = is_run.is_ok_and(|terminal| terminal.home == Home::Runs);
+            texts::text(match is_run {
+                true => "tool_windows.run",
+                false => "tool_windows.terminal",
+            })
+        })
     }
 
     fn view(&self, look: &Look) -> El {
@@ -602,8 +634,8 @@ impl NativeView for TerminalView {
     fn settle(&self, tx: &mut Tx) {
         self.guarded((), |terminal| {
             terminal.is_shown = true;
-            for (slot, offset) in terminal.bars_behind() {
-                tx.scroll_to_instant(terminal.key_in(HISTORY, slot), 0., offset);
+            for (slot, [x, y]) in terminal.bars_behind() {
+                tx.scroll_to_instant(terminal.key_in(HISTORY, slot), x, y);
             }
             if let Some(slot) = terminal.focus_behind() {
                 tx.focus_when_shown(terminal.key_in(SCREEN, slot), false);
@@ -673,6 +705,7 @@ impl NativeView for TerminalView {
             NEXT_COMMAND,
             SELECT_OUTPUT,
             COPY_OUTPUT,
+            EXPLAIN,
             COPY_COMMAND,
             FOLD_OUTPUT,
             COMPLETE,
@@ -680,6 +713,10 @@ impl NativeView for TerminalView {
             NEXT_FRAME,
             PAUSE,
             SCROLL_TO_END,
+            RERUN,
+            STOP_PROGRAM,
+            PIN,
+            CLOSE_OTHERS,
         ];
         // A tab of the editors has no tabs of its own: the window does what is about them.
         let of_the_window = [
@@ -690,11 +727,17 @@ impl NativeView for TerminalView {
             MOVE_DOWN,
             UNSPLIT,
             OPEN_AS_EDITOR_TAB,
+            RERUN,
+            STOP_PROGRAM,
+            PIN,
+            CLOSE_OTHERS,
         ];
-        let is_in_the_editors = self.guarded(false, |terminal| terminal.is_in_the_editors());
-        let is_of_another = match is_in_the_editors {
-            true => of_the_window.contains(&command),
-            false => command == RETURN_TO_WINDOW,
+        let home = self.guarded(Home::Window, |terminal| terminal.home.clone());
+        let is_of_another = match home {
+            Home::Editor(_) => of_the_window.contains(&command),
+            // The window Run has no shells.
+            Home::Runs => [RETURN_TO_WINDOW, NEW_TAB].contains(&command),
+            Home::Window => [RETURN_TO_WINDOW, RERUN, STOP_PROGRAM].contains(&command),
         };
         if !known.contains(&command) || is_of_another {
             return Err(not_open(command));
@@ -703,6 +746,10 @@ impl NativeView for TerminalView {
         let done = self.guarded(Ok(()), |terminal| {
             match command {
                 NEW_TAB => terminal.new_tab(),
+                RERUN => return terminal.rerun(),
+                STOP_PROGRAM => terminal.stop_the_program(),
+                PIN => terminal.pin(),
+                CLOSE_OTHERS => terminal.close_others(),
                 CLOSE_TAB => {
                     let pane = terminal.active_tab().map(|tab| tab.id);
                     terminal.close_panes(pane.into_iter().collect());
@@ -717,6 +764,7 @@ impl NativeView for TerminalView {
                 NEXT_TAB => terminal.step(1),
                 PREVIOUS_TAB => terminal.step(-1),
                 COPY => terminal.copy(),
+                EXPLAIN => terminal.explain(),
                 PASTE => terminal.paste(),
                 FIND => terminal.open_find(&mut query),
                 FIND_NEXT => terminal.find_next(true, &mut query),
@@ -774,6 +822,7 @@ impl Drop for TerminalView {
         terminal.background.close();
         // The thread that listens to the plugin waits for its signal: it wakes and sees the view is gone.
         terminal.shared.signal.notify();
+        terminal.shared.signal_of_the_runs.notify();
         let mut tabs = std::mem::take(&mut terminal.tabs);
         if !terminal.is_in_the_editors() {
             tabs.extend(terminal.common.left_on_the_way());
@@ -783,17 +832,21 @@ impl Drop for TerminalView {
         }
         // The window keeps what is left.
         terminal.unkept();
-        if terminal.returns {
-            let _ = terminal.host.tool_windows.show(WINDOW.into(), true);
+        if let Some(window) = terminal.returns {
+            let _ = terminal.host.tool_windows.show(window.into(), true);
         }
     }
 }
 
 /// The thread that hears what the other plugins ask for (`Shared::signal`) until the view is gone.
-fn listen_to_requests(shared: &Arc<Shared>, background: &Arc<Background>) {
+fn listen_to_requests(
+    shared: &Arc<Shared>,
+    background: &Arc<Background>,
+    signal: fn(&Shared) -> &Signal,
+) {
     let (shared, background) = (shared.clone(), background.clone());
     spawn("requests", move || {
-        while block_on(shared.signal.wait()) {
+        while block_on(signal(&shared).wait()) {
             if background.closed.load(Ordering::Acquire) {
                 return;
             }
@@ -978,6 +1031,9 @@ impl Terminal {
     fn start_session(&self, tab: &Tab, command: ProcessCommand, run: Option<u32>) {
         let session = &tab.session;
         self.make_ready(session);
+        let notifications = self.host.notifications.clone();
+        let rang = rang::teller(notifications, self.shared.clone(), tab.name.clone());
+        session.shared().on_bell(rang);
         let processes = self.host.processes.clone();
         let has_marks = run.is_none() && self.shared.settings().shell_integration;
         let terminals = run.map(|run| (self.host.terminals.clone(), run));
@@ -1130,6 +1186,22 @@ impl Terminal {
         });
     }
 
+    /// What is selected, or the output of the command at hand, goes to the agent of the person (LG-126).
+    fn explain(&mut self) {
+        let pointed = self.pointed_command.take();
+        let which = pointed.map_or(Which::Near, Which::Number);
+        let tab = self.tabs.get(self.active);
+        if let Some(text) = tab.and_then(|tab| tab.session.change(Change::Explain(which))) {
+            self.tell_the_agent(text);
+        }
+    }
+
+    fn tell_the_agent(&self, text: String) {
+        let arguments = vec![Argument::new(crate::TEXT, text)];
+        // The item is there with the plugin of the agents only.
+        let _ = self.host.commands.execute(EXPLAIN_OUTPUT.into(), arguments);
+    }
+
     /// Puts a text on the clipboard of the system, through the core (the window writes it).
     fn write_clipboard(&self, text: String) {
         let clipboard = self.host.clipboard.clone();
@@ -1180,7 +1252,11 @@ impl Terminal {
         if self.reading {
             return asked;
         }
-        for request in self.shared.take_requests() {
+        let requests = match self.home {
+            Home::Runs => self.shared.take_requests_of_the_runs(),
+            _ => self.shared.take_requests(),
+        };
+        for request in requests {
             asked |= matches!(
                 request,
                 Request::Run { .. }
@@ -1198,7 +1274,10 @@ impl Terminal {
                     // By its name through the shell of the user, with its PATH (docs/decisions/0060); by its absolute
                     // path, as every program of a third-party plugin comes, as it is (docs/decisions/0090).
                     let command = self.command_by_the_shell(command, self.size.terminal());
-                    self.open(title, command, Some(run));
+                    match self.home {
+                        Home::Runs => self.open_the_run(title, command, run),
+                        _ => self.open(title, command, Some(run)),
+                    }
                 }
                 // The window is shown again after its last tab was closed: a new shell. Shown by the user, a waiting
                 // tab starts.
@@ -1224,6 +1303,9 @@ impl Terminal {
                         }
                     }
                 }
+                Request::Ring(run) => self.is_rung(run),
+                Request::ShowRun(run) => self.go_to_the_run(run, None),
+                Request::TypeIntoRun(run, text) => self.go_to_the_run(run, Some(text)),
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
                 Request::ShellIn(directory) => {
@@ -1240,6 +1322,137 @@ impl Terminal {
             }
         }
         asked
+    }
+
+    /// The tab of a run gets the mark of a bell, here or among the editors (L38).
+    fn is_rung(&mut self, run: u32) {
+        let is_wanted = self.shared.settings().bell;
+        let marks = |tabs: &mut [Tab]| {
+            let of_the_run = tabs.iter_mut().find(|tab| tab.run == Some(run));
+            of_the_run.is_some_and(|tab| {
+                tab.rang |= is_wanted;
+                true
+            })
+        };
+        if marks(&mut self.tabs) {
+            self.changed = true;
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            if let Ok(mut editor) = editor.try_borrow_mut()
+                && marks(&mut editor.tabs)
+            {
+                editor.changed = true;
+                return;
+            }
+        }
+    }
+
+    /// The tab of a run comes to the front with its window, here or among the editors, and its program gets the text (L10,
+    /// R20).
+    fn go_to_the_run(&mut self, run: u32, text: Option<String>) {
+        if self.take_to_the_run(run, text.as_deref()) {
+            let _ = (self.host.tool_windows).show(self.window_id().into(), true);
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            let Ok(mut editor) = editor.try_borrow_mut() else {
+                continue;
+            };
+            if editor.take_to_the_run(run, text.as_deref()) {
+                if let Home::Editor(key) = editor.home.clone() {
+                    let _ = (self.host.native_views).open(EDITOR_TAB.into(), key, true);
+                }
+                return;
+            }
+        }
+    }
+
+    /// `false`: the run is not in this view, or it is over and cannot take the text.
+    fn take_to_the_run(&mut self, run: u32, text: Option<&str>) -> bool {
+        let of_the_run =
+            |tab: &&Tab| tab.run == Some(run) && (text.is_none() || tab.ended.is_none());
+        let Some(id) = self.tabs.iter().find(of_the_run).map(|tab| tab.id) else {
+            return false;
+        };
+        self.bring(id);
+        if let Some(text) = text {
+            self.pasted(text.to_owned());
+        }
+        true
+    }
+
+    /// A run of the window Run: in the tab that the last run of the name has, when that is over and nobody pinned it; else in
+    /// a new one (R5, RN-29).
+    fn open_the_run(&mut self, title: String, command: ProcessCommand, run: u32) {
+        let is_free = |tab: &Tab| {
+            let mut groups = self.groups.iter();
+            let group = groups.find(|group| group.place.panes().contains(&tab.id));
+            let is_pinned = group.is_some_and(|group| group.is_pinned);
+            tab.name == title && tab.ended.is_some() && !is_pinned
+        };
+        let Some(index) = self.tabs.iter().position(is_free) else {
+            let id = self.start(title, command, Some(run));
+            if let Some(tab) = self.tabs.last_mut() {
+                tab.is_of_the_runs = true;
+            }
+            return self.in_a_new_tab(id);
+        };
+        let (id, size) = (self.tabs[index].id, self.tabs[index].size);
+        let session = Arc::new(Session::new(self.host.processes.clone(), size));
+        let mut tab = Tab::new(id, session, title, size, &self.background);
+        tab.run = Some(run);
+        tab.is_of_the_runs = true;
+        tab.screen = self.tabs[index].screen;
+        self.start_session(&tab, command, Some(run));
+        let before = std::mem::replace(&mut self.tabs[index], tab);
+        close(&self.host, before);
+        self.find_again();
+        self.cursor_on = true;
+        self.bring(id);
+        self.look_again();
+        self.changed = true;
+    }
+
+    /// The run of the tab in front is started again by whoever knows what it is: the runs of the core.
+    fn rerun(&mut self) -> Result<(), ApiError> {
+        let Some(run) = self.active_tab().and_then(|tab| tab.run) else {
+            return Ok(());
+        };
+        let which = vec![Argument::new(OF_THE_TERMINAL, run.to_string())];
+        self.host.commands.execute(RERUN_OF_THE_CORE.into(), which)
+    }
+
+    /// The program of the tab in front gets Ctrl+C, as from the keyboard; the second time it is ended (RN-29).
+    fn stop_the_program(&mut self) {
+        let index = self.active;
+        let Some(tab) = self.tabs.get_mut(index).filter(|tab| tab.ended.is_none()) else {
+            return;
+        };
+        match std::mem::replace(&mut tab.is_asked_to_stop, true) {
+            false => self.write_to_the_program(Some(vec![3])),
+            true => tab.session.stop(),
+        }
+    }
+
+    /// The tab in front is pinned, or not any more (RN-28).
+    fn pin(&mut self) {
+        if let Some(front) = self.front() {
+            let group = &mut self.groups[front];
+            group.is_pinned = !group.is_pinned;
+            self.changed = true;
+        }
+    }
+
+    /// Closes every tab but the one in front and the pinned ones.
+    fn close_others(&mut self) {
+        let front = self.front();
+        let others = self.groups.iter().enumerate();
+        let others = others.filter(|(at, group)| Some(*at) != front && !group.is_pinned);
+        let others: Vec<usize> = others.flat_map(|(_, group)| group.place.panes()).collect();
+        if !others.is_empty() {
+            self.close_panes(others);
+        }
     }
 
     fn stop_the_run(&self, run: u32) {
@@ -1259,6 +1472,7 @@ impl Terminal {
         for tab in &self.tabs {
             tab.session.behave(behavior);
         }
+        self.relayout();
         self.changed = true;
         self.unkept();
     }
@@ -1379,6 +1593,7 @@ impl Terminal {
                     }
                 }
                 Told::Copied(text) => self.write_clipboard(text),
+                Told::Explained(text) => self.tell_the_agent(text),
                 Told::Bell => self.tabs[index].rang |= settings.bell,
                 Told::Frame(link) => self.open_link(link),
                 Told::Completions(found) => self.completed(id, found),
@@ -1413,7 +1628,7 @@ impl Terminal {
         });
         let mut panes: Vec<usize> = alone.collect();
         match panes.contains(&id) {
-            true => self.size = self.metrics.grid(width, height),
+            true => self.size = self.grid_of(width, height),
             false => panes = vec![id],
         }
         for tab in &mut self.tabs {
@@ -1424,15 +1639,36 @@ impl Terminal {
         self.relayout();
     }
 
+    /// Whether the lines of the programs are not wrapped (R6): only in the window Run, where the width of the window is
+    /// nothing that a program lays its page out by.
+    fn is_wide(&self) -> bool {
+        self.home == Home::Runs && !self.shared.settings().run_soft_wrap
+    }
+
+    /// The grid of a room. Without the wraps it has [`WIDE`] columns for the program and for the screen alike: both count
+    /// the same lines, so what a program draws over itself stays right.
+    fn grid_of(&self, width: f32, height: f32) -> GridSize {
+        let size = self.metrics.grid(width, height);
+        match self.is_wide() {
+            true => GridSize {
+                columns: size.columns.max(WIDE),
+                ..size
+            },
+            false => size,
+        }
+    }
+
     /// The grid of every screen as it was laid out last: the panel has another size, the font was measured or changed.
     fn relayout(&mut self) {
         let (cell_width, cell_height) = self.metrics.cell;
-        for tab in &mut self.tabs {
+        let rooms = self.tabs.iter().map(|tab| tab.screen);
+        let sizes = rooms.map(|room| room.map(|(width, height)| self.grid_of(width, height)));
+        let sizes: Vec<Option<GridSize>> = sizes.collect();
+        for (tab, size) in self.tabs.iter_mut().zip(sizes) {
             tab.session.set_cell(cell_width as u16, cell_height as u16);
-            let Some((width, height)) = tab.screen else {
+            let Some(size) = size else {
                 continue;
             };
-            let size = self.metrics.grid(width, height);
             if size == tab.size {
                 continue;
             }
@@ -1774,6 +2010,10 @@ impl Terminal {
         let Some(index) = self.index_of(id) else {
             return false;
         };
+        // To the side the viewport goes itself.
+        if self.is_wide() && event.dx.abs() > event.dy.abs() {
+            return false;
+        }
         self.close_completions();
         let height = self.metrics.cell.1;
         self.wheel += event.dy / height;
@@ -1841,13 +2081,14 @@ impl Terminal {
 
     /// Where the bars have to go to show what the screens show, by the slots. While a new copy of a screen is on its way,
     /// the last one says nothing of it.
-    fn bars_behind(&mut self) -> Vec<(usize, f32)> {
+    fn bars_behind(&mut self) -> Vec<(usize, [f32; 2])> {
         let height = self.metrics.cell.1;
         let shown = self.shown();
         let slots = self.slots.iter_mut().enumerate().zip(shown);
         let behind = slots.filter_map(|((number, slot), id)| {
             let tab = self.tabs.iter().find(|tab| tab.id == id && !tab.fresh)?;
-            Some((number, slot.history.behind(height, &tab.last)?))
+            let y = slot.history.behind(height, &tab.last)?;
+            Some((number, [slot.history.sideways(), y]))
         });
         behind.collect()
     }
@@ -1899,7 +2140,11 @@ impl Terminal {
                 cells,
                 target: Target::Url(url),
                 ..
-            }) => links::is_opened_by_the_system(&url).then_some((cells, url)),
+            }) => {
+                let is_opened =
+                    links::is_opened_by_the_system(&url) || links::is_an_inspector(&url);
+                is_opened.then_some((cells, url))
+            }
             Some(Link {
                 cells,
                 target,
@@ -2026,6 +2271,12 @@ impl Terminal {
 
     fn open_link(&mut self, link: Link) {
         match link.target {
+            Target::Url(url) if links::is_an_inspector(&url) => {
+                // The debugger of the core: what keeps it from the program it says itself.
+                let arguments = vec![Argument::new("text", url)];
+                let commands = &self.host.commands;
+                let _ = commands.execute("debugger.attach-to".into(), arguments);
+            }
             Target::Url(url) => {
                 if !links::is_opened_by_the_system(&url) {
                     return;
@@ -2166,6 +2417,11 @@ impl Terminal {
             let has_rung = of_the_tab().any(|tab| tab.rang);
             let has_ended = of_the_tab().all(|tab| tab.ended.is_some());
             let title = self.title_of(group);
+            let pin = group.is_pinned.then(|| {
+                let window = self.window.as_ref()?;
+                let pin = window.glyph(Glyph::Pin, 12., look.dark, Some(look.muted()));
+                Some(pin.a11y_hidden())
+            });
             let label = match has_rung {
                 true => texts::message(&Message::new("tab.rang").with("title", title.clone())),
                 false => title.clone(),
@@ -2216,6 +2472,7 @@ impl Terminal {
                         });
                     },
                 ))
+                .children(pin.flatten())
                 .children(bell)
                 .child(
                     text(title)
@@ -2266,6 +2523,19 @@ impl Terminal {
                 Terminal::choose_a_session,
             )
         });
+        if self.home == Home::Runs {
+            let of_the_program = self.buttons_of_the_program(look, state);
+            return row()
+                .key(self.key_of(TABS))
+                .keeps_text_selection()
+                .role("tablist")
+                .label(texts::text("window.tabs"))
+                .h(TAB_BAR)
+                .w_full()
+                .items_center()
+                .children(of_the_program)
+                .children(tabs);
+        }
         let strip = row()
             .key(TABS)
             // A press on a tab or on a button leaves the keys with the screen.
@@ -2278,6 +2548,57 @@ impl Terminal {
             .children(tabs)
             .child(row().px(4.).child(new_tab).children(sessions));
         self.with_files(TABS, strip, look)
+    }
+
+    /// Rerun and Stop, before the tabs of the window Run (RN-29).
+    fn buttons_of_the_program(&self, look: &Look, state: &Rc<RefCell<Terminal>>) -> Vec<El> {
+        let Some(window) = &self.window else {
+            return Vec::new();
+        };
+        let tab = self.active_tab();
+        let runs = tab.is_some_and(|tab| tab.ended.is_none());
+        let button =
+            |key: &str, label: &str, glyph, is_available, press: fn(&mut Terminal)| {
+                let state = state.clone();
+                let face = window.glyph(glyph, 16., look.dark, None).a11y_hidden();
+                let button = el()
+                    .key(key)
+                    .role("button")
+                    .label(texts::text(label))
+                    .help(texts::text(label))
+                    .size(24., 22.)
+                    .center()
+                    .radius(4.)
+                    .child(face);
+                match is_available {
+                    true => button.hover_fill(look.hover()).on_press(TxHandler::any(
+                        move |_tx: &mut Tx| {
+                            guarded(&state, (), press);
+                        },
+                    )),
+                    false => button.opacity(0.4).disabled(true),
+                }
+            };
+        let has_run = tab.is_some_and(|tab| tab.run.is_some());
+        vec![
+            button(
+                RERUN_BUTTON,
+                "commands.rerun",
+                Glyph::Rerun,
+                has_run,
+                |it| {
+                    // The command says what keeps the run from starting.
+                    let _ = it.rerun();
+                },
+            ),
+            button(
+                STOP_BUTTON,
+                "commands.stop_program",
+                Glyph::Stop,
+                runs,
+                Terminal::stop_the_program,
+            ),
+        ]
     }
 
     /// The screen in the scrollback of its tab: what scrolls is as high as all the lines, and the screen stays at the top
@@ -2298,20 +2619,31 @@ impl Terminal {
             None => tab.map_or(self.size, |tab| tab.size).lines as f32 * line_height,
         };
         let above = tab.map_or(0., |tab| tab.last.history as f32 * line_height);
+        let columns = tab.map_or(self.size, |tab| tab.size).columns;
+        let wide = self
+            .is_wide()
+            .then_some(LEFT + columns as f32 * self.metrics.cell.0);
         let screen = self.screen(index, slot, look, palette, state);
         let screen = screen.h(height).sticky_top(0.);
         let lines = col()
             .key(self.key_in("terminal-lines", slot))
-            .w_full()
             .h(above + height)
             .child(screen);
+        let lines = match wide {
+            Some(width) => lines.w(width).shrink_by(0.),
+            None => lines.w_full(),
+        };
         let bar_state = state.clone();
         let viewport = col()
             .key(self.key_in(HISTORY, slot))
             .w_full()
             .h_full()
-            .min_h(0.)
-            .scroll(ScrollSpec::default())
+            .min_h(0.);
+        let viewport = match wide {
+            Some(_) => viewport.scroll_xy(),
+            None => viewport.scroll(ScrollSpec::default()),
+        };
+        let viewport = viewport
             .on_scroll_offset_handler(move |_, at, tx| {
                 // The view is built again when the window polls, and not for a bar that only moved.
                 tx.live_only();
@@ -2319,7 +2651,7 @@ impl Terminal {
             })
             .child(lines);
         let viewport = match &self.window {
-            Some(window) => window.scroll_bar(viewport, false, look),
+            Some(window) => window.scroll_bar(viewport, wide.is_some(), look),
             None => viewport,
         };
         // The room of a terminal is said once it is shown and when it changes: another terminal in the same place, which
@@ -2430,6 +2762,7 @@ impl Terminal {
         };
         // A line between two commands of the shell (U29).
         let width = tab.and_then(|tab| tab.screen).map(|(width, _)| width);
+        let width = width.filter(|_| !self.is_wide());
         let width = width.unwrap_or(size.columns as f32 * cell_width) + LEFT;
         for &line in &snapshot.borders {
             screen = screen.child(

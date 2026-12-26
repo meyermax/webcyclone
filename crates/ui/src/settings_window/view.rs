@@ -15,6 +15,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, SettingsLayer,
     api::{
+        commands::Command,
         errors::ApiError,
         themes::ColorRole,
         values::{Value, ValueKind},
@@ -23,15 +24,18 @@ use webcyclone_core::{
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SCOPES,
-    SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID,
-    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
-    choose_scope, close, commit, content_key, error_key, exchange, field_focused, field_key,
-    fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key,
-    reset_key, setting_key, show_page, toggle,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, KEYMAP_SECTIONS_ID, KeymapLine, Open, PROBLEMS_ONLY_ID,
+    Page, PageRow, SCOPES, SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID,
+    SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow,
+    browse, browse_key, chevron_key, choose_scope, close, commit, content_key, error_key, exchange,
+    field_focused, field_key, fields, go, keymap_page::KeymapRow, keymap_row_key,
+    keymap_section_key, link_key, page_key, pages_key, problem_key, reset_key, setting_key,
+    show_page, tested, toggle,
 };
 use crate::{
-    color_schemes, icons,
+    color_schemes,
+    editor::kinds::types_page,
+    icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::{trust, welcome},
@@ -85,7 +89,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     // The lists of choices that are open lie over the dialog.
     let mut lists = Vec::new();
     let page = match open.shows_keymap() {
-        true => keymap_page(s, open),
+        true => keymap_page(s, open, &mut lists),
         false => settings_page(s, open, &mut lists),
     };
     let page = col()
@@ -133,6 +137,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
         .label(title)
         .size(SIZE.0, SIZE.1)
         .max_w_frac(0.96)
+        .max_h_frac(0.96)
         .shrink()
         .modal_tx(true, leave)
         .child(head)
@@ -168,7 +173,7 @@ fn search_field(
         .placeholder(placeholder, look.muted())
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
-        .on_edit_opt(move |s: &mut State| s.settings_window.open.as_mut().map(query))
+        .on_edit_opt(move |s: &mut State| s.settings_window.open.as_deref_mut().map(query))
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
             let is_escape = matches!(event.key, rune::Key::Escape);
             if is_escape {
@@ -179,7 +184,12 @@ fn search_field(
     if is_first {
         input = input.autofocus();
     }
-    small_field(look, false).w(320.).child(input)
+    // In a narrow window the buttons beside it stay whole.
+    small_field(look, false)
+        .w(320.)
+        .min_w(120.)
+        .shrink()
+        .child(input)
 }
 
 /// The box of a field of a row or of a toolbar.
@@ -505,6 +515,13 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     if open.pages.page == Page::COLOR_SCHEME {
         content = content.child(color_schemes::page::view(s, &kit, lists));
     }
+    if open.pages.page == Page::FILE_TYPES {
+        content = content.child(types_page::view(s, &kit, lists));
+    }
+    if open.pages.page == Page::GIT && has_command(s, GPG_KEY) {
+        let title = t!("settings_window.gpg_key").into_owned();
+        content = content.child(row().py(8.).child(command_button(s, GPG_KEY, title)));
+    }
     scrolled(open, content, look)
 }
 
@@ -556,7 +573,10 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             comment.color(look.muted()).a11y_hidden()
         }))
         .child(
+            // A value that is too long to stand beside the name goes under it: the name is whole.
             row()
+                .w_full()
+                .flex_wrap()
                 .gap(8.)
                 .center_y()
                 .child(
@@ -604,6 +624,7 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .border_sides([0., 0., 1., 0.], look.border())
         .child(line)
         .children(error)
+        .children(tested::line(open, found, look))
 }
 
 /// The control of a setting by its kind: a list of its choices, a switch, a field.
@@ -698,9 +719,25 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         let height = lines.min(ITEM_LINES) as f32 * ITEM_LINE + 6.;
         let list = t!("settings_window.an_item_on_a_line").into_owned();
         let input = input.placeholder(list, look.muted());
-        let field = small_field(look, is_wrong).h(height).py(3.);
-        return field.w(CONTROL_WIDTH).child(input);
+        // A longer list and a longer item scroll inside of the field.
+        let place = col()
+            .key(format!("{}-lines", field_key(&found.key)))
+            .w_full()
+            .h_full()
+            .px(8.)
+            .py(3.)
+            .scroll_xy()
+            .child(input);
+        // Not over the border.
+        let field = small_field(look, is_wrong).h(height).px(1.).py(1.);
+        return field
+            .w(CONTROL_WIDTH)
+            .child(scroll_bars::both(place, 0., look));
     }
+    let input = match tested::found_by_itself(open, found) {
+        Some(program) => input.placeholder(program, look.muted()),
+        None => input,
+    };
     let field = small_field(look, is_wrong);
     if !found.is_a_path() {
         return field.w(CONTROL_WIDTH).child(input);
@@ -711,6 +748,7 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         .center_y()
         .child(field.grow(1.).min_w(0.).child(input))
         .child(browse_button(found, look))
+        .children(tested::button(s, found))
 }
 
 /// The button that finds a program in a dialog of the system.
@@ -736,9 +774,15 @@ fn browse_button(found: &SettingRow, look: &Look) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| browse(s, &setting, tx))
 }
 
-/// The page of the keymap: the search, only what is wrong, the button of the file, the bindings.
-fn keymap_page(s: &State, open: &Open) -> El {
+/// The page of the keymap: which one it is (UI-134), the search, only what is wrong, by the menus or in one list, the button
+/// of the file, the bindings.
+fn keymap_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     let look = &s.look;
+    let kit = surface::kit(look);
+    let settings = open.settings().into_iter();
+    let settings: Vec<El> = settings
+        .map(|found| setting(s, open, found, &kit, lists))
+        .collect();
     let problems_only = t!("settings_window.keymap.problems_only").into_owned();
     let mut only =
         welcome::small_button(s, PROBLEMS_ONLY_ID, problems_only, Face::Plain, |s, _| {
@@ -753,10 +797,25 @@ fn keymap_page(s: &State, open: &Open) -> El {
             .fill(look.selected_row())
             .hover_fill(look.selected_row());
     }
+    let by_menus = t!("settings_window.keymap.by_menus").into_owned();
+    let mut sections =
+        welcome::small_button(s, KEYMAP_SECTIONS_ID, by_menus, Face::Plain, |s, _| {
+            if let Some(open) = &mut s.settings_window.open {
+                open.is_one_list = !open.is_one_list;
+            }
+        })
+        .role("checkbox")
+        .says_checked(!open.is_one_list);
+    if !open.is_one_list {
+        sections = sections
+            .fill(look.selected_row())
+            .hover_fill(look.selected_row());
+    }
     let title = t!("settings_window.open_keymap_file").into_owned();
     let toolbar = row()
         .gap(8.)
         .center_y()
+        .pt(if settings.is_empty() { 0. } else { 12. })
         .pb(8.)
         .child(search_field(
             KEYMAP_SEARCH_ID,
@@ -767,6 +826,7 @@ fn keymap_page(s: &State, open: &Open) -> El {
             |open| &mut open.keymap_search,
         ))
         .child(only)
+        .child(sections)
         .child(el().grow(1.))
         .child(command_button(s, OPEN_KEYMAP_FILE, title.clone()));
     let column = |title: String| text(title).font(SMALL).color(look.muted());
@@ -785,17 +845,18 @@ fn keymap_page(s: &State, open: &Open) -> El {
         content = content.child(problem_list(s, problems, OPEN_KEYMAP_FILE, title));
     }
     let content = content
+        .children(settings)
         .child(toolbar)
         .child(titles)
-        .child(keymap_rows(open.bindings()));
+        .child(keymap_rows(open.keymap_lines()));
     scrolled(open, content, look)
 }
 
-/// The rows of the keymap with these numbers: only the ones in sight are built.
-fn keymap_rows(shown: Vec<usize>) -> El {
+/// The lines of the keymap: only the ones in sight are built.
+fn keymap_rows(shown: Vec<KeymapLine>) -> El {
     let count = shown.len();
     let shown = std::rc::Rc::new(shown);
-    let of_height = shown.clone();
+    let (of_height, of_key) = (shown.clone(), shown.clone());
     let row_at = |s: &State, at: usize| {
         let open = s.settings_window.open.as_ref()?;
         open.model.keymap.get(at).cloned()
@@ -809,18 +870,64 @@ fn keymap_rows(shown: Vec<usize>) -> El {
         .virtual_rows(
             count,
             KEYMAP_ROW,
-            |_: &State, index| keymap_row_key(index).into(),
-            move |s: &State, index| {
-                let found = shown.get(index).and_then(|at| row_at(s, *at));
-                found.map_or_else(el, |found| keymap_row(index, &found, &s.look))
+            move |_: &State, index| match of_key.get(index) {
+                Some(KeymapLine::Section { number, .. }) => keymap_section_key(*number).into(),
+                Some(KeymapLine::Binding { number, .. }) => keymap_row_key(*number).into(),
+                None => keymap_row_key(index).into(),
+            },
+            move |s: &State, index| match shown.get(index) {
+                Some(KeymapLine::Section {
+                    number,
+                    title,
+                    is_folded,
+                }) => keymap_section(*number, title, *is_folded, &s.look),
+                Some(KeymapLine::Binding { number, at }) => {
+                    let found = row_at(s, *at);
+                    found.map_or_else(el, |found| keymap_row(*number, &found, &s.look))
+                }
+                None => el(),
             },
         )
         .virtual_row_heights(move |s: &State, index| {
-            let found = of_height.get(index).and_then(|at| row_at(s, *at));
+            let found = match of_height.get(index) {
+                Some(KeymapLine::Binding { at, .. }) => row_at(s, *at),
+                _ => None,
+            };
             let lines = found.map_or(0, |found| found.issues.len());
             KEYMAP_ROW + lines as f32 * ISSUE_LINE
         })
         .virtual_rows_version(count)
+}
+
+/// The heading of a menu, or of a plugin (UI-135); a press folds what is under it.
+fn keymap_section(number: usize, title: &str, is_folded: bool, look: &Look) -> El {
+    let folded = title.to_owned();
+    row()
+        .key(keymap_section_key(number))
+        .role("button")
+        .label(title.to_owned())
+        .expanded(!is_folded)
+        .w_full()
+        .h(KEYMAP_ROW)
+        .px(4.)
+        .gap(4.)
+        .center_y()
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            if let Some(open) = &mut s.settings_window.open
+                && !open.folded.remove(&folded)
+            {
+                open.folded.insert(folded.clone());
+            }
+        })
+        .child(icons::chevron(!is_folded).element(look.dark, CHEVRON, None))
+        .child(
+            text(title.to_owned())
+                .truncate()
+                .font(HEADING)
+                .color(look.text())
+                .a11y_hidden(),
+        )
 }
 
 /// A binding: the action, the keys, where they work, where they come from; what is wrong with them below, a line each.
@@ -919,6 +1026,14 @@ pub(super) fn problem_text(error: &ApiError) -> String {
         fix = fix
     )
     .into_owned()
+}
+
+/// The keys that sign the commits, of the plugin git (G56, GT-174).
+const GPG_KEY: &str = "git.configure-gpg-key";
+
+fn has_command(s: &State, command: &str) -> bool {
+    let project = s.project.as_ref();
+    project.is_some_and(|project| project.registry.find::<Command>(command).is_some())
 }
 
 /// A button that runs a command of the registry, as Find Action would.

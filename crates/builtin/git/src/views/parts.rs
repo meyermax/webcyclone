@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, TextStyle, TxHandler, el, row, text};
 use webcyclone_plugin_api::{icons::Icon, texts::Message, themes::ColorRole};
-use webcyclone_view_api::{Glyph, Look, Texts, ViewHost};
+use webcyclone_view_api::{Glyph, Look, Measures, Texts, ViewHost};
 
 use super::with;
 use crate::{commit::Check, log::ChangeKind};
@@ -17,6 +17,21 @@ pub(super) const SMALL_TEXT: f32 = 12.;
 pub(super) const SMALL_PICTURE: f32 = 12.;
 /// The side of a button of a bar.
 const BUTTON: f32 = 24.;
+
+/// The height of a row that is `own` high: lower in Compact Mode, as the trees of the core (U14). A row of two lines gives
+/// up twice as much.
+pub(super) fn row_height(look: &Look, own: f32) -> f32 {
+    let less = Measures::REGULAR.row - look.measures().row;
+    match own > Measures::REGULAR.row {
+        true => own - 2. * less,
+        false => own.min(look.measures().row),
+    }
+}
+
+/// The height of a bar that is `own` high: in Compact Mode it gives up what the title of a tool window does.
+pub(super) fn bar_height(look: &Look, own: f32) -> f32 {
+    own - (Measures::REGULAR.title - look.measures().title)
+}
 /// The width of a button of a bar with a picture of the contract, and the picture of the others ([`Tool::in_bar`]).
 pub(super) const WIDE_BUTTON: f32 = 32.;
 const GLYPH: f32 = 14.;
@@ -29,6 +44,12 @@ const LOW_GLYPH: f32 = 12.;
 /// The side of the box of a flag, and of one beside the lines of a difference.
 pub(super) const BOX: f32 = 14.;
 pub(super) const SMALL_BOX: f32 = 12.;
+
+/// The ring around a field while the person writes in it: `focus_within_ring(2., 0., ring(look))`, as the fields of the core
+/// have.
+pub(super) fn ring(look: &Look) -> Color {
+    look.color(ColorRole::FocusBorder).alpha(0.5)
+}
 
 /// What a view has from the window: the texts of its plugin and the host. Both come once the view is made.
 #[derive(Clone, Default)]
@@ -126,12 +147,13 @@ pub(super) struct Button<'a> {
 
 impl Button<'_> {
     pub(super) fn draw(self, look: &Look, press: TxHandler) -> El {
+        let side = BUTTON - (Measures::REGULAR.title_button - look.measures().title_button);
         let mut button = row()
             .key(self.key)
             .role("button")
             .label(self.title.to_owned())
             .help(self.tooltip)
-            .size(BUTTON, BUTTON)
+            .size(side, side)
             .focusable(self.enabled)
             .keyboard_focus_only()
             .center()

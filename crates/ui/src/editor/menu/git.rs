@@ -12,7 +12,7 @@ use webcyclone_core::api::{
 
 use super::view::context;
 use crate::{
-    editor::{Tab, plugin::PATH},
+    editor::{Tab, blame::ANNOTATE, plugin::PATH},
     menus::{Item, model::Added},
     tool_windows::shown_keys,
     window::State,
@@ -23,26 +23,37 @@ pub const NAME: &str = "git";
 pub const COMMIT: &str = "git.commit-file";
 pub const ADD: &str = "git.add-file";
 pub const ROLLBACK: &str = "git.rollback-file";
+/// Lines for new files in `.gitignore` and in `.git/info/exclude` (G6, GT-31).
+pub const IGNORE: &str = "git.ignore-file";
+pub const EXCLUDE: &str = "git.exclude-file";
+/// The changes of the files as a patch (G42, GT-66).
+pub const CREATE_PATCH: &str = "git.create-patch-of-file";
+pub const COPY_PATCH: &str = "git.copy-patch-of-file";
 pub const DIFF: &str = "git.show-diff";
 /// Of the selected row of the window Project.
 pub const FILE_DIFF: &str = "git.show-file-diff";
 /// About the selected lines, not about a file.
 const SELECTION_HISTORY: &str = "git.show-history-for-selection";
 
-/// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Annotate, Compare with…
-/// and Show History come with the parts of the plugin that make them, under these ids.
-pub const COMMANDS: [&str; 15] = [
+/// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Compare with… and Show
+/// History come with the parts of the plugin that make them, under these ids.
+pub const COMMANDS: [&str; 20] = [
     COMMIT,
     ADD,
-    "git.annotate",
+    IGNORE,
+    EXCLUDE,
+    ANNOTATE,
     DIFF,
     FILE_DIFF,
     "git.compare-with-revision",
     "git.compare-with-branch",
+    "git.get-from-branch",
     "git.show-history",
     SELECTION_HISTORY,
     "git.show-current-revision",
     ROLLBACK,
+    CREATE_PATCH,
+    COPY_PATCH,
     "git.push",
     "git.pull",
     "git.fetch",
@@ -57,9 +68,12 @@ pub fn command(id: &str) -> Option<&'static str> {
     COMMANDS.into_iter().find(|command| *command == id)
 }
 
-/// Whether a menu about a file has the item: none of the submenu without a repository or for a file out of the project.
+/// Whether a menu about a file has the item: none of the submenu without a repository or for a file out of the project, and
+/// the lines of `.gitignore` only for what is new.
 pub fn is_shown(s: &State, id: &str, name: &str) -> bool {
-    command(id).is_none() || !name.starts_with('/') && has_a_repository(s)
+    let is_for_new_files = matches!(id, IGNORE | EXCLUDE);
+    command(id).is_none()
+        || !name.starts_with('/') && has_a_repository(s) && (!is_for_new_files || does(s, id, name))
 }
 
 fn has_a_repository(s: &State) -> bool {
@@ -83,7 +97,11 @@ pub fn item(
         (COMMIT, [_, _, ..]) => t!("editor.menu.git.commit_files"),
         (COMMIT, _) => t!("editor.menu.git.commit_file"),
         (ADD, _) => t!("editor.menu.git.add"),
+        (IGNORE, _) => t!("editor.menu.git.ignore"),
+        (EXCLUDE, _) => t!("editor.menu.git.exclude"),
         (ROLLBACK, _) => t!("editor.menu.git.rollback"),
+        (CREATE_PATCH, _) => t!("editor.menu.git.create_patch"),
+        (COPY_PATCH, _) => t!("editor.menu.git.copy_patch"),
         (DIFF | FILE_DIFF, _) => t!("editor.menu.git.show_diff"),
         _ => return None,
     };
@@ -96,7 +114,7 @@ pub fn item(
 
 fn does(s: &State, id: &str, path: &str) -> bool {
     // What is typed is written before a commit, and a difference has the text of the editor.
-    let is_typed = matches!(id, COMMIT | DIFF | FILE_DIFF)
+    let is_typed = matches!(id, COMMIT | CREATE_PATCH | COPY_PATCH | DIFF | FILE_DIFF)
         && s.editor.named(path).is_some_and(Tab::is_modified);
     let Some(project) = &s.project else {
         return false;
@@ -106,9 +124,11 @@ fn does(s: &State, id: &str, path: &str) -> bool {
         .own()
         .filter(|(own, _)| is_in(own, path) || is_in(path, own));
     is_typed
-        || states.any(|(_, state)| match id {
-            COMMIT => state != FileState::Ignored,
-            ADD => state == FileState::Untracked,
+        || states.any(|(own, state)| match id {
+            COMMIT | CREATE_PATCH | COPY_PATCH => state != FileState::Ignored,
+            // An ignored file is added after a question; what is ignored in a directory is not.
+            ADD => state == FileState::Untracked || state == FileState::Ignored && is_in(path, own),
+            IGNORE | EXCLUDE => state == FileState::Untracked && is_in(path, own),
             _ => !matches!(state, FileState::Untracked | FileState::Ignored),
         })
 }
@@ -128,7 +148,9 @@ pub(in crate::editor) fn of_a_tab(s: &State, tab: &Tab, groups: i32) -> Vec<Adde
     let entries = catalog.menu(&Menu::Editor, &context(tab), &rust_i18n::locale());
     let file = [(tab.name.clone(), false)];
     let of_the_submenu = entries.into_iter().filter(|entry| {
-        let is_of_it = command(&entry.command).is_some() && entry.command != SELECTION_HISTORY;
+        // These are about the text in front, not about the file of any tab.
+        let is_of_the_text = [ANNOTATE, SELECTION_HISTORY].contains(&entry.command.as_str());
+        let is_of_it = command(&entry.command).is_some() && !is_of_the_text;
         is_of_it && is_shown(s, &entry.command, &tab.name)
     });
     let added = of_the_submenu.map(|entry| {

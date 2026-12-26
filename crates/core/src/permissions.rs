@@ -107,6 +107,45 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Starts a program — Claude Code — in a tab of the terminal: an agent would start a second agent (decision 6 of
     // docs/decisions/0111).
     "agent.start-claude-code",
+    // The same when none runs, and what a person writes to it (L10, docs/decisions/0212).
+    "agent.open-claude-code",
+    "agent.insert-reference",
+    // The answers of the person to its edits (L11).
+    "app.accept-agent-edit",
+    "app.reject-agent-edit",
+    "app.reject-agent-edit-with",
+    "app.reject-agent-edit-saying",
+    // The sessions of the person with it (L38).
+    "agent.open-session",
+    "agent.forget-session",
+    "agent.start-in-worktree",
+    "agent.begin-in-directory",
+    "git.new-worktree-for-an-agent",
+    // Requests to the agent as the person (L35).
+    "agent.actions",
+    "agent.ask",
+    "agent.fix-problem",
+    "agent.explain-output",
+    "terminal.explain-with-ai",
+    // The notes of the person about its changes (L37).
+    "agent.tell",
+    "git.send-notes-to-the-agent",
+    // The same about an edit in the file, and the answers of the person to it (L34).
+    "agent.edit-here",
+    "agent.edit-here-as",
+    "agent.accept-edit",
+    "agent.discard-edit",
+    "agent.ask-for-the-edit-again",
+    "agent.stop-edit",
+    // Start a program, and put settings with the path of this one on the clipboard (L39).
+    "agent.start-an-agent",
+    "agent.start-other",
+    "app.copy-mcp-settings",
+    // Gives the changes to the agent of the person (L36).
+    "git.write-commit-message",
+    // Bring a program that another plugin ran to the front and write to it (L10).
+    "terminal.show-run",
+    "terminal.type-into-run",
     // Start a program that the caller names, and `ssh` with the keys of the person (U55, docs/decisions/0190).
     "terminal.new-shell-session",
     "terminal.new-ssh-session",
@@ -150,6 +189,7 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
     "local-history.revert",
     "local-history.undo-change",
+    "local-history.undo-turn",
     "local-history.do-revert",
     "local-history.clear",
     "local-history.do-clear",
@@ -171,7 +211,36 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.open-in-associated-application",
     "editor.open-in-browser",
     "editor.open-on-hosting",
+    // A request goes to a server with what the person has in their files (R27, docs/decisions/0205).
+    "editor.http-send",
+    "editor.http-send-all",
+    // The instructions of a Dockerfile run on the computer (R31, docs/decisions/0205).
+    "docker.build-image",
+    // The containers of the person (R30).
+    "docker.compose-up",
+    "docker.start",
+    "docker.stop",
+    "docker.restart",
+    "docker.open-terminal",
+    "docker.delete",
+    "docker.delete-now",
+    // Runs the package manager of the project, and with it the scripts of the packages (R26, docs/decisions/0202).
+    "packages.install",
+    "packages.install-types",
 ];
+
+/// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
+/// wrote into a file of theirs, so there is no list of them.
+pub const EXTERNAL_TOOL: &str = "external-tools.run-";
+
+/// How the ids of the commands of the quick lists begin (U57, docs/decisions/0192): each opens a list that the person put
+/// together, so there is no list of them.
+pub const QUICK_LIST: &str = "quick-lists.open-";
+
+/// Whether only a person runs the command: one of [`PERSON_ONLY_COMMANDS`], or a tool of the person.
+pub fn is_for_a_person(command: &str) -> bool {
+    PERSON_ONLY_COMMANDS.contains(&command) || command.starts_with(EXTERNAL_TOOL)
+}
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.

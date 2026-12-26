@@ -16,7 +16,7 @@ use super::{
     vision::VISION,
     wraps,
 };
-use crate::{settings_window::pages::Page, window::State};
+use crate::{editor::blame, settings_window::pages::Page, window::State};
 
 /// How the lines are numbered.
 pub const LINE_NUMBERS: &str = "editor.line-numbers";
@@ -117,7 +117,9 @@ fn lines(s: &State) -> Vec<Line> {
     let numbers = |title: String, value: &str| menu::choice(s, title, LINE_NUMBERS, value);
     let front = s.editor.front();
     let is_wrapped = front.is_some_and(|tab| tab.parts.code_view.wraps.is_on());
-    vec![
+    let annotate = blame::item(front);
+    let mut lines = annotate.map_or_else(Vec::new, |item| vec![Line::Item(item), Line::Separator]);
+    lines.extend([
         menu::command(
             t!("editor.code_view.commands.configure_gutter_icons").into_owned(),
             CONFIGURE_ICONS,
@@ -173,12 +175,16 @@ fn lines(s: &State) -> Vec<Line> {
             RELATIVE,
         ),
         numbers(t!("editor.code_view.choices.hybrid").into_owned(), HYBRID),
-    ]
+    ]);
+    lines
 }
 
-/// The right button over the margin.
-pub(in crate::editor) fn open_menu(s: &mut State, at: PointerPress) {
-    let lines = lines(s);
+/// The right button over the margin; `line`: over the number of a line, which has its breakpoint first (R8).
+pub(crate) fn open_menu(s: &mut State, at: PointerPress, line: Option<usize>) {
+    let mut lines = lines(s);
+    if let Some(line) = line.filter(|_| !lines.is_empty()) {
+        lines.splice(0..0, crate::editor::debugger::margin::lines(s, line));
+    }
     if !lines.is_empty() {
         s.editor.parts.code_view.menu = Some(Menu::new(Place::At(at.x, at.y), lines));
     }

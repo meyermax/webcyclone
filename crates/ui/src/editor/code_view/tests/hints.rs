@@ -110,11 +110,11 @@ fn letter(rt: &Runtime<State>, offset: usize) -> (f32, f32) {
     let line = tab.edit.text[..offset].matches('\n').count();
     let rows = tab.rows();
     let of = rows.shown(line);
-    let (part, before) = tab.in_its_row(of, offset);
+    let (part, from_left) = tab.in_its_row(of, offset, style);
     let [left, top, ..] = rect(rt, &text_key(tab.id));
     let row = (rows.of(of) + part) as f32;
     (
-        left + PAD_X + rune::text::advance(&before, style),
+        left + PAD_X + from_left,
         top + PAD_Y + (row + 0.5) * style.line_px(),
     )
 }
@@ -319,7 +319,7 @@ fn n30_nv33_a_type_leads_to_its_declaration() {
 /// leaves both, and unfolding brings the hints back.
 #[test]
 fn n30_the_hints_go_with_the_edits_and_the_folds() {
-    let (_project, mut rt, _language) = started(TEXT, "");
+    let (_project, mut rt, language) = started(TEXT, "");
     answered(&mut rt);
     let (path, mode, width) = (at("\"a.ts\""), at("4)"), at("12"));
     select(&mut rt, mode..mode);
@@ -327,12 +327,13 @@ fn n30_the_hints_go_with_the_edits_and_the_folds() {
     settle(&mut rt, 2);
     let moved = owned(&[(path, "path:"), (mode, "mode:"), (width + 1, "width:")]);
     assert_eq!(shown(&rt.state), moved);
-    let rooms = |rt: &Runtime<State>| {
-        let tab = rt.state.editor.front().unwrap();
+    let rooms_of = |s: &State| {
+        let tab = s.editor.front().unwrap();
         let shown = tab.edit.replacements().iter();
         let shown = shown.map(|(hidden, shown)| (hidden.start, shown.trim_start().to_owned()));
         shown.collect::<Vec<_>>()
     };
+    let rooms = |rt: &Runtime<State>| rooms_of(&rt.state);
     let expected = [(path, "\""), (mode, "1"), (width + 1, "1")];
     assert_eq!(rooms(&rt), owned(&expected));
 
@@ -344,10 +345,17 @@ fn n30_the_hints_go_with_the_edits_and_the_folds() {
     assert!(rt.find(&hint_key(width + 1)).is_none());
     assert!(rt.find(&hint_key(mode)).is_some());
     select(&mut rt, 0..0);
+    // The language is asked again a moment after an edit: it knows the new text too.
+    language.says(|answers| {
+        for hint in &mut answers.hints {
+            hint.position.line += 1;
+        }
+    });
     type_text(&mut rt, "\n");
-    settle(&mut rt, 2);
     let folded = owned(&[(path + 1, "\""), (mode + 1, "1"), (block + 1, "{...}")]);
-    assert_eq!(rooms(&rt), folded);
+    // An answer to the question before this edit may come between: the next one puts it right.
+    wait_until(&mut rt, "the hints a line below", |s| rooms_of(s) == folded);
+    settle(&mut rt, 2);
     click(&mut rt, &arrow_key(2));
     settle(&mut rt, 2);
     assert_eq!(rooms(&rt).len(), 3);

@@ -2,9 +2,10 @@
 //! build — their tool windows on their stripes with their icons, the colors of the built-in themes the stripes and the
 //! cards are drawn with. The rules of the shell itself are tested in `crates/ui/src/shell` on a plugin of the tests.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
+#[cfg(feature = "builtin-lsp")]
+mod code_style;
 #[cfg(feature = "builtin-themes")]
 mod themes;
 
@@ -47,7 +48,13 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
-    for id in ["themes.light", "themes.dark", "themes.high-contrast"] {
+    for id in [
+        "themes.light",
+        "themes.dark",
+        "themes.high-contrast",
+        "themes.gray",
+        "themes.paper",
+    ] {
         let theme = registry.find::<Theme>(id).expect("a built-in theme");
         let look = Look::of(&theme.value);
         let underlay = look.underlay();
@@ -68,6 +75,17 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
             contrast(look.selected_row(), bar) >= 1.2,
             "{id}: the shown button on the stripe"
         );
+        // A switch that is on, on what a bar with switches may lie on: it was all but the ground itself in the dark theme.
+        for ground in [
+            ColorRole::Background,
+            ColorRole::PanelBackground,
+            ColorRole::PopupBackground,
+        ] {
+            assert!(
+                contrast(look.button_on(), look.color(ground)) >= 1.3,
+                "{id}: a switch that is on, on {ground:?}"
+            );
+        }
         assert!(
             contrast(look.text(), look.popup()) >= 4.5,
             "{id}: the text of a card"

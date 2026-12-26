@@ -19,7 +19,7 @@ use webcyclone_ui::{
     testing::{click, element, type_text},
 };
 
-use crate::kit::{FILE, HEAD, execute, git, words};
+use crate::git_views::kit::{FILE, HEAD, execute, git, words};
 
 /// A repository whose HEAD has [`FILE`], and the file on the disk with `change` made in it.
 fn repository(name: &str, change: (&str, &str)) -> Directory {
@@ -228,4 +228,98 @@ fn u49_ui176_two_files_of_a_terminal_are_compared() {
     close(&mut desk);
     desk.wait("the end of both", |_| !watch.lasts() && !again.lasts());
     assert_eq!((watch.failed(), again.failed()), (None, None));
+}
+
+/// U49, G21: `webcyclone merge`, as `git mergetool` runs it, opens the merge in three columns of a file that git keeps a
+/// conflict of; `webcyclone diff` with three files shows them beside each other. Each command waits for its tab.
+#[test]
+fn u49_g21_a_merge_and_three_files_of_a_terminal() {
+    let person = Person::new();
+    let a = repository("a", ("let a;", "let A;"));
+    let run = |arguments: &[&str]| git(a.root(), arguments);
+    run(&["commit", "-q", "-am", "ours"]);
+    run(&["switch", "-q", "-c", "topic", "HEAD~1"]);
+    std::fs::write(a.root().join(FILE), HEAD.replace("let a;", "let b;")).unwrap();
+    run(&["commit", "-q", "-am", "theirs"]);
+    // It stops with a conflict: the code of the exit says so.
+    let identity = [
+        "-c",
+        "user.name=Tester",
+        "-c",
+        "user.email=tester@example.org",
+    ];
+    let merged = std::process::Command::new("/usr/bin/git")
+        .args(identity)
+        .args(["merge", "-q", "main"])
+        .current_dir(a.root())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output();
+    assert!(!merged.unwrap().status.success());
+    let mut desk = started(&person, &a);
+    let open = |desk: &mut Desk, outside: Outside| {
+        let (visit, watch) = Visit::new();
+        let outside = Outside {
+            near: Some(a.root().to_owned()),
+            visit: Some(visit),
+            ..outside
+        };
+        let front = &mut desk.front().rt;
+        front.update(move |s, _| open_from_outside(s, vec![outside]));
+        watch
+    };
+    let view = |desk: &mut Desk| {
+        let tab = desk.front().rt.state.editor.front_view();
+        tab.map(|tab| tab.view.clone())
+    };
+    let close = |desk: &mut Desk| {
+        desk.front().rt.update(|s, _| {
+            let tab = s.editor.front_view().expect("a tab").id;
+            webcyclone_ui::editor::ask_to_close(&mut s.editor, tab);
+        });
+    };
+    let conflict = Outside {
+        is_in_conflict: true,
+        ..Outside::new(a.root().join(FILE))
+    };
+    let watch = open(&mut desk, conflict);
+    desk.wait("the merge", |desk| {
+        view(desk).as_deref() == Some("git.merge-of-file")
+    });
+    desk.settle(30);
+    assert!(watch.lasts());
+    close(&mut desk);
+    desk.wait("the end of the merge", |_| !watch.lasts());
+    assert_eq!(watch.failed(), None);
+
+    let three = Directory::new("three")
+        .file("left.ts", "one\n")
+        .file("base.ts", "two\n")
+        .file("right.ts", "three\n");
+    let file = |name: &str| three.root().join(name);
+    let beside = Outside {
+        against: Some(file("left.ts")),
+        middle: Some(file("base.ts")),
+        ..Outside::new(file("right.ts"))
+    };
+    let watch = open(&mut desk, beside);
+    desk.wait("the three files", |desk| {
+        view(desk).as_deref() == Some("git.three-sides")
+    });
+    desk.settle(30);
+    assert!(watch.lasts());
+    close(&mut desk);
+    desk.wait("the end of the three", |_| !watch.lasts());
+
+    // A file without a conflict has no merge: the command hears why.
+    let none = Outside {
+        is_in_conflict: true,
+        ..Outside::new(file("left.ts"))
+    };
+    let watch = open(&mut desk, none);
+    desk.wait("the refusal", |_| watch.failed().is_some());
+    assert_eq!(
+        watch.failed().map(|error| &*error.code),
+        Some("git.no-conflict")
+    );
 }

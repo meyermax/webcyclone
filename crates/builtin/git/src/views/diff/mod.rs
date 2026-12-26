@@ -12,6 +12,8 @@
 //! layout. A tab opened from a list shows the next file in place, and Next Difference at the last difference of a file
 //! goes to the next one when it is pressed again.
 //!
+//! In a tab of a merge request the conversations stand under their lines ([`talk`]).
+//!
 //! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does; the lines of the
 //! groups may have flags of their own ([`lines`]).
 
@@ -22,7 +24,7 @@ use std::{
     thread,
 };
 
-use rune::{El, Live, Tx, Waker};
+use rune::{El, Live, TextEdit, Tx, Waker};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError, texts::Message};
 use webcyclone_view_api::{Look, NativeView, NativeViews, Texts, ViewHost, not_open};
 
@@ -30,10 +32,12 @@ use super::{parts::Given, shared::Shared};
 use crate::{
     commit::{Check, Commit, GroupKey, Resolved, group_keys, tree::file_id},
     diff::{
-        CONTEXT_LINES, Content, DiffKey, DiffSource, Difference, Group, Problem, Revision, Side,
+        Content, DiffKey, DiffSource, Difference, Group, Options, Problem, Revision, Side,
         commands::{
-            BY_LINES, COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
-            PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+            ANNOTATE, ANNOTATE_PREVIOUS, BY_LINES, COLLAPSE_UNCHANGED, COMMENT_LINE, DIFF, EDIT,
+            IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
+            PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ALL, SHOW_ANNOTATED, SHOW_OPTIONS,
+            TOGGLE_DIFF_LAYOUT,
         },
         compare::{PASTE, SWAP_SIDES},
         sides::name_of_side,
@@ -42,15 +46,21 @@ use crate::{
 };
 
 mod across;
+pub mod all;
+pub mod authors;
+mod cells;
 mod draw;
 pub mod lines;
+mod lists;
+mod pictures;
 mod read;
 pub mod rows;
+pub mod talk;
 #[cfg(test)]
 mod tests;
 pub mod words;
 
-pub(super) use draw::spans;
+pub(in crate::views) use draw::spans;
 pub use draw::{
     BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
 };
@@ -80,6 +90,9 @@ pub(super) struct Data {
     wanted: Option<DiffKey>,
     /// The text that says why a button did nothing, and the reason.
     failed: Option<(&'static str, String)>,
+    /// The pictures the window read of the disk: whether of the old side, and the bytes.
+    pictures: Vec<(bool, Result<Vec<u8>, String>)>,
+    authors: Option<authors::Authors>,
     /// A reading runs: the tab shows what it read before, or that it compares.
     is_reading: bool,
     readings: usize,
@@ -92,6 +105,9 @@ enum Shown {
     Problem(Problem),
     Difference(Box<Compared>),
 }
+
+/// So many rows are above what the tab goes to.
+const ABOVE: usize = 2;
 
 /// Where the tab scrolls to in the next frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,10 +125,21 @@ struct Inner {
     rows: Rc<Rows>,
     split: bool,
     collapsed: bool,
+    /// What the person chose for all the differences, as the last reading found it.
+    options: Options,
+    /// How many letters of the code a side has room for, once it was drawn.
+    columns: usize,
+    /// Who last changed the lines, once it is read, whether it is wanted, and the revision of the line that was pressed
+    /// last.
+    authors: Rc<authors::Authors>,
+    is_annotated: bool,
+    annotated: Option<String>,
     /// The lines have a flag each, in a tab of a commit (G5).
     by_lines: bool,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
+    /// The lines with a conversation under them and how many rows each takes ([`talk`]).
+    rooms: Vec<(Anchor, usize)>,
     /// The group the person went to last, which Revert Difference takes back.
     current: Option<usize>,
     /// The line of that group the keys are at, by its row in the group, among the flags of the lines (G5).
@@ -143,6 +170,27 @@ struct Inner {
     given: Given,
 }
 
+/// What the differences of a tab have in common: the only one, or all the files of a list ([`all`]).
+#[derive(Clone)]
+pub(super) struct Together {
+    /// The element of the tab that takes the focus.
+    root: &'static str,
+    /// How far the code is moved to the left.
+    across: Live<[f32; 2]>,
+    /// The file and the group whose arrow or flag was pressed last, until the tab with all the files takes it.
+    pressed: Rc<RefCell<Option<(DiffKey, usize)>>>,
+}
+
+impl Together {
+    fn new(root: &'static str) -> Self {
+        Self {
+            root,
+            across: Live::new([0., 0.]),
+            pressed: Rc::default(),
+        }
+    }
+}
+
 /// The tab of one difference: what its handlers hold.
 pub(super) struct Core {
     /// The key the window knows the tab by (`native-views.open`): the file it was opened with.
@@ -155,11 +203,15 @@ pub(super) struct Core {
     viewport: Cell<f32>,
     /// The height of a line, once the tab was drawn.
     line: Cell<f32>,
-    /// How far the code is moved to the left, and how far it may be.
-    across: Live<[f32; 2]>,
+    together: Together,
+    /// How far the code may be moved to the left.
     across_most: Cell<f32>,
     /// The bars of the two sides; the second one is of the only column too.
     bars: [across::Bar; 2],
+    /// Where the buttons of the lists are in the window.
+    lists: lists::Places,
+    pictures: pictures::Pictures,
+    talks: talk::Talks,
 }
 
 /// The view of the tab.
@@ -167,6 +219,9 @@ pub struct DiffView {
     core: Rc<Core>,
     /// What the commit and the tabs had said when the tab was made.
     heard: (u64, u64),
+    /// The field of a comment at a line, and what it was emptied for last ([`talk`]).
+    comment: RefCell<TextEdit>,
+    filled: Cell<u64>,
 }
 
 impl DiffView {
@@ -182,57 +237,18 @@ impl DiffView {
             Some(tabs) => tabs.start(&tab, key),
             None => key,
         };
-        let shared = Shared::new(Data {
-            key: key.clone(),
-            epoch: 0,
-            read: None,
-            dress: None,
-            files: None,
-            wanted: None,
-            failed: None,
-            is_reading: true,
-            readings: 0,
-        });
-        let inner = Inner {
-            key,
-            shown: Shown::Loading,
-            dress: Rc::default(),
-            rows: Rc::default(),
-            split: source.split(),
-            collapsed: source.collapsed(),
-            by_lines: source.by_lines(),
-            opened: Opened::new(),
-            current: None,
-            line: None,
-            note: None,
-            keys: Vec::new(),
-            files: None,
-            last_at: None,
-            armed: None,
-            pending: None,
-            paste_into_old: None,
-            go: None,
-            seen: 0,
-            version: 0,
-            applied: 0,
-            given: Given::default(),
-        };
-        let core = Core {
-            tab,
-            source,
-            shared,
-            inner: RefCell::new(inner),
-            offset: Cell::new(0.),
-            viewport: Cell::new(0.),
-            line: Cell::new(0.),
-            across: Live::new([0., 0.]),
-            across_most: Cell::new(0.),
-            bars: Default::default(),
-        };
+        let core = Core::of(tab, key, source, Together::new(ROOT));
         Self {
             core: Rc::new(core),
             heard,
+            comment: RefCell::default(),
+            filled: Cell::default(),
         }
+    }
+
+    /// The view shows another file: the difference beside the history of a file goes along with the commits (G15).
+    pub(crate) fn go_to(&self, key: DiffKey) {
+        self.core.show_file(key, None);
     }
 
     /// What a person sees of the tab, in a line: for the tests.
@@ -264,6 +280,11 @@ impl Drop for DiffView {
 }
 
 impl Inner {
+    /// One version of a file has no sides (G14).
+    fn is_split(&self) -> bool {
+        self.split && !self.key.is_one()
+    }
+
     fn compared(&self) -> Option<&Compared> {
         match &self.shown {
             Shown::Difference(compared) => Some(compared),
@@ -278,14 +299,33 @@ impl Inner {
 
     /// Makes the rows of what is shown, by the layout and the folding.
     fn lay_out(&mut self) {
+        let folds = self.collapsed && !self.key.is_one();
         let layout = Layout {
-            split: self.split,
-            context: self.collapsed.then_some(CONTEXT_LINES),
+            split: self.is_split(),
+            context: folds.then_some(self.options.context),
         };
+        let columns = Some(self.columns).filter(|columns| self.options.wraps && *columns > 0);
         let rows = self.compared().map(|compared| {
             let difference = &compared.difference;
             let lines = (difference.line_count(true), difference.line_count(false));
-            Rows::new(difference.groups(), lines, layout, &self.opened)
+            let changes = (difference.groups(), difference.quiet());
+            let rows = Rows::new(changes, lines, layout, &self.opened);
+            let Some(columns) = columns else {
+                return rows.with_talk(&self.rooms);
+            };
+            let rows = rows.wrapped(|row| {
+                let parts = |old: bool| {
+                    let line = line_of(*row, old, difference.groups()).map(|(line, _)| line);
+                    let text = if old { &compared.old } else { &compared.new };
+                    line.map_or(0, |line| cells::parts(text.drawn(line), columns).len())
+                };
+                match row {
+                    // In one column an unchanged line is the one of the new side.
+                    Row::Same { .. } if !self.split => parts(false),
+                    _ => parts(true).max(parts(false)),
+                }
+            });
+            rows.with_talk(&self.rooms)
         });
         self.rows = Rc::new(rows.unwrap_or_default());
         self.version += 1;
@@ -370,6 +410,11 @@ impl Inner {
             return self.given.message(&message);
         }
         let name = self.key.path.rsplit('/').next().unwrap_or(&self.key.path);
+        if self.key.is_one() {
+            let message = Message::new("diff.title-of-one").with("name", name);
+            let message = message.with("revision", self.revision_name(&self.key.new));
+            return self.given.message(&message);
+        }
         let message = Message::new("diff.title")
             .with("name", name)
             .with("old", self.revision_name(&self.key.old))
@@ -391,6 +436,68 @@ impl Inner {
 }
 
 impl Core {
+    /// What the view of a difference keeps, before anything is read.
+    fn of(tab: String, key: DiffKey, source: Arc<dyn DiffSource>, together: Together) -> Self {
+        let shared = Shared::new(Data {
+            key: key.clone(),
+            epoch: 0,
+            read: None,
+            dress: None,
+            files: None,
+            wanted: None,
+            failed: None,
+            pictures: Vec::new(),
+            authors: None,
+            is_reading: true,
+            readings: 0,
+        });
+        let inner = Inner {
+            key,
+            shown: Shown::Loading,
+            dress: Rc::default(),
+            rows: Rc::default(),
+            split: source.split(),
+            collapsed: source.collapsed(),
+            by_lines: source.by_lines(),
+            options: source.options(),
+            columns: 0,
+            authors: Rc::default(),
+            is_annotated: source.annotated(),
+            annotated: None,
+            opened: Opened::new(),
+            rooms: Vec::new(),
+            current: None,
+            line: None,
+            note: None,
+            keys: Vec::new(),
+            files: None,
+            last_at: None,
+            armed: None,
+            pending: None,
+            paste_into_old: None,
+            go: None,
+            seen: 0,
+            version: 0,
+            applied: 0,
+            given: Given::default(),
+        };
+        Self {
+            tab,
+            source,
+            shared,
+            inner: RefCell::new(inner),
+            offset: Cell::new(0.),
+            viewport: Cell::new(0.),
+            line: Cell::new(0.),
+            together,
+            across_most: Cell::new(0.),
+            bars: Default::default(),
+            lists: Default::default(),
+            pictures: Default::default(),
+            talks: Default::default(),
+        }
+    }
+
     /// The commit, in a tab of a commit.
     fn commit(&self) -> Option<Arc<Commit>> {
         let commit = self.source.commit()?;
@@ -415,6 +522,23 @@ impl Core {
             .name("git.view.diff-files".into())
             .spawn(move || read::list_files(&shared, &*source, &key, epoch))
             .expect("a thread for the list of the files");
+        self.ask_for_authors();
+    }
+
+    /// Reads who last changed the lines, when somebody wants to know.
+    fn ask_for_authors(&self) {
+        if !self.inner.borrow().is_annotated {
+            return;
+        }
+        let (key, epoch) = {
+            let data = self.shared.data();
+            (data.key.clone(), data.epoch)
+        };
+        let (shared, source) = (self.shared.clone(), self.source.clone());
+        thread::Builder::new()
+            .name("git.view.diff-authors".into())
+            .spawn(move || read::annotate(&shared, &*source, &key, epoch))
+            .expect("a thread for the authors");
     }
 
     /// The tab shows another file of its list: read anew, from the top, or at its first group (`Some(true)`) or its last
@@ -433,7 +557,9 @@ impl Core {
             inner.last_at = None;
             inner.shown = Shown::Loading;
             inner.dress = Rc::default();
+            inner.authors = Rc::default();
             inner.opened.clear();
+            inner.rooms.clear();
             inner.current = None;
             inner.line = None;
             inner.note = None;
@@ -443,13 +569,16 @@ impl Core {
             inner.go = Some(Go { row: 0, shift: 0. });
             inner.lay_out();
         }
-        self.across.set([0., 0.]);
+        self.leave_the_talk();
+        self.together.across.set([0., 0.]);
         self.place_the_bars();
         {
             let mut data = self.shared.data();
             data.key = key;
             data.epoch += 1;
             (data.read, data.dress, data.files, data.failed) = (None, None, None, None);
+            data.pictures.clear();
+            data.authors = None;
             data.is_reading = true;
         }
         self.read();
@@ -506,6 +635,9 @@ impl Core {
     /// Folds the unchanged lines or shows them all; the tabs that open next do the same
     /// (`git.diff-collapse-unchanged`).
     fn toggle_unchanged(&self) {
+        if self.inner.borrow().key.is_one() {
+            return;
+        }
         let collapsed = !self.inner.borrow().collapsed;
         self.source.set_collapsed(collapsed);
         self.keeping_the_place(|inner| {
@@ -516,6 +648,9 @@ impl Core {
 
     /// Two columns, or one; the tabs that open next have the same (`git.toggle-diff-layout`).
     fn toggle_layout(&self) {
+        if self.inner.borrow().key.is_one() {
+            return;
+        }
         let split = !self.inner.borrow().split;
         self.source.set_split(split);
         self.keeping_the_place(|inner| {
@@ -564,13 +699,38 @@ impl Core {
 
     /// Jump to Source (`git.diff-jump-to-source`): the working file in the editor at the line of [`Inner::source_line`].
     fn jump_to_source(&self) {
+        // Of one version of a file the line at the top; it has no groups.
+        let top = self.top().map(|(anchor, _)| anchor);
         let mut inner = self.inner.borrow_mut();
-        let Some(line) = inner.source_line() else {
+        let line = match (inner.key.is_one(), top) {
+            (true, Some(Anchor::Old(line) | Anchor::New(line))) => Some(line),
+            _ => inner.source_line(),
+        };
+        let Some(line) = line else {
             return;
         };
         inner.note = None;
         let jumping = self.source.jump(&inner.key, line);
         read::act(&self.shared, "diff.jump-failed", jumping);
+    }
+
+    /// Whether the new side is a file that can be edited.
+    fn can_edit(&self) -> bool {
+        let inner = self.inner.borrow();
+        inner.key.new == Revision::WorkingTree && inner.source_line().is_some()
+    }
+
+    /// Edit (`git.diff-edit`): the file in the editor with its old version beside it, at the line of
+    /// [`Inner::source_line`].
+    fn edit(&self) {
+        if !self.can_edit() {
+            return;
+        }
+        let mut inner = self.inner.borrow_mut();
+        let line = inner.source_line().unwrap_or(0);
+        inner.note = None;
+        let editing = self.source.edit(&inner.key, line);
+        read::act(&self.shared, "diff.jump-failed", editing);
     }
 
     /// Takes the current group back, the first one when the person went to none (`git.revert-difference`): an edit of the
@@ -608,6 +768,7 @@ impl Core {
             (None, _) => false,
         };
         if at_the_end
+            && inner.options.next_file
             && !matches!(inner.shown, Shown::Loading)
             && let Some(file) = inner.neighbor(forward).cloned()
         {
@@ -638,8 +799,11 @@ impl Core {
     fn group_states(&self) -> Option<Vec<Resolved>> {
         let commit = self.commit()?;
         let inner = self.inner.borrow();
-        let states = inner.keys.iter().map(|key| {
-            let state = commit.group(&inner.key.path, *key);
+        let compared = inner.compared()?;
+        let states = (0..inner.groups().len()).map(|group| {
+            // A part of a group of git goes with the whole of it.
+            let key = inner.keys.get(compared.difference.exact_of(group));
+            let state = key.and_then(|key| commit.group(&inner.key.path, *key));
             // A file that the statuses do not know yet is all in.
             state.unwrap_or(Resolved::In)
         });
@@ -659,16 +823,26 @@ impl Core {
             .is_some_and(|commit| commit.groups_can_be_chosen())
     }
 
+    /// The arrow or the flag of a group was pressed: the group is the current one.
+    fn press(&self, group: usize) {
+        let mut inner = self.inner.borrow_mut();
+        inner.current = Some(group);
+        inner.line = None;
+        inner.version += 1;
+        *self.together.pressed.borrow_mut() = Some((inner.key.clone(), group));
+    }
+
     /// Puts a group in the commit or leaves it out, in a tab of a commit; the group is the current one.
     fn choose_group(&self, group: usize, chosen: bool) {
         let Some(commit) = self.commit() else {
             return;
         };
-        let mut inner = self.inner.borrow_mut();
-        inner.current = Some(group);
-        inner.line = None;
-        inner.version += 1;
-        if let Some(key) = inner.keys.get(group) {
+        self.press(group);
+        let inner = self.inner.borrow();
+        let exact = inner
+            .compared()
+            .map(|compared| compared.difference.exact_of(group));
+        if let Some(key) = exact.and_then(|group| inner.keys.get(group)) {
             commit.set_group(&inner.key.path, &inner.keys, *key, chosen);
         }
     }
@@ -735,7 +909,11 @@ impl Core {
     fn summary(&self) -> String {
         let chosen = self.chosen_groups();
         let inner = self.inner.borrow();
-        let layout = if inner.split { "split" } else { "unified" };
+        let layout = match (inner.key.is_one(), inner.split) {
+            (true, _) => "one",
+            (false, true) => "split",
+            (false, false) => "unified",
+        };
         let what = match &inner.shown {
             Shown::Loading => "loading".to_owned(),
             Shown::Problem(problem) => format!("{problem:?}"),
@@ -768,7 +946,10 @@ impl Core {
                 inner.shown = Shown::Problem(problem);
                 inner.lay_out();
             }
-            Ok(compared) => self.show_compared(compared),
+            Ok(compared) => {
+                self.load_pictures(&compared);
+                self.show_compared(compared);
+            }
         }
         let mut inner = self.inner.borrow_mut();
         if let Some(line) = self.source.take_line(&inner.key) {
@@ -789,7 +970,11 @@ impl Core {
     fn show_compared(&self, compared: Compared) {
         if let Shown::Difference(shown) = &mut self.inner.borrow_mut().shown {
             let (before, now) = (&shown.sides, &compared.sides);
-            if before.old == now.old && before.new == now.new && before.language == now.language {
+            let is_same = before.old == now.old
+                && before.new == now.new
+                && before.language == now.language
+                && shown.options == compared.options;
+            if is_same {
                 // The same texts, maybe another version of the document: what a revert edits.
                 shown.sides.version = now.version;
                 return;
@@ -805,6 +990,7 @@ impl Core {
             inner.keys = keys.unwrap_or_default();
             // The colors and the words come after the lines.
             inner.dress = Rc::default();
+            inner.options = compared.options.clone();
             inner.shown = Shown::Difference(Box::new(compared));
             inner.applied += 1;
         });
@@ -820,7 +1006,7 @@ impl Core {
         if generation == self.inner.borrow().seen {
             return false;
         }
-        let (read, dress, files, wanted, failed) = {
+        let (read, dress, files, wanted, failed, pictures, authors) = {
             let mut data = self.shared.data();
             (
                 data.read.take(),
@@ -828,6 +1014,8 @@ impl Core {
                 data.files.take(),
                 data.wanted.take(),
                 data.failed.take(),
+                std::mem::take(&mut data.pictures),
+                data.authors.take(),
             )
         };
         {
@@ -838,12 +1026,18 @@ impl Core {
             if let Some(files) = files {
                 inner.files = files;
             }
+            if let Some(authors) = authors.filter(|_| inner.is_annotated) {
+                inner.authors = Rc::new(authors);
+            }
             if let Some((text, reason)) = failed {
                 let message = Message::new(text).with("reason", reason);
                 inner.note = Some(inner.given.message(&message));
             }
         }
         self.remember_place();
+        for (old, read) in pictures {
+            self.pictures.came(old, read);
+        }
         if let Some(read) = read {
             self.show(read);
         }
@@ -878,19 +1072,39 @@ impl Core {
         });
     }
 
+    /// How many letters a side has room for: the lines that go on below themselves are cut anew.
+    fn has_room_for(&self, columns: usize) {
+        if self.inner.borrow().columns == columns {
+            return;
+        }
+        let wraps = self.inner.borrow().options.wraps;
+        match wraps {
+            true => self.keeping_the_place(|inner| inner.columns = columns),
+            false => self.inner.borrow_mut().columns = columns,
+        }
+    }
+
     /// Moves the code to the left by so many points, as far as the longest line goes.
     fn move_across(&self, points: f32) {
-        let now = -self.across.get()[0];
+        let now = -self.together.across.get()[0];
         let to = (now + points).clamp(0., self.across_most.get());
-        self.across.set([-to, 0.]);
+        self.together.across.set([-to, 0.]);
         self.place_the_bars();
     }
 }
 
 impl Inner {
-    /// Makes a group the current one and shows it with a little of what is above it.
+    /// Shows a line of the new side with a little of what is above it.
+    fn go_to_the_line(&mut self, line: usize) {
+        self.version += 1;
+        self.go = Some(Go {
+            row: self.rows.find(Anchor::New(line)).saturating_sub(ABOVE),
+            shift: 0.,
+        });
+    }
+
+    /// Makes a group the current one and shows it the same way.
     fn go_to(&mut self, group: usize) {
-        const ABOVE: usize = 2;
         self.current = Some(group);
         self.line = None;
         self.version += 1;
@@ -909,11 +1123,18 @@ impl NativeView for DiffView {
     }
 
     fn view(&self, look: &Look) -> El {
-        draw::view(&self.core, look)
+        draw::view(&self.core, &self.comment.borrow(), look)
     }
 
     fn poll(&self, _now: f64) -> bool {
-        self.core.take()
+        // All of them, whatever the first one says.
+        let is_new = self.core.take() | self.core.pictures.poll();
+        let is_said = self.core.poll_the_talk(&self.comment);
+        if is_new || is_said {
+            self.core.place_the_talk();
+            talk::fill_the_field(&self.core.talks, &self.filled, &self.comment);
+        }
+        is_new || is_said
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
@@ -924,19 +1145,31 @@ impl NativeView for DiffView {
             TOGGLE_DIFF_LAYOUT => core.toggle_layout(),
             REVERT_DIFFERENCE => core.revert_current(),
             JUMP_TO_SOURCE => core.jump_to_source(),
+            EDIT => core.edit(),
+            ANNOTATE => core.toggle_authors(),
+            ANNOTATE_PREVIOUS => core.annotate_before(),
+            SHOW_ANNOTATED => core.show_the_annotated(),
+            SHOW_ALL => {
+                let key = core.inner.borrow().key.clone();
+                return core.source.open_all(&key);
+            }
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),
+            IGNORE_DIFFERENCES | SHOW_OPTIONS => core.open_list(command),
             SWAP_SIDES => core.swap_sides(),
             PASTE => core.paste(),
             THREE_SIDES => core.go_on_with_three(),
             BY_LINES => core.toggle_by_lines(),
+            COMMENT_LINE => core.comment_on_the_current(),
             _ => return Err(not_open(command)),
         }
         Ok(())
     }
 
     fn connect(&self, wake: Waker) {
+        self.core.pictures.connect(wake.clone());
+        self.core.talks.connect(wake.clone());
         self.core.shared.connect(wake);
         self.core.read();
         let (shared, source) = (self.core.shared.clone(), self.core.source.clone());
@@ -968,6 +1201,9 @@ impl NativeView for DiffView {
     }
 
     fn settle(&self, tx: &mut Tx) {
+        if let Some(key) = self.core.talks.focus() {
+            tx.focus_when_shown(key, false);
+        }
         let line = self.core.line.get();
         let mut inner = self.core.inner.borrow_mut();
         // Before the first frame nobody knows how high a line is.
@@ -982,6 +1218,10 @@ impl NativeView for DiffView {
 
     fn focus_key(&self) -> Option<String> {
         Some(ROOT.into())
+    }
+
+    fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+        (key == talk::COMMENT).then(|| self.comment.get_mut())
     }
 }
 
@@ -1004,6 +1244,7 @@ fn line_of(row: Row, old: bool, groups: &[Group]) -> Option<(usize, Option<(usiz
             };
             Some((line, Some((group, line - start))))
         }
-        Row::Fold { .. } => None,
+        Row::Quiet { old: before, new } => if old { before } else { new }.map(|line| (line, None)),
+        Row::Fold { .. } | Row::Talk { .. } => None,
     }
 }

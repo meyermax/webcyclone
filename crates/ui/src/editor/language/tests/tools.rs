@@ -350,8 +350,11 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     let alt = Mods { alt: true, ..cmd() };
     press_on(&mut rt, "let u", alt);
     is_front(&mut rt, OTHER);
+    // Two questions apart: a declaration is looked for among the variables of `.env` before the server is asked (L24).
+    let mut asked = locates(&language);
+    asked.sort_unstable();
     let underline = "locate 1:4 Declaration";
-    assert_eq!(locates(&language), [underline, "locate 1:5 Implementation"]);
+    assert_eq!(asked, [underline, "locate 1:5 Implementation"]);
 
     open_file(&mut rt, FILE);
     let shift = Mods {
@@ -939,6 +942,20 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     caret_after(&mut rt, TEXT);
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
+    assert_eq!(note(&rt).as_deref(), Some("No actions here"));
+}
+
+/// NAV-4: in a file whose language no plugin knows the list of actions is empty as at any other place: the words of the
+/// contract of the plugins are not for a person.
+#[test]
+fn rs1_nav4_alt_enter_where_no_plugin_knows_the_language() {
+    let project = TestProject::new().file("a.txt", "one two\n");
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    open_file(&mut rt, "a.txt");
+    press_keys(&mut rt, "alt-enter");
+    wait_until(&mut rt, "the words", |s| {
+        s.editor.language.tools.note().is_some()
+    });
     assert_eq!(note(&rt).as_deref(), Some("No actions here"));
 }
 

@@ -36,6 +36,7 @@ use super::{
 };
 use crate::{
     editor::bookmarks::plugin::WINDOW as BOOKMARKS,
+    editor::debugger::plugin::WINDOW as DEBUG,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
     editor::todo::plugin::WINDOW as TODO,
     local_history::WINDOW as LOCAL_HISTORY,
@@ -299,6 +300,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
             PROBLEMS_WINDOW,
             "t.bottom",
             TODO,
+            DEBUG,
             LOCAL_HISTORY,
             "acme.tools.bottom"
         ],
@@ -412,6 +414,7 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
             PROBLEMS_WINDOW,
             "t.bottom",
             TODO,
+            DEBUG,
             LOCAL_HISTORY,
         ]
     );
@@ -452,6 +455,13 @@ fn ru3_ui11_the_button_of_a_window_has_three_looks() {
     });
     settle(&mut rt, 60);
     assert_eq!(fill(&rt, "t.left"), look.accent(), "with the focus");
+    let left = stripes::button_key("t.left");
+    let (x, y) = rt.find(&left).unwrap();
+    rt.pointer_move(x, y);
+    settle(&mut rt, 60);
+    let ground = element(&rt, &left).effective_fill;
+    assert_eq!(ground, Some(look.accent()), "under the pointer too");
+    rt.pointer_move(600., 500.);
     assert_eq!(
         fill(&rt, "t.right"),
         look.selected_row(),
@@ -1106,6 +1116,25 @@ fn ru8_rel1_what_is_not_used_is_one_card_and_a_failed_command_another() {
         !rt.state.shell.cards.not_used.is_empty(),
         "what is not used stays"
     );
+}
+
+/// RU-8, REL-1: a path has no spaces to break at: it goes on in the next line, in the card and in the window Notifications.
+#[test]
+fn ru8_rel1_a_long_path_stays_inside_its_card() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let messages = rt.state.project.as_ref().unwrap().messages.clone();
+    let path = "/a-directory-of-the-project".repeat(12);
+    messages.not_used(vec![error(&path)]);
+    messages.command_failed(error(&path));
+    wait_until(&mut rt, "the cards", |s| {
+        s.shell.cards.not_used.len() + s.shell.cards.commands.len() == 2
+    });
+    command(&mut rt, super::history::TOGGLE);
+    settle(&mut rt, 40);
+    assert!(rt.find(super::history::LIST_KEY).is_some());
+    let past = rt.overflow_warnings().into_iter().map(|it| it.message);
+    assert_eq!(past.collect::<Vec<_>>(), Vec::<String>::new());
 }
 
 /// RU-8, UI-10: an operation the core shows is the indicator at the right of the status bar with its title and its

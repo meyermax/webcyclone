@@ -20,10 +20,14 @@ use rune_kit::{
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{CodeColors, CodeKinds, Look};
 
+use super::{
+    data::{self, markup::is_markup},
+    regexp::Colored,
+};
 use crate::color_schemes::{self, LANGUAGES};
 
-/// The lexer of Rune for a language of the contract (`documents.wit`); `None` for plain text and the languages of
-/// plugins, which Rune does not color.
+/// The lexer of Rune for a language of the contract (`documents.wit`) and for the ones of the files beside the code
+/// (`super::data`); `None` for plain text and the languages of plugins, which Rune does not color.
 pub fn lexer_of(language: &str) -> Option<&'static str> {
     Some(match language {
         "typescript" => "typescript",
@@ -36,14 +40,31 @@ pub fn lexer_of(language: &str) -> Option<&'static str> {
         "scss" => "scss",
         "html" => "html",
         "markdown" => "markdown",
-        _ => return None,
+        "dockerfile" => "dockerfile",
+        other => return data::lexer_of(other),
     })
 }
 
 /// A constant in capitals and a comment of documentation, which Rune has no kinds for: two kinds that only the lexer of
-/// patches gives, and no language of the contract is read by it.
+/// patches gives, whose lines have other ones here ([`kind_of`]).
 pub const CONSTANT: Syntax = Syntax::Inserted;
 pub const DOC_COMMENT: Syntax = Syntax::Deleted;
+
+/// The name of a tag of HTML and of a component of JSX (L16, docs/decisions/0210): Rune takes it for a keyword or a type. It
+/// has the kind of the text of a link, which only Markdown has, and the languages with tags have a color of their own
+/// for it ([`has_tags`]). In a patch it is the kind of the lines that are gone.
+pub const TAG: Syntax = Syntax::Link;
+/// `HTML_TAG_NAME` of the scheme of the reference (`0139`).
+const DARK_TAG: u32 = 0xd5b778;
+/// The keywords of TypeScript that stand where a tag would: `Partial<typeof a>`.
+const IN_TYPES: [&str; 9] = [
+    "typeof", "keyof", "const", "readonly", "unique", "infer", "in", "out", "new",
+];
+
+/// The language of patches, and its lexer.
+const PATCH: &str = "diff";
+/// The lexers of the files of keys with values: a key is a keyword there, as in the reference.
+const WITH_KEYS: [&str; 5] = ["yaml", "dotenv", "toml", "ini", "properties"];
 
 /// The words TypeScript and JavaScript color as keywords in `main`, whatever Rune takes them for.
 const LITERALS: [&str; 6] = ["true", "false", "null", "undefined", "this", "super"];
@@ -104,7 +125,26 @@ pub const AS_TEXT: [Syntax; 6] = [
 /// The colors of the code of a language of the contract for the look of the window: the ones of the theme with the ones of
 /// the color scheme of the person over them (U44, docs/decisions/0192). An empty language has the ones for every language.
 pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
-    color_schemes::paint(look, language, theme_of(look))
+    let mut theme = theme_of(look);
+    if has_tags(language) {
+        let color = match look.dark {
+            true => Color::srgb(DARK_TAG),
+            // Of `main` in the light appearance.
+            false => theme.color(Syntax::Keyword),
+        };
+        theme = theme.with(TAG, color);
+    }
+    if language == PATCH {
+        theme = theme.with(TAG, look.color(ColorRole::Error));
+    }
+    color_schemes::paint(look, language, theme)
+}
+
+/// Whether the texts of a language of the contract may have tags: the ones of an entry of [`LANGUAGES`] have the same
+/// colors.
+pub fn has_tags(language: &str) -> bool {
+    let group = color_schemes::group_of(language).map(|group| LANGUAGES[group].0);
+    matches!(group, Some("typescript" | "html"))
 }
 
 /// The kit a field of code is built with: its text without a kind has the color of the scheme.
@@ -140,10 +180,60 @@ fn is_script(lexer: &str) -> bool {
     matches!(lexer, "typescript" | "tsx" | "javascript" | "jsx")
 }
 
+/// Whether a language of the contract is TypeScript or JavaScript.
+pub fn is_a_script(language: &str) -> bool {
+    lexer_of(language).is_some_and(is_script)
+}
+
+/// Goes over the tokens of a text in their order and says the kinds `main` had for them.
+struct Kinds<'a> {
+    lexer: &'a str,
+    code: &'a str,
+    /// The token before is the beginning of a comment of documentation that has not ended.
+    in_doc: bool,
+    /// The regular expression that the last token was in (L29): Rune has one kind for all of it.
+    expression: Option<Colored>,
+}
+
+impl<'a> Kinds<'a> {
+    fn new(lexer: &'a str, code: &'a str) -> Self {
+        Self {
+            lexer,
+            code,
+            in_doc: false,
+            expression: None,
+        }
+    }
+
+    /// What Rune takes for one token of `kind`, by its pieces.
+    fn of(&mut self, kind: Syntax, at: &Range<usize>, mut say: impl FnMut(Range<usize>, Syntax)) {
+        let known = self.expression.take();
+        let known = known.filter(|expression| at.start < expression.range.end);
+        self.expression = known.or_else(|| {
+            let begins = kind == Syntax::Regex && is_script(self.lexer);
+            begins.then(|| Colored::at(self.code, at.start)).flatten()
+        });
+        let Some(expression) = &self.expression else {
+            say(
+                at.clone(),
+                kind_of(self.lexer, kind, self.code, at, &mut self.in_doc),
+            );
+            return;
+        };
+        let end = at.end.min(expression.range.end);
+        expression.pieces(&(at.start..end), &mut say);
+        // The blanks after it.
+        if end < at.end {
+            say(end..at.end, kind);
+        }
+    }
+}
+
 /// The kind `main` had for a piece of code that Rune takes for `kind`; the blanks after a word are in its piece. `in_doc`
 /// says whether the piece before it is the
 /// beginning of a comment of documentation that has not ended: Rune gives a long comment by its lines.
-fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
+fn kind_of(lexer: &str, kind: Syntax, code: &str, at: &Range<usize>, in_doc: &mut bool) -> Syntax {
+    let word = &code[at.clone()];
     if kind == Syntax::Comment {
         let begins = word.starts_with("/**") && !word.starts_with("/**/");
         let is_doc = *in_doc || begins && is_script(lexer);
@@ -152,7 +242,22 @@ fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
     }
     *in_doc = false;
     let word = word.trim_end();
+    let (before, after) = (&code[..at.start], &code[at.start + word.len()..]);
+    if is_a_tag(lexer, kind, word, (before, after)) {
+        return TAG;
+    }
     match kind {
+        Syntax::Inserted if lexer == PATCH => Syntax::String,
+        Syntax::Deleted if lexer == PATCH => TAG,
+        // The sign at the beginning of a line has the color of the line.
+        Syntax::Keyword if lexer == PATCH && word.starts_with('+') => Syntax::String,
+        Syntax::Keyword if lexer == PATCH && word.starts_with('-') => TAG,
+        Syntax::Variable if lexer == "dotenv" && after.trim_start().starts_with('=') => {
+            Syntax::Keyword
+        }
+        Syntax::Property if WITH_KEYS.contains(&lexer) => Syntax::Keyword,
+        // A value of YAML without quotes is a text.
+        Syntax::String if lexer == "yaml" && !word.starts_with(['"', '\'']) => Syntax::Variable,
         // The colon before a type.
         Syntax::Keyword if !word.contains(char::is_alphanumeric) => Syntax::Punctuation,
         // An escape in a string.
@@ -167,6 +272,34 @@ fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
         Syntax::Number if word.starts_with(char::is_alphabetic) => Syntax::Type,
         _ => kind,
     }
+}
+
+/// Whether a word that Rune takes for a keyword or a type is the name of a tag: `<div`, `</Card`, `<Card.Title`.
+fn is_a_tag(lexer: &str, kind: Syntax, word: &str, (before, after): (&str, &str)) -> bool {
+    let has_tags = is_markup(lexer) || matches!(lexer, "jsx" | "tsx");
+    if !has_tags || !matches!(kind, Syntax::Keyword | Syntax::Type) {
+        return false;
+    }
+    // The parts of the name before this one.
+    let is_of_a_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '$' | '.');
+    let start = match before.ends_with('.') {
+        true => before.trim_end_matches(is_of_a_name),
+        false => before,
+    };
+    if start.ends_with("</") {
+        return true;
+    }
+    let Some(outside) = start.strip_suffix('<') else {
+        return false;
+    };
+    if kind == Syntax::Keyword {
+        // `<!DOCTYPE` is no tag.
+        return !word.starts_with('!') && !IN_TYPES.contains(&word) && !TYPES.contains(&word);
+    }
+    // `List<Item>` has a name before the bracket, `<T,>(a: T)` and `<T extends A>` have parameters in them.
+    let has_a_name = outside.ends_with(|letter: char| is_of_a_name(letter) || letter == ')');
+    let after = after.trim_start();
+    !has_a_name && !after.starts_with(',') && !after.starts_with("extends ")
 }
 
 /// Whether a name is written as a constant: capitals, digits and `_`, two characters at least (`MAX_ITEMS`, not `Max`).
@@ -185,17 +318,36 @@ pub struct Word {
 
 /// The words of a piece of code, 128 KiB of it at most, that `main` takes for another kind than Rune.
 pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
-    let mut in_doc = false;
-    let found = Highlighter::builtin().highlight(Some(lexer), code);
-    let words = found.iter().filter_map(|(at, paint)| {
+    let mut kinds = Kinds::new(lexer, code);
+    let mut words = Vec::new();
+    for (at, paint) in Highlighter::builtin().highlight(Some(lexer), code).iter() {
         let Paint::Kind(of_rune) = *paint else {
-            return None;
+            continue;
         };
-        let kind = kind_of(lexer, of_rune, &code[at.clone()], &mut in_doc);
-        let at = at.clone();
-        (kind != of_rune).then_some(Word { at, of_rune, kind })
-    });
-    words.collect()
+        kinds.of(of_rune, at, |at, kind| {
+            if kind != of_rune {
+                words.push(Word { at, of_rune, kind });
+            }
+        });
+    }
+    words
+}
+
+/// Whether the code of a language has colors: Rune has a lexer for it, or a person described it.
+pub fn has_colors(language: &str) -> bool {
+    lexer_of(language).is_some() || data::own_type(language).is_some()
+}
+
+/// The words of a piece of code that the editor paints over the colors of Rune; in a type of files that a person
+/// described Rune has none, so it is every word with a color.
+pub fn painted_over(language: &str, code: &str) -> Vec<Word> {
+    if let Some(lexer) = lexer_of(language) {
+        return other_kinds(lexer, code);
+    }
+    let words = data::own_type(language).map(|own| own.words(code));
+    let words = words.unwrap_or_default().into_iter();
+    let of_rune = Syntax::Variable;
+    words.map(|(at, kind)| Word { at, of_rune, kind }).collect()
 }
 
 /// Every kind of token, in the order of the numbers of [`CodeColors`]. The numbers go through them for each language that
@@ -235,19 +387,14 @@ pub fn code_colors() -> CodeColors {
     }
 }
 
-/// The kinds of the tokens of a whole text. A session of Rune reads it, not the highlighter of the editor, which colors
-/// the first 128 KiB of a text only.
-pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
-    let Some(lexer) = lexer_of(language) else {
-        return Vec::new();
-    };
+/// The kinds of the tokens of a whole text, by a lexer of Rune, in their order. A session of Rune reads it, not the
+/// highlighter of the editor, which colors the first 128 KiB of a text only.
+pub fn tokens(lexer: &str, text: &str) -> Vec<(Range<usize>, Syntax)> {
     let mut session = SyntaxSession::new(Some(lexer), text);
     session.flush();
-    // The numbers of the language begin after the ones of the languages before it.
-    let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
-    let mut kinds = Vec::new();
+    let mut tokens = Vec::new();
     let mut found = Vec::new();
-    let mut in_doc = false;
+    let mut own = Kinds::new(lexer, text);
     for line in 0..session.line_count() {
         let Some(start) = session.line_byte_offset(line) else {
             break;
@@ -261,13 +408,26 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
                 continue;
             };
             let range = start + range.start..start + range.end;
-            let kind = kind_of(lexer, *kind, &text[range.clone()], &mut in_doc);
-            if let Some(number) = KINDS.iter().position(|known| *known == kind) {
-                kinds.push((range, (before + number) as u8));
-            }
+            own.of(*kind, &range, |range, kind| tokens.push((range, kind)));
         }
     }
-    kinds
+    tokens
+}
+
+/// The kinds of the tokens of a whole text in a language of the contract, by their numbers.
+pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
+    let tokens = match (lexer_of(language), data::own_type(language)) {
+        (Some(lexer), _) => tokens(lexer, text),
+        (None, Some(own)) => own.words(text),
+        (None, None) => return Vec::new(),
+    };
+    // The numbers of the language begin after the ones of the languages before it.
+    let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
+    let kinds = tokens.into_iter().filter_map(|(range, kind)| {
+        let number = KINDS.iter().position(|known| *known == kind)?;
+        Some((range, (before + number) as u8))
+    });
+    kinds.collect()
 }
 
 /// The parts of a text that a search tells from the code (N35).
@@ -359,7 +519,7 @@ mod tests {
                 "{kind:?} ({attribute})"
             );
         }
-        for kind in AS_TEXT {
+        for kind in AS_TEXT.into_iter().filter(|kind| *kind != TAG) {
             assert_eq!(
                 theme.color(kind),
                 dark.color(ColorRole::Foreground),
@@ -371,7 +531,7 @@ mod tests {
         for (kind, color) in LIGHT {
             assert_eq!(theme.color(kind), Color::srgb(color), "{kind:?}");
         }
-        for kind in [Syntax::Punctuation, Syntax::Operator, Syntax::Link] {
+        for kind in [Syntax::Punctuation, Syntax::Operator] {
             assert_eq!(
                 theme.color(kind),
                 light.color(ColorRole::Foreground),
@@ -428,6 +588,53 @@ mod tests {
         }
     }
 
+    /// LG-005, UI-12: the names of the tags and of the components have the color of the scheme of the reference, in the
+    /// editor and in the views of plugins; the types between the same brackets do not, and a link of Markdown stays as
+    /// the text.
+    #[test]
+    fn l16_lg005_the_names_of_the_tags() {
+        let is_a_tag = |language: &str, code: &str, word: &str| {
+            let at = code.find(word).unwrap();
+            let lexer = lexer_of(language).unwrap();
+            let editor = other_kinds(lexer, code).into_iter();
+            let editor = editor
+                .filter(|word| word.at.contains(&at))
+                .any(|word| word.kind == TAG);
+            let group = color_schemes::group_of(language).unwrap() + 1;
+            let views = kinds_of(language, code).into_iter();
+            let views = views
+                .filter(|(range, _)| range.contains(&at))
+                .any(|(_, kind)| {
+                    usize::from(kind) / KINDS.len() == group
+                        && KINDS[usize::from(kind) % KINDS.len()] == TAG
+                });
+            assert_eq!(editor, views, "{word} of {code}");
+            editor
+        };
+        let html = "<!DOCTYPE html>\n<section class=\"a\">text<b>x</b></section>\n";
+        for word in ["section class", "b>x", "section>\n"] {
+            assert!(is_a_tag("html", html, word), "{word}");
+        }
+        assert!(!is_a_tag("html", html, "class"));
+        let code = "const a = <T,>(b: List<Item>) => <div id=\"c\"><Card.Title /><Menu>x</Menu></div>;\n\
+                    type K = Partial<typeof a>;\nconst n = b < Limit;\n";
+        for word in ["div id", "Card", "Menu>x", "Menu></", "div>;"] {
+            assert!(is_a_tag("typescriptreact", code, word), "{word}");
+        }
+        for word in ["T,>", "Item", "typeof", "Limit", "Partial"] {
+            assert!(!is_a_tag("typescriptreact", code, word), "{word}");
+        }
+        let dark = Look::standard(true);
+        for language in ["typescriptreact", "javascriptreact", "html"] {
+            assert_eq!(
+                syntax_theme(&dark, language).color(TAG),
+                Color::srgb(0xd5b778)
+            );
+        }
+        let of_markdown = syntax_theme(&dark, "markdown").color(Syntax::Link);
+        assert_eq!(of_markdown, dark.color(ColorRole::Foreground));
+    }
+
     /// GIT-3, UI-12: the views of plugins color the code with the lexers and the colors of the editor, in a text of any
     /// length; a language without a lexer has no colors.
     #[test]
@@ -453,6 +660,185 @@ mod tests {
         assert_eq!(
             (colors.palette)(&look)[0],
             syntax_theme(&look, "typescript").color(Syntax::Keyword)
+        );
+    }
+
+    /// LG-001, ED-99: the files beside the code have the colors of the reference, in the editor and in the views of
+    /// plugins: a key is a keyword, a value of YAML without quotes is a text, a tag is a tag, and the lines of a patch
+    /// say what came and what is gone.
+    #[test]
+    fn l1_lg001_ed99_the_files_beside_the_code_have_colors() {
+        use Syntax::{Attribute, Comment, Keyword, Number, String as Text, Variable};
+        type Words = &'static [(&'static str, Syntax)];
+        let samples: [(&str, &str, Words); 18] = [
+            (
+                "yaml",
+                "# One\nservices:\n  api:\n    image: node\n    name: \"two\"\n    ports: 80\n",
+                &[
+                    ("# One", Comment),
+                    ("services", Keyword),
+                    ("image", Keyword),
+                    ("node", Variable),
+                    ("\"two", Text),
+                    ("80", Number),
+                ],
+            ),
+            (
+                "dotenv",
+                "# One\nAPI_KEY=\"two\"\n",
+                &[("# One", Comment), ("API_KEY", Keyword), ("\"two", Text)],
+            ),
+            (
+                "shellscript",
+                "# One\nif [ -f a ]; then\n  echo \"two\"\nfi\n",
+                &[("# One", Comment), ("if", Keyword), ("\"two", Text)],
+            ),
+            (
+                "sql",
+                "-- One\nSELECT name FROM users WHERE id = 12 AND a = 'two';\n",
+                &[
+                    ("-- One", Comment),
+                    ("SELECT", Keyword),
+                    ("12", Number),
+                    ("'two", Text),
+                ],
+            ),
+            (
+                "graphql",
+                "# One\nquery Users {\n  user(name: \"two\") { id }\n}\n",
+                &[("# One", Comment), ("query", Keyword), ("\"two", Text)],
+            ),
+            (
+                "prisma",
+                "// One\nmodel User {\n  id Int @id\n  a String @map(\"two\")\n}\n",
+                &[("// One", Comment), ("model", Keyword), ("\"two", Text)],
+            ),
+            (
+                "toml",
+                "# One\n[package]\nname = \"two\"\nport = 80\n",
+                &[
+                    ("# One", Comment),
+                    ("name", Keyword),
+                    ("\"two", Text),
+                    ("80", Number),
+                ],
+            ),
+            (
+                "xml",
+                "<!-- One -->\n<note to=\"two\">text</note>\n",
+                &[
+                    ("<!-- One", Comment),
+                    ("note to", TAG),
+                    ("to=", Attribute),
+                    ("\"two", Text),
+                    ("note>", TAG),
+                ],
+            ),
+            (
+                "less",
+                "// One\n@color: red;\n.a { width: 12px; content: 'two'; }\n",
+                &[("// One", Comment), ("12", Number), ("'two", Text)],
+            ),
+            (
+                "sass",
+                "// One\n.a\n  width: 12px\n  content: 'two'\n",
+                &[("// One", Comment), ("12", Number), ("'two", Text)],
+            ),
+            (
+                "postcss",
+                "/* One */\n.a { width: 12px; content: 'two'; }\n",
+                &[("/* One", Comment), ("12", Number), ("'two", Text)],
+            ),
+            (
+                "vue",
+                "<!-- One -->\n<template>\n  <Card id=\"two\">a</Card>\n</template>\n<script>\nconst b = 12;\n</script>\n",
+                &[
+                    ("<!-- One", Comment),
+                    ("template", TAG),
+                    ("Card", TAG),
+                    ("id", Attribute),
+                    ("\"two", Text),
+                    ("const", Keyword),
+                    ("12", Number),
+                ],
+            ),
+            (
+                "svelte",
+                "<!-- One -->\n<script>\nconst b = 12;\n</script>\n<p id=\"two\">a</p>\n",
+                &[
+                    ("<!-- One", Comment),
+                    ("const", Keyword),
+                    ("p id", TAG),
+                    ("\"two", Text),
+                ],
+            ),
+            (
+                "astro",
+                "---\nconst b = 12;\n---\n<!-- One -->\n<p id=\"two\">a</p>\n",
+                &[
+                    ("const", Keyword),
+                    ("12", Number),
+                    ("<!-- One", Comment),
+                    ("p id", TAG),
+                    ("\"two", Text),
+                ],
+            ),
+            (
+                "ini",
+                "; One\n[section]\nname = two\n",
+                &[("; One", Comment), ("name", Keyword)],
+            ),
+            (
+                "properties",
+                "# One\nname = two\n",
+                &[("# One", Comment), ("name", Keyword)],
+            ),
+            (
+                "makefile",
+                "# One\nall: main.o\n\t@echo \"two\"\n",
+                &[("# One", Comment), ("\"two", Text)],
+            ),
+            (
+                "diff",
+                "--- a/one\n+++ b/one\n@@ -1,2 +1,2 @@\n same\n-gone\n+came\n",
+                &[("-gone", TAG), ("+came", Text)],
+            ),
+        ];
+        let mut wrong = String::new();
+        for (language, code, words) in samples {
+            let lexer = lexer_of(language).unwrap();
+            let of_rune = Highlighter::builtin().highlight(Some(lexer), code);
+            let own = other_kinds(lexer, code);
+            let views = kinds_of(language, code);
+            let mut is_wrong = false;
+            for (word, expected) in words {
+                let at = code.find(word).unwrap();
+                let editor = own.iter().find(|word| word.at.contains(&at));
+                let editor = editor.map(|word| Paint::Kind(word.kind)).or_else(|| {
+                    let found = of_rune.iter().find(|(range, _)| range.contains(&at));
+                    found.map(|(_, paint)| *paint)
+                });
+                let in_views = views.iter().find(|(range, _)| range.contains(&at));
+                let in_views = in_views.map(|(_, kind)| KINDS[usize::from(*kind) % KINDS.len()]);
+                if editor != Some(Paint::Kind(*expected)) || in_views != Some(*expected) {
+                    is_wrong = true;
+                    wrong += &format!(
+                        "{language}: {word:?} is {editor:?}, {in_views:?}, not {expected:?}\n"
+                    );
+                }
+            }
+            if is_wrong {
+                for (range, paint) in of_rune.iter() {
+                    wrong += &format!("    {:?} {paint:?}\n", &code[range.clone()]);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong}");
+        let dark = Look::standard(true);
+        assert_eq!(syntax_theme(&dark, "xml").color(TAG), Color::srgb(DARK_TAG));
+        assert_eq!(
+            syntax_theme(&dark, "diff").color(TAG),
+            dark.color(ColorRole::Error)
         );
     }
 }

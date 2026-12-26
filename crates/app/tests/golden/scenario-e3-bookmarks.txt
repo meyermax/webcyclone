@@ -25,7 +25,51 @@
             },
             {
               "actions": [
-                "click"
+                "context-menu"
+              ],
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
+              "actions": [
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -33,7 +77,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -85,6 +130,18 @@
                       ],
                       "key": "stripe-button-git.commit-window",
                       "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
                       "role": "button"
                     },
                     {
@@ -181,6 +238,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -195,6 +264,18 @@
                       ],
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-debugger.window",
+                      "name": "Debug",
                       "role": "button"
                     },
                     {
@@ -276,20 +357,6 @@
                                           "actions": [
                                             "click"
                                           ],
-                                          "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
-                                          "key": "tool-window-options-bookmarks.window",
-                                          "name": "Options"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
                                           "states": [
                                             "unchecked"
                                           ],
@@ -307,6 +374,20 @@
                                           "key": "code-beside-button-bookmarks.window",
                                           "name": "Show Code Preview",
                                           "role": "switch"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-bookmarks.window",
+                                          "name": "Options"
                                         },
                                         {
                                           "actions": [
@@ -586,103 +667,100 @@
                                       "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "scroll-up",
-                                            "scroll-down",
-                                            "set-scroll-offset"
-                                          ],
-                                          "states": [
-                                            "clips"
-                                          ],
+                                          "role": "group",
                                           "children": [
                                             {
                                               "actions": [
-                                                "context-menu",
-                                                "scroll-into-view"
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
                                               ],
-                                              "role": "group",
+                                              "states": [
+                                                "clips"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
-                                                    "click",
+                                                    "context-menu",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "button",
-                                                  "key": "bookmark-mark-34",
-                                                  "name": "Bookmark 1"
+                                                  "role": "group",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "bookmark-mark-34",
+                                                      "name": "Bookmark 1"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "bookmark-mark-36",
+                                                      "name": "Bookmark"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-2",
+                                                      "name": "Collapse line 3"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-7",
+                                                      "name": "Collapse line 8"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-12",
+                                                      "name": "Collapse line 13"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-17",
+                                                      "name": "Collapse line 18"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-22",
+                                                      "name": "Collapse line 23"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "button",
+                                                      "key": "fold-arrow-28",
+                                                      "name": "Collapse line 29"
+                                                    }
+                                                  ],
+                                                  "key": "editor-margin-1"
                                                 },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "bookmark-mark-36",
-                                                  "name": "Bookmark"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-2",
-                                                  "name": "Collapse line 3"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-7",
-                                                  "name": "Collapse line 8"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-12",
-                                                  "name": "Collapse line 13"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-17",
-                                                  "name": "Collapse line 18"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-22",
-                                                  "name": "Collapse line 23"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "button",
-                                                  "key": "fold-arrow-28",
-                                                  "name": "Collapse line 29"
-                                                }
-                                              ],
-                                              "key": "editor-margin-1"
-                                            },
-                                            {
-                                              "actions": [
-                                                "scroll-into-view"
-                                              ],
-                                              "role": "group",
-                                              "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
@@ -697,92 +775,101 @@
                                                       "children": [
                                                         {
                                                           "actions": [
-                                                            "click",
-                                                            "focus",
-                                                            "context-menu",
-                                                            "set-value",
-                                                            "replace-selected-text",
-                                                            "set-text-selection",
                                                             "scroll-into-view"
                                                           ],
-                                                          "value": "import { greet } from \"./greet\";\n\nexport interface Shape {\n  readonly name: string;\n  area(): number;\n}\n\nexport class Circle implements Shape {\n  readonly name = \"circle\";\n\n  constructor(private readonly radius: number) {}\n\n  area(): number {\n    return Math.PI * this.radius ** 2;\n  }\n}\n\nexport class Square implements Shape {\n  readonly name = \"square\";\n\n  constructor(private readonly side: number) {}\n\n  area(): number {\n    return this.side ** 2;\n  }\n}\n\n// Привет 👋: the largest one of the shapes.\nexport function largest(shapes: readonly Shape[]): Shape | undefined {\n  const sorted = [...shapes].sort((one, other) => other.area() - one.area());\n  return sorted[0];\n}\n\nconst unused = 1;\nconsole.log(greet(largest([new Circle(2), new Square(3)])?.nam ?? \"nobody\"));\n",
-                                                          "key": "input",
-                                                          "name": "src/shapes.ts",
-                                                          "role": "multiline-text-input"
+                                                          "role": "group",
+                                                          "children": [
+                                                            {
+                                                              "actions": [
+                                                                "click",
+                                                                "focus",
+                                                                "context-menu",
+                                                                "set-value",
+                                                                "replace-selected-text",
+                                                                "set-text-selection",
+                                                                "scroll-into-view"
+                                                              ],
+                                                              "value": "import { greet } from \"./greet\";\n\nexport interface Shape {\n  readonly name: string;\n  area(): number;\n}\n\nexport class Circle implements Shape {\n  readonly name = \"circle\";\n\n  constructor(private readonly radius: number) {}\n\n  area(): number {\n    return Math.PI * this.radius ** 2;\n  }\n}\n\nexport class Square implements Shape {\n  readonly name = \"square\";\n\n  constructor(private readonly side: number) {}\n\n  area(): number {\n    return this.side ** 2;\n  }\n}\n\n// Привет 👋: the largest one of the shapes.\nexport function largest(shapes: readonly Shape[]): Shape | undefined {\n  const sorted = [...shapes].sort((one, other) => other.area() - one.area());\n  return sorted[0];\n}\n\nconst unused = 1;\nconsole.log(greet(largest([new Circle(2), new Square(3)])?.nam ?? \"nobody\"));\n",
+                                                              "key": "input",
+                                                              "name": "src/shapes.ts",
+                                                              "role": "multiline-text-input"
+                                                            }
+                                                          ],
+                                                          "key": "code-pane"
                                                         }
                                                       ],
-                                                      "key": "code-pane"
+                                                      "key": "body"
                                                     }
                                                   ],
-                                                  "key": "body"
+                                                  "key": "editor-text-1"
                                                 }
                                               ],
-                                              "key": "editor-text-1"
+                                              "key": "editor-scroll-1",
+                                              "role": "scroll-view"
                                             }
                                           ],
-                                          "key": "editor-scroll-1",
-                                          "role": "scroll-view"
-                                        }
-                                      ],
-                                      "key": "editor-scroll-1-scroll-area"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "key": "editor-stripe",
-                                      "name": "Marks of the file: problems, notes, usages and changes"
-                                    },
-                                    {
-                                      "actions": [
-                                        "context-menu"
-                                      ],
-                                      "role": "group",
-                                      "children": [
+                                          "key": "editor-scroll-1-scroll-area"
+                                        },
                                         {
                                           "actions": [
                                             "click"
                                           ],
                                           "role": "button",
+                                          "key": "editor-stripe",
+                                          "name": "Marks of the file: problems, notes, usages and changes"
+                                        },
+                                        {
+                                          "actions": [
+                                            "context-menu"
+                                          ],
+                                          "role": "group",
                                           "children": [
                                             {
-                                              "role": "label",
-                                              "name": "⋮"
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "children": [
+                                                {
+                                                  "role": "label",
+                                                  "name": "⋮"
+                                                }
+                                              ],
+                                              "key": "problems-widget-menu",
+                                              "name": "Highlighting level"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "problems-widget-counts",
+                                              "name": "Errors: 1, warnings: 0, weak warnings: 0"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "problems-widget-previous",
+                                              "name": "Previous Highlighted Error"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "problems-widget-next",
+                                              "name": "Next Highlighted Error"
                                             }
                                           ],
-                                          "key": "problems-widget-menu",
-                                          "name": "Highlighting level"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "problems-widget-counts",
-                                          "name": "Errors: 1, warnings: 0, weak warnings: 0"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "problems-widget-previous",
-                                          "name": "Previous Highlighted Error"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "problems-widget-next",
-                                          "name": "Next Highlighted Error"
+                                          "key": "problems-widget-1"
                                         }
                                       ],
-                                      "key": "problems-widget-1"
+                                      "key": "editor-body"
                                     }
                                   ],
-                                  "key": "editor-body"
+                                  "key": "editor-sides-1"
                                 },
                                 {
                                   "actions": [
@@ -823,6 +910,18 @@
                       ],
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
                       "role": "button"
                     }
                   ],
@@ -889,7 +988,20 @@
             },
             {
               "role": "group",
+              "key": "status-middle"
+            },
+            {
+              "role": "group",
               "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                },
                 {
                   "actions": [
                     "click"

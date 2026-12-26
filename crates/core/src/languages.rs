@@ -22,15 +22,40 @@ pub const LANGUAGES: [&str; 11] = [
     PLAIN_TEXT,
 ];
 
+/// The extensions of the built-in languages, in small letters.
+pub const EXTENSIONS: [(&str, &[&str]); 10] = [
+    ("typescript", &["ts", "mts", "cts"]),
+    ("typescriptreact", &["tsx"]),
+    ("javascript", &["js", "mjs", "cjs"]),
+    ("javascriptreact", &["jsx"]),
+    ("json", &["json"]),
+    ("jsonc", &["jsonc"]),
+    ("css", &["css"]),
+    ("scss", &["scss"]),
+    ("html", &["html", "htm"]),
+    ("markdown", &["md", "markdown"]),
+];
+
 /// Everything else.
 pub(crate) const PLAIN_TEXT: &str = "plaintext";
 
-/// Files whose extension is `json` and whose text has comments.
-const JSON_WITH_COMMENTS: [&str; 2] = ["tsconfig", "jsconfig"];
+/// Files whose extension is `json` and whose text has comments: `tsconfig.json` and `tsconfig.build.json`.
+const JSON_WITH_COMMENTS: [&str; 8] = [
+    "tsconfig",
+    "jsconfig",
+    ".babelrc",
+    ".eslintrc",
+    ".mocharc",
+    "api-extractor",
+    "babel.config",
+    "devcontainer",
+];
+/// The directory of the settings of VS Code, whose files have comments too.
+const OF_VS_CODE: &str = ".vscode";
 
 /// The language of a file by its name among the ones of plugins (`languages.language`): its whole name first,
 /// then its extension. A plugin cannot take what a built-in language has (`languages.taken`).
-pub(crate) fn language_of_plugins<'a>(
+pub fn language_of_plugins<'a>(
     path: &str,
     languages: impl IntoIterator<Item = &'a Language> + Clone,
 ) -> Option<&'a str> {
@@ -107,26 +132,22 @@ pub fn language_of(path: &str) -> &'static str {
         let part = part.and_then(std::ffi::OsStr::to_str);
         part.map(str::to_ascii_lowercase)
     };
-    match lower(path.extension()).as_deref() {
-        Some("ts" | "mts" | "cts") => "typescript",
-        Some("tsx") => "typescriptreact",
-        Some("js" | "mjs" | "cjs") => "javascript",
-        Some("jsx") => "javascriptreact",
-        Some("json") => {
+    let extension = lower(path.extension()).unwrap_or_default();
+    let mut known = EXTENSIONS.into_iter();
+    let found = known.find(|(_, extensions)| extensions.contains(&extension.as_str()));
+    match found {
+        Some(("json", _)) => {
             let name = lower(path.file_stem()).unwrap_or_default();
             let is = |stem: &str| name == stem || name.starts_with(&format!("{stem}."));
-            if JSON_WITH_COMMENTS.into_iter().any(is) {
-                "jsonc"
-            } else {
-                "json"
+            let directory = path.parent().and_then(Path::file_name);
+            let is_of_vs_code = directory.is_some_and(|name| name == OF_VS_CODE);
+            match is_of_vs_code || JSON_WITH_COMMENTS.into_iter().any(is) {
+                true => "jsonc",
+                false => "json",
             }
         }
-        Some("jsonc") => "jsonc",
-        Some("css") => "css",
-        Some("scss") => "scss",
-        Some("html" | "htm") => "html",
-        Some("md" | "markdown") => "markdown",
-        _ => PLAIN_TEXT,
+        Some((language, _)) => language,
+        None => PLAIN_TEXT,
     }
 }
 
@@ -136,7 +157,7 @@ mod tests {
 
     use super::*;
 
-    const FILES: [(&str, &str); 21] = [
+    const FILES: [(&str, &str); 24] = [
         ("src/app.ts", "typescript"),
         ("a.mts", "typescript"),
         ("a.cts", "typescript"),
@@ -148,6 +169,9 @@ mod tests {
         ("tsconfig.json", "jsonc"),
         ("tsconfig.build.json", "jsonc"),
         ("tsconfigs.json", "json"),
+        (".eslintrc.json", "jsonc"),
+        ("a/.vscode/settings.json", "jsonc"),
+        ("vscode/settings.json", "json"),
         ("a.jsonc", "jsonc"),
         ("styles/main.css", "css"),
         ("styles/theme.scss", "scss"),

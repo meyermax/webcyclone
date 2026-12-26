@@ -8,7 +8,7 @@ use webcyclone_core::{ContextKeys, api::menus::Menu};
 use super::{
     git,
     items::{THEMES, title_of},
-    open_in,
+    open_in, run,
 };
 use crate::{
     editor::{
@@ -16,6 +16,7 @@ use crate::{
         bar::tab_key,
         kinds::{commands::SHOW_PICTURE, picture},
         language::view::GAP,
+        markdown::edit::commands::is_shown,
         splits, take_focus,
         view::text_key,
     },
@@ -25,7 +26,7 @@ use crate::{
         model::{Added, arranged},
         view::{self, Names, Whose},
     },
-    palettes,
+    own_menus, palettes,
     tool_windows::shown_keys,
     window::State,
 };
@@ -55,6 +56,12 @@ const WHOSE: Whose = Whose {
     },
     choose,
     close: |s, _| s.editor.parts.menu.open = None,
+    names: |_| Names {
+        menu: MENU.into(),
+        submenu: SUBMENU.into(),
+        item: item_key(""),
+        theme: submenu_key(""),
+    },
     is_modal: false,
 };
 
@@ -179,21 +186,27 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
     let catalog = project.runner.catalog();
     let keymap = project.keymap.keymap();
     let entries = catalog.menu(&Menu::Editor, context, &rust_i18n::locale());
+    let entries = own_menus::of_the_person(project, &Menu::Editor, context, entries);
     // Only a text that is a picture too has one to show.
     let is_picture = s
         .editor
         .front()
         .is_some_and(|tab| picture::is_picture(&tab.name));
     let name = s.editor.front().map_or("", |tab| &*tab.name);
+    let language = s.editor.front().map_or("", |tab| &*tab.language);
+    let here = run::of_the_text(s);
     let entries = entries
         .into_iter()
         .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
+        .filter(|entry| is_shown(&entry.command, language))
         .filter(|entry| open_in::is_shown(s, &entry.command, name))
-        .filter(|entry| git::is_shown(s, &entry.command, name));
+        .filter(|entry| git::is_shown(s, &entry.command, name))
+        .filter(|entry| run::is_shown(&entry.command, here.as_ref()));
     let file = [(name.to_owned(), false)];
     let added = entries.map(|entry| {
         let (title, does) =
             git::item(s, &entry.command, &file, None).unwrap_or((entry.title, true));
+        let title = run::title(&entry.command, here.as_ref()).unwrap_or(title);
         Added {
             group: entry.group,
             item: Item {
@@ -230,16 +243,11 @@ pub(in crate::editor) fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let (Some(open), Some(front)) = (&s.editor.parts.menu.open, s.editor.front) else {
         return Vec::new();
     };
-    let names = Names {
-        menu: MENU.into(),
-        submenu: SUBMENU.into(),
-        item: item_key(""),
-        theme: submenu_key(""),
-    };
     let (side, align) = (Side::Bottom, Align::Start);
-    view::overlay(&open.menu, &names, WIDTH, WHOSE, &s.look, |menu| {
+    let height = cx.window_size().1;
+    view::overlay(s, &open.menu, WHOSE, WIDTH, height, |menu| {
         match (open.at, open.over) {
-            (Some((x, y)), _) => menu.anchored_rect([x, y, 0., 0.], side, align, 0.),
+            (Some(at), _) => view::under_the_pointer(menu, &open.menu, at, height),
             (None, Some(over)) => menu.anchored(over, Side::Top, Align::End, GAP),
             (None, None) => match cx.caret(&text_key(front)) {
                 Some(caret) => menu.anchored_rect(caret, side, align, GAP),

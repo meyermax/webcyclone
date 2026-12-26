@@ -61,6 +61,7 @@ pub mod outside;
 pub mod question;
 pub(crate) mod several;
 pub(in crate::editor) mod tabs;
+pub(in crate::editor) mod to_git;
 
 /// Makes a file (`path`) with the text [`BEGINS`], or an empty one, with the directories above it, and opens it.
 pub const CREATE_FILE: &str = "editor.create-file";
@@ -545,6 +546,7 @@ impl Files {
             Argument::new(asked::REFERENCES, how.wanted.references),
             Argument::new(asked::MENTIONS, how.wanted.mentions),
         ];
+        let _moving = moving(&self.asker).await;
         for (index, change) in moves.into_iter().enumerate() {
             self.move_with_its_names(change.from, change.to, &args, index > 0)
                 .await?;
@@ -706,6 +708,7 @@ impl Files {
         let services = self.services();
         let (paths, calls, asker) = (self.paths.clone(), self.calls.clone(), self.asker.clone());
         let work = async move {
+            let _moving = moving(&asker).await;
             move_one(&paths, MOVE_FILE, &found, &name, &file).await?;
             moved(&calls, &asker, &found.name, &name).await;
             let change = Move {
@@ -896,6 +899,13 @@ impl Files {
             )
         })
     }
+}
+
+/// Files move from now on: no undo takes back a part of what goes together until this is dropped (U34). A window that is
+/// closed has no undo.
+async fn moving(asker: &Asker) -> Option<Arc<()>> {
+    let begin = |answer| Request::Moving { answer };
+    asker.ask(&format!("command {MOVE_FILE}"), begin).await.ok()
 }
 
 /// The tabs follow what moved, then the listeners of the project hear of it, without waiting for the watch of the disk:

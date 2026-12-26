@@ -11,7 +11,10 @@ use crate::{
         frame::{EDITORS_KEY, edge_key, place_key},
         places::{Arrangement, Shown, ViewMode},
     },
-    testing::{click, open_file, press_keys, rect, settle, type_text, wait_until},
+    testing::{
+        SAMPLE_WINDOW, TestProject, click, element, headless, open_file, press_keys, rect,
+        register_sample, sample_views, settle, type_text, wait_until,
+    },
     tool_windows::title_key,
     window::{self, State},
 };
@@ -79,6 +82,32 @@ fn u25_a_tool_window_has_a_window_of_its_own() {
     assert!(rt.find(&title_key("t.left")).is_some());
     assert!(rt.state.shell.places.has_focus("t.left"));
     assert_ne!(rt.focused_window_key(), Some(own.as_str()));
+}
+
+/// UI-14 (docs/decisions/0155): a word that nobody gave a color has the one of the text of the theme, light or dark, in the
+/// window of the project and in the one of a tool window. Rune draws it white otherwise.
+#[test]
+fn ui14_a_word_without_a_color_has_the_one_of_the_theme() {
+    let color = |rt: &Runtime<State>| element(rt, "sample-view").text_color;
+    for dark in [false, true] {
+        let project = TestProject::new().with_plugins(register_sample, sample_views);
+        let mut rt = headless(State::opening(project.startup(), None), false);
+        wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+        window::set_dark(&mut rt.state, dark);
+        settle(&mut rt, 2);
+        assert_eq!(rt.state.look.dark, dark);
+        let expected = Some(rt.state.look.text());
+        assert_eq!(color(&rt), expected, "dark: {dark}");
+
+        rt.window_focus(true);
+        click(&mut rt, &title_key(SAMPLE_WINDOW));
+        settle(&mut rt, 2);
+        command(&mut rt, FLOAT);
+        let keys = windows(&rt);
+        assert_eq!(keys.len(), 1, "{keys:?}");
+        let apart = rt.with_window(&keys[0], |own| color(own));
+        assert_eq!(apart, Some(expected), "in its own window, dark: {dark}");
+    }
 }
 
 /// U25: the person closes the window: the tool window is hidden and keeps its mode, so its button opens a window again.
@@ -153,6 +182,25 @@ fn u25_the_keys_of_the_window_of_a_tool_window() {
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
     assert_ne!(rt.focused_window_key(), Some(own.as_str()));
     assert_eq!(windows(&rt), [own], "it stays open");
+}
+
+/// U40, U25: the program is in front while the window of a tool window is, and is not when that one loses the focus, though
+/// the window of the project got no frame meanwhile.
+#[test]
+fn u40_a_window_of_a_tool_window_counts_as_the_program() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let own = floating(&mut rt);
+    let is_in_front = |rt: &Runtime<State>| {
+        let project = rt.state.project.as_ref().expect("the project");
+        project.signals.is_in_front()
+    };
+    assert_eq!(rt.focused_window_key(), Some(own.as_str()));
+    assert!(is_in_front(&rt));
+    rt.with_window(&own, |own| own.window_focus(false));
+    assert!(!is_in_front(&rt), "the person went to another program");
+    rt.window_focus(true);
+    assert!(is_in_front(&rt));
 }
 
 /// U25, REL-3: a window that opens with the project does not take the focus from it.

@@ -22,11 +22,14 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use crate::{
+    editor::background,
     key_contexts,
     palettes::text_options,
     schemes,
     settings_window::exchange,
-    shell::{away, cards, compact, history, layouts, moving, options, status_widgets},
+    shell::{
+        away, cards, compact, history, layouts, moving, options, power, status_widgets, title_menu,
+    },
     theme::THEME_SETTING,
     view_modes,
 };
@@ -40,9 +43,15 @@ pub const FIND_ACTION: &str = "ui.find-action";
 
 /// Command that opens the settings window (UI-6).
 pub const OPEN_SETTINGS: &str = "ui.open-settings";
+/// Its argument: the page, by its name in `settings_window::pages`.
+pub const SETTINGS_PAGE: &str = "page";
 
 /// Command that opens the keymap file of the user, and creates it if there is none (UI-1).
 pub const OPEN_KEYMAP_FILE: &str = "ui.open-keymap-file";
+/// Makes the sheet of all the keys and opens it in the browser (UI-139).
+pub const KEYMAP_SHEET: &str = "ui.keymap-sheet";
+/// Opens the settings window with what is not as it came (UI-129).
+pub const CHANGED_SETTINGS: &str = "ui.show-changed-settings";
 
 /// Command that opens the settings file of the user, and creates it if there is none (UI-6).
 pub const OPEN_SETTINGS_FILE: &str = "ui.open-settings-file";
@@ -107,10 +116,12 @@ pub const SHOW_CUT: &str = "ui.show-cut";
 pub const EXPAND_SELECTED_STOPPED: &str = "ui.expand-selected-stopped";
 
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 26] = [
+const MAIN_THREAD: [&str; 28] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
+    KEYMAP_SHEET,
+    CHANGED_SETTINGS,
     OPEN_SETTINGS_FILE,
     FOCUS_EDITOR,
     STRETCH_TOOL_WINDOW,
@@ -163,181 +174,7 @@ pub fn plugin(
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: [
-            Setting {
-                key: THEME_SETTING.into(),
-                kind: ValueKind::Text,
-                default: "".into(),
-                description_key: "settings.theme".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Setting {
-                key: DOUBLE_TAP_INTERVAL_SETTING.into(),
-                kind: ValueKind::Integer,
-                default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
-                description_key: "settings.double_tap_interval".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Setting {
-                key: RECENT_FILES_FIRST_SETTING.into(),
-                kind: ValueKind::Boolean,
-                default: true.into(),
-                description_key: "settings.recent_files_first".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Setting {
-                key: TEXT_IN_ALL_SETTING.into(),
-                kind: ValueKind::Boolean,
-                default: true.into(),
-                description_key: "settings.text_in_search_everywhere".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Setting {
-                key: GIT_TAB_SETTING.into(),
-                kind: ValueKind::Boolean,
-                default: true.into(),
-                description_key: "settings.git_in_search_everywhere".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Setting {
-                key: PREVIEW_SETTING.into(),
-                kind: ValueKind::Boolean,
-                default: false.into(),
-                description_key: "settings.search_everywhere_preview".into(),
-                choices: Vec::new(),
-                program: false,
-            }
-            .into(),
-            Command {
-                id: SELECT_THEME.into(),
-                title_key: "commands.select_theme".into(),
-                condition: None,
-                parameters: vec![Parameter {
-                    name: THEME.into(),
-                    kind: ValueKind::Text,
-                    required: true,
-                }],
-            }
-            .into(),
-            Command {
-                id: FIND_ACTION.into(),
-                title_key: "commands.find_action".into(),
-                condition: None,
-                parameters: Vec::new(),
-            }
-            .into(),
-            action(OPEN_SETTINGS, "commands.open_settings"),
-            action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
-            action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
-            // Where the focus is in a tool window.
-            action_in(FOCUS_EDITOR, "commands.focus_editor", TOOL_WINDOW),
-            action_in(
-                STRETCH_TOOL_WINDOW,
-                "commands.stretch_tool_window",
-                TOOL_WINDOW,
-            ),
-            action_in(
-                SHRINK_TOOL_WINDOW,
-                "commands.shrink_tool_window",
-                TOOL_WINDOW,
-            ),
-            // Where the focus is in an editor.
-            action_in(
-                SPLIT_AND_MOVE_RIGHT,
-                "commands.split_and_move_right",
-                EDITOR,
-            ),
-            action_in(SPLIT_AND_MOVE_LEFT, "commands.split_and_move_left", EDITOR),
-            action_in(SPLIT_AND_MOVE_UP, "commands.split_and_move_up", EDITOR),
-            action_in(SPLIT_AND_MOVE_DOWN, "commands.split_and_move_down", EDITOR),
-            action_in(MOVE_TO_NEXT_SPLIT, "commands.move_to_next_split", EDITOR),
-            action_in(NEXT_SPLIT, "commands.next_split", EDITOR),
-            action_in(PREVIOUS_SPLIT, "commands.previous_split", EDITOR),
-            action_in(NEXT_TAB, "commands.next_tab", EDITOR),
-            action_in(PREVIOUS_TAB, "commands.previous_tab", EDITOR),
-            // Anywhere: without the focus in a tool window it is the one that had it last.
-            action(HIDE_ACTIVE_TOOL_WINDOW, "commands.hide_active_tool_window"),
-            action(HIDE_ALL_TOOL_WINDOWS, "commands.hide_all_tool_windows"),
-            // In a tool window the focus is where it would go.
-            action_in(
-                JUMP_TO_LAST_TOOL_WINDOW,
-                "commands.jump_to_last_tool_window",
-                NOT_IN_TOOL_WINDOW,
-            ),
-            action(MORE_TOOL_WINDOWS, "commands.more_tool_windows"),
-            action(
-                SHOW_BACKGROUND_OPERATIONS,
-                "commands.show_background_operations",
-            ),
-            // In a tree; Expand Selected takes the selected node, so its button is inactive without one.
-            Command {
-                id: EXPAND_SELECTED.into(),
-                title_key: "commands.expand_selected".into(),
-                condition: Some(TREE.into()),
-                parameters: vec![Parameter {
-                    name: webcyclone_core::ELEMENT.into(),
-                    kind: ValueKind::Text,
-                    required: false,
-                }],
-            }
-            .into(),
-            action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
-            // In a window whose content has tabs in its title (UI-25).
-            action_in(
-                NEXT_TOOL_WINDOW_TAB,
-                "commands.next_tool_window_tab",
-                WITH_TABS,
-            ),
-            action_in(
-                PREVIOUS_TOOL_WINDOW_TAB,
-                "commands.previous_tool_window_tab",
-                WITH_TABS,
-            ),
-            Command {
-                id: SHOW_CUT.into(),
-                title_key: "commands.show_cut".into(),
-                condition: None,
-                parameters: vec![Parameter {
-                    name: "path".into(),
-                    kind: ValueKind::Text,
-                    required: true,
-                }],
-            }
-            .into(),
-            Notification {
-                id: EXPAND_SELECTED_STOPPED.into(),
-                severity: Severity::Information,
-                text_key: "notifications.expand_selected_stopped".into(),
-                actions: Vec::new(),
-            }
-            .into(),
-        ]
-        .into_iter()
-        .chain(search_contributions())
-        .chain(schemes::contributions())
-        .chain(status_widgets::contributions())
-        .chain(crate::shell::title_menu::contributions())
-        .chain(crate::navigation_bar::contributions())
-        .chain(moving::contributions())
-        .chain(away::contributions())
-        .chain(options::contributions())
-        .chain(history::contributions())
-        .chain(cards::contributions())
-        .chain(compact::contributions())
-        .chain(layouts::contributions())
-        .chain(view_modes::contributions())
-        .chain(exchange::contributions())
-        .collect(),
+        contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
@@ -352,6 +189,207 @@ pub fn plugin(
         ..Handlers::default()
     };
     Plugin { manifest, handlers }
+}
+
+/// What the plugin adds. The parts are put together one by one and not in one chain: a chain of so many iterators takes
+/// more of the stack than a thread of a test has.
+fn contributions() -> Vec<Contribution> {
+    let mut all = own_contributions();
+    all.extend(search_contributions());
+    all.extend(schemes::contributions());
+    all.extend(status_widgets::contributions());
+    all.extend(title_menu::contributions());
+    all.extend(background::contributions());
+    all.extend(power::contributions());
+    all.extend(crate::own_menus::contributions());
+    all.extend(crate::navigation_bar::contributions());
+    all.extend(moving::contributions());
+    all.extend(away::contributions());
+    all.extend(options::contributions());
+    all.extend(history::contributions());
+    all.extend(cards::contributions());
+    all.extend(compact::contributions());
+    all.extend(layouts::contributions());
+    all.extend(view_modes::contributions());
+    all.extend(exchange::contributions());
+    all
+}
+
+fn own_contributions() -> Vec<Contribution> {
+    vec![
+        Setting {
+            key: THEME_SETTING.into(),
+            kind: ValueKind::Text,
+            default: "".into(),
+            description_key: "settings.theme".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: DOUBLE_TAP_INTERVAL_SETTING.into(),
+            kind: ValueKind::Integer,
+            default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
+            description_key: "settings.double_tap_interval".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        crate::keymap::setting().into(),
+        crate::abbreviations::setting().into(),
+        Setting {
+            key: RECENT_FILES_FIRST_SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: true.into(),
+            description_key: "settings.recent_files_first".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: TEXT_IN_ALL_SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: true.into(),
+            description_key: "settings.text_in_search_everywhere".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: GIT_TAB_SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: true.into(),
+            description_key: "settings.git_in_search_everywhere".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: PREVIEW_SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: false.into(),
+            description_key: "settings.search_everywhere_preview".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Command {
+            id: SELECT_THEME.into(),
+            title_key: "commands.select_theme".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: THEME.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        Command {
+            id: FIND_ACTION.into(),
+            title_key: "commands.find_action".into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into(),
+        // At a page when a plugin or a list names one (L17).
+        Command {
+            id: OPEN_SETTINGS.into(),
+            title_key: "commands.open_settings".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: SETTINGS_PAGE.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+        }
+        .into(),
+        action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
+        action(KEYMAP_SHEET, "commands.keymap_sheet"),
+        action(CHANGED_SETTINGS, "commands.changed_settings"),
+        action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
+        // Where the focus is in a tool window.
+        action_in(FOCUS_EDITOR, "commands.focus_editor", TOOL_WINDOW),
+        action_in(
+            STRETCH_TOOL_WINDOW,
+            "commands.stretch_tool_window",
+            TOOL_WINDOW,
+        ),
+        action_in(
+            SHRINK_TOOL_WINDOW,
+            "commands.shrink_tool_window",
+            TOOL_WINDOW,
+        ),
+        // Where the focus is in an editor.
+        action_in(
+            SPLIT_AND_MOVE_RIGHT,
+            "commands.split_and_move_right",
+            EDITOR,
+        ),
+        action_in(SPLIT_AND_MOVE_LEFT, "commands.split_and_move_left", EDITOR),
+        action_in(SPLIT_AND_MOVE_UP, "commands.split_and_move_up", EDITOR),
+        action_in(SPLIT_AND_MOVE_DOWN, "commands.split_and_move_down", EDITOR),
+        action_in(MOVE_TO_NEXT_SPLIT, "commands.move_to_next_split", EDITOR),
+        action_in(NEXT_SPLIT, "commands.next_split", EDITOR),
+        action_in(PREVIOUS_SPLIT, "commands.previous_split", EDITOR),
+        action_in(NEXT_TAB, "commands.next_tab", EDITOR),
+        action_in(PREVIOUS_TAB, "commands.previous_tab", EDITOR),
+        // Anywhere: without the focus in a tool window it is the one that had it last.
+        action(HIDE_ACTIVE_TOOL_WINDOW, "commands.hide_active_tool_window"),
+        action(HIDE_ALL_TOOL_WINDOWS, "commands.hide_all_tool_windows"),
+        // In a tool window the focus is where it would go.
+        action_in(
+            JUMP_TO_LAST_TOOL_WINDOW,
+            "commands.jump_to_last_tool_window",
+            NOT_IN_TOOL_WINDOW,
+        ),
+        action(MORE_TOOL_WINDOWS, "commands.more_tool_windows"),
+        action(
+            SHOW_BACKGROUND_OPERATIONS,
+            "commands.show_background_operations",
+        ),
+        // In a tree; Expand Selected takes the selected node, so its button is inactive without one.
+        Command {
+            id: EXPAND_SELECTED.into(),
+            title_key: "commands.expand_selected".into(),
+            condition: Some(TREE.into()),
+            parameters: vec![Parameter {
+                name: webcyclone_core::ELEMENT.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+        }
+        .into(),
+        action_in(COLLAPSE_ALL, "commands.collapse_all", TREE),
+        // In a window whose content has tabs in its title (UI-25).
+        action_in(
+            NEXT_TOOL_WINDOW_TAB,
+            "commands.next_tool_window_tab",
+            WITH_TABS,
+        ),
+        action_in(
+            PREVIOUS_TOOL_WINDOW_TAB,
+            "commands.previous_tool_window_tab",
+            WITH_TABS,
+        ),
+        Command {
+            id: SHOW_CUT.into(),
+            title_key: "commands.show_cut".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: "path".into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        Notification {
+            id: EXPAND_SELECTED_STOPPED.into(),
+            severity: Severity::Information,
+            text_key: "notifications.expand_selected_stopped".into(),
+            actions: Vec::new(),
+        }
+        .into(),
+    ]
 }
 
 struct Ui {
@@ -398,6 +436,8 @@ impl CommandHandler for Ui {
                         || is_search_command(command)
                         || schemes::COMMANDS.contains(&command)
                         || status_widgets::COMMANDS.contains(&command)
+                        || [title_menu::TOGGLE_TOOLBAR, power::TOGGLE].contains(&command)
+                        || background::COMMANDS.contains(&command)
                         || moving::is_command(command)
                         || away::is_command(command)
                         || options::is_command(command)

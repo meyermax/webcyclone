@@ -1,7 +1,7 @@
 //! The drawing of the window Push Commits (G24, docs/decisions/0199).
 //!
-//! Keys in the commits: Up and Down, Page Up and Page Down, Home and End; Right and Enter go to the files. In the files the
-//! same keys move, Left goes back to the commits, Enter and a double click show the difference.
+//! Keys in the commits: Up and Down, Page Up and Page Down, Home and End; Right and Enter go to the files, Left to the
+//! repositories when there are several: Space there says whether one goes. In the files the same keys move, Left goes back to the commits, Enter and a double click show the difference.
 
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ use webcyclone_view_api::{
 
 use super::{
     super::{
-        parts::{BOX, Given, checkbox, flag, of_change, small},
+        parts::{BOX, Given, bar_height, checkbox, flag, of_change, small},
         rows::{Form, List, Row},
     },
     Core,
@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     commit::Check,
+    log::ObjectId,
     push::{
         Goes, Plan,
         commands::{CANCEL, CHOOSE_TARGET, EDIT_TARGET, NAMING, PUSH_COMMITS},
@@ -46,6 +47,8 @@ pub const REMOTE: &str = "git-push-remote";
 pub const NAME: &str = "git-push-name";
 pub const NEW: &str = "git-push-new";
 pub const UPSTREAM: &str = "git-push-upstream";
+/// The repositories, while there are several.
+pub const REPOSITORIES: &str = "git-push-repositories";
 /// The two lists: they take the focus.
 pub const COMMITS: &str = "git-push-commits";
 pub const FILES: &str = "git-push-files";
@@ -61,6 +64,15 @@ pub fn commit_key(row: usize) -> String {
     format!("git-push-commit-{row}")
 }
 
+/// The key of the row of a repository: 0 is the one of the window; and of its flag.
+pub fn repository_key(at: usize) -> String {
+    format!("git-push-repository-{at}")
+}
+
+pub fn repository_flag_key(at: usize) -> String {
+    format!("git-push-repository-flag-{at}")
+}
+
 pub fn file_key(row: usize) -> String {
     format!("git-push-file-{row}")
 }
@@ -69,6 +81,9 @@ pub fn file_key(row: usize) -> String {
 const BAR: f32 = 40.;
 const NAME_HEIGHT: f32 = 24.;
 const NAME_WIDTH: f32 = 240.;
+/// So many repositories are in sight at once, and the room around them.
+const REPOSITORIES_IN_SIGHT: usize = 5;
+const AROUND_REPOSITORIES: f32 = 4.;
 
 /// The rows of both lists: nothing in them expands.
 const LINE: Form = Form {
@@ -100,6 +115,7 @@ pub(super) fn view(core: &Rc<Core>, name: &TextEdit, look: &Look) -> El {
         .font(TextStyle::new(UI_TEXT_SIZE, 400.))
         .color(look.text())
         .child(target(core, given, name, look))
+        .children(repositories(core, given, look))
         .child(lists)
         .child(bottom(core, given, look))
 }
@@ -120,18 +136,26 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
     let line = row()
         .key(TARGET)
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(12.)
         .gap(6.)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border());
-    let Some(plan) = model.plan() else {
+    let Some(plan) = model.shown_plan() else {
         return line;
     };
     let branch = Icon::Action(ActionIcon::Branch);
     let branch = given.icon(&branch, look, Some(look.muted()));
-    let own = text(plan.branch.clone()).key(BRANCH).truncate();
+    let own = match plan.up_to() {
+        Some(commit) => given.message(
+            &Message::new("push.up-to")
+                .with("branch", plan.branch.as_str())
+                .with("commit", short_id(commit)),
+        ),
+        None => plan.branch.clone(),
+    };
+    let own = text(own).key(BRANCH).truncate();
     let mut line = line
         .child(branch.shrink_by(0.).a11y_hidden())
         .child(own.min_w(0.).shrink());
@@ -142,6 +166,14 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
         let sign = text(sign.to_owned()).color(look.muted());
         sign.shrink_by(0.).a11y_hidden()
     };
+    // The target of another repository is where Push goes by itself.
+    if model.shown > 0 {
+        let there = text(goes.target.shown.clone())
+            .truncate()
+            .min_w(0.)
+            .shrink();
+        return line.child(sign("→")).child(there);
+    }
     let remote = goes.target.remote.clone();
     let remote = link(core, given, look, (REMOTE, remote), CHOOSE_TARGET);
     line = line.child(sign("→")).child(remote);
@@ -261,6 +293,114 @@ fn upstream(core: &Rc<Core>, given: &Given, on: bool, look: &Look) -> El {
         }))
 }
 
+/// The repositories with something to push, while there are several: a press shows the commits of one, and its flag says
+/// whether they go.
+fn repositories(core: &Rc<Core>, given: &Given, look: &Look) -> Option<El> {
+    let model = core.model.borrow();
+    if model.beside.is_empty() {
+        return None;
+    }
+    let first = model.first();
+    let count = model.beside.len() + 1 - first;
+    let list = List {
+        key: REPOSITORIES,
+        role: "tree",
+        label: given.text("repositories.to-push"),
+        contexts: Vec::new(),
+        place: &core.repositories,
+        look,
+    };
+    let (rows, row_given, row_look) = (core.clone(), given.clone(), look.clone());
+    let keys = core.clone();
+    let list = list.draw(
+        count,
+        move |index| repository_key(index + first),
+        move |index, focused| repository(&rows, index + first, focused, &row_given, &row_look),
+        (model.version, look.id.clone(), look.dark),
+        move |event, tx| key_in_the_repositories(&keys, event, tx),
+    );
+    let height = count.min(REPOSITORIES_IN_SIGHT) as f32 * LINE.height;
+    let place = col()
+        .key("git-push-repositories-place")
+        .w_full()
+        .h(height + 2. * AROUND_REPOSITORIES)
+        .shrink_by(0.)
+        .py(AROUND_REPOSITORIES)
+        .border_sides([0., 0., 1., 0.], look.border());
+    Some(place.child(given.scroll_bar(list, false, look)))
+}
+
+fn repository(core: &Rc<Core>, at: usize, focused: bool, given: &Given, look: &Look) -> El {
+    let model = core.model.borrow();
+    let Some(plan) = model.of(at) else {
+        return row();
+    };
+    let way = match &plan.goes {
+        Some(goes) => format!("{} → {}", plan.branch, goes.target.shown),
+        None => plan.branch.clone(),
+    };
+    let check = match model.sends(at) {
+        true => Check::Checked,
+        false => Check::Unchecked,
+    };
+    let can = plan.can_push();
+    let mark = checkbox(flag(given, check, can, BOX, look), check)
+        .key(repository_flag_key(at))
+        .label(given.text("repositories.goes"));
+    let toggle = core.clone();
+    // The press leaves the focus in the list: Space goes on to act on the selected row.
+    let mark = match can {
+        true => mark
+            .keyboard_focus_only()
+            .tab_index(-1)
+            .on_press(TxHandler::any(move |_tx: &mut Tx| {
+                toggle.model.borrow_mut().toggle(at);
+            })),
+        false => mark.disabled(true),
+    };
+    let drawn = Row {
+        form: &LINE,
+        flag: Some(mark),
+        label: plan.name(),
+        spoken: plan.name(),
+        description: Some(format!("{way}. {}", given.message(&count_message(plan)))),
+        color: look.text(),
+        counts: Some(count_of(plan)),
+        detail: Some(way),
+        selected: model.shown == at,
+        ..Row::default()
+    };
+    let press = core.clone();
+    drawn
+        .draw(given, look, focused)
+        .on_press(TxHandler::any(move |tx: &mut Tx| {
+            press.show_repository(at);
+            tx.focus(REPOSITORIES, false);
+        }))
+}
+
+fn key_in_the_repositories(core: &Core, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+        return false;
+    }
+    let shown = core.model.borrow().shown;
+    match &event.key {
+        Key::Up => core.show_repository(shown.saturating_sub(1)),
+        Key::Down => core.show_repository(shown + 1),
+        Key::Home => core.show_repository(0),
+        Key::End => core.show_repository(usize::MAX),
+        Key::Right | Key::Enter => tx.focus(COMMITS, false),
+        Key::Text(text) if text == " " => {
+            let mut model = core.model.borrow_mut();
+            if model.of(shown).is_some_and(Plan::can_push) {
+                model.toggle(shown);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// All the commits and each of them, or the words in their place.
 fn commits(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let model = core.model.borrow();
@@ -270,6 +410,7 @@ fn commits(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("push.commits"),
         contexts: Vec::new(),
         place: &core.commits,
+        look,
     };
     let keys = core.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| key_in_the_commits(&keys, event, tx);
@@ -296,7 +437,7 @@ fn commits(core: &Rc<Core>, given: &Given, look: &Look) -> El {
 
 fn commit(core: &Rc<Core>, index: usize, focused: bool, given: &Given, look: &Look) -> El {
     let model = core.model.borrow();
-    let Some(plan) = model.plan() else {
+    let Some(plan) = model.shown_plan() else {
         return row();
     };
     let mut drawn = Row {
@@ -349,6 +490,7 @@ fn key_in_the_commits(core: &Core, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Home => core.select(0),
         Key::End => core.select(usize::MAX),
         Key::Right | Key::Enter => tx.focus(FILES, false),
+        Key::Left if !core.model.borrow().beside.is_empty() => tx.focus(REPOSITORIES, false),
         _ => return false,
     }
     true
@@ -363,6 +505,7 @@ fn files(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("push.files"),
         contexts: Vec::new(),
         place: &core.files,
+        look,
     };
     let keys = core.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| key_in_the_files(&keys, event, tx);
@@ -460,7 +603,19 @@ fn key_in_the_files(core: &Core, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// What goes or why it does not, Cancel and Push.
 fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let model = core.model.borrow();
-    let (role, words, is_wrong) = status(&model, given);
+    let (role, mut words, is_wrong) = status(&model, given);
+    // Of several repositories: what goes from all of them.
+    if !model.beside.is_empty() && !is_wrong {
+        words = given.message(&match model.total() {
+            (_, 0, _) => Message::new("push.none-chosen"),
+            (commits, repositories, more) => {
+                let more = if more { "+" } else { "" };
+                Message::new("push.count-of-several")
+                    .with("count", format!("{commits}{more}"))
+                    .with("repositories", repositories.to_string())
+            }
+        });
+    }
     let color = match is_wrong {
         true => look.color(ColorRole::Error),
         false => look.muted(),
@@ -469,7 +624,7 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let status = status.color(color).truncate().min_w(0.).shrink();
     let push = given.text("commands.push-commits");
     let tooltip = given.tooltip(&push, PUSH_COMMITS);
-    let push = match model.order().is_some() || model.editing.is_some() {
+    let push = match !model.orders().is_empty() || model.editing.is_some() {
         true => {
             let pressed = core.command(PUSH_COMMITS);
             controls::button(PUSH_BUTTON, push, Face::Main, look, pressed)
@@ -488,7 +643,7 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     row()
         .key("git-push-bottom")
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(12.)
         .gap(8.)
@@ -558,13 +713,13 @@ fn status(model: &Model, given: &Given) -> (&'static str, String, bool) {
     if model.editing.as_ref().is_some_and(|naming| naming.is_wrong) {
         return ("alert", given.text("push.wrong-name"), true);
     }
-    let plan = match &model.plan {
-        None => return ("status", given.text("push.reading"), false),
-        Some(Err(reason)) => {
+    let plan = match (model.shown_plan(), &model.plan) {
+        (Some(plan), _) => plan,
+        (None, Some(Err(reason))) => {
             let failed = Message::new("push.failed").with("reason", reason.as_str());
             return ("alert", given.message(&failed), true);
         }
-        Some(Ok(plan)) => plan,
+        (None, _) => return ("status", given.text("push.reading"), false),
     };
     let Some(goes) = &plan.goes else {
         return ("alert", given.text("push.no-remote"), true);
@@ -573,6 +728,9 @@ fn status(model: &Model, given: &Given) -> (&'static str, String, bool) {
         return ("alert", given.message(&behind(plan, goes)), true);
     }
     let message = match goes {
+        goes if goes.target.as_configured && plan.stays.is_some() => {
+            Message::new("push.up-to-configured").with("remote", goes.target.remote.as_str())
+        }
         goes if goes.target.as_configured => {
             Message::new("push.as-configured").with("remote", goes.target.remote.as_str())
         }
@@ -580,9 +738,14 @@ fn status(model: &Model, given: &Given) -> (&'static str, String, bool) {
         goes if goes.is_new => {
             Message::new("push.only-the-branch").with("target", goes.target.shown.as_str())
         }
-        goes => Message::new("push.nothing")
-            .with("target", goes.target.shown.as_str())
-            .with("branch", plan.branch.as_str()),
+        goes => {
+            let target = goes.target.shown.as_str();
+            match plan.up_to() {
+                Some(commit) => Message::new("push.nothing-up-to").with("commit", short_id(commit)),
+                None => Message::new("push.nothing").with("branch", plan.branch.as_str()),
+            }
+            .with("target", target)
+        }
     };
     ("status", given.message(&message), false)
 }
@@ -596,7 +759,16 @@ fn behind(plan: &Plan, goes: &Goes) -> Message {
 }
 
 fn count_message(plan: &Plan) -> Message {
-    Message::new("push.count").with("count", count_of(plan))
+    match plan.stays {
+        Some(stays) if stays > 0 => Message::new("push.count-up-to")
+            .with("count", count_of(plan))
+            .with("stays", stays.to_string()),
+        _ => Message::new("push.count").with("count", count_of(plan)),
+    }
+}
+
+fn short_id(commit: ObjectId) -> String {
+    commit.to_hex_with_len(8).to_string()
 }
 
 /// `3`, or `1000+` when there are more than the window lists.

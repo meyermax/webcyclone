@@ -4,6 +4,7 @@
 [editor.menu.themes]
 copy_paste_special = "Copy / Paste Special"
 go_to = "Go To"
+insert = "Insert"
 folding = "Folding"
 refactor = "Refactor"
 
@@ -36,6 +37,7 @@ mark_excluded = "Mark Directory as Excluded"
 mark_tests = "Mark Directory as Test Sources Root"
 mark_resources = "Mark Directory as Resource Root"
 file_nesting = "File Nesting…"
+edit_external_tools = "Edit External Tools"
 
 # Git ▸ of a file, a folder or several files (docs/decisions/0196).
 [editor.menu.git]
@@ -43,7 +45,11 @@ commit_file = "Commit File…"
 commit_files = "Commit Files…"
 commit_directory = "Commit Directory…"
 add = "Add"
+ignore = "Add to .gitignore"
+exclude = "Add to .git/info/exclude"
 rollback = "Rollback…"
+create_patch = "Create Patch…"
+copy_patch = "Copy as Patch to Clipboard"
 show_diff = "Show Diff"
 
 [editor.menu.references]

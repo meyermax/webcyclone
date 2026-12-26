@@ -24,12 +24,16 @@ use webcyclone_core::{
         Editors, disk,
         editorconfig::{DEFAULT_INDENTATION, EditorConfigs},
     },
+    is_for_agent,
 };
 
 use super::{
+    code_style,
+    code_view::encodings,
     files::{self, Files},
+    http::language::HttpLanguage,
     kinds::{indents, picture, viewer},
-    language::{self, windows::LanguageWindows},
+    language::{self, simple::Simple, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
 };
@@ -150,6 +154,7 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         search,
     } = parts;
     let windows = LanguageWindows::default();
+    let file_names = paths.clone();
     let handler = EditorCommands {
         files: Files {
             paths: paths.clone(),
@@ -167,9 +172,14 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         editorconfigs: Arc::new(EditorConfigs::new()),
         asker: asker.clone(),
     };
+    let requests_of_files = HttpLanguage {
+        windows: windows.clone(),
+        paths: file_names,
+    };
     let plugin = Plugin {
         manifest: manifest(),
         handlers: Handlers {
+            language_handler: Some(Arc::new(Simple(requests_of_files))),
             command_handler: Some(Arc::new(handler)),
             tool_window_handler: Some(Arc::new(windows.clone())),
             document_handler: Some(Arc::new(windows.clone())),
@@ -269,6 +279,7 @@ fn manifest() -> Manifest {
             in_editor,
             Vec::new(),
         ),
+        code_style::contribution(),
         command(UNDO, "editor.actions.undo", with_undo, Vec::new()),
         command(REDO, "editor.actions.redo", in_editor, Vec::new()),
         command(
@@ -428,7 +439,14 @@ impl EditorCommands {
         if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let opened = read(&self.paths, &self.editorconfigs, &name)?;
+        let opened = match read(&self.paths, &self.editorconfigs, &name) {
+            // The person says which encoding it is; an agent reads why it does not open (U57).
+            Err(_) if !is_for_agent() && encodings::is_unknown(&self.paths, &name) => {
+                let ask = |answer| Request::InWhichEncoding { name, answer };
+                return self.asker.ask(&asked, ask).await;
+            }
+            opened => opened?,
+        };
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
@@ -446,8 +464,11 @@ pub(crate) fn read(
     name: &str,
 ) -> Result<Opened, ApiError> {
     let file = paths.absolute(name)?;
-    let read = disk::read(&file, name)?;
     let properties = configs.properties(&file);
+    let mut wanted = paths.encoding_of(name);
+    // `latin1` of `.editorconfig` is the one that the bytes do not say.
+    wanted.of_the_file = wanted.of_the_file.or(properties.charset);
+    let read = disk::read(&file, name, wanted)?;
     let indents = indents::Said {
         properties,
         detected: indents::detect(&read.file.text, DEFAULT_INDENTATION.size),
@@ -490,6 +511,7 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE | OPEN_IN_RIGHT_SPLIT => self.open_file(&command, args).await,
+                code_style::TAKE => code_style::take(&self.files.settings, &args).await,
                 toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
                 in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");

@@ -323,6 +323,12 @@ fn marks(value: Option<&Value>) -> Vec<(PathBuf, Mark)> {
         let mark = Mark {
             color: color.and_then(Mark::color_named),
             picture: table.get("picture").and_then(absolute),
+            name: table
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
         };
         let is_known = marks.iter().any(|(known, _)| *known == root);
         if marks.len() < REMEMBERED && !is_known && !mark.is_empty() {
@@ -462,6 +468,9 @@ fn whole_text(saved: &Saved) -> String {
             if let Some(picture) = mark.picture.as_deref().and_then(path_value) {
                 table.insert("picture".into(), picture);
             }
+            if let Some(name) = &mark.name {
+                table.insert("name".into(), Value::String(name.clone()));
+            }
             Some(Value::Table(table))
         });
     let marks: Vec<Value> = marks.collect();
@@ -514,8 +523,6 @@ fn project(table: &Table) -> Option<ProjectState> {
         let list = table.get(key).and_then(Value::as_array).map(Vec::as_slice);
         list.unwrap_or_default().iter().filter_map(Value::as_table)
     };
-    let tabs = list("tab").filter_map(tab).take(TABS).collect();
-    let active = table.get("active-tab").and_then(Value::as_str);
     let places = list("place").filter_map(kept::place).collect();
     let windows = table.get("tool-windows").and_then(Value::as_array);
     let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
@@ -571,11 +578,7 @@ fn project(table: &Table) -> Option<ProjectState> {
     };
     Some(ProjectState {
         root,
-        tabs: TabPlaces {
-            tabs,
-            active: active.map(str::to_owned),
-            splits: splits(table.get("splits")),
-        },
+        tabs: tabs_of(table),
         places,
         arrangement: kept::read(table.get("layout")),
         documentation: table.get("documentation").and_then(size),
@@ -591,17 +594,9 @@ fn project(table: &Table) -> Option<ProjectState> {
 fn project_table(state: &ProjectState) -> Option<Table> {
     let mut table = Table::new();
     table.insert("root".into(), path_value(&state.root)?);
-    if let Some(active) = &state.tabs.active {
-        table.insert("active-tab".into(), Value::String(active.clone()));
-    }
+    table.extend(tabs_table(&state.tabs));
     if let Some(window) = &state.window {
         table.insert("window".into(), Value::Table(window_table(window)));
-    }
-    let tabs = state.tabs.tabs.iter().take(TABS).map(tab_table);
-    table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
-    let splits = state.tabs.splits.as_ref();
-    if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
-        table.insert("splits".into(), Value::Table(splits));
     }
     let places = state.places.iter().map(kept::place_table);
     table.insert(
@@ -759,6 +754,33 @@ fn tree_table(state: &TreeState) -> Table {
     table.insert("collapsed".into(), ids(&state.tree.collapsed));
     if let Some(selected) = &state.tree.selected {
         table.insert("selected".into(), Value::String(selected.clone()));
+    }
+    table
+}
+
+/// The tabs that a table has under `tab`, `active-tab` and `splits`, and the other way round.
+pub(crate) fn tabs_of(table: &Table) -> TabPlaces {
+    let tabs = table.get("tab").and_then(Value::as_array);
+    let tabs = tabs.map(Vec::as_slice).unwrap_or_default().iter();
+    let tabs = tabs.filter_map(Value::as_table).filter_map(tab);
+    let active = table.get("active-tab").and_then(Value::as_str);
+    TabPlaces {
+        tabs: tabs.take(TABS).collect(),
+        active: active.map(str::to_owned),
+        splits: splits(table.get("splits")),
+    }
+}
+
+pub(crate) fn tabs_table(places: &TabPlaces) -> Table {
+    let mut table = Table::new();
+    if let Some(active) = &places.active {
+        table.insert("active-tab".into(), Value::String(active.clone()));
+    }
+    let tabs = places.tabs.iter().take(TABS).map(tab_table);
+    table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
+    let splits = places.splits.as_ref();
+    if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
+        table.insert("splits".into(), Value::Table(splits));
     }
     table
 }
@@ -1608,6 +1630,7 @@ mod tests {
         let mark = |color: Option<&str>, picture: Option<&str>| Mark {
             color: color.and_then(Mark::color_named),
             picture: picture.map(PathBuf::from),
+            name: None,
         };
         let marks = vec![
             (
@@ -1616,6 +1639,15 @@ mod tests {
             ),
             ("/work/b".into(), mark(None, Some("/pictures/b.png"))),
         ];
+        let named = Mark {
+            name: Some("The Shop".into()),
+            ..Mark::default()
+        };
+        let with_a_name = Saved {
+            marks: vec![("/work/c".into(), named)],
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&with_a_name)), Read::Saved(with_a_name));
         let saved = Saved {
             marks: marks.clone(),
             ..Saved::default()

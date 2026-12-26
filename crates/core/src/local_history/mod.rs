@@ -224,22 +224,28 @@ impl LocalHistory {
     /// Every file at the path or below it before the record with this number, with what it was; the ones that came later
     /// are absent.
     pub fn before(&self, number: u64, path: &str) -> Vec<(String, Was)> {
-        self.at(path, |record| record.number >= number)
+        let changes = self.changes(path, |record| record.number >= number);
+        let files = changes.into_iter();
+        files.map(|change| (change.path, change.before)).collect()
     }
 
     /// The same after the record.
     pub fn after(&self, number: u64, path: &str) -> Vec<(String, Was)> {
-        self.at(path, |record| record.number > number)
+        let changes = self.changes(path, |record| record.number > number);
+        let files = changes.into_iter();
+        files.map(|change| (change.path, change.before)).collect()
     }
 
-    /// Only the files that changed since are told.
-    fn at(&self, path: &str, is_later: impl Fn(&Record) -> bool) -> Vec<(String, Was)> {
+    /// What all the records after this one did together, by path: a file that is what it was is not told.
+    pub fn since(&self, number: u64) -> Vec<Change> {
+        self.changes("", |record| record.number > number)
+    }
+
+    fn changes(&self, path: &str, is_later: impl Fn(&Record) -> bool) -> Vec<Change> {
         let kept = lock(&self.0.kept);
-        let Some(store) = kept.store() else {
-            return Vec::new();
-        };
         let mut files = BTreeMap::new();
-        for record in store.records().iter().filter(|record| is_later(record)) {
+        let records = kept.store().map_or(&[][..], |store| store.records());
+        for record in records.iter().filter(|record| is_later(record)) {
             let What::Files { changes, .. } = &record.what else {
                 continue;
             };
@@ -250,7 +256,28 @@ impl LocalHistory {
             }
         }
         let changed = files.into_iter().filter(|(_, (then, now))| then != now);
-        changed.map(|(path, (then, _))| (path, then)).collect()
+        let changed = changed.map(|(path, (before, after))| Change {
+            path,
+            before,
+            after,
+        });
+        changed.collect()
+    }
+
+    /// The person sent a message to an agent; `words`: how it begins.
+    pub fn turn(&self, words: &str) {
+        let what = What::Turn(words.to_owned());
+        self.0.write(|store, _| store.add(now(), what));
+        (self.0.news)();
+    }
+
+    /// The last message of the person to an agent.
+    pub fn last_turn(&self) -> Option<Record> {
+        let kept = lock(&self.0.kept);
+        let mut records = kept.store()?.records().iter().rev();
+        records
+            .find(|record| matches!(record.what, What::Turn(_)))
+            .cloned()
     }
 
     /// Gives this moment a name.

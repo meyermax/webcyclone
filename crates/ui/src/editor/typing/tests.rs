@@ -309,6 +309,29 @@ fn e29_fix_doc_comment_adds_what_is_missing() {
     assert_eq!(front_text(&rt), fixed, "nothing is missing");
 }
 
+/// LG-025: Fix Doc Comment takes away the tag of a parameter that is gone, with its lines; the parts of a parameter stay, and
+/// so do the names of one that is taken apart.
+#[test]
+fn l18_lg025_fix_doc_comment_takes_away_what_is_gone() {
+    let fixed = |text: &str| {
+        let (_project, mut rt) = with("a.ts", text, "");
+        run_command(&mut rt, "editor.fix-doc-comment");
+        front_text(&rt)
+    };
+    assert_eq!(
+        fixed(
+            "/**\n * @param old one\n *   more\n * @param a what\n * @param a.b in it\n */\nfunction f(a‸, c) {}"
+        ),
+        "/**\n * @param a what\n * @param c\n * @param a.b in it\n */\nfunction f(a, c) {}"
+    );
+    assert_eq!(
+        fixed("/**\n * F.\n * @param old\n */\nfunction f(‸) {}"),
+        "/**\n * F.\n */\nfunction f() {}"
+    );
+    let apart = "/**\n * @param options\n * @param a\n */\nfunction f({ a }‸) {}";
+    assert_eq!(fixed(apart), apart.replace('‸', ""));
+}
+
 /// E30: `${` typed in a string makes a template of it, `$` puts the selection into the code of one; the settings.
 #[test]
 fn e30_a_string_becomes_a_template() {
@@ -560,4 +583,45 @@ fn e28_unwrap_asks_only_when_there_is_a_choice() {
     press_keys(&mut rt, "enter");
     settle(&mut rt, 3);
     assert_eq!(shown(&rt), "while (b) {\n    c‸();\n}");
+}
+
+/// L20, LG-035, ED-49: the tags of a page and of JSX are typed in pairs, with the quotes of their attributes; each setting
+/// turns its own part off.
+#[test]
+fn l20_lg035_ed49_tags_are_typed_in_pairs() {
+    let page = |typed: &str| typed_in("a.html", "‸\n", "", typed);
+    assert_eq!(page("<p class=a\">b"), "<p class=\"a\">b‸</p>\n");
+    assert_eq!(page("<p>a</"), "<p>a</p>‸\n", "typed to its end");
+    let (_project, mut rt) = with("a.html", "<p>‸</p>\n", "");
+    press_keys(&mut rt, "enter");
+    type_text(&mut rt, "a");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "<p>\n    a‸\n</p>\n");
+    assert_eq!(page("a <b"), "a <b‸\n");
+    let jsx = |settings: &str, typed: &str| typed_in("a.tsx", "a = ‸;", settings, typed);
+    assert_eq!(jsx("", "<A b={c>d"), "a = <A b={c>d‸};");
+    assert_eq!(jsx("", "<><A />"), "a = <><A />‸</>;");
+    let off = "[editor]\nclose-tags = false\nquote-attributes = false\n";
+    assert_eq!(jsx(off, "<A b="), "a = <A b=‸;");
+    assert_eq!(jsx(off, "<A>"), "a = <A>‸;");
+    assert_eq!(typed_in("a.ts", "a = ‸;", "", "<A>"), "a = <A>‸;");
+}
+
+/// L20, LG-035: the name of a tag is changed in both, one step of undo for a key; a selection is the whole name.
+#[test]
+fn l20_lg035_a_name_is_changed_in_both_tags() {
+    let (_project, mut rt) = with("a.html", "<div>\n<h1‸>a</h1>\n</div>\n", "");
+    press_keys(&mut rt, "backspace");
+    type_text(&mut rt, "2");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "<div>\n<h2‸>a</h2>\n</div>\n");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "<div>\n<h>a</h>\n</div>\n");
+    assert_eq!(
+        typed_in("a.jsx", "a = <«b»>c</b>;", "", "Menu.Item"),
+        "a = <Menu.Item‸>c</Menu.Item>;"
+    );
+    let off = "[editor]\nrename-paired-tags = false\n";
+    assert_eq!(typed_in("a.html", "<b‸>a</b>", off, "r"), "<br‸>a</b>");
 }

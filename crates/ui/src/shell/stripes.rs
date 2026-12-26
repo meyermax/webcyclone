@@ -555,10 +555,7 @@ fn button_view(s: &State, button: Button) -> El {
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
     let is_history = button.id == history::WINDOW;
-    let picture = match is_history {
-        true => Some(icons::bell()),
-        false => button.icon.as_ref().map(icons::picture),
-    };
+    let picture = icons::of_window(&button.id, button.icon.as_ref());
     let unread = is_history
         .then(|| s.shell.history.borrow().unread())
         .flatten();
@@ -603,7 +600,11 @@ fn button_view(s: &State, button: Button) -> El {
         .radius(CONTROL_RADIUS)
         .center()
         .fill(background)
-        .hover(s.look.button_hover())
+        // The picture on the accent is made for it: the ground under the pointer stays.
+        .hover(match look {
+            Look::Focused => background,
+            Look::Hidden | Look::Shown => s.look.button_hover(),
+        })
         .role("button")
         .label(title)
         .says_checked(look != Look::Hidden)

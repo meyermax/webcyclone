@@ -1,5 +1,6 @@
 //! The keys of the text in front that do more than the field does with them (docs/decisions/0178): the pairs of brackets and
-//! quotes (E8), Enter in a comment (E29), the strings of JavaScript (E30), copying without a selection (E6), the keys the field would take before the keymap.
+//! quotes (E8), Enter in a comment (E29), the strings of JavaScript (E30), the tags of HTML and JSX (L20), copying without
+//! a selection (E6), the keys the field would take before the keymap.
 //!
 //! A key that has nothing to do here costs a look at the character: only what may be a mark of a pair reads the code around
 //! the caret.
@@ -12,8 +13,9 @@ use super::{
     copying, jsdoc,
     pairs::{self, Rules},
     smart_keys,
+    tags::{self, has_tags},
 };
-use crate::window::State;
+use crate::{editor::data, window::State};
 
 /// General > Smart Keys, Insert paired brackets.
 pub const PAIR_BRACKETS: &str = "editor.pair-brackets";
@@ -32,6 +34,13 @@ pub const STRING_BECOMES_TEMPLATE: &str = "editor.string-becomes-template";
 /// Put the selection in a string into `${}` when `$` is typed over it.
 pub const DOLLAR_SURROUNDS: &str = "editor.dollar-surrounds-selection";
 
+/// HTML/CSS: insert the closing tag when the opening one ends and when `</` is typed.
+pub const CLOSE_TAGS: &str = "editor.close-tags";
+/// Add quotes for the value of an attribute on typing `=`.
+pub const QUOTE_ATTRIBUTES: &str = "editor.quote-attributes";
+/// Simultaneous <tag></tag> editing.
+pub const RENAME_TAGS: &str = "editor.rename-paired-tags";
+
 /// A key the text in front has, before its field; whether it is done with.
 pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // The field copies only what is selected (E6).
@@ -43,22 +52,35 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Text(typed) => {
             let mut characters = typed.chars();
             match (characters.next(), characters.next()) {
-                (Some(character), None) if may_be_a_mark(character) && !is_a_chord(event) => {
-                    smart_key(s, character)
-                        || with_pairs(s, |here, rules| {
-                            pairs::typed(here.text, &here.carets, character, rules)
-                        })
+                (Some(character), None) if !is_a_chord(event) => {
+                    in_a_name(s, tags::Key::Typed(character))
+                        || may_be_a_mark(character)
+                            && (of_a_tag(s, character)
+                                || of_data(s, character)
+                                || smart_key(s, character)
+                                || with_pairs(s, |here, rules| {
+                                    pairs::typed(here.text, &here.carets, character, rules)
+                                }))
                 }
                 _ => false,
             }
         }
         Key::Enter if is_plain => with_one_caret(s, |here, caret| {
             let goes_on = here.is_on(COMMENT_CONTINUES);
-            goes_on.then(|| jsdoc::enter(here.text, caret, here.language))?
+            let comment = goes_on.then(|| jsdoc::enter(here.text, caret, here.language));
+            let comment = comment.flatten().or_else(|| {
+                has_tags(here.language)
+                    .then(|| tags::enter(here.text, caret, here.language, &here.unit))?
+            });
+            comment.or_else(|| data::entered(here, caret))
         }),
-        Key::Backspace if is_plain => with_pairs(s, |here, rules| {
-            pairs::backspace(here.text, &here.carets, rules)
-        }),
+        Key::Backspace if is_plain => {
+            in_a_name(s, tags::Key::Backspace)
+                || with_pairs(s, |here, rules| {
+                    pairs::backspace(here.text, &here.carets, rules)
+                })
+        }
+        Key::Delete if is_plain => in_a_name(s, tags::Key::Delete),
         Key::Tab if is_plain => with_pairs(s, |here, rules| {
             let leaves = here.is_on(TAB_LEAVES_BRACKETS);
             leaves.then(|| pairs::tab_out(here.text, &here.carets, rules))?
@@ -84,6 +106,37 @@ fn smart_key(s: &mut State, character: char) -> bool {
         let is_on = here.is_on(setting);
         is_on.then(|| rule(here.text, caret, here.language))?
     })
+}
+
+/// A key in the name of a tag changes the other tag of the pair too (L20).
+fn in_a_name(s: &mut State, key: tags::Key) -> bool {
+    let front = s.editor.front();
+    front.is_some_and(|tab| has_tags(&tab.language))
+        && with_one_caret(s, |here, caret| {
+            let change = tags::renames(here.text, caret, here.language, key)?;
+            here.is_on(RENAME_TAGS).then_some(change)
+        })
+}
+
+/// What ends a tag, closes an element and gives an attribute its value (L20).
+fn of_a_tag(s: &mut State, character: char) -> bool {
+    let (setting, rule): (_, SmartKey) = match character {
+        '>' => (CLOSE_TAGS, tags::ends_a_tag),
+        '/' => (CLOSE_TAGS, tags::closes),
+        '=' => (QUOTE_ATTRIBUTES, tags::gives_a_value),
+        '{' => (QUOTE_ATTRIBUTES, tags::gives_a_code),
+        _ => return false,
+    };
+    with_one_caret(s, |here, caret| {
+        let is_on = has_tags(here.language) && here.is_on(setting);
+        is_on.then(|| rule(here.text, caret, here.language))?
+    })
+}
+
+/// The colon, the quotes and the brackets of JSON (L22).
+fn of_data(s: &mut State, character: char) -> bool {
+    matches!(character, ':' | '"' | '{' | '[')
+        && with_one_caret(s, |here, caret| data::typed(here, caret, character))
 }
 
 /// Letters, digits and blanks are typed the most and are no marks.

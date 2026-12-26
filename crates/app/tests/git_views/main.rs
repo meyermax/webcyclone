@@ -7,13 +7,18 @@
 
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
+mod branch_tabs;
 mod checkout;
+mod clone;
 mod commit;
+mod commits;
+mod compact;
 mod compare;
 mod diff;
+#[cfg(all(unix, feature = "builtin-agent"))]
+mod edit_here;
 mod files;
 mod history;
 mod hosting;
@@ -21,5 +26,13 @@ mod kit;
 mod log;
 mod marks;
 mod push;
+mod review_page;
+mod reviews;
+mod server;
+mod settings;
+mod sonar;
+mod tags;
+mod tasks;
 mod texts;
+mod title;
 mod two;

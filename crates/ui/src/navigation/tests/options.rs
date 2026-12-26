@@ -18,7 +18,10 @@ use super::{
     *,
 };
 use crate::{
-    editor::code_view::menu::{self, MENU as OPTIONS, item_key},
+    editor::{
+        code_view::menu::{self, MENU as OPTIONS, item_key},
+        refactor::delete::MENTIONS_ID,
+    },
     plugin::COLLAPSE_ALL,
     testing::{element, open_the_submenu_of, words_under_pointer},
     tool_windows::{action_key, menu_item_key, menu_key, status_color, submenu_key},
@@ -245,6 +248,7 @@ fn n37_nv87_the_refactorings_of_a_row() {
         shown.contains(&"Refactor ▸ This…, Rename…, Safe Delete…".to_owned()),
         "{shown:?}"
     );
+    assert!(shown.contains(&"Run Test (off)".to_owned()), "{shown:?}");
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     for (keys, line) in [("ctrl-t", 2), ("cmd-delete", 2)] {
@@ -257,6 +261,8 @@ fn n37_nv87_the_refactorings_of_a_row() {
         press_keys(&mut rt, keys);
         wait_for_caret(&mut rt, line, 2);
         assert!(!rt.state.shell.places.has_focus(STRUCTURE), "{keys}");
+        let asks = rt.presented(MENTIONS_ID).is_some();
+        assert_eq!(asks, keys == "cmd-delete", "the question of Safe Delete");
         press_keys(&mut rt, "escape");
         settle(&mut rt, 2);
     }

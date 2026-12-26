@@ -17,6 +17,7 @@
 //!    - a file with some of its groups, or of their lines: its text in HEAD and on the disk in the form of git, the same
 //!      groups there as in the tab, or the commit is refused for it; HEAD with what is chosen is written as an
 //!      object (`hash-object --no-filters`) and put into the temporary index (`update-index --index-info`);
+//!    - what is seldom meant to be in git is looked for in that index (`checks`, G40): nothing is committed then;
 //!    - `git commit -F -` with the temporary index: the hooks run as in a terminal;
 //!    - `git reset -q` of the committed paths in the real index: it gets what the new HEAD has there, so
 //!      `git status` shows no change backwards; what the user put there of other files stays.
@@ -29,11 +30,14 @@ use std::{collections::BTreeSet, ops::Range};
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{Change, GroupKey, Kind, Plan, Planned, Resolved, group_keys, resolve};
+use super::{
+    Change, GroupKey, Kind, Plan, Planned, Resolved, checks::Finding, group_keys, resolve,
+};
 use crate::{
     Git,
     diff::{DiffKey, Difference, Side, Takes},
     failure::{Failure, Reason},
+    repository::{Opened, Snapshot},
     run::{Access, GitRun, Output, Target, WriteTurn},
 };
 
@@ -68,6 +72,23 @@ struct Partly {
     left: Vec<GroupKey>,
 }
 
+/// A chosen file with some of its groups or of their lines left out, as it is now.
+pub(super) struct Part {
+    pub change: Change,
+    difference: Difference,
+    takes: Vec<Takes>,
+}
+
+impl Part {
+    /// HEAD and what the commit has of the file.
+    pub fn chosen(&self) -> Difference {
+        let (old, new) = (self.difference.old(), self.difference.new_side());
+        let committed = self.difference.partial(&self.takes);
+        let committed = Side::bytes(new.path.clone(), new.label.clone(), &committed);
+        Difference::new(old.clone(), committed)
+    }
+}
+
 fn other(text: impl Into<String>) -> Failure {
     Failure::new(Reason::Other, text)
 }
@@ -88,14 +109,22 @@ pub(crate) fn subject(message: &str) -> String {
 }
 
 impl Git {
-    /// Makes the commit of the plan; the window says why not.
+    /// Makes the commit of the plan in the repository the window works with; the window says why not.
     pub(crate) async fn commit_plan(&self, plan: &Plan) -> Result<Committed, Failure> {
-        let target = self
-            .target()
-            .ok_or_else(|| other("the project is not in a repository"))?;
-        let location = self
-            .location()
-            .ok_or_else(|| other("the project is not in a repository"))?;
+        let opened = self.state().repository.clone();
+        let opened = opened.ok_or_else(|| other("the project is not in a repository"))?;
+        let snapshot = self.snapshot();
+        self.commit_plan_in(&opened, snapshot.as_ref(), plan).await
+    }
+
+    /// The same in one of the repositories of the project, as its last snapshot has it (G51).
+    pub(super) async fn commit_plan_in(
+        &self,
+        opened: &Opened,
+        snapshot: Option<&Snapshot>,
+        plan: &Plan,
+    ) -> Result<Committed, Failure> {
+        let target = opened.target();
         if !self.host.project.is_trusted() {
             return Err(Failure::untrusted());
         }
@@ -120,8 +149,12 @@ impl Git {
             Some(_) => self.head_now(&target, "HEAD^").await.ok().flatten(),
             None => None,
         };
+        let found = self.found_before(plan, snapshot).await;
+        if plan.operation.is_some() && !found.is_empty() {
+            return Err(refused_by_checks(found, plan));
+        }
         let turn = self.queue.write_turn(&target).await;
-        let in_index = location.git_dir.join(TEMPORARY_INDEX);
+        let in_index = opened.location.git_dir.join(TEMPORARY_INDEX);
         let in_index = in_index.to_string_lossy().into_owned();
         let (paths, parent) = match plan.operation {
             Some(_) => {
@@ -138,7 +171,17 @@ impl Git {
                     return Err(Failure::new(Reason::HeadMoved, ""));
                 }
                 let paths = self
-                    .commit_through(&turn, &target, &in_index, plan, &whole, &partly, &parent)
+                    .commit_through(
+                        &turn,
+                        &target,
+                        &in_index,
+                        plan,
+                        &whole,
+                        &partly,
+                        &parent,
+                        &amended_parent,
+                        found,
+                    )
                     .await?;
                 (paths, Some(parent))
             }
@@ -215,7 +258,11 @@ impl Git {
     }
 
     /// The commit `revision` names now (`HEAD`, `HEAD^`); `None` when it names none, as before the first commit.
-    async fn head_now(&self, target: &Target, revision: &str) -> Result<Option<String>, Failure> {
+    pub(super) async fn head_now(
+        &self,
+        target: &Target,
+        revision: &str,
+    ) -> Result<Option<String>, Failure> {
         let verify = format!("{revision}^{{commit}}");
         let run = GitRun::new(
             Access::Read,
@@ -341,13 +388,16 @@ impl Git {
         }
     }
 
-    /// The files with some of their groups left out, read again now; the others are whole. A file whose
-    /// groups are all left out is not committed.
-    async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
+    /// The files that go whole, and the ones with some of their groups left out, read again now. A file whose groups are all
+    /// left out is in neither.
+    pub(super) async fn chosen_parts(
+        &self,
+        files: &[Planned],
+    ) -> Result<(Vec<Planned>, Vec<Part>), Failure> {
         let mut whole = Vec::new();
-        let mut partly = Vec::new();
+        let mut parts = Vec::new();
         let mut undecided = Vec::new();
-        for planned in &plan.files {
+        for planned in files {
             let has_choice = planned
                 .before
                 .iter()
@@ -381,25 +431,38 @@ impl Git {
             if takes.iter().all(|takes| *takes == Takes::All) {
                 whole.push(planned.clone());
             } else if takes.iter().any(|takes| *takes != Takes::Nothing) {
-                let (old, new) = (difference.old(), difference.new_side());
-                let committed = difference.partial(&takes);
-                let committed = Side::bytes(old.path.clone(), old.label.clone(), &committed);
-                let left = group_keys(&Difference::new(committed, new.clone()));
-                let groups = difference.groups().iter();
-                partly.push(Partly {
+                parts.push(Part {
                     change: planned.change.clone(),
-                    groups: groups
-                        .map(|group| (group.old.clone(), group.new.clone()))
-                        .collect(),
+                    difference,
                     takes,
-                    left,
                 });
             }
         }
         if !undecided.is_empty() {
             return Err(Failure::new(Reason::GroupsChanged { files: undecided }, ""));
         }
-        Ok((whole, partly))
+        Ok((whole, parts))
+    }
+
+    /// See [`Git::chosen_parts`]: with the groups that are left of each part against the new HEAD.
+    async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
+        let (whole, parts) = self.chosen_parts(&plan.files).await?;
+        let partly = parts.into_iter().map(|part| {
+            let (old, new) = (part.difference.old(), part.difference.new_side());
+            let committed = part.difference.partial(&part.takes);
+            let committed = Side::bytes(old.path.clone(), old.label.clone(), &committed);
+            let left = group_keys(&Difference::new(committed, new.clone()));
+            let groups = part.difference.groups().iter();
+            Partly {
+                groups: groups
+                    .map(|group| (group.old.clone(), group.new.clone()))
+                    .collect(),
+                change: part.change,
+                takes: part.takes,
+                left,
+            }
+        });
+        Ok((whole, partly.collect()))
     }
 
     /// The commit through the temporary index, on `parent`, the commit HEAD named when the turn began (`None`
@@ -414,6 +477,8 @@ impl Git {
         whole: &[Planned],
         partly: &[Partly],
         parent: &Option<String>,
+        amended_parent: &Option<String>,
+        mut found: Vec<Finding>,
     ) -> Result<Vec<String>, Failure> {
         let temporary = |run: GitRun| GitRun {
             environment: vec![
@@ -446,6 +511,18 @@ impl Git {
             self.put_partly(turn, target, &temporary, partly, parent)
                 .await?;
         }
+        if !plan.without.is_empty() {
+            self.leave_out(turn, target, &temporary, plan, amended_parent)
+                .await?;
+        }
+        // The index is the commit now: what git would keep is seen in it (G40).
+        let in_the_index = self
+            .found_in_the_index(turn, target, &temporary, plan, &paths, parent)
+            .await?;
+        found.extend(in_the_index);
+        if !found.is_empty() {
+            return Err(refused_by_checks(found, plan));
+        }
         // A commit made meanwhile, as in a terminal, would be undone by this one, whose files are of `parent`.
         // `git commit` itself refuses when HEAD moves after it read it.
         if self.head_now(target, "HEAD").await? != *parent {
@@ -456,12 +533,7 @@ impl Git {
         // an earlier commit whose index was not set is not replaced before that index is set.
         self.repair_before_a_commit(turn, target).await?;
         self.mark_commit(turn, target, parent).await?;
-        let mut arguments = vec!["commit", "-F", "-"];
-        // UI-27: the last commit is replaced; the hooks run as for any commit.
-        if plan.amend.is_some() {
-            arguments.push("--amend");
-        }
-        let commit = GitRun::new(Access::Write, arguments).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         if let Err(failure) = self
             .queue
             .run_in_turn(turn, target, temporary(commit))
@@ -475,6 +547,31 @@ impl Git {
         }
         self.mark_committed(turn, target).await;
         Ok(paths)
+    }
+
+    /// The files of the last commit that its amend does not take, into the temporary index as they were before it (GT-47).
+    async fn leave_out(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        temporary: &(dyn Fn(GitRun) -> GitRun + Sync),
+        plan: &Plan,
+        before: &Option<String>,
+    ) -> Result<(), Failure> {
+        let list = ["--pathspec-from-file=-", "--pathspec-file-nul"].map(str::to_owned);
+        let mut arguments: Vec<String> = match before {
+            Some(before) => ["restore", "--staged"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain([format!("--source={before}")])
+                .collect(),
+            // The first commit: nothing was there before it.
+            None => ["rm", "--cached", "-q"].map(str::to_owned).to_vec(),
+        };
+        arguments.extend(list);
+        let run = GitRun::new(Access::Write, arguments).with_input(nul_separated(&plan.without));
+        self.queue.run_in_turn(turn, target, temporary(run)).await?;
+        Ok(())
     }
 
     /// HEAD with the chosen groups of each file, into the temporary index, in the form of git.
@@ -589,7 +686,7 @@ impl Git {
     }
 
     /// The bytes of an object of the repository, as git stores them.
-    async fn blob(&self, target: &Target, id: &str) -> Result<Vec<u8>, Failure> {
+    pub(super) async fn blob(&self, target: &Target, id: &str) -> Result<Vec<u8>, Failure> {
         let run = GitRun::new(Access::Read, ["cat-file", "blob", id]);
         Ok(self.queue.run(target, run).await?.stdout)
     }
@@ -620,8 +717,7 @@ impl Git {
             .with_input(nul_separated(&paths))
         };
         self.queue.run_in_turn(turn, target, add).await?;
-        let commit =
-            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         self.queue.run_in_turn(turn, target, commit).await?;
         Ok(Vec::new())
     }
@@ -659,6 +755,12 @@ impl Git {
         }
         Err(last.unwrap_or_else(|| other("the index was not updated")))
     }
+}
+
+/// Nothing is committed for what the checks found, until the person says so (G40).
+pub(super) fn refused_by_checks(found: Vec<Finding>, plan: &Plan) -> Failure {
+    let push = plan.push;
+    Failure::new(Reason::Checks { found, push }, "")
 }
 
 /// The short form of a full id, as `git rev-parse --short` writes it at least.

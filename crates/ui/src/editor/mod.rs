@@ -26,7 +26,7 @@ use webcyclone_core::{
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
     for_agent, is_for_agent, with_command_order,
-    writes::Patience,
+    writes::{Failure, Patience},
 };
 
 use crate::{
@@ -40,11 +40,15 @@ use crate::{
 };
 
 mod autosave;
+pub mod background;
+pub(crate) mod beside;
+pub mod blame;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
 pub mod clicks;
 pub mod code;
+pub mod code_style;
 pub mod find;
 mod flash;
 pub mod go_to_line;
@@ -57,6 +61,7 @@ pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
+pub mod shell;
 mod sight;
 pub mod tab;
 pub mod tabs;
@@ -92,6 +97,14 @@ pub mod templates;
 // --- The part `code_view`.
 
 pub mod code_view;
+/// Dockerfiles and the containers (R31, R30).
+pub mod data;
+pub mod docker;
+/// The routes of the servers of the project (R29).
+pub mod endpoints;
+/// The files of requests to servers (R27).
+pub mod http;
+pub mod run_marks;
 pub mod structure;
 
 // --- The part `kinds`.
@@ -113,6 +126,31 @@ pub mod problems;
 pub mod splits;
 pub mod status;
 
+// --- The part `grey`.
+
+pub mod grey;
+
+// --- The part `meaning`.
+
+pub mod meaning;
+
+// --- The part `spelling`.
+
+pub mod spelling;
+
+// --- The part `regexp`.
+
+pub mod regexp;
+
+// --- The part `injected`.
+
+pub mod injected;
+
+// --- The part `runs`.
+
+pub mod runs;
+pub mod services;
+
 // --- The part `tabs`.
 
 // --- The part `source`.
@@ -123,9 +161,29 @@ pub mod source;
 
 pub mod bookmarks;
 
+// --- The part `debugger`.
+
+pub mod debugger;
+
 // --- The part `todo`.
 
 pub mod todo;
+
+// --- The plugin `tests`.
+
+pub mod test_runs;
+
+// --- The plugin `packages`.
+
+pub mod packages;
+
+// --- The plugin `styles`.
+
+pub mod styles;
+
+// --- The part `markdown`.
+
+pub mod markdown;
 
 #[cfg(test)]
 mod tests;
@@ -314,6 +372,8 @@ enum News {
         question: u64,
         version: u64,
         groups: Vec<webcyclone_core::line_changes::Group>,
+        /// The lines of the base of the ones that have other spaces only.
+        of_spaces: std::collections::BTreeSet<(usize, usize)>,
     },
 }
 
@@ -347,7 +407,9 @@ impl Editor {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let bookmarks = project.bookmarks.bookmarks.clone();
-        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
+        let breakpoints = project.debugger.breakpoints.clone();
+        let history = history::History::with(bookmarks, breakpoints);
+        let history = Rc::new(RefCell::new(history));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),
@@ -512,6 +574,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= changes::poll(&mut s.editor, vcs_news);
     autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
+    changed |= markdown::tick(s, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
     changed |= s.editor.height.take_moved();
@@ -621,6 +684,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
+        Request::InWhichEncoding { name, answer } => {
+            let _ = answer.try_send(code_view::encodings::ask(s, &name));
+        }
         Request::Picture { opened, to, answer } => {
             kinds::viewer::open(s, *opened, to);
             let _ = answer.try_send(Ok(()));
@@ -645,6 +711,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             refactor::asked::open(editor, asked);
             let _ = answer.try_send(Ok(()));
         }
+        Request::Moving { answer } => {
+            let _ = answer.try_send(Ok(editor.groups.moving()));
+        }
         Request::Refactored {
             change,
             done,
@@ -660,8 +729,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             let _ = answer.try_send(Ok(()));
         }
         Request::Made { name, answer } => {
-            editor.groups.made(vec![name]);
+            editor.groups.made(vec![name.clone()]);
             let _ = answer.try_send(Ok(()));
+            files::to_git::made(s, vec![name]);
         }
         Request::AskToDelete { found, answer } => {
             editor.deleting = found;
@@ -683,7 +753,7 @@ pub fn open(editor: &mut Editor, mut opened: requests::Opened) -> u64 {
     }
     editor.next_id += 1;
     let id = editor.next_id;
-    let language = kinds::types::language_of(editor, &opened.name);
+    let language = kinds::types::language_of_text(editor, &opened.name, &opened.read.file.text);
     let link = editor.link.as_ref();
     let version = link.map_or(1, |link| link.store.next_version());
     let properties = source::saving::opened(editor, &mut opened);
@@ -868,23 +938,33 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     let text = tab.snapshot.clone();
     let bytes = tab.bytes();
     tab.format.goes_to_the_disk();
-    let hash = disk::hash(&bytes);
+    let hash = disk::hash(bytes.as_deref().unwrap_or_default());
     tab.writing = Some(hash);
     let known = tab.on_disk.known();
     let (file, name) = (tab.file.clone(), tab.name.clone());
+    let wanted = tab.wanted(&link.paths);
     let still = {
         let name = name.clone();
-        move |target: &Path| match disk::now(target, &name, known) {
+        move |target: &Path| match disk::now(target, &name, known, wanted) {
             Now::Same | Now::SameBytes(_) => Ok(()),
             // A file the tab knows is gone is written again.
             Now::Missing if known.is_none() => Ok(()),
             now => Err(Box::new(now)),
         }
     };
-    let written = disk::write_again(&file, bytes, &name, Patience::Again, None, still);
+    // A letter that the encoding has no byte for is not written as another one (U57).
+    let written = bytes
+        .map(|bytes| disk::write_again(&file, bytes, &name, Patience::Again, None, still))
+        .map_err(|missing| disk::Unwritten {
+            error: disk::no_letter(&name, tab.format.encoding, &text, missing),
+            failure: Failure::Other,
+        });
     let send = link.send.clone();
     link.runtime.spawn(Box::pin(async move {
-        let written = written.await;
+        let written = match written {
+            Ok(written) => written.await,
+            Err(unwritten) => Some(Err(Box::new(unwritten))),
+        };
         let _ = send
             .send(News::Written {
                 tab: id,
@@ -1015,11 +1095,14 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             true
         }
         News::Made(names) => {
-            editor.groups.made(names);
+            editor.groups.made(names.clone());
+            files::to_git::made(s, names);
             false
         }
         News::Deleted(all) => {
+            let names = all.iter().map(|it| it.name.clone()).collect();
             editor.groups.deleted(all);
+            files::to_git::deleted(s, names);
             false
         }
         News::NotOpened {
@@ -1075,7 +1158,8 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             question,
             version,
             groups,
-        } => changes::compared(editor, tab, question, version, groups),
+            of_spaces,
+        } => changes::compared(editor, tab, question, version, (groups, of_spaces)),
     }
 }
 
@@ -1163,15 +1247,17 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
         }
     }
     kinds::viewer::look_again(editor, is_touched);
+    markdown::look_again(editor, is_touched);
 }
 
 /// A tab looks at its file, on a thread of the core ([`News::Disk`]).
 fn look_at_the_file(link: &Link, tab: &Tab) {
     let (id, known) = (tab.id, tab.on_disk.known());
     let (file, name) = (tab.file.clone(), tab.name.clone());
+    let wanted = tab.wanted(&link.paths);
     let send = link.send.clone();
     link.runtime.spawn(Box::pin(async move {
-        let now = Box::new(on_disk::look(&file, &name, known));
+        let now = Box::new(on_disk::look(&file, &name, known, wanted));
         let _ = send
             .send(News::Disk {
                 tab: id,
@@ -1369,6 +1455,7 @@ fn reload(editor: &mut Editor, id: u64) {
         return;
     };
     let (store, told) = (link.store.clone(), link.told.clone());
+    let paths = link.paths.clone();
     let Some(tab) = editor.tab_mut(id) else {
         return;
     };
@@ -1376,7 +1463,7 @@ fn reload(editor: &mut Editor, id: u64) {
         Some(Conflict::Changed(read)) => read,
         other => {
             tab.conflict = other;
-            match disk::read(&tab.file, &tab.name) {
+            match disk::read(&tab.file, &tab.name, tab.wanted(&paths)) {
                 Ok(read) => read,
                 Err(_) => return,
             }

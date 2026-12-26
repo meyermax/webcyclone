@@ -21,6 +21,11 @@
 //!   back to HEAD (`super::rollback`): what rewrites the files is a person's to confirm;
 //! - `git.shelve` puts the checked files into the stash with the message of the commit, or asks for one;
 //! - `git.group-changes-by-directory` shows the files under their directories or in a list, kept for the next start;
+//! - `git.show-ignored-files` shows what the repository ignores in a section of its own (`super::ignored`);
+//! - `git.show-commit-window`, `git.message-history`, `git.use-message` and `git.toggle-hooks` are about the message and the hooks
+//!   (`super::message`);
+//! - `git.show-commit-checks`, the flags `git.check-…` and `git.commit-anyway` are about what is looked at before a commit
+//!   (`super::checks`);
 //! - `git.select-opened-file-in-changes`, `git.expand-all-in-commit-window`, `git.collapse-all-in-commit-window`,
 //!   `git.jump-to-change-source`, `git.toggle-amend`;
 //! - the actions of a shelved entry or file of the tab Shelf are in `crate::shelf`.
@@ -39,7 +44,12 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Change, Kind, NoAmend, Plan, ShelfRequest, WindowTab};
+use super::{
+    Change, Kind, NoAmend, Plan, SHOW_IGNORED, ShelfRequest, WindowTab,
+    by_an_agent::WRITE_MESSAGE,
+    choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
+    write::Committed,
+};
 use crate::{
     Git,
     diff::DiffKey,
@@ -101,7 +111,17 @@ const PATHS: &str = "paths";
 const UNTRACKED: &str = "untracked";
 
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 23] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 25] = [
+    (
+        "git.joins-earlier",
+        "commit.outcomes.joins-earlier",
+        Severity::Information,
+    ),
+    (
+        "git.added-not-deleted",
+        "commit.outcomes.added-not-deleted",
+        Severity::Error,
+    ),
     (
         "git.committed",
         "commit.outcomes.committed",
@@ -280,6 +300,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
         of_the_window(
+            SHOW_IGNORED,
+            "commands.show-ignored-files",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
             SELECT_OPENED_FILE,
             "commands.select-opened-file-in-changes",
             IN_THE_COMMIT_TAB,
@@ -333,6 +359,18 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             IN_THE_SHELF_TAB,
             vec![text("element", false)],
         ),
+        of_the_window(
+            ROLL_BACK_CHOSEN,
+            "commands.rollback-chosen",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
+        of_the_window(
+            CANCEL_ROLLBACK,
+            "commands.cancel-rollback",
+            IN_THE_COMMIT_TAB,
+            Vec::new(),
+        ),
         // The answers of the question and of the field: with what they were asked about.
         Command {
             id: ROLLBACK_CONFIRMED.into(),
@@ -379,6 +417,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             .into(),
         );
     }
+    contributions.extend(super::message::contributions());
+    contributions.extend(super::selected::contributions());
+    contributions.extend(super::amended::contributions());
+    contributions.extend(super::start::settings());
+    contributions.extend(super::form::settings());
+    contributions.extend(super::checks::contributions());
+    contributions.extend(super::lists::contributions());
     contributions
 }
 
@@ -390,8 +435,34 @@ impl Git {
         command: &str,
         _args: Vec<Argument>,
     ) -> Option<Result<(), ApiError>> {
+        if command == super::message::EDIT_LAST && self.keeps_the_last_commit().await {
+            return Some(Ok(()));
+        }
+        if let Some(done) = self.message_command(command, &_args) {
+            return Some(done);
+        }
+        if let Some(done) = self.amend_command(command, &_args).await {
+            return Some(done);
+        }
+        if let Some(done) = self.lists_command(command, &_args) {
+            return Some(done);
+        }
+        if let Some(done) = self.checks_command(command, &_args) {
+            return Some(done);
+        }
+        if let Some(done) = self.choosing_command(command) {
+            return Some(done);
+        }
+        if let Some(done) = self.selected_command(command).await {
+            return Some(done);
+        }
         let without = match command {
             TOGGLE_WINDOW => return Some(self.host.tool_windows.toggle(WINDOW.into())),
+            // The message by an agent (L36, docs/decisions/0212).
+            WRITE_MESSAGE => {
+                let _ = self.host.tool_windows.show(WINDOW.into(), false);
+                return Some(self.write_the_message());
+            }
             SHOW_SHELF => {
                 // Shown also without a repository: the tab says there is none.
                 self.commit.ask_to_show(WindowTab::Shelf);
@@ -399,7 +470,10 @@ impl Git {
             }
             ROLLBACK_CONFIRMED => {
                 let paths = lines(&_args, PATHS);
-                return Some(self.enqueue(Operation::Rollback { paths }));
+                return Some(self.enqueue(Operation::Rollback {
+                    paths,
+                    deletes_added: false,
+                }));
             }
             SHELVE_WITH_MESSAGE => {
                 let message = text(&_args, "text").unwrap_or_default().trim().to_owned();
@@ -409,10 +483,12 @@ impl Git {
                     message,
                     paths,
                     untracked,
+                    keep_index: false,
                 };
                 return Some(self.enqueue(Operation::Stash(push)));
             }
             GROUP_BY_DIRECTORY => return Some(self.toggle_grouping()),
+            SHOW_IGNORED => return Some(self.toggle_ignored()),
             EXPAND_ALL | COLLAPSE_ALL => {
                 let expanded = command == EXPAND_ALL;
                 let tab = self.commit.lock().tab;
@@ -439,8 +515,8 @@ impl Git {
             return Some(self.say(without));
         }
         Some(match command {
-            COMMIT => self.ask_to_commit(false),
-            COMMIT_AND_PUSH => self.ask_to_commit(true),
+            COMMIT => self.ask_to_commit(false, false),
+            COMMIT_AND_PUSH => self.ask_to_commit(true, false),
             REFRESH => {
                 self.commit.shelf_changed();
                 self.want(crate::Wanted::SNAPSHOT.with(crate::Wanted::STATUSES))
@@ -459,20 +535,15 @@ impl Git {
             }
             JUMP_TO_SOURCE => self.jump_to_the_source_of_the_change().await,
             TOGGLE_AMEND => {
-                let (on, why) = {
+                let (on, why, earlier) = {
                     let state = self.commit.lock();
-                    (state.amend, state.no_amend())
+                    (state.amend, state.no_amend(), state.amend_of.is_some())
                 };
-                let last = self
-                    .snapshot()
-                    .and_then(|now| Some(now.head.commit()?.to_owned()));
-                // What a protected branch of a server has is not changed (GT-166, docs/decisions/0199).
-                let protected = match last {
-                    Some(last) if !on && why.is_none() => self.protected_with(&last).await,
-                    _ => None,
-                };
-                if let Some(target) = protected {
-                    self.tell(Told::new("git.amend-protected").with("target", target));
+                if earlier {
+                    self.commit.amend_earlier(None);
+                    return Some(Ok(()));
+                }
+                if !on && why.is_none() && self.keeps_the_last_commit().await {
                     return Some(Ok(()));
                 }
                 match (on, why) {
@@ -491,6 +562,23 @@ impl Git {
             }
             _ => self.show_commit_diff(),
         })
+    }
+
+    /// What a protected branch of a server has is not changed (GT-166, docs/decisions/0199): whether the last commit is such
+    /// a one, which is said then.
+    pub(super) async fn keeps_the_last_commit(&self) -> bool {
+        let last = self
+            .snapshot()
+            .and_then(|now| Some(now.head.commit()?.to_owned()));
+        let protected = match last {
+            Some(last) => self.protected_with(&last).await,
+            None => None,
+        };
+        let Some(target) = protected else {
+            return false;
+        };
+        self.tell(Told::new("git.amend-protected").with("target", target));
+        true
     }
 
     /// Group by Directory: the files under their directories, or in a list again; kept in the store of the project for
@@ -527,6 +615,9 @@ impl Git {
         if changes.is_empty() {
             return self.say("git.nothing-to-roll-back");
         }
+        if !Choosing::is_simple(&changes) {
+            return self.choose_what_to_roll_back(changes);
+        }
         let paths: Vec<String> = changes
             .iter()
             .map(|change| change.in_project.clone())
@@ -562,7 +653,10 @@ impl Git {
                 state.chosen_changes(),
                 all,
                 state.is_locked(),
-                state.message.trim().to_owned(),
+                match state.is_blank() {
+                    true => String::new(),
+                    false => state.start.without_hints(&state.message).trim().to_owned(),
+                },
             )
         };
         if locked {
@@ -578,6 +672,7 @@ impl Git {
                 message,
                 paths,
                 untracked,
+                keep_index: false,
             };
             return self.enqueue(Operation::Stash(push));
         }
@@ -598,23 +693,46 @@ impl Git {
             .filter(|change| !change.in_project.ends_with('/') && change.kind != Kind::Deleted);
         match change {
             Some(change) => {
+                let line = self.commit.take_the_line(&change.in_project);
                 let key = DiffKey::for_commit(change.in_project);
-                self.jump_to_source(&key, 0).await
+                self.jump_to_source(&key, line).await
             }
             None => self.say("git.no-source"),
         }
     }
 
-    /// Checks what can be checked at once and puts the commit into the queue of the operations.
-    fn ask_to_commit(&self, push: bool) -> Result<(), ApiError> {
-        if self.commit.lock().busy {
-            return Ok(()); // the one that runs says how it went
+    /// Checks what can be checked at once, has the core do the steps before a commit where some are on (G40), and puts the
+    /// commit into the queue of the operations. `anyway`: whatever the checks would find.
+    pub(super) fn ask_to_commit(&self, push: bool, anyway: bool) -> Result<(), ApiError> {
+        {
+            let state = self.commit.lock();
+            // The one that runs says how it went; the person who chooses files for something else does not mean a commit.
+            if state.busy || state.is_choosing() {
+                return Ok(());
+            }
         }
         // SEC-2: the hooks are programs of the repository.
         let planned = match self.host.project.is_trusted() {
             true => self.commit.plan(push),
             false => Err(Failure::untrusted()),
         };
+        let planned = planned.map(|plan| Plan { anyway, ..plan });
+        let asked = match &planned {
+            Ok(plan) if !anyway => self.commit.to_prepare(plan),
+            _ => None,
+        };
+        match asked {
+            Some(asked) => {
+                self.commit.set_busy(true);
+                self.prepare(asked)
+                    .inspect_err(|_| self.commit.set_busy(false))
+            }
+            None => self.begin_the_commit(planned),
+        }
+    }
+
+    /// Puts a commit into the queue, or says in the window why there is none.
+    pub(super) fn begin_the_commit(&self, planned: Result<Plan, Failure>) -> Result<(), ApiError> {
         match planned {
             Ok(plan) => {
                 self.commit.set_busy(true);
@@ -622,6 +740,7 @@ impl Git {
                     .inspect_err(|_| self.commit.set_busy(false))
             }
             Err(failure) => {
+                self.commit.set_busy(false);
                 self.commit_refused(failure);
                 Ok(())
             }
@@ -630,7 +749,7 @@ impl Git {
 
     /// Why the commit did not happen, in the window, shown; where the groups of a file are to be chosen again, its
     /// difference with the flags of the groups opens too (review C, finding 9).
-    fn commit_refused(&self, failure: Failure) {
+    pub(super) fn commit_refused(&self, failure: Failure) {
         let first = match &failure.reason {
             Reason::GroupsChanged { files } => files.first().cloned(),
             _ => None,
@@ -659,6 +778,9 @@ impl Git {
 
     /// The commit, as an operation of the queue: the window says why not; what was made is told.
     pub(crate) async fn commit_operation(&self, plan: &Plan) -> Option<Told> {
+        if !plan.others.is_empty() {
+            return self.commit_in_each(plan).await;
+        }
         let committed = self.commit_plan(plan).await;
         // Also when the commit is stopped and this is never reached: `Git::operation_over`.
         self.commit.set_busy(false);
@@ -669,30 +791,20 @@ impl Git {
                 return None;
             }
         };
+        self.remember_message(&plan.message);
         self.commit.committed(
             plan,
             committed.commit.clone(),
             committed.subject.clone(),
             &committed.left,
         );
-        if let Some(failure) = &committed.index_not_updated {
-            let files = plan
-                .files
-                .iter()
-                .map(|planned| planned.change.path.as_str());
-            self.tell(
-                Told::new("git.commit-index-not-updated")
-                    .with("commit", committed.commit.clone())
-                    .with("files", files.collect::<Vec<_>>().join(", "))
-                    .with("git", failure.text.trim()),
-            );
-        }
-        if let Some(other) = &committed.over_another {
-            // The commit came after the last check of HEAD and before git read it (review A, finding 8).
-            self.tell(
-                Told::new("git.commit-over-another")
-                    .with("commit", committed.commit.clone())
-                    .with("other", other.clone()),
+        self.tell_about(plan, &committed);
+        if let (Some(earlier), false) = (&plan.joins, plan.push) {
+            return Some(
+                Told::new("git.joins-earlier")
+                    .with("commit", committed.commit)
+                    .with("earlier", earlier.short.clone())
+                    .with("subject", earlier.subject.clone()),
             );
         }
         let notification = match (plan.push, plan.amend.is_some()) {
@@ -721,12 +833,39 @@ impl Git {
         Some(
             Told::new(notification)
                 .with("commit", committed.commit)
+                .with("count", plan.files.len().to_string())
                 .with("subject", committed.subject),
         )
     }
 }
 
-fn text(arguments: &[Argument], name: &str) -> Option<String> {
+impl Git {
+    /// What the person has to know of a commit that was made.
+    pub(super) fn tell_about(&self, plan: &Plan, committed: &Committed) {
+        if let Some(failure) = &committed.index_not_updated {
+            let files = plan
+                .files
+                .iter()
+                .map(|planned| planned.change.path.as_str());
+            self.tell(
+                Told::new("git.commit-index-not-updated")
+                    .with("commit", committed.commit.clone())
+                    .with("files", files.collect::<Vec<_>>().join(", "))
+                    .with("git", failure.text.trim()),
+            );
+        }
+        if let Some(other) = &committed.over_another {
+            // The commit came after the last check of HEAD and before git read it (review A, finding 8).
+            self.tell(
+                Told::new("git.commit-over-another")
+                    .with("commit", committed.commit.clone())
+                    .with("other", other.clone()),
+            );
+        }
+    }
+}
+
+pub(crate) fn text(arguments: &[Argument], name: &str) -> Option<String> {
     let argument = arguments.iter().find(|argument| argument.name == name)?;
     match &argument.value {
         Value::Text(text) => Some(text.clone()),
@@ -735,7 +874,7 @@ fn text(arguments: &[Argument], name: &str) -> Option<String> {
 }
 
 /// The paths of an argument, one a line; none without it.
-fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
+pub(crate) fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
     let text = text(arguments, name).unwrap_or_default();
     text.lines()
         .filter(|line| !line.is_empty())

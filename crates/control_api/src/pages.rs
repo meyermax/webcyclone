@@ -5,11 +5,11 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use webcyclone_core::ErrorCode;
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, QUICK_LIST};
 
 use crate::{
     codes,
-    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, WHEN_UNSAVED},
+    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, RUN_ONE_OF_THEM, WHEN_UNSAVED},
 };
 
 /// Where the page of the error codes is, from the root of the repository.
@@ -121,6 +121,7 @@ fn area_title(area: &str) -> &'static str {
         "contract" => "The extension points (`contract.*`)",
         "contribution" => "Contributions of `plugin.toml`",
         "control" => "The control API itself",
+        "debugger" => "The debugger of Node.js",
         "decorations" => "Decorations",
         "diagnostics" => "Diagnostics",
         "dialogs" => "Dialogs and questions to the person",
@@ -137,9 +138,11 @@ fn area_title(area: &str) -> &'static str {
         "languages" => "Languages",
         "lsp" => "The built-in language servers and Prettier",
         "manifest" => "`plugin.toml` and the strings of a plugin",
+        "markdown" => "Markdown",
         "native-views" => "Views of built-in plugins",
         "navigation" => "Navigation",
         "notifications" => "Notifications",
+        "packages" => "The packages of `package.json`",
         "paths" => "Directories of WebCyclone",
         "permissions" => "Permissions of plugins",
         "pick-lists" => "Lists to choose from",
@@ -155,9 +158,11 @@ fn area_title(area: &str) -> &'static str {
         "search" => "Search",
         "secrets" => "Secrets of plugins",
         "settings" => "Settings",
+        "shell" => "Scripts of the shell",
         "status-bar" => "The status bar",
         "storage" => "The storage of a plugin",
         "strings" => "Texts of plugins",
+        "styles" => "Style sheets",
         "system" => "The system",
         "terminal" => "The built-in terminal",
         "terminals" => "Terminals for plugins",
@@ -183,7 +188,7 @@ pub fn errors_page() -> String {
             .map_or(explained.code, |(area, _)| area);
         by_area.entry(area).or_default().push(explained);
     }
-    let count: usize = by_area.values().map(Vec::len).sum();
+    // How many there are is not said: two branches with a code each would merge into a page with a wrong number.
     let mut page = String::new();
     page.push_str(
         "# Error codes\n\n\
@@ -195,12 +200,8 @@ pub fn errors_page() -> String {
          text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and \
          `fix`: the `fix` of the error itself is usually more precise than the one below.\n\n\
          The list is every code the control API, the core, the host and the engine of plugins, the converter of \
-         TypeScript, the application and its built-in plugins give: ",
-    );
-    let _ = write!(page, "{count} codes. ");
-    page.push_str(
-        "A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it \
-         gets then, is in [closed.md](closed.md).\n\n",
+         TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are \
+         not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).\n\n",
     );
     page.push_str("Areas: ");
     let areas: Vec<String> = by_area.keys().map(|area| format!("`{area}`")).collect();
@@ -259,6 +260,11 @@ pub fn closed_page() -> String {
          ### Only a person runs them: `control.person-only`\n\n",
     );
     table_of(ErrorCode::ControlPersonOnly, &mut page);
+    let _ = writeln!(
+        page,
+        "\nAnd every command `{EXTERNAL_TOOL}…`: it starts a program that the person wrote into the file of their \
+         external tools. Run the program yourself."
+    );
     page.push_str("\n### The clipboard of the system: `control.clipboard`\n\n");
     table_of(ErrorCode::ControlClipboard, &mut page);
     page.push_str(
@@ -267,6 +273,10 @@ pub fn closed_page() -> String {
          agent.\n\n",
     );
     table_of(ErrorCode::DialogsNotAsked, &mut page);
+    let _ = writeln!(
+        page,
+        "\nAnd every command `{QUICK_LIST}…`, which opens a quick list of the person: {RUN_ONE_OF_THEM}."
+    );
     let unsaved = WHEN_UNSAVED.map(|command| format!("`{command}`"));
     let [others @ .., last] = &unsaved;
     let others = others.join(", ");

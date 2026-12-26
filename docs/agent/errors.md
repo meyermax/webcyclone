@@ -4,9 +4,9 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 345 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `service-tree`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -130,6 +130,14 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `control.unknown-method`: no method with this name answers in this version. Where: the socket: `method`. Fix: list the methods with `webcyclone ctl --help` or the tools of MCP.
 - `control.usage`: the command line is not one `ctl` understands. Where: `ctl`: the command line. Fix: see `webcyclone ctl --help`.
 
+## `debugger` — The debugger of Node.js
+
+- `debugger.cannot-start`: the debugger has no folder for its session, so the program was not started. Fix: free some room on the disk, then ask the person to debug again.
+- `debugger.newer`: a newer WebCyclone wrote the breakpoints of the project, so this one neither shows nor changes them. Fix: ask the person to open the project with the newer WebCyclone.
+- `debugger.no-value`: the program that stood under the debugger has gone on, so the value cannot be read. Fix: ask the person to stop the program again.
+- `debugger.not-trusted`: the debugger was asked to attach to a program in a project that the person does not trust. Fix: ask the person to trust the project.
+- `debugger.unexpected-call`: the debugger was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `decorations` — Decorations
 
 - `decorations.too-many`: the decoration source would keep decorations of more than 2000 files or more than 200000 in all. Fix: decorate only the files a person works with, and take the rest back with `decorations.set` of an empty list.
@@ -144,6 +152,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `dialogs.invalid-prompt`: the `command` of a `[[text-prompt]]` is not a command of the plugin with the parameter `text` of the kind text. Fix: add the command with a parameter `text` of the kind `text` to plugin.toml, or correct its id in the prompt.
 - `dialogs.not-asked`: a dialog, a pick list or a move of the focus was asked while no person waits: not within 5 s of their command or action, or in a command an agent started. Fix: show a notification with a button that runs a command of the plugin, and ask in that command; an agent asks the person to do it in WebCyclone.
 
+## `docker` — Other
+
+- `docker.refused`: docker did not do what it was asked, or is not running; the message is its own. Fix: start Docker, or read what it says.
+- `docker.unexpected-call`: the plugin Docker was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `docs` — This documentation (`docs.*`)
 
 - `docs.not-found`: there is no page with this path. Where: docs.get: `path`. Fix: call docs.list.
@@ -151,10 +164,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `documents` — Documents
 
 - `documents.busy`: the person is composing a character with an input method, and the editor cannot be changed meanwhile. Fix: repeat the call in a moment.
+- `documents.no-letter`: the text has a letter that the encoding of the file, such as windows-1251, has no byte for; the file was not written. Fix: leave the letter out, or ask the person to convert the file to UTF-8 by its encoding in the status bar.
 - `documents.not-found`: there is no file at this path: it was removed or renamed. Fix: read the directory again with `project.readDirectory` and pass a path it gives.
 - `documents.not-open`: no document with this path is open in the project. Where: documents.text: `path`. Fix: read a file that is not open from the disk.
 - `documents.not-saved`: `documents.save` could not write a document: the file changed on the disk meanwhile, or the system refused; the other documents were written. Fix: ask the person to save the document in the editor and see what it says.
-- `documents.not-text`: the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark, or a link out of the project. Fix: pass the path of a text file of the project; convert the file to UTF-8 with another program.
+- `documents.not-text`: the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark nor in the encoding the settings name, or a link out of the project. Fix: pass the path of a text file of the project; name its encoding in the setting `editor.file-encodings`, or convert the file to UTF-8.
 - `documents.overlapping-edits`: edits of one `documents.apply` overlap each other, or a file is listed twice; nothing was changed. Fix: join the overlapping edits into one and list each file once.
 - `documents.stale`: the edits were made for another text: the document has a new version, was closed, has unsaved changes, or the file changed on the disk; nothing was changed. Fix: read the text again with `documents.text` or `documents.read` and make the edits for it, with its `version`.
 - `documents.too-big`: the file is bigger than 32 MiB, the most a document may have. Fix: leave the file to another program, or split it.
@@ -183,6 +197,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `editor.usages-not-known`: a refactoring needs everybody who uses the name, and no language server says it: nothing was changed. Fix: wait until the language server is ready, then run the refactoring again; without a server edit the files yourself.
 
+## `endpoints` — Other
+
+- `endpoints.unexpected-call`: the window Endpoints was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `file-templates` — Templates of files
 
 - `file-templates.unexpected-call`: the templates of files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
@@ -192,6 +210,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `git.binary`: the file is binary, so git has no lines of history for it. Fix: name a text file.
 - `git.blame-failed`: git could not give the history of the lines of the file. Fix: read the message of git; check the repository with git yourself.
 - `git.changed-meanwhile`: the file changed after the view of changes read it, so nothing was reverted. Fix: look at the file again and run the command again.
+- `git.no-conflict`: git keeps no conflict of the file, so there is nothing to merge in the window of a merge. Fix: look for marks of a conflict in the file itself.
 - `git.no-repository`: the project is not in a repository of git, or the repository is gone. Fix: run the command in a project with a repository of git.
 - `git.no-views`: this build of WebCyclone has no views of the built-in plugin git. Fix: report it: it is a mistake of WebCyclone.
 - `git.no-working-file`: Jump to Source of a difference found no file of the project in the working tree for its side. Fix: the file was deleted or is outside of the project: open the revision with git yourself.
@@ -244,11 +263,14 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 ## `lsp` — The built-in language servers and Prettier
 
+- `lsp.checks-failed`: ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted. Fix: do what the message names; `lsp.node` names the program node.
 - `lsp.not-inspected`: ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed. Fix: do what the message names, then run lsp.inspect-code.
 - `lsp.not-running`: the language server needed for the command is not running. Fix: open a file of its language and call again in a moment; diagnostics.list shows when it works.
 - `lsp.prettier-failed`: Prettier did not format the file: it ended with an error or was stopped. Fix: read the message for the line Prettier stopped at; correct the syntax of the file and format again.
+- `lsp.prettier-skipped`: Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out. Fix: leave the file as it is, or take it out of the file that leaves it out.
 - `lsp.project-not-checked`: TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed. Fix: do what the message names, then run lsp.check-project.
 - `lsp.server-error`: the language server answered the request with an error. Fix: read the message of the server; correct the file it is about or call again.
+- `lsp.too-old`: the package of a linter of the project is of a version that is not a language server yet. Fix: update the package that the message names.
 - `lsp.unexpected-call`: the built-in plugin of language servers was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `lsp.unknown-folder`: the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start. Fix: unfreeze the plugin or reload it with plugins.reload.
 - `lsp.unusable-answer`: the language server answered a rename with edits WebCyclone cannot apply to the files of the project. Fix: rename by editing the files yourself.
@@ -272,6 +294,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `manifest.unsupported-implementation`: `implementation` names a language WebCyclone does not run plugins in yet. Fix: write the plugin in TypeScript with `implementation = "ts"`.
 - `manifest.wrong-type`: a value in plugin.toml is of another type than its key takes, an integer is out of range, or a case lacks the value it needs. Fix: write the value the message expects, such as a string, an array or `{ case = … }`.
 
+## `markdown` — Markdown
+
+- `markdown.unexpected-call`: the help in Markdown was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `native-views` — Views of built-in plugins
 
 - `native-views.not-open`: the command works on a natively drawn view, a tool window or a tab, that is not open in this window. Fix: open the tool window or the tab of the view first, then run the command.
@@ -284,6 +310,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `notifications` — Notifications
 
 - `notifications.unknown`: no notification with this id is registered. Fix: correct the id in `notifications.show` or `notifications.hide`, or add the `[[notification]]` to plugin.toml.
+
+## `packages` — The packages of `package.json`
+
+- `packages.unexpected-call`: the packages of `package.json` were asked for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `paths` — Directories of WebCyclone
 
@@ -419,6 +449,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 - `replay.not-recorded`: in a replay the plugin called a service that the recording has no call of at this point; a replay runs nothing real. Fix: add the call with its answer to the recording, or record the scenario again with recording.start and recording.stop.
 
+## `runs` — Other
+
+- `runs.newer`: a newer version of the program wrote the runs of the project: this one neither shows nor changes them. Fix: open the project with the newer version.
+
 ## `scratches` — Scratch files
 
 - `scratches.unexpected-call`: the scratch files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
@@ -439,6 +473,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `secrets.too-big`: the secret is bigger than 16 KiB. Fix: keep big data elsewhere, such as in `storage`, and only its key in `secrets`.
 - `secrets.unsupported`: this build of WebCyclone keeps no secrets: there is no keychain it can use. Fix: ask the person for the secret each time it is needed, for example with `dialogs.askText`.
 
+## `service-tree` — Other
+
+- `service-tree.unexpected-call`: the built-in window Services was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `settings` — Settings
 
 - `settings.conflict`: something in the settings file is in the way of the key: a value where a table must be, or a table where the value must be. Fix: remove or rename what is in the way at the line the error names in `settings.toml`, then call settings.set again.
@@ -452,6 +490,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute, and ask the person only if it is refused again and again.
 - `settings.value-refused`: the value is of the right kind but out of what the setting takes, such as a size out of its range or a font family the computer does not have; in a settings file the value of the next layer is used instead. Fix: pass a value of what the error names as expected.
 - `settings.wrong-kind`: the value is not of the kind of the setting; in a settings file the value of the next layer is used instead. Fix: pass or write a value of the kind settings.list gives for the key; an integer is taken where a number is expected.
+
+## `shell` — Scripts of the shell
+
+- `shell.not-formatted`: shfmt did not format a script of the shell, or is not installed; the message is its own. Fix: mend what the message says, or ask the person to install shfmt.
+- `shell.unexpected-call`: the help in scripts of the shell was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `status-bar` — The status bar
 
@@ -470,6 +513,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `strings.invalid-resource`: a file `strings/<language>.toml` of the plugin is not valid: not TOML, a value that is not a string, a text given twice, or a language given twice. Fix: keep only tables and strings in the file, one text per key; a quoted key with dots is the same as a table.
 - `strings.missing-text`: a `*-key` in plugin.toml names a text that `strings/en.toml` lacks, or one that is empty in a language. Fix: add the text under that key to `strings/en.toml` and the other languages, or correct the key in plugin.toml.
 
+## `styles` — Style sheets
+
+- `styles.unexpected-call`: the help in style sheets was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `system` — The system
 
 - `system.cannot-open`: the system has no application to open the link, or it refused. Fix: ask the person to install or choose an application for links of this kind, then repeat.
@@ -477,6 +524,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 ## `terminal` — The built-in terminal
 
+- `terminal.not-one-line`: the text for the program of a tab has a line break or another control character, which would do more than write. Fix: take the control characters out of the text.
 - `terminal.unexpected-call`: the built-in plugin Terminal was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
 
 ## `terminals` — Terminals for plugins

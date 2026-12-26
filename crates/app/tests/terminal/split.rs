@@ -8,7 +8,7 @@ use webcyclone_builtin_terminal::{
 use webcyclone_view_api::MenuLine;
 
 use super::{
-    keeping::{answer, ask},
+    keeping::{answer, ask, close},
     *,
 };
 
@@ -216,6 +216,32 @@ fn u5_ui146_tabs_become_parts_and_parts_tabs() {
     );
 }
 
+/// UI-145, UI-146: the name of a tab goes to the terminal that has the keys when each gets a tab of its own.
+#[test]
+fn u5_ui145_the_name_stays_with_the_keys() {
+    for (command, expected) in [
+        (None, ["Local", "work*"]),
+        (Some(PREVIOUS_PANE), ["work*", "Local (2)"]),
+    ] {
+        let project = project();
+        let mut rt = open(&project);
+        focus(&mut rt);
+        split(&mut rt, SPLIT_RIGHT);
+        ask(&mut rt);
+        answer(&mut rt, "work");
+        wait(&mut rt, "the name", |rt| tabs(rt) == ["work*"]);
+        if let Some(command) = command {
+            rt.state.execute(command, Vec::new());
+            wait(&mut rt, "the keys of the first one", |rt| {
+                has_the_keys(rt, 0)
+            });
+        }
+        rt.state.execute(UNSPLIT, Vec::new());
+        wait(&mut rt, "two tabs", |rt| tabs(rt) == expected);
+        close(rt);
+    }
+}
+
 /// UI-146: the divider goes with the pointer, and the programs get their new sizes.
 #[test]
 fn u5_ui146_the_divider_is_dragged() {
@@ -319,7 +345,9 @@ fn u5_ui146_the_menus() {
                 true => command.clone(),
                 false => format!("({command})"),
             },
+            MenuLine::ItemOf { command, .. } => panic!("{command}: nothing else is meant here"),
             MenuLine::Submenu { name, .. } => format!("{name} ›"),
+            MenuLine::Choice { setting, .. } | MenuLine::Switch { setting, .. } => setting.clone(),
         });
         lines.collect()
     };
@@ -341,13 +369,21 @@ fn u5_ui146_the_menus() {
         "terminal.scroll-to-end",
         "-",
     ];
+    // LG-126: with the plugin of the agents.
+    let of_the_agent: &[&str] = match cfg!(feature = "builtin-agent") {
+        true => &["terminal.explain-with-ai", "-"],
+        false => &[],
+    };
     let menu = press_right(&mut rt, SCREEN);
-    assert_eq!(given(&menu), [&of_the_screen[..], &split_of_one].concat());
+    let expected = [&of_the_screen[..], of_the_agent, &split_of_one];
+    assert_eq!(given(&menu), expected.concat());
     let menu = press_right(&mut rt, &tab_key(0));
     let of_the_tab = [
         "terminal.new-tab",
         "terminal.rename-tab",
+        "terminal.pin-tab",
         "terminal.close-tab",
+        "(terminal.close-other-tabs)",
         "-",
     ];
     assert_eq!(given(&menu), [&of_the_tab[..], &split_of_one].concat());

@@ -14,7 +14,7 @@ use webcyclone_app::port::{PORT_FELL_BACK, PORT_TURNED_ON, PORT_TURNED_ON_FAILED
 use webcyclone_core::api::plugins::PortState;
 use webcyclone_plugin_host::lifecycle::port::FellBack;
 
-use crate::{
+use crate::agents::{
     control_actions::{settle_until, write},
     control_calls::Face,
     faces::Faces,
@@ -38,7 +38,7 @@ fn shown(running: &Running, id: &str) -> usize {
 /// The application with `acme.todo` and its port, frozen, the compiler of WebCyclone linked where the application
 /// installs it; `None` without a toolchain.
 fn todo_frozen() -> Option<(
-    std::rc::Rc<crate::support::Profile>,
+    std::rc::Rc<crate::agents::support::Profile>,
     Running,
     PathBuf,
     PathBuf,

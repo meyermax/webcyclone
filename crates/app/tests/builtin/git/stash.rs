@@ -121,7 +121,9 @@ fn git7_stash_apply_pop_and_drop() {
         running.list(stash::STASHES, Some(&older)),
         [
             "Apply stash@{1}: On main: Первая заначка -> git.stash-apply",
+            "Apply stash@{1}: On main: Первая заначка and Stage What Was Staged -> git.unshelve-with-index",
             "Apply and Drop stash@{1}: On main: Первая заначка -> git.stash-pop",
+            "New Branch from stash@{1}: On main: Первая заначка… -> git.branch-from-shelved",
             "Drop stash@{1}: On main: Первая заначка… -> git.stash-drop",
         ]
     );
@@ -247,15 +249,16 @@ fn git7_continue_and_abort_a_merge() {
         .unwrap();
     running.told();
     assert_eq!(
-        running.picks(None)[..3],
+        running.picks(None)[..4],
         [
+            "!Resolve the conflicts…",
             "!Continue: the conflicts are resolved",
             "!Abort and go back",
             "[Conflicts] a.txt",
         ]
     );
     assert_eq!(
-        running.list("git.branches", None)[2],
+        running.list("git.branches", None)[3],
         "[Conflicts] a.txt -> editor.open-file"
     );
     running.command(conflicts::CONTINUE, Vec::new()).unwrap();
@@ -286,7 +289,7 @@ fn git7_continue_and_abort_a_merge() {
         3
     );
     assert_eq!(running.branch_item().as_deref(), Some("main"));
-    assert!(!running.picks(None)[0].contains("Continue"));
+    assert!(!running.picks(None)[1].contains("Continue"));
 
     // Abort.
     fixture.git(&root, &["switch", "-q", "-c", "other", "HEAD~1"]);

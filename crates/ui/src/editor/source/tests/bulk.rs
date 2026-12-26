@@ -28,6 +28,7 @@ use crate::{
             CARD, DIRECTORY, IMPORTS, LEAVE, MASK, ONLY_CHANGED, OPTIMIZE, PATH, REFORMAT, RUN,
             SUBDIRECTORIES,
         },
+        source::prettier,
         tests::run,
     },
     testing::{TestProject, click, element, open_file, press_keys, settle, type_text, wait_until},
@@ -35,24 +36,24 @@ use crate::{
 };
 
 const VCS: &str = "samplevcs.repository";
-const BEFORE: &str = "import b\nimport a\nlet x=1\n";
-const FORMATTED: &str = "import b\nimport a\nlet x = 1\n";
+pub(super) const BEFORE: &str = "import b\nimport a\nlet x=1\n";
+pub(super) const FORMATTED: &str = "import b\nimport a\nlet x = 1\n";
 const ORGANIZED: &str = "import a\nimport b\nlet x=1\n";
-const BOTH: &str = "import a\nimport b\nlet x = 1\n";
+pub(super) const BOTH: &str = "import a\nimport b\nlet x = 1\n";
 
 /// The files with the text, and others that nobody formats.
 const FILES: [&str; 4] = ["src/a.ts", "src/b.ts", "src/deep/c.ts", "lib/d.ts"];
 const OTHERS: [&str; 2] = ["src/node_modules/e.ts", "src/notes.txt"];
 
-struct Desk {
-    project: TestProject,
-    rt: Runtime<State>,
-    language: Arc<SampleLanguage>,
+pub(super) struct Desk {
+    pub(super) project: TestProject,
+    pub(super) rt: Runtime<State>,
+    pub(super) language: Arc<SampleLanguage>,
 }
 
 impl Desk {
     /// The files of the project; `src/a.ts` has a tab. The provider formats every text the same way.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let project = TestProject::new();
         let files = FILES.iter().skip(1).chain(&OTHERS);
         let project = files.fold(project, |project, path| project.file(path, BEFORE));
@@ -108,7 +109,7 @@ impl Desk {
         element(&self.rt, key).test_id.as_deref() == Some(CHECKED)
     }
 
-    fn on_disk(&self, path: &str) -> String {
+    pub(super) fn on_disk(&self, path: &str) -> String {
         std::fs::read_to_string(self.project.root().join(path)).unwrap()
     }
 
@@ -119,14 +120,14 @@ impl Desk {
     }
 
     /// The documents that the providers take for open ones.
-    fn known(&self) -> Vec<String> {
+    pub(super) fn known(&self) -> Vec<String> {
         let link = self.rt.state.editor.link.as_ref().expect("a project");
         let documents = link.store.documents().into_iter();
         documents.map(|document| document.path).collect()
     }
 
     /// The questions about the format and the imports, without their order: several files are asked about at once.
-    fn asked(&self) -> Vec<String> {
+    pub(super) fn asked(&self) -> Vec<String> {
         let asked = self.language.asked().into_iter();
         let mut asked: Vec<String> = asked
             .filter(|question| {
@@ -353,6 +354,55 @@ fn n52_the_files_that_stay_are_named() {
     run(&desk.rt, REFORMAT, path);
     desk.until("There are no files to change here");
     assert!(desk.is_open());
+}
+
+/// L8, LG-097: Reformat with Prettier of a directory asks Prettier only, also about the files that the editor has no
+/// language for, and not about the ones nobody formats; of one file it says why it stays as it is.
+#[test]
+fn l8_prettier_formats_the_files_of_a_directory() {
+    let mut desk = Desk::new();
+    let registry = desk.rt.state.project.as_ref().unwrap().registry.clone();
+    desk.language.register_prettier(&registry).unwrap();
+    let yaml = desk.project.root().join("src/deep/ci.yml");
+    std::fs::write(&yaml, BEFORE).unwrap();
+    // It is asked about, and it is nothing to tell of.
+    let script = desk.project.root().join("src/deep/run.sh");
+    std::fs::write(&script, BEFORE).unwrap();
+    desk.open(prettier::REFORMAT_FILES, DIRECTORY, "src/deep");
+    let label = element(&desk.rt, CARD).label.expect("a title");
+    assert_eq!(label.to_string(), "Reformat with Prettier: src/deep");
+    assert!(desk.rt.find(IMPORTS).is_none());
+    click(&mut desk.rt, RUN);
+    desk.until("Files changed: 2 of 3");
+    assert_eq!(std::fs::read_to_string(&yaml).unwrap(), FORMATTED);
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), BEFORE);
+    assert_eq!(desk.with(FORMATTED), ["src/deep/c.ts"]);
+    let mut asked = desk.language.asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "prettier src/deep/c.ts",
+            "prettier src/deep/ci.yml",
+            "prettier src/deep/run.sh"
+        ]
+    );
+    press(&mut desk.rt, Key::Enter);
+    settle(&mut desk.rt, 30);
+
+    let why = "it does not know files of this kind";
+    desk.language
+        .says(|answers| answers.format_fails = Some(why.into()));
+    let path = vec![Argument::new(PATH, "src/notes.txt")];
+    run(&desk.rt, prettier::REFORMAT_FILES, path);
+    desk.until("Files changed: 0 of 1");
+    assert!(desk.is_open());
+    press(&mut desk.rt, Key::Enter);
+    settle(&mut desk.rt, 30);
+    // Whoever asks about the one file hears of it.
+    let path = vec![Argument::new(PATH, "src/deep/run.sh")];
+    run(&desk.rt, prettier::REFORMAT_FILES, path);
+    desk.until("Files changed: 0 of 1");
 }
 
 /// N52: a tab that opens while its file is on the way is the one that counts: the file is not written under it.

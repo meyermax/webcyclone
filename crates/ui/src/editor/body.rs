@@ -13,7 +13,7 @@ use webcyclone_core::{SettingsStore, api::themes::ColorRole};
 use webcyclone_view_api::Look;
 
 use super::{
-    Tab, bookmarks, changes_view, code,
+    Tab, beside, blame, bookmarks, changes_view, code,
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
@@ -24,11 +24,11 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    guides, parts,
+    grey, guides, parts, run_marks, runs,
     splits::view::enter_tab,
-    words,
+    test_runs, words,
 };
-use crate::{color_schemes, scroll_bars, window::State};
+use crate::{color_schemes, editor::debugger, scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
@@ -41,8 +41,12 @@ pub fn view(s: &State, tab: &Tab) -> El {
         .grow(1.)
         .min_h(0.)
         .clip_y()
+        .children(super::background::view(s))
         .child(code(s, tab, &rows))
-        .children(changes_view::ruler(tab, &rows, &s.look, line, height))
+        .children(
+            changes_view::Marks::of(s.editor.link.as_ref().map(|link| &link.settings))
+                .and_then(|_| changes_view::ruler(tab, &rows, &s.look, line, height)),
+        )
         .children(stripe::stripe(s, tab, &rows, line, height))
         .children(corner::widget(s, tab));
     // The card behind it has the ground of the theme.
@@ -116,6 +120,10 @@ fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 pub(super) struct Gutter {
     /// Before all of it, when the text stands in the middle of its place (U58).
     lead: f32,
+    /// Who last changed the lines (G16).
+    blame: f32,
+    /// The arrows of the tests and of the scripts (R4, R13).
+    arrows: f32,
     /// The marks of inheritance have their place before all of it.
     marks: f32,
     /// The marks of the changes.
@@ -136,14 +144,33 @@ impl Gutter {
         let centered = tab.parts.code_view.centered;
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
-            marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
-            strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
+            blame: blame::column::width(&tab.parts.blame, style),
+            arrows: when(
+                tab.parts.test_runs.has_marks() || tab.parts.runs.has_marks(),
+                runs::margin::LANE,
+            ),
+            marks: when(
+                tab.parts.code_view.marks.is_on() || run_marks::has_a_lane(tab),
+                marks::LANE,
+            ),
+            strip: when(
+                tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
+                changes_view::STRIP + STRIP_GAP,
+            ),
             numbers: digits + GUTTER_RIGHT,
         }
     }
 
     pub(super) fn width(&self) -> f32 {
-        self.lead + GUTTER_LEFT + self.marks + self.strip + self.numbers
+        self.before_the_marks() + self.marks + self.strip + self.numbers
+    }
+
+    fn before_the_arrows(&self) -> f32 {
+        self.lead + self.blame + GUTTER_LEFT
+    }
+
+    fn before_the_marks(&self) -> f32 {
+        self.before_the_arrows() + self.arrows
     }
 
     /// The numbers the lines have; a text in the middle of its place has none.
@@ -181,9 +208,14 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     // A bookmark stands in the place of the number of its line (N39).
     let bookmarks = bookmarks::margin::of(s, tab);
     let marked = bookmarks.clone();
+    // So does a breakpoint (R8).
+    let breakpoints = debugger::margin::of(s, tab);
+    let stopped_at = breakpoints.by_line.clone();
+    let name = tab.name.clone();
     let (text_color, muted) = (look.text(), color_schemes::line_number(look));
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
-    let strip = changes_view::strip(tab, rows, look, line);
+    let marks = changes_view::Marks::of(settings);
+    let strip = changes_view::strip(tab, rows, marks, look, line);
     let numbers = col()
         .key(format!("editor-gutter-{id}"))
         .w(numbers_width)
@@ -199,16 +231,19 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 let (at, part) = shown.line_at(at);
                 // Only the first row of a line that wraps has its number.
                 let number = match part {
-                    0 if !marked.contains_key(&at) => numbered.before(at, caret_line),
+                    0 if !marked.contains_key(&at) && !stopped_at.contains_key(&at) => {
+                        numbered.before(at, caret_line)
+                    }
                     _ => String::new(),
                 };
                 let color = if at == caret_line { text_color } else { muted };
-                row()
+                let number = row()
                     .h(line)
                     .w_full()
                     .justify_end()
                     .pr(GUTTER_RIGHT)
-                    .child(text(number).font(style).color(color))
+                    .child(text(number).font(style).color(color));
+                debugger::margin::pressed(number, id, &name, at)
             },
         )
         // The keys of the rows there were do not change when rows are added: without this Rune compares the key of
@@ -231,12 +266,17 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .a11y_hidden()
     };
     let caret_band = band(format!("editor-caret-line-{id}"));
+    let lane_of_arrows = runs::margin::Lane {
+        left: gutter.before_the_arrows(),
+        line,
+        height: s.editor.height.points_of(id),
+    };
     // What stands before the text stays when the text is scrolled sideways, over it; the line of the caret goes through.
     let margin = row()
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(gutter.lead + GUTTER_LEFT + gutter.marks)
+        .pl(gutter.before_the_marks() + gutter.marks)
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -245,9 +285,10 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
         .child(numbers)
+        .children(blame::column::view(tab, rows, look, style, gutter.lead))
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             enter_tab(&mut s.editor, id);
-            margin::open_menu(s, at);
+            margin::open_menu(s, at, None);
         })
         .children(settings.map_or_else(Vec::new, |settings| {
             marks::view(
@@ -255,17 +296,43 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 tab,
                 rows,
                 look,
-                gutter.lead + GUTTER_LEFT,
+                gutter.before_the_marks(),
                 line,
                 s.editor.height.points_of(id),
             )
         }))
+        .children(test_runs::margin::view(tab, rows, look, &lane_of_arrows))
+        .children(runs::margin::view(s, tab, rows, look, &lane_of_arrows))
+        .children(s.project.iter().flat_map(|project| {
+            let root = project.tests.root();
+            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_arrows)
+        }))
+        .children(run_marks::view(
+            s,
+            tab,
+            rows,
+            look,
+            gutter.before_the_marks(),
+            line,
+            s.editor.height.points_of(id),
+        ))
         .children(bookmarks::margin::view(
-            &bookmarks,
+            &debugger::margin::without_breakpoints(&bookmarks, &breakpoints),
             tab,
             rows,
             look,
             &bookmarks::margin::Numbers {
+                right: gutter_width - GUTTER_RIGHT,
+                line,
+                height: s.editor.height.points_of(id),
+            },
+        ))
+        .children(debugger::margin::view(
+            &breakpoints,
+            tab,
+            rows,
+            look,
+            &debugger::margin::Numbers {
                 right: gutter_width - GUTTER_RIGHT,
                 line,
                 height: s.editor.height.points_of(id),
@@ -391,10 +458,12 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let editor = match wrapped {
         Some(width) => editor
             .wrap_anywhere(true)
-            .wrap_width(Some(width - 2. * PAD_X)),
+            .wrap_width(Some(width - 2. * PAD_X))
+            .wrap_to_indent(tab.parts.code_view.wraps.is_indented()),
         None => editor,
     };
     let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);
+    let editor = super::markdown::edit::dropped::takes(tab, editor);
     let editor = match wrapped {
         Some(width) => editor.w(width).shrink_by(0.),
         None => editor.grow(1.).min_w(0.),
@@ -413,6 +482,15 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(debugger::point(
+                    s,
+                    tab,
+                    rows,
+                    look,
+                    line,
+                    gutter_width + PAD_X,
+                ))
+                .children(beside::view::grounds(tab, rows, look, line))
                 .children(flash)
                 .children(place)
                 .children(thin_lines)
@@ -424,6 +502,25 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(hints::view(tab, rows, look, style, gutter_width, height))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
+                .children(grey::view(s, tab, rows, style, gutter_width))
+                .children(blame::inline::view(s, tab, rows, look, style, gutter_width))
+                .children(debugger::margin::inside(
+                    &breakpoints,
+                    tab,
+                    rows,
+                    look,
+                    style,
+                    gutter_width,
+                ))
+                .children(debugger::inline::view(
+                    s,
+                    tab,
+                    rows,
+                    look,
+                    style,
+                    gutter_width,
+                    height,
+                ))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

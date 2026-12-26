@@ -15,15 +15,17 @@
 //! - [`moving`]: Move To, the place of a tool window that the person chooses (U1);
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
-//! - [`title_menu`]: the menus of that row (U24);
+//! - [`title_menu`]: the menus of that row (U24), [`title_branch`]: the branch in it (G36);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
-//! - [`status_widgets`]: which of them the person sees (U57);
+//! - [`power`]: Power Save Mode (U57);
+//! - [`status_widgets`]: which of them the person sees, [`status_order`]: and in which order (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
 //! - [`compact`]: Compact Mode (U14);
 //! - [`options`]: what the person chose for all the tool windows (U54);
 //! - [`layouts`]: the layouts of the tool windows (U26);
-//! - [`history`]: the tool window Notifications, where a missed card is found (U12).
+//! - [`history`]: the tool window Notifications, where a missed card is found (U12);
+//! - [`last_message`]: the latest of them at the left of the status bar (U57).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
@@ -32,15 +34,20 @@ pub mod cards;
 pub mod compact;
 pub mod frame;
 pub mod history;
+pub mod last_message;
 pub mod layouts;
 pub mod moving;
 pub mod options;
 pub mod places;
+pub mod power;
 pub mod recent;
+pub mod signals;
 pub mod status_bar;
+pub mod status_order;
 pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
+pub mod title_branch;
 pub mod title_menu;
 
 use std::{
@@ -95,6 +102,8 @@ pub struct Shell {
     pub cards: cards::Cards,
     /// The menu of the title bar while it is open.
     pub(crate) title_menu: Option<title_menu::Opened>,
+    /// The branch was pressed last in the status bar and not in the title bar: its lists open there (G36).
+    pub(crate) branch_is_below: bool,
     /// What the window Notifications shows; its view has the same.
     pub history: Rc<RefCell<history::History>>,
     /// What the commands of the layouts wait for.
@@ -228,7 +237,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let layers = [
         cards::overlay(s, cx),
         status_bar::overlay(s, cx),
-        title_menu::overlay(s),
+        title_menu::overlay(s, cx),
     ];
     let layers: Vec<El> = layers.into_iter().flatten().collect();
     if layers.is_empty() {
@@ -466,7 +475,9 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if options::is_command(command) => options::run(s, command),
-        _ if status_widgets::run(s, command, tx) => None,
+        _ if status_widgets::run(s, command, tx) || title_menu::run(s, command) => None,
+        _ if power::run(s, command) => None,
+        _ if crate::editor::background::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
             return Done::Did(Ok(()));
         }
@@ -501,13 +512,34 @@ fn run_of_the_bar(s: &State, command: &str) {
 /// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the
 /// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {
+    let mut keys = keys_of_the_focus(s);
+    add_the_debugger(s, &mut keys);
+    keys
+}
+
+/// The key of the program that is debugged, which is there wherever the focus is.
+pub(crate) fn add_the_debugger(s: &State, keys: &mut ContextKeys) {
+    let debugger = &s.editor.parts.debugger;
+    if debugger.is_debugged {
+        let how = match debugger.stands() {
+            true => key_contexts::STANDS,
+            false => key_contexts::RUNS,
+        };
+        keys.set(key_contexts::DEBUGGER, how);
+    }
+}
+
+fn keys_of_the_focus(s: &State) -> ContextKeys {
     if let Some(keys) = tool_windows::focused_context_keys(s) {
         return keys;
     }
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
     if *s.shell.places.focus() == Focus::Editors {
-        if let Some(tab) = s.editor.front() {
+        if crate::editor::markdown::hides_the_text(&s.editor) {
+            // The commands of a text would change one that the person does not see.
+            keys.set(key_contexts::VIEW, crate::editor::markdown::VIEW);
+        } else if let Some(tab) = s.editor.front() {
             keys.add(key_contexts::EDITOR);
             keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
         } else if let Some(tab) = s.editor.front_view() {

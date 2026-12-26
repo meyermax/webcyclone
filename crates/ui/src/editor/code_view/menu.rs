@@ -9,6 +9,7 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 use super::{definition, settings};
 use crate::{
     editor::{
+        blame, docker, http,
         kinds::level::{self, Level},
         language::{documentation, hierarchy},
         problems::inspection,
@@ -44,6 +45,16 @@ pub enum Act {
     Documentation(documentation::Button),
     /// What an item of the window Hierarchy does.
     Hierarchy(hierarchy::Button),
+    /// What a person does with a service of Compose (R30).
+    Docker(docker::Choice),
+    /// An environment of the HTTP client is chosen (R27).
+    Http(http::Choose),
+    /// What an item about a breakpoint does (R8).
+    Debugger(crate::editor::debugger::Button),
+    /// What an item of the column of the authors does (G16).
+    Blame(blame::column::Button),
+    /// What an item of the menu of an arrow before a test or a script does (R4, R13).
+    Runs(crate::editor::runs::margin::Button),
     /// Inspect Code looks through a scope with this name (U50).
     Inspect(String),
     /// What an item of the menu of the button of a tool window does.
@@ -70,8 +81,10 @@ pub enum Line {
 pub enum Place {
     /// A point of the window.
     At(f32, f32),
-    /// Under an element.
+    /// Under an element at the right of something: the menu goes to the left.
     Under(String),
+    /// Under an element, from its left edge.
+    Below(String),
 }
 
 /// The menu while it is open.
@@ -188,6 +201,11 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
+        Some(Act::Docker(choice)) => docker::choose(s, choice),
+        Some(Act::Http(choice)) => http::choose(s, choice),
+        Some(Act::Debugger(button)) => crate::editor::debugger::press(s, button),
+        Some(Act::Blame(button)) => blame::column::press(s, button, tx),
+        Some(Act::Runs(button)) => crate::editor::runs::margin::press(s, button),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}
@@ -251,6 +269,7 @@ pub fn overlay(s: &State) -> Option<El> {
     let menu = match &open.place {
         Place::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
         Place::Under(element) => menu.anchored(element.as_str(), Side::Bottom, Align::End, 4.),
+        Place::Below(element) => menu.anchored(element.as_str(), Side::Bottom, Align::Start, 4.),
     };
     let mut at = 0;
     let lines = open.lines.iter().map(|line| match line {

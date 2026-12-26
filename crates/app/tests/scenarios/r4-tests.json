@@ -1,0 +1,8 @@
+[
+  {"t": 1.0, "type": "tap", "key": "tool-window-row-project-tree.project-src/chevron", "wait_s": 5},
+  {"t": 1.5, "type": "double-click", "key": "tool-window-row-project-tree.project-src%2Fhello.test.ts", "wait_s": 5},
+  {"t": 2.0, "type": "tap", "key": "run-arrow-3", "wait_s": 10},
+  {"t": 3.0, "type": "tap", "key": "test-row-1", "wait_s": 20},
+  {"t": 3.5, "type": "tap", "key": "test-row-3", "wait_s": 5},
+  {"t": 4.0, "type": "mark", "name": "the failed test"}
+]

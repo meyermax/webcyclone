@@ -3,6 +3,7 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::Arc,
     thread,
@@ -15,7 +16,7 @@ use rune::{
 };
 use webcyclone_plugin_api::icons::Icon;
 use webcyclone_view_api::{
-    CodeColors, CodeKinds, Glyph, Look, MenuLine, NativeView, Texts, ViewHost,
+    CodeColors, CodeKinds, FileRead, Glyph, Look, MenuLine, NativeView, Texts, ViewHost,
 };
 
 /// The size of the stage, and the height of a line of the code on it.
@@ -27,6 +28,8 @@ pub(crate) const LINE: f32 = 20.;
 pub(crate) struct FakeHost {
     ran: RefCell<Vec<String>>,
     menu: RefCell<Vec<MenuLine>>,
+    /// The files of the disk that the view may read.
+    pub(crate) files: RefCell<HashMap<String, Vec<u8>>>,
 }
 
 impl FakeHost {
@@ -47,9 +50,14 @@ impl FakeHost {
             MenuLine::Item {
                 command, available, ..
             } => Some((command, available)),
-            MenuLine::Separator | MenuLine::Submenu { .. } => None,
+            _ => None,
         });
         items.collect()
+    }
+
+    /// The same menu as it was given.
+    pub(crate) fn take_menu_lines(&self) -> Vec<MenuLine> {
+        self.menu.take()
     }
 }
 
@@ -104,6 +112,11 @@ impl ViewHost for FakeHost {
 
     fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
         *self.menu.borrow_mut() = lines;
+    }
+
+    fn read_file(&self, path: &str, done: FileRead) {
+        let read = self.files.borrow().get(path).cloned();
+        thread::spawn(move || done(read.ok_or_else(|| "gone".into())));
     }
 
     fn code_colors(&self) -> CodeColors {
@@ -166,7 +179,8 @@ pub(crate) fn stage_of(
             }
             changed
         }),
-        ..AppSpec::without_init("test", size, |stage: &Stage, _: &mut Cx<Stage>| {
+        ..AppSpec::without_init("test", size, |stage: &Stage, cx: &mut Cx<Stage>| {
+            cx.foreground(stage.look.text());
             stage.view.view(&stage.look)
         })
     };
@@ -310,6 +324,14 @@ pub(crate) fn is_off(rt: &Runtime<Stage>, key: &str) -> bool {
 
 pub(crate) fn click(rt: &mut Runtime<Stage>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+    // A person presses what they see: not what is scrolled away or lies under an edge.
+    let [left, top, width, height] = element(rt, key).visible;
+    let is_seen = x >= left && x <= left + width && y >= top && y <= top + height;
+    assert!(
+        is_seen,
+        "{key} at {x}, {y} is out of sight: {:?}",
+        element(rt, key).visible
+    );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(rt, 2);

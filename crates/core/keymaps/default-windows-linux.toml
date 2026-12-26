@@ -75,7 +75,7 @@ context = "find-in-files && !editor"
 [[bindings]]
 command = "ui.open-in-find-window"
 keys = "ctrl-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 # OpenIDEA, code.completion (see NOTICE).
 [[bindings]]
@@ -309,6 +309,7 @@ keys = "ctrl-shift-j"
 [[bindings]]
 command = "editor.toggle-case"
 keys = "ctrl-shift-u"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, code.startNewLineBefore (see NOTICE).
 [[bindings]]
@@ -412,7 +413,7 @@ keys = "f12"
 [[bindings]]
 command = "editor.go-to-declaration"
 keys = "ctrl-b"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.implementation (see NOTICE).
 [[bindings]]
@@ -424,7 +425,7 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-super-method"
 keys = "ctrl-u"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).
 [[bindings]]
@@ -548,7 +549,7 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file || find-in-files"
+context = "(find-in-file || find-in-files) && !terminal-find"
 
 [[bindings]]
 command = "editor.find-whole-words"
@@ -584,7 +585,7 @@ keys = "ctrl-shift-r"
 [[bindings]]
 command = "editor.replace-match"
 keys = "alt-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 [[bindings]]
 command = "editor.replace-all"
@@ -858,7 +859,7 @@ context = "editor"
 [[bindings]]
 command = "editor.copy-path"
 keys = "ctrl-shift-c"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 [[bindings]]
 command = "editor.copy-reference"
@@ -953,7 +954,7 @@ context = "tool-window == editor.problems && !editor && !terminal && !view && !f
 [[bindings]]
 command = "editor.apply-first-fix"
 keys = "alt-shift-enter"
-context = "editor"
+context = "editor && !terminal"
 
 # --- The part `source`.
 
@@ -961,6 +962,12 @@ context = "editor"
 [[bindings]]
 command = "editor.reformat-file"
 keys = "ctrl-alt-shift-l"
+context = "editor"
+
+# The key that people know from the reference (docs/decisions/0209).
+[[bindings]]
+command = "editor.reformat-with-prettier"
+keys = "ctrl-alt-shift-p"
 context = "editor"
 
 # OpenIDEA, GotoTest (see NOTICE).
@@ -979,7 +986,7 @@ context = "editor && !tool-window"
 [[bindings]]
 command = "editor.implement-members"
 keys = "ctrl-i"
-context = "editor"
+context = "editor && editor-language != markdown"
 
 # OpenIDEA, OverrideMethods (see NOTICE).
 [[bindings]]
@@ -1004,7 +1011,7 @@ keys = "ctrl-alt-shift-e"
 [[bindings]]
 command = "ui.search-match-case"
 keys = "alt-c"
-context = "search-text && !find-in-file && !find-in-files"
+context = "search-text && !find-in-file && !find-in-files && !terminal-find"
 
 [[bindings]]
 command = "ui.search-words"
@@ -1210,7 +1217,13 @@ context = "tool-window == project-tree.project"
 [[bindings]]
 command = "editor.speed-search"
 keys = "ctrl-f"
-context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview && !terminal && tool-window != git.merge-requests && (tool-window != git.log || tool-window-tab != log || git-branches)"
+
+# The HTTP client (R27, docs/decisions/0205): the request at the caret.
+[[bindings]]
+command = "editor.http-send"
+keys = "ctrl-alt-r"
+context = "editor && editor-language == http"
 
 # --- The mouse (docs/decisions/0191): a click with modifiers in a text of the editor, and the buttons at the side.
 
@@ -1243,3 +1256,36 @@ keys = "button5"
 command = "ui.navigation-bar"
 keys = "alt-home"
 context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"
+
+# --- Markdown (docs/decisions/0208): the marks around words. What these keys do in the other texts is not for this one:
+# their bindings above say so.
+
+[[bindings]]
+command = "editor.markdown-bold"
+keys = "ctrl-b"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-italic"
+keys = "ctrl-i"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-strikethrough"
+keys = "ctrl-shift-s"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-code"
+keys = "ctrl-shift-c"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-link"
+keys = "ctrl-shift-u"
+context = "editor && editor-language == markdown"
+
+[[bindings]]
+command = "editor.markdown-image"
+keys = "ctrl-u"
+context = "editor && editor-language == markdown"

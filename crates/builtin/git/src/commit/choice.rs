@@ -128,7 +128,7 @@ pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolve
 /// The keys of the groups of a difference, in their order.
 pub fn group_keys(difference: &Difference) -> Vec<GroupKey> {
     let groups: Vec<(u64, Range<usize>)> = difference
-        .groups()
+        .exact()
         .iter()
         .map(|group| {
             let mut hasher = DefaultHasher::new();
@@ -177,7 +177,7 @@ pub enum Check {
 pub struct Choice {
     /// Changes of the repository the user left out.
     excluded: BTreeSet<String>,
-    /// Untracked files the user put in.
+    /// Untracked files the user put in, and files of another repository.
     included: BTreeSet<String>,
     /// The groups of a chosen file that are not in the commit as they are: left out, in it in part, or to be chosen again.
     groups: BTreeMap<String, BTreeMap<GroupKey, Resolved>>,
@@ -215,6 +215,22 @@ impl Choice {
             Some(_) => Check::Checked,
             None => Check::Partial,
         }
+    }
+
+    /// Whether a change of another repository than the one of the window is in the commit: only when the person put it in,
+    /// whatever git knows of the file (G51).
+    pub fn check_elsewhere(&self, change: &Change) -> Check {
+        match self.included.contains(&change.in_project) {
+            true => Check::Checked,
+            false => Check::Unchecked,
+        }
+    }
+
+    pub fn set_elsewhere(&mut self, change: &Change, chosen: bool) {
+        match chosen {
+            true => self.included.insert(change.in_project.clone()),
+            false => self.included.remove(&change.in_project),
+        };
     }
 
     /// Puts the change in, all of it, or leaves it out.

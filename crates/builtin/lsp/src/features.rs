@@ -26,8 +26,12 @@ use crate::{
     conversation::{Told, range, request, text_edit},
     imports::Imports,
     snippet::Snippet,
+    style::Style,
     sync,
 };
+
+/// The version of a document that is not open: the core counts the ones of the open documents from one.
+const CLOSED: u32 = 0;
 
 impl Lsp {
     /// Asks the server. The version is compared and the question is sent under the lock the changes are
@@ -40,14 +44,23 @@ impl Lsp {
         params: impl FnOnce(&crate::State) -> Value,
     ) -> Result<Value, ApiError> {
         // Read before the lock: the settings have one of their own.
-        let imports = Imports::of(&self.host);
+        let (imports, style) = (Imports::of(&self.host), Style::of(&self.host));
+        // A file that no editor has: nothing else is told of it, so the question may wait for its text (L12).
+        let _held = match document {
+            Some(document) if document.version == CLOSED => self.hold(document).await?,
+            _ => None,
+        };
         let id = {
             let mut state = self.state();
             if state.ready.is_none() {
                 return Err(self.not_running());
             }
             if let Some(document) = document {
-                if state.sent.get(&document.path) != Some(&document.version) {
+                let is_known = match document.version {
+                    CLOSED => state.held.contains(&document.path),
+                    version => state.sent.get(&document.path) == Some(&version),
+                };
+                if !is_known {
                     return Err(self.stale(&document.path));
                 }
                 // Imports and edits are indented like the file they are made for. The sections are the ones of
@@ -55,6 +68,7 @@ impl Lsp {
                 let told = Told {
                     indentation: document.indentation,
                     imports,
+                    style,
                     with_libraries: state.looks_in_libraries(),
                 };
                 if self.described().is_none() {
@@ -540,11 +554,17 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
-                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
-                return Ok(fixes.unwrap_or_default());
+                if kind == Some(CodeActionKind::Source) {
+                    return Ok(self.fixes_of_the_file(&document).into_iter().collect());
+                }
+                let mut fixes = self.fixes_at(&document.path, range);
+                fixes.retain(|fix| kind.is_none_or(|kind| kind == fix.kind));
+                return Ok(fixes);
             }
             self.the_server(&provider)?;
+            if let Some(own) = self.own() {
+                return self.package_actions(own, document, range, kind).await;
+            }
             if !self.can("codeActionProvider") {
                 return Ok(Vec::new());
             }
@@ -560,9 +580,17 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                return self.fix_of(&document, &data);
+                return match self.do_about(&document, &data, true).await {
+                    Some(done) => done,
+                    None => self.fix_of(&document, &data),
+                };
             }
             self.the_server(&provider)?;
+            if let Some(own) = self.own()
+                && let Some(done) = self.package_action(own, &document, &data).await
+            {
+                return done;
+            }
             self.resolve_action(document, data).await
         })
     }
@@ -575,8 +603,11 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         Box::pin(async move {
             match provider.as_str() {
-                crate::PRETTIER if self.described().is_none() => {
-                    self.prettier(document, range).await
+                crate::PRETTIER | crate::PRETTIER_ASKED if self.described().is_none() => {
+                    self.prettier(&provider, document, range).await
+                }
+                provider if provider == self.ids.provider && self.own().is_some() => {
+                    self.package_format(document, range).await
                 }
                 provider if provider == self.ids.provider => {
                     if !self.can("documentFormattingProvider") {

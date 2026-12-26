@@ -49,12 +49,109 @@ const OWN: &[(&str, &str)] = &[
     ),
     (PIN, include_str!("../assets/icons/pin.svg")),
     (EYE, include_str!("../assets/icons/eye.svg")),
+    (LAYOUT_TEXT, include_str!("../assets/icons/layout-text.svg")),
+    (LAYOUT_BOTH, include_str!("../assets/icons/layout-both.svg")),
+    (
+        MARKDOWN_HEADING,
+        include_str!("../assets/icons/markdown-heading.svg"),
+    ),
+    (
+        MARKDOWN_BOLD,
+        include_str!("../assets/icons/markdown-bold.svg"),
+    ),
+    (
+        MARKDOWN_ITALIC,
+        include_str!("../assets/icons/markdown-italic.svg"),
+    ),
+    (
+        MARKDOWN_STRIKETHROUGH,
+        include_str!("../assets/icons/markdown-strikethrough.svg"),
+    ),
+    (
+        MARKDOWN_CODE,
+        include_str!("../assets/icons/markdown-code.svg"),
+    ),
+    (
+        MARKDOWN_LINK,
+        include_str!("../assets/icons/markdown-link.svg"),
+    ),
+    (
+        MARKDOWN_BULLETS,
+        include_str!("../assets/icons/markdown-bullets.svg"),
+    ),
+    (
+        MARKDOWN_NUMBERS,
+        include_str!("../assets/icons/markdown-numbers.svg"),
+    ),
+    (
+        MARKDOWN_TASKS,
+        include_str!("../assets/icons/markdown-tasks.svg"),
+    ),
+    (
+        LAYOUT_PREVIEW,
+        include_str!("../assets/icons/layout-preview.svg"),
+    ),
     (BULB, include_str!("../assets/icons/bulb.svg")),
     (CLOCK, include_str!("../assets/icons/clock.svg")),
     (FUNNEL, include_str!("../assets/icons/funnel.svg")),
     (BOOKMARK, include_str!("../assets/icons/bookmark.svg")),
     (BELL, include_str!("../assets/icons/bell.svg")),
     (BELL_BIG, include_str!("../assets/icons/bell@20x20.svg")),
+    (STEP_OVER, include_str!("../assets/icons/step-over.svg")),
+    (STEP_INTO, include_str!("../assets/icons/step-into.svg")),
+    (STEP_OUT, include_str!("../assets/icons/step-out.svg")),
+    (RESUME, include_str!("../assets/icons/resume.svg")),
+    (PAUSE, include_str!("../assets/icons/pause.svg")),
+    (
+        MUTE_BREAKPOINTS,
+        include_str!("../assets/icons/mute-breakpoints.svg"),
+    ),
+    (COMPOUND, include_str!("../assets/icons/compound.svg")),
+    (DEBUG, include_str!("../assets/icons/debug.svg")),
+    (MORE, include_str!("../assets/icons/more.svg")),
+    (RERUN, include_str!("../assets/icons/rerun.svg")),
+    (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
+    (TODO, include_str!("../assets/icons/todo.svg")),
+    (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
+    (DEBUG_BIG, include_str!("../assets/icons/debug@20x20.svg")),
+    (ENDPOINTS, include_str!("../assets/icons/endpoints.svg")),
+    (
+        ENDPOINTS_BIG,
+        include_str!("../assets/icons/endpoints@20x20.svg"),
+    ),
+    (REQUESTS, include_str!("../assets/icons/requests.svg")),
+    (
+        REQUESTS_BIG,
+        include_str!("../assets/icons/requests@20x20.svg"),
+    ),
+    (AUTO_TEST, include_str!("../assets/icons/auto-test.svg")),
+    (PASSED, include_str!("../assets/icons/passed.svg")),
+    (IGNORED, include_str!("../assets/icons/ignored.svg")),
+    (
+        SORT_BY_NAME,
+        include_str!("../assets/icons/sort-by-name.svg"),
+    ),
+    (
+        SORT_BY_TIME,
+        include_str!("../assets/icons/sort-by-time.svg"),
+    ),
+    (TESTS, include_str!("../assets/icons/tests.svg")),
+    (TESTS_BIG, include_str!("../assets/icons/tests@20x20.svg")),
+    (
+        MERGE_REQUESTS,
+        include_str!("../assets/icons/merge-requests.svg"),
+    ),
+    (
+        MERGE_REQUESTS_BIG,
+        include_str!("../assets/icons/merge-requests@20x20.svg"),
+    ),
+    (SERVICES, include_str!("../assets/icons/services.svg")),
+    (
+        SERVICES_BIG,
+        include_str!("../assets/icons/services@20x20.svg"),
+    ),
+    (AGENT, include_str!("../assets/icons/agent.svg")),
+    (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -73,10 +170,51 @@ const REMOVE: &str = "webcyclone/icons/remove.svg";
 const FETCH: &str = "webcyclone/icons/fetch.svg";
 const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
 const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
+// The buttons of the debugger (docs/decisions/0203).
+const STEP_OVER: &str = "webcyclone/icons/step-over.svg";
+const STEP_INTO: &str = "webcyclone/icons/step-into.svg";
+const STEP_OUT: &str = "webcyclone/icons/step-out.svg";
+const RESUME: &str = "webcyclone/icons/resume.svg";
+const PAUSE: &str = "webcyclone/icons/pause.svg";
+const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
+// Several runs that start together (docs/decisions/0201): the contract has no such picture.
+const COMPOUND: &str = "webcyclone/icons/compound.svg";
+/// The name of a file that has the picture of several runs that start together: a row of a tree and of a palette take their pictures
+/// from the contract.
+pub const OF_A_COMPOUND: &str = "webcyclone.compound-run";
+// Debug beside Run, and what else can be done with a run (docs/decisions/0201).
+const DEBUG: &str = "webcyclone/icons/debug.svg";
+const MORE: &str = "webcyclone/icons/more.svg";
+const RERUN: &str = "webcyclone/icons/rerun.svg";
+// The window Services on the stripe (docs/decisions/0202).
+const SERVICES: &str = "webcyclone/icons/services.svg";
+const SERVICES_BIG: &str = "webcyclone/icons/services@20x20.svg";
+// The window Tests: its picture on the stripe, and what its buttons turn on (docs/decisions/0204).
+const TESTS: &str = "webcyclone/icons/tests.svg";
+const TESTS_BIG: &str = "webcyclone/icons/tests@20x20.svg";
+const AUTO_TEST: &str = "webcyclone/icons/auto-test.svg";
+const PASSED: &str = "webcyclone/icons/passed.svg";
+const IGNORED: &str = "webcyclone/icons/ignored.svg";
+const SORT_BY_NAME: &str = "webcyclone/icons/sort-by-name.svg";
+const SORT_BY_TIME: &str = "webcyclone/icons/sort-by-time.svg";
 // A tab that is pinned (docs/decisions/0176).
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
 const EYE: &str = "webcyclone/icons/eye.svg";
+// Only a text, a text with its preview, only the preview (docs/decisions/0208).
+const LAYOUT_TEXT: &str = "webcyclone/icons/layout-text.svg";
+const LAYOUT_BOTH: &str = "webcyclone/icons/layout-both.svg";
+const LAYOUT_PREVIEW: &str = "webcyclone/icons/layout-preview.svg";
+// The buttons over what is chosen in a Markdown text (docs/decisions/0208).
+const MARKDOWN_HEADING: &str = "webcyclone/icons/markdown-heading.svg";
+const MARKDOWN_BOLD: &str = "webcyclone/icons/markdown-bold.svg";
+const MARKDOWN_ITALIC: &str = "webcyclone/icons/markdown-italic.svg";
+const MARKDOWN_STRIKETHROUGH: &str = "webcyclone/icons/markdown-strikethrough.svg";
+const MARKDOWN_CODE: &str = "webcyclone/icons/markdown-code.svg";
+const MARKDOWN_LINK: &str = "webcyclone/icons/markdown-link.svg";
+const MARKDOWN_BULLETS: &str = "webcyclone/icons/markdown-bullets.svg";
+const MARKDOWN_NUMBERS: &str = "webcyclone/icons/markdown-numbers.svg";
+const MARKDOWN_TASKS: &str = "webcyclone/icons/markdown-tasks.svg";
 // Something can be done at the caret (docs/decisions/0184).
 const BULB: &str = "webcyclone/icons/bulb.svg";
 // What was looked for before (docs/decisions/0182).
@@ -87,6 +225,24 @@ const FUNNEL: &str = "webcyclone/icons/funnel.svg";
 const BOOKMARK: &str = "webcyclone/icons/bookmark.svg";
 const BELL: &str = "webcyclone/icons/bell.svg";
 const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
+// The windows of the core that the contract has no picture for (docs/decisions/0188).
+const CLOCK_BIG: &str = "webcyclone/icons/clock@20x20.svg";
+const TODO: &str = "webcyclone/icons/todo.svg";
+const TODO_BIG: &str = "webcyclone/icons/todo@20x20.svg";
+// The same for the window Debug, the routes of the servers and what came for a request (docs/decisions/0203, 0205).
+const DEBUG_BIG: &str = "webcyclone/icons/debug@20x20.svg";
+const ENDPOINTS: &str = "webcyclone/icons/endpoints.svg";
+const ENDPOINTS_BIG: &str = "webcyclone/icons/endpoints@20x20.svg";
+const REQUESTS: &str = "webcyclone/icons/requests.svg";
+const REQUESTS_BIG: &str = "webcyclone/icons/requests@20x20.svg";
+// The same for the window with the sessions of Claude Code, of the plugin `agent` (docs/decisions/0212).
+const AGENT_SESSIONS: &str = "agent.sessions";
+const AGENT: &str = "webcyclone/icons/agent.svg";
+const AGENT_BIG: &str = "webcyclone/icons/agent@20x20.svg";
+// The same for the merge requests, of the plugin `git` (docs/decisions/0200).
+const REVIEWS: &str = "git.merge-requests";
+const MERGE_REQUESTS: &str = "webcyclone/icons/merge-requests.svg";
+const MERGE_REQUESTS_BIG: &str = "webcyclone/icons/merge-requests@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -478,6 +634,7 @@ pub fn file_picture(name: &str) -> Picture {
         ".gitignore" | ".npmignore" | ".dockerignore" | ".prettierignore" | ".eslintignore"
         | ".stylelintignore" => return colors!("fileTypes/ignored"),
         ".editorconfig" => return colors!("fileTypes/editorConfig"),
+        OF_A_COMPOUND => return Picture::mask(COMPOUND, Tone::Plain),
         ".npmrc" | ".yarnrc" | ".nvmrc" | ".prettierrc" | ".eslintrc" | ".babelrc"
         | ".browserslistrc" | ".stylelintrc" | ".gitattributes" | ".env" => {
             return colors!("fileTypes/config");
@@ -650,6 +807,10 @@ pub fn glyph(glyph: Glyph) -> Picture {
         Glyph::Remove => Picture::mask(REMOVE, Tone::Plain),
         Glyph::SoftWrap => Picture::mask(SOFT_WRAP, Tone::Plain),
         Glyph::ScrollToEnd => Picture::mask(SCROLL_TO_END, Tone::Plain),
+        Glyph::Rerun => Picture::mask(RERUN, Tone::Green),
+        Glyph::Stop => picture(&Icon::Action(ActionIcon::Stop)),
+        Glyph::Pin => pin(),
+        Glyph::Recent => clock(),
         Glyph::Clear => Picture::mask(expui!("general/close.svg"), Tone::Plain),
     }
 }
@@ -704,6 +865,56 @@ pub fn eye() -> Picture {
     Picture::mask(EYE, Tone::Plain)
 }
 
+/// The formatting of a Markdown text (L27).
+pub fn markdown_heading() -> Picture {
+    Picture::mask(MARKDOWN_HEADING, Tone::Plain)
+}
+
+pub fn markdown_bold() -> Picture {
+    Picture::mask(MARKDOWN_BOLD, Tone::Plain)
+}
+
+pub fn markdown_italic() -> Picture {
+    Picture::mask(MARKDOWN_ITALIC, Tone::Plain)
+}
+
+pub fn markdown_strikethrough() -> Picture {
+    Picture::mask(MARKDOWN_STRIKETHROUGH, Tone::Plain)
+}
+
+pub fn markdown_code() -> Picture {
+    Picture::mask(MARKDOWN_CODE, Tone::Plain)
+}
+
+pub fn markdown_link() -> Picture {
+    Picture::mask(MARKDOWN_LINK, Tone::Plain)
+}
+
+pub fn markdown_bullets() -> Picture {
+    Picture::mask(MARKDOWN_BULLETS, Tone::Plain)
+}
+
+pub fn markdown_numbers() -> Picture {
+    Picture::mask(MARKDOWN_NUMBERS, Tone::Plain)
+}
+
+pub fn markdown_tasks() -> Picture {
+    Picture::mask(MARKDOWN_TASKS, Tone::Plain)
+}
+
+/// Only the text of a Markdown file, the text with its preview, only the preview (L5).
+pub fn layout_text() -> Picture {
+    Picture::mask(LAYOUT_TEXT, Tone::Plain)
+}
+
+pub fn layout_both() -> Picture {
+    Picture::mask(LAYOUT_BOTH, Tone::Plain)
+}
+
+pub fn layout_preview() -> Picture {
+    Picture::mask(LAYOUT_PREVIEW, Tone::Plain)
+}
+
 /// The bulb beside the line of the caret: something can be done there (NV-129).
 pub fn bulb() -> Picture {
     Picture::mask(BULB, Tone::Plain)
@@ -724,9 +935,93 @@ pub fn bookmark() -> Picture {
     Picture::mask(BOOKMARK, Tone::Plain)
 }
 
+/// The buttons of the window Tests that turn something on (R14): the tests run again after every change, the passed and
+/// the ignored ones are in the tree, and the order of it.
+pub fn auto_test() -> Picture {
+    Picture::mask(AUTO_TEST, Tone::Plain)
+}
+
+pub fn passed() -> Picture {
+    Picture::mask(PASSED, Tone::Plain)
+}
+
+pub fn ignored() -> Picture {
+    Picture::mask(IGNORED, Tone::Plain)
+}
+
+pub fn sort_by_name() -> Picture {
+    Picture::mask(SORT_BY_NAME, Tone::Plain)
+}
+
+pub fn sort_by_time() -> Picture {
+    Picture::mask(SORT_BY_TIME, Tone::Plain)
+}
+
 /// The bell of the window Notifications (U12).
 pub fn bell() -> Picture {
     Picture::tool_window(BELL, BELL_BIG)
+}
+
+/// Step Over of the debugger (R9).
+pub fn step_over() -> Picture {
+    Picture::mask(STEP_OVER, Tone::Plain)
+}
+
+/// Step Into of the debugger (R9).
+pub fn step_into() -> Picture {
+    Picture::mask(STEP_INTO, Tone::Plain)
+}
+
+/// Step Out of the debugger (R9).
+pub fn step_out() -> Picture {
+    Picture::mask(STEP_OUT, Tone::Plain)
+}
+
+/// Resume of the debugger (R9).
+pub fn resume() -> Picture {
+    Picture::mask(RESUME, Tone::Plain)
+}
+
+/// Pause of the debugger (R9).
+pub fn pause() -> Picture {
+    Picture::mask(PAUSE, Tone::Plain)
+}
+
+/// Debug of the runs (R1), in the green of Run.
+pub fn debug() -> Picture {
+    Picture::mask(DEBUG, Tone::Green)
+}
+
+/// More of what can be done (R1).
+pub fn more() -> Picture {
+    Picture::mask(MORE, Tone::Plain)
+}
+
+/// Mute Breakpoints of the debugger (R9).
+pub fn mute_breakpoints() -> Picture {
+    Picture::mask(MUTE_BREAKPOINTS, Tone::Plain)
+}
+
+/// The picture of a tool window with the icon that its plugin gave it. The contract has none for some windows of the core
+/// and of its plugins (`icons.wit`), and the nearest one is the picture of another window: they have drawings of their own.
+pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
+    match id {
+        crate::shell::history::WINDOW => Some(bell()),
+        crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
+        crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        crate::editor::services::plugin::WINDOW => {
+            Some(Picture::tool_window(SERVICES, SERVICES_BIG))
+        }
+        crate::editor::debugger::plugin::WINDOW => Some(Picture::tool_window(DEBUG, DEBUG_BIG)),
+        crate::editor::endpoints::plugin::WINDOW => {
+            Some(Picture::tool_window(ENDPOINTS, ENDPOINTS_BIG))
+        }
+        crate::editor::http::window::WINDOW => Some(Picture::tool_window(REQUESTS, REQUESTS_BIG)),
+        crate::editor::test_runs::plugin::WINDOW => Some(Picture::tool_window(TESTS, TESTS_BIG)),
+        AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
+        REVIEWS => Some(Picture::tool_window(MERGE_REQUESTS, MERGE_REQUESTS_BIG)),
+        _ => icon.map(picture),
+    }
 }
 
 /// The cross of a card, of a list: closes it.

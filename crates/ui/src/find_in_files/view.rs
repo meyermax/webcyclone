@@ -7,9 +7,8 @@ use rune::{
     Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{positions::utf16_len, search::SearchResult, text::Span as Part, themes::ColorRole},
-    language_of,
+use webcyclone_core::api::{
+    positions::utf16_len, search::SearchResult, text::Span as Part, themes::ColorRole,
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
@@ -25,6 +24,7 @@ use crate::{
     code_preview,
     editor::{
         code,
+        data::language_of,
         find::{
             self, Switch, title,
             view::{button, keys_of, picture_button},
@@ -688,7 +688,7 @@ fn line_row(s: &State, index: usize, line: &SearchResult) -> El {
         None => name.to_owned(),
     };
     let ground = look.color(ColorRole::Warning).alpha(MATCH_SHARE);
-    let mut spans = code::spans_of(language_of(path), label, look);
+    let mut spans = code::spans_of(&language_of(path), label, look);
     let found = byte_ranges(label, &parts).into_iter();
     spans.extend(found.map(|at| Span::new(at.start, at.end).bg(ground, 0.)));
     let code = rich(label.to_owned(), spans)

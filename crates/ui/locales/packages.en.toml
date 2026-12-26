@@ -1,0 +1,15 @@
+# The texts of the plugin `packages` (docs/decisions/0175, 0202): only the table below and the ones in it.
+[editor.packages]
+title = "Packages of package.json"
+missing = "Package %{name} is not installed"
+other = "The installed version of %{name} is %{version}"
+changed = "The installed packages are not the ones of package.json"
+install = "Install"
+run_install = "Run %{manager} install"
+take = "Change to %{range}"
+update = "Update to the latest version, %{range}"
+install_types = "Install TypeScript definitions %{name}"
+
+[editor.packages.commands]
+install = "Install Packages"
+install_types = "Install TypeScript Definitions of a Package"

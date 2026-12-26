@@ -46,6 +46,9 @@ pub const CLOSE_ON_EXIT: &str = "terminal.close-on-exit";
 pub const CURSOR_SHAPE: &str = "terminal.cursor-shape";
 /// How many lines a tab keeps above the screen.
 pub const SCROLLBACK: &str = "terminal.scrollback";
+/// Whether the long lines of a program of the window Run go on in the next one (R6, docs/decisions/0202); off: the window
+/// scrolls to the sides.
+pub const RUN_SOFT_WRAP: &str = "terminal.run-soft-wrap";
 /// The least contrast of the text with its background, as WCAG counts it; 1: the colors as they are.
 pub const MINIMUM_CONTRAST: &str = "terminal.minimum-contrast";
 
@@ -147,6 +150,7 @@ pub struct Settings {
     pub close_on_exit: bool,
     pub cursor_shape: CursorShape,
     pub scrollback: usize,
+    pub run_soft_wrap: bool,
     pub minimum_contrast: f32,
     pub restore: Restore,
     pub shell_integration: bool,
@@ -172,6 +176,7 @@ impl Default for Settings {
             close_on_exit: false,
             cursor_shape: CursorShape::Block,
             scrollback: SCROLLBACK_LINES,
+            run_soft_wrap: true,
             minimum_contrast: READABLE,
             restore: Restore::TabsAndOutput,
             shell_integration: true,
@@ -244,6 +249,7 @@ impl Settings {
             close_on_exit: switch(CLOSE_ON_EXIT, default.close_on_exit),
             cursor_shape: shape.map_or(default.cursor_shape, |(_, shape, _)| *shape),
             scrollback,
+            run_soft_wrap: switch(RUN_SOFT_WRAP, default.run_soft_wrap),
             minimum_contrast,
             restore,
             shell_integration: switch(SHELL_INTEGRATION, default.shell_integration),
@@ -385,6 +391,12 @@ impl Settings {
                 ValueKind::Integer,
                 Value::Integer(SCROLLBACK_LINES as i64),
                 "settings.scrollback",
+            ),
+            setting(
+                RUN_SOFT_WRAP,
+                ValueKind::Boolean,
+                Value::Boolean(default.run_soft_wrap),
+                "settings.run-soft-wrap",
             ),
             setting(
                 MINIMUM_CONTRAST,
@@ -533,6 +545,7 @@ mod tests {
                 BELL,
                 CURSOR_SHAPE,
                 SCROLLBACK,
+                RUN_SOFT_WRAP,
                 MINIMUM_CONTRAST,
                 RESTORE,
                 SHELL_INTEGRATION,

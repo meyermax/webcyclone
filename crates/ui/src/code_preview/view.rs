@@ -159,7 +159,7 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
     });
     let mut highlights = words::of_parts(
         &file.text,
-        file.language,
+        &file.language,
         vec![in_sight(preview, file, line)],
         look,
         |_| false,
@@ -170,8 +170,8 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
         .extend(marks.map(|mark| TextHighlight::new(mark.clone(), ground).pad(0.).radius(2.)));
     let (mine, is_editable) = (preview.mine, preview.is_editable());
     let editor = CodeEditor::new(&file.edit)
-        .language_opt(code::lexer_of(file.language).map(str::to_owned))
-        .syntax_theme(code::syntax_theme(look, file.language))
+        .language_opt(code::lexer_of(&file.language).map(str::to_owned))
+        .syntax_theme(code::syntax_theme(look, &file.language))
         .style(style)
         .plain()
         .line_numbers(false)
@@ -193,7 +193,7 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
             !(is_editable && edits(event)) && crate::palettes::on_key(s, event, tx)
         })
         .text_highlights(highlights)
-        .build(&code::kit(look, file.language))
+        .build(&code::kit(look, &file.language))
         .grow(1.)
         .min_w(0.);
     let (sight, bell) = (preview.sight.clone(), s.bell.clone());

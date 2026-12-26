@@ -29,6 +29,7 @@ use webcyclone_plugin_api::{
     manifest::{Contribution, Manifest, StringResource},
     notifications::{Notification, NotificationAction},
     processes::{EnvironmentVariable, Process},
+    settings::Setting,
     status_bar::{Side, StatusItem},
 };
 
@@ -36,6 +37,7 @@ use crate::{
     Ids, Kind, Lsp,
     conversation::has,
     locate::{Origin, Program},
+    package_servers::Own,
     status::{Shown, argument, shorten},
 };
 
@@ -105,39 +107,97 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
     let initialization = json_object(&place, "initialization", server.initialization.as_deref())?;
     let settings = json_object(&place, "settings", server.settings.as_deref())?;
     let ids = Ids::of(&plugin, &format!("{plugin}.server"));
+    let contributions = contributions(&ids, &server);
+    let texts = include_str!("../locales/server.toml").to_owned();
+    let server = Server {
+        description: format!("the language server {title}"),
+        languages: server.languages,
+        source: Source::Described(server.program),
+        folder,
+        initialization,
+        settings,
+        permit,
+        environment,
+    };
+    Ok(client_of(host, ids, &title, texts, contributions, server))
+}
+
+/// A server that comes with a package of the project ([`crate::package_servers`]), as its client is made.
+pub(crate) struct Client {
+    pub(crate) plugin: &'static str,
+    pub(crate) title: &'static str,
+    /// Its texts besides the ones of every server.
+    pub(crate) texts: &'static str,
+    pub(crate) own: Own,
+    pub(crate) features: Vec<Feature>,
+    pub(crate) setting: Setting,
+}
+
+/// The client of a server of a package, a plugin as the ones of the described servers.
+pub(crate) fn client(host: Host, client: Client) -> Plugin {
+    let ids = Ids::of(client.plugin, &format!("{}.server", client.plugin));
+    let languages = client.own.languages().iter();
+    let languages: Vec<String> = languages.map(|&language| language.to_owned()).collect();
+    let mut contributions = around(&ids, languages.clone());
+    contributions.extend([
+        provider(
+            &ids,
+            languages.clone(),
+            client.features,
+            Vec::new(),
+            Vec::new(),
+        ),
+        client.setting.into(),
+    ]);
+    let server = Server {
+        description: format!("the language server of {}", client.title),
+        languages,
+        source: Source::Package(client.own),
+        folder: None,
+        initialization: None,
+        settings: client.own.settings(),
+        // It is asked about its trust before it is looked for.
+        permit: Arc::new(|_| Ok(())),
+        environment: Vec::new(),
+    };
+    let texts = format!("{}{}", include_str!("../locales/server.toml"), client.texts);
+    client_of(host, ids, client.title, texts, contributions, server)
+}
+
+fn client_of(
+    host: Host,
+    ids: Ids,
+    title: &str,
+    texts: String,
+    contributions: Vec<Contribution>,
+    server: Server,
+) -> Plugin {
     let manifest = Manifest {
-        id: plugin.clone(),
+        id: ids.plugin.clone(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: contributions(&ids, &server),
+        contributions,
         strings: vec![StringResource {
             locale: "en".into(),
-            toml: include_str!("../locales/server.toml").replace("%{name}", &toml_text(&title)),
+            toml: texts.replace("%{name}", &toml_text(title)),
         }],
         implementation: None,
         main: None,
         activation: Vec::new(),
         permissions: None,
     };
+    let has_settings = server.own().is_some();
     let lsp = Arc::new(Lsp {
         host,
         state: std::sync::Mutex::default(),
         ids,
-        kind: Kind::Described(Box::new(Server {
-            description: format!("the language server {title}"),
-            languages: server.languages,
-            program: server.program,
-            folder,
-            initialization,
-            settings,
-            permit,
-            environment,
-        })),
+        kind: Kind::Described(Box::new(server)),
     });
-    Ok(Plugin {
+    Plugin {
         manifest,
         handlers: Handlers {
+            settings_handler: has_settings.then(|| lsp.clone() as _),
             command_handler: Some(lsp.clone()),
             document_handler: Some(lsp.clone()),
             project_handler: Some(lsp.clone()),
@@ -146,7 +206,7 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
             background_handler: Some(lsp),
             ..Handlers::default()
         },
-    })
+    }
 }
 
 /// The JSON of a description: absent, or the text of an object.
@@ -202,29 +262,76 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         Feature::TypeHierarchy,
         Feature::CodeActionPreviews,
     ]);
-    let is_downloaded = matches!(server.program, ServerProgram::Download(_));
-    let task = |id: &str, at_start: bool| -> Contribution {
-        BackgroundTask {
-            id: id.to_owned(),
-            at_start,
-        }
-        .into()
-    };
-    let mut contributions: Vec<Contribution> = vec![
+    let mut contributions = around(ids, languages.clone());
+    contributions.push(provider(
+        ids,
+        languages,
+        features,
+        server.completion_triggers.clone(),
+        server.signature_triggers.clone(),
+    ));
+    if let ServerProgram::Download(download) = &server.program {
+        contributions.extend([
+            task(&ids.installation, false),
+            command(&ids.download, "commands.download"),
+            notification(
+                &ids.missing,
+                Severity::Warning,
+                "notifications.missing",
+                &[("actions.download", &ids.download)],
+            ),
+            notification(
+                &ids.download_failed,
+                Severity::Error,
+                "notifications.download-failed",
+                &[("actions.retry", &ids.download)],
+            ),
+            Download {
+                id: ids.package.clone(),
+                url: download.url.clone(),
+                sha512: download.sha512.clone(),
+                content: download.content,
+            }
+            .into(),
+        ]);
+    }
+    contributions
+}
+
+fn task(id: &str, at_start: bool) -> Contribution {
+    BackgroundTask {
+        id: id.to_owned(),
+        at_start,
+    }
+    .into()
+}
+
+fn provider(
+    ids: &Ids,
+    languages: Vec<String>,
+    features: Vec<Feature>,
+    completion_triggers: Vec<String>,
+    signature_triggers: Vec<String>,
+) -> Contribution {
+    LanguageProvider {
+        id: ids.provider.clone(),
+        languages,
+        features,
+        completion_triggers,
+        signature_triggers,
+    }
+    .into()
+}
+
+/// What every client has besides its provider: what it hears, its tasks, its item of the status bar, what it tells.
+fn around(ids: &Ids, languages: Vec<String>) -> Vec<Contribution> {
+    vec![
         DocumentListener {
-            languages: languages.clone(),
+            languages,
             selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
-        LanguageProvider {
-            id: ids.provider.clone(),
-            languages,
-            features,
-            completion_triggers: server.completion_triggers.clone(),
-            signature_triggers: server.signature_triggers.clone(),
-        }
-        .into(),
         task(&ids.diagnostics, false),
         task(&ids.conversation, false),
         // A document of its languages may be open when the client comes: it looks once.
@@ -278,39 +385,7 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
             id: ids.server.clone(),
         }
         .into(),
-    ];
-    if let ServerProgram::Download(download) = &server.program {
-        contributions.extend([
-            task(&ids.installation, false),
-            command(&ids.download, "commands.download"),
-            notification(
-                &ids.missing,
-                Severity::Warning,
-                "notifications.missing",
-                &[("actions.download", &ids.download)],
-            ),
-            notification(
-                &ids.download_failed,
-                Severity::Error,
-                "notifications.download-failed",
-                &[("actions.retry", &ids.download)],
-            ),
-            Download {
-                id: ids.package.clone(),
-                url: download.url.clone(),
-                sha512: download.sha512.clone(),
-                content: download.content,
-            }
-            .into(),
-        ]);
-    }
-    debug_assert_eq!(
-        is_downloaded,
-        contributions
-            .iter()
-            .any(|contribution| matches!(contribution, Contribution::Download(_)))
-    );
-    contributions
+    ]
 }
 
 fn command(id: &str, title_key: &str) -> Contribution {
@@ -344,12 +419,20 @@ fn notification(
     .into()
 }
 
-/// A server that a plugin describes, as the client keeps it.
+/// Where the program of a server is from.
+pub(crate) enum Source {
+    /// As the plugin that describes the server says it.
+    Described(ServerProgram),
+    /// A package of the project, where the project uses it (L46).
+    Package(Own),
+}
+
+/// A server that is not the one of TypeScript, as the client keeps it.
 pub(crate) struct Server {
     /// What the errors call it: `the language server Taplo`.
     pub(crate) description: String,
     languages: Vec<String>,
-    program: ServerProgram,
+    source: Source,
     folder: Option<String>,
     /// `initializationOptions`.
     initialization: Option<Value>,
@@ -365,13 +448,22 @@ impl Server {
     }
 
     pub(crate) fn is_downloaded(&self) -> bool {
-        matches!(self.program, ServerProgram::Download(_))
+        matches!(self.source, Source::Described(ServerProgram::Download(_)))
+    }
+
+    /// Which package it is of, if it is of one.
+    pub(crate) fn own(&self) -> Option<Own> {
+        match self.source {
+            Source::Described(_) => None,
+            Source::Package(own) => Some(own),
+        }
     }
 
     /// What `initialize` says besides what the client says of itself: the options of the description.
     pub(crate) fn introduce(&self, hello: &mut Value) {
-        if let Some(options) = &self.initialization {
-            hello["initializationOptions"] = options.clone();
+        let own = self.own().and_then(|own| own.options(&hello["rootUri"]));
+        if let Some(options) = own.or_else(|| self.initialization.clone()) {
+            hello["initializationOptions"] = options;
         }
     }
 
@@ -399,9 +491,11 @@ impl Server {
 
     /// Asks the application whether the download may be fetched.
     pub(crate) fn ask_download(&self) -> Result<(), ApiError> {
-        match &self.program {
-            ServerProgram::Download(download) => (self.permit)(Asked::Download(&download.url)),
-            ServerProgram::Command(_) => Ok(()),
+        match &self.source {
+            Source::Described(ServerProgram::Download(download)) => {
+                (self.permit)(Asked::Download(&download.url))
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -446,7 +540,11 @@ impl Lsp {
         &self,
         server: &Server,
     ) -> Result<Option<Program>, ApiError> {
-        let (asked, path, arguments, origin) = match &server.program {
+        let program = match &server.source {
+            Source::Described(program) => program,
+            Source::Package(own) => return self.package_program(*own).await,
+        };
+        let (asked, path, arguments, origin) = match program {
             ServerProgram::Command(command) => {
                 let arguments = command.arguments.clone();
                 match command.place {
@@ -623,13 +721,13 @@ mod tests {
         Server {
             description: "the language server JSON".into(),
             languages: vec!["json".into()],
-            program: ServerProgram::Command(
+            source: Source::Described(ServerProgram::Command(
                 webcyclone_plugin_api::language_servers::ServerCommand {
                     program: "server".into(),
                     place: ProgramPlace::System,
                     arguments: Vec::new(),
                 },
-            ),
+            )),
             folder: None,
             initialization: None,
             settings,

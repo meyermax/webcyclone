@@ -87,6 +87,7 @@ fn resolved_on(platform: Platform, default: &str, registry: &Registry, user: &st
     let layers = Layers {
         platform,
         default: &file(default),
+        scheme: &KeymapFile::default(),
         user: &file(user),
         user_file: "test.toml",
     };
@@ -1029,7 +1030,6 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "ctrl-alt-up ui.stretch-tool-window",
                 "ctrl-alt-left ui.shrink-tool-window",
                 "ctrl-alt-down ui.shrink-tool-window",
-                "cmd-\\ ui.split-and-move-right",
                 "cmd-z editor.undo",
                 "cmd-shift-z editor.redo",
                 "cmd-x editor.cut",
@@ -1117,6 +1117,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         let layers = Layers {
             platform,
             default: &default,
+            scheme: &KeymapFile::default(),
             user: &KeymapFile::default(),
             user_file: "",
         };
@@ -1348,6 +1349,7 @@ fn ui1_the_default_keymaps_do_not_clash() {
         let layers = Layers {
             platform,
             default: &default,
+            scheme: &KeymapFile::default(),
             user: &KeymapFile::default(),
             user_file: "",
         };
@@ -1363,6 +1365,99 @@ fn ui1_the_default_keymaps_do_not_clash() {
         let accepted = accepted.filter(|(on, _)| *on == platform);
         let accepted: Vec<_> = accepted.map(|(_, clash)| clash.to_string()).collect();
         assert_eq!(clashes(&keymap), accepted, "{platform:?}");
+    }
+}
+
+// The ready keymaps (U59, UI-134, docs/decisions/0191).
+
+/// The keymap with a ready one over the default layer and the plugins.
+fn resolved_over(default: &str, scheme: &str, registry: &Registry, user: &str) -> Keymap {
+    let layers = Layers {
+        platform: Platform::Macos,
+        default: &file(default),
+        scheme: &file(scheme),
+        user: &file(user),
+        user_file: "test.toml",
+    };
+    resolve(&layers, registry)
+}
+
+fn bind_in(context: &str, keys: &str, command: &str) -> String {
+    bind(keys, command) + &format!("context = \"{context}\"\n")
+}
+
+/// UI-134: a ready keymap takes its keys away from the layers below where both work, a chord takes its first keys too; the
+/// person takes a key of it away or binds over it as over any other.
+#[test]
+fn u59_ui134_a_ready_keymap_takes_its_keys() {
+    let registry = registry();
+    let in_a_window = binding_in("tool-window && !editor", "cmd-d", "a.two");
+    registry.contribute("b", in_a_window).unwrap();
+    registry.contribute("b", binding("cmd-k", "a.two")).unwrap();
+    let default = [
+        bind("cmd-d", "a.one"),
+        bind("cmd-e", "a.one"),
+        bind("cmd-p", "a.two"),
+    ]
+    .concat();
+    let scheme = [
+        bind_in("editor", "cmd-d", "a.three"),
+        bind("cmd-k cmd-s", "a.three"),
+        bind("cmd-p", "a.absent"),
+    ]
+    .concat();
+    let keymap = resolved_over(&default, &scheme, &registry, "");
+    let kept = [
+        "cmd-e a.one",
+        "cmd-p a.two",
+        "cmd-d a.two",
+        "cmd-d a.three",
+        "cmd-k cmd-s a.three",
+    ];
+    assert_eq!(list(&keymap), kept);
+    assert_eq!(conflicts(&keymap), Vec::<String>::new());
+    assert!(keymap.is_below("a.one", &Keys::parse("cmd-d").unwrap()));
+    let user = unbind("cmd-k cmd-s", "a.three") + &bind("cmd-p", "a.four");
+    let keymap = resolved_over(&default, &scheme, &registry, &user);
+    let mut expected = kept[..4].to_vec();
+    expected.push("cmd-p a.four");
+    assert_eq!(list(&keymap), expected);
+}
+
+/// UI-134: the ready keymaps are read whole, and none of their bindings takes the keys of another one of its own.
+#[test]
+fn u59_ui134_the_ready_keymaps_have_no_errors() {
+    assert_eq!(Scheme::of("nobody's"), Scheme::Default);
+    for scheme in Scheme::ALL {
+        assert_eq!(Scheme::of(scheme.id()), scheme);
+        let ParsedFile { file, errors } = scheme.file();
+        assert_eq!(errors, [], "{scheme:?}");
+        let file = file.expect("the keymap is TOML");
+        assert_eq!(file.unbind, []);
+        assert_eq!(file.bindings.is_empty(), scheme == Scheme::Default);
+        for platform in PLATFORMS {
+            let registry = Registry::new();
+            for binding in &file.bindings {
+                let plugin = binding.command.split('.').next().unwrap();
+                if registry.plugin(plugin).is_none() {
+                    register(&registry, plugin, Vec::new());
+                }
+                if registry.find::<Command>(&binding.command).is_none() {
+                    let command = command(&binding.command, None);
+                    registry.contribute(plugin, command).unwrap();
+                }
+            }
+            let layers = Layers {
+                platform,
+                default: &KeymapFile::default(),
+                scheme: &file,
+                user: &KeymapFile::default(),
+                user_file: "",
+            };
+            let keymap = resolve(&layers, &registry);
+            assert_eq!(conflicts(&keymap), Vec::<String>::new(), "{scheme:?}");
+            assert_eq!(keymap.problems(), []);
+        }
     }
 }
 

@@ -405,6 +405,24 @@ impl Calls {
         )
     }
 
+    /// The same of one provider, which somebody asks for by its name; its languages do not matter.
+    pub fn format_by(
+        &self,
+        provider: &str,
+        document: &Document,
+        range: Option<Range>,
+    ) -> Result<Request<Option<Vec<TextEdit>>>, ApiError> {
+        if self.is_alone(&document.path) {
+            return Err(self.no_provider(document, Feature::Formatting));
+        }
+        let asked = document.clone();
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask(move |handler, provider| handler.format(provider, asked.clone(), range)),
+        )
+    }
+
     pub fn document_symbols(
         &self,
         document: &Document,
@@ -793,10 +811,10 @@ fn no_provider(document: &Document, feature: Feature) -> ApiError {
     ErrorCode::LanguagesNoProvider.error(
         format!("document {}", document.path),
         format!(
-            "no plugin has the feature {feature:?} for the language `{}`",
+            "no plugin does this for files of the language `{}`",
             document.language
         ),
-        "a language provider with the feature",
+        format!("a language provider with the feature {feature:?}"),
         "enable the plugin for the language",
     )
 }

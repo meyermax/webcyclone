@@ -197,6 +197,7 @@ impl Profile {
                 plugins: startup.plugins,
                 control: None,
                 runtime: startup.window.runtime.clone(),
+                secrets: None,
             },
         );
         state.program = Some(program);
@@ -456,6 +457,11 @@ impl Running {
         let rows = self.drawn("plugins.list", "row").into_iter();
         let mut rows = rows.filter(|row| row.split(", ").any(|text| text == plugin));
         rows.next()
+    }
+
+    /// The rows of the palette that is open.
+    pub fn palette_labels(&self) -> Vec<String> {
+        palettes::labels(&self.rt.borrow().state)
     }
 
     /// The titles of the tabs of the terminal the window draws: an agent does not read them.

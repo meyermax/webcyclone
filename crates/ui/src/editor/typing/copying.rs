@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor,
+        Editor, data, http,
         source::{aligning, imports::carried},
     },
     window::State,
@@ -102,6 +102,10 @@ pub fn paste(editor: &mut Editor, id: u64, content: &str) -> bool {
     let Some(here) = Here::of(editor, id) else {
         return false;
     };
+    let content = http::pasted(here.language, &content).into_owned();
+    // A copied line goes to a line of its own, whatever stands at the caret.
+    let suited = (kind != Some(Kind::Lines)).then(|| data::pasted(&here, &content));
+    let content = suited.flatten().unwrap_or(content);
     let as_lines = (kind == Some(Kind::Lines)).then(|| {
         let goes = LineGoes::of(&here.choice(PASTE_COPIED_LINE));
         clipboard::paste_lines(here.text, &here.carets, &content, goes)

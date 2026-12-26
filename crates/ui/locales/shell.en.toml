@@ -1,0 +1,17 @@
+# The texts of the plugin `shell` (L25, docs/decisions/0208).
+[editor.shell]
+title = "Shell Scripts"
+explain = "Explain on explainshell.com"
+no_answer = "%{name} did not answer in %{count} s"
+not_installed = "ShellCheck is not installed, so shell scripts are not checked. Install it, or name it in Settings, Languages & Frameworks, Shell Scripts."
+no_shfmt = "shfmt is not installed. Install it, or name it in Settings, Languages & Frameworks, Shell Scripts."
+untrusted = "shfmt does not run in a project that you do not trust"
+
+[editor.shell.fixes]
+apply = "Fix SC%{code}"
+ignore = "Ignore SC%{code} here"
+
+[editor.shell.settings]
+check = "Whether ShellCheck looks at the shell scripts that are open"
+shellcheck_path = "The path or the name of ShellCheck; empty: it is looked for"
+shfmt_path = "The path or the name of shfmt, which formats shell scripts; empty: it is looked for"

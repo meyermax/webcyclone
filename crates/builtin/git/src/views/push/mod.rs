@@ -1,5 +1,6 @@
 //! The window Push Commits (G24, GT-164, docs/decisions/0199): a tab of the editors that says what a push sends and where
-//! before it is sent, and closes with it. Over everything the branch and its target, `main → origin : main`; under them the
+//! before it is sent, and closes with it. Over everything the branch and its target, `main → origin : main`; under them,
+//! when other repositories of the project have something to push too, all of them with a flag each (G51); then the
 //! commits at the left and the files of the selected ones at the right; at the bottom what is wrong or how many commits
 //! go, Cancel and Push.
 //!
@@ -36,8 +37,9 @@ mod model;
 mod tests;
 
 pub use draw::{
-    BRANCH, CANCEL_BUTTON, COMMITS, FILES, MORE_BUTTON, NAME, NEW, PUSH_BUTTON, REMOTE, STATUS,
-    TARGET, UPSTREAM, commit_key, file_key,
+    BRANCH, CANCEL_BUTTON, COMMITS, FILES, MORE_BUTTON, NAME, NEW, PUSH_BUTTON, REMOTE,
+    REPOSITORIES, STATUS, TARGET, UPSTREAM, commit_key, file_key, repository_flag_key,
+    repository_key,
 };
 use model::Model;
 
@@ -57,6 +59,7 @@ struct Core {
     alarm: Arc<Alarm>,
     given: RefCell<Given>,
     model: RefCell<Model>,
+    repositories: Rc<Place>,
     commits: Rc<Place>,
     files: Rc<Place>,
     /// The element that gets the focus in the next frame.
@@ -82,6 +85,7 @@ impl PushWindow {
             alarm: Alarm::new(),
             given: RefCell::default(),
             model: RefCell::default(),
+            repositories: Rc::default(),
             commits: Rc::default(),
             files: Rc::default(),
             focus: Cell::new(None),
@@ -95,6 +99,10 @@ impl PushWindow {
 
     /// The name goes into the field, selected: typing replaces it.
     fn edit(&self) {
+        // The target that can be changed is the one of the repository of the window.
+        if self.core.model.borrow().shown > 0 {
+            self.core.show_repository(0);
+        }
         if let Some(name) = self.core.model.borrow_mut().edit() {
             let end = name.len();
             let mut field = TextEdit::new(name);
@@ -153,11 +161,28 @@ impl Core {
         if self.model.borrow().editing.is_some() {
             return self.finish_the_name();
         }
-        let order = self.model.borrow().order();
-        if let Some(order) = order {
-            self.source.push(order);
-            self.source.close(&self.key);
+        let (mut orders, of_one) = {
+            let model = self.model.borrow();
+            (model.orders(), model.beside.is_empty())
+        };
+        if orders.is_empty() {
+            return;
         }
+        match of_one {
+            true => self.source.push(orders.remove(0)),
+            false => self.source.push_each(orders),
+        }
+        self.source.close(&self.key);
+    }
+
+    /// Shows the commits of a repository.
+    fn show_repository(&self, at: usize) {
+        let mut model = self.model.borrow_mut();
+        model.show(at, &*self.source);
+        self.repositories
+            .show(model.shown.saturating_sub(model.first()));
+        self.commits.show(0);
+        self.alarm.ring();
     }
 
     /// Force Push asks before it sends: the window stays until the person has said yes.
@@ -216,6 +241,7 @@ impl NativeView for PushWindow {
     }
 
     fn shown(&self) {
+        self.core.repositories.come_back();
         self.core.commits.come_back();
         self.core.files.come_back();
     }
@@ -225,6 +251,7 @@ impl NativeView for PushWindow {
         if let Some(key) = core.focus.take() {
             tx.focus_when_shown(key, false);
         }
+        core.repositories.settle(REPOSITORIES, tx);
         core.commits.settle(COMMITS, tx);
         core.files.settle(FILES, tx);
     }
@@ -245,6 +272,7 @@ impl NativeView for PushWindow {
             PUSH_TO => {
                 if let Some((remote, branch)) = text(TO_REMOTE).zip(text(TO_BRANCH)) {
                     let to = Destination { remote, branch };
+                    core.show_repository(0);
                     core.model.borrow_mut().goes_to(to);
                     core.focus.set(Some(COMMITS));
                     core.read();

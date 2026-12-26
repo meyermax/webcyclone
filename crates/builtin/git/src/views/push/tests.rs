@@ -34,8 +34,10 @@ fn plan() -> Plan {
         author: "Анна".into(),
     };
     Plan {
+        repository: Some("/project".into()),
         branch: "main".into(),
         tip: id(2),
+        stays: None,
         goes: Some(goes("origin", "main")),
         commits: vec![commit(2, "Second"), commit(1, "First")],
         more: false,
@@ -68,6 +70,9 @@ struct Fake {
     gate: Arc<LogState>,
     opened: Mutex<Vec<(Range, String)>>,
     pushed: Mutex<Vec<Order>>,
+    /// The other repositories, and the pushes of several.
+    beside: Mutex<Vec<Plan>>,
+    pushed_each: Mutex<Vec<Vec<Order>>>,
     /// The orders of Force Push and the keys of their windows.
     forced: Mutex<Vec<(Order, String)>>,
     closed: Mutex<Vec<String>>,
@@ -125,6 +130,15 @@ impl PushSource for Fake {
         self.pushed.lock().unwrap().push(order);
     }
 
+    fn beside(&self) -> BoxFuture<'static, Vec<Plan>> {
+        let plans = self.beside.lock().unwrap().clone();
+        Box::pin(async move { plans })
+    }
+
+    fn push_each(&self, orders: Vec<Order>) {
+        self.pushed_each.lock().unwrap().push(orders);
+    }
+
     fn push_by_force(&self, order: Order, key: &str) {
         self.forced.lock().unwrap().push((order, key.into()));
     }
@@ -146,6 +160,11 @@ struct Opened {
 
 /// The window of a branch with a plan, once it is read.
 fn opened(plan: Result<Plan, String>, branch: &str) -> Opened {
+    opened_beside(plan, branch, Vec::new())
+}
+
+/// The same in a project with other repositories that have something to push.
+fn opened_beside(plan: Result<Plan, String>, branch: &str, beside: Vec<Plan>) -> Opened {
     let source = Arc::new(Fake {
         plan: Mutex::new(plan),
         asked: Mutex::default(),
@@ -153,6 +172,8 @@ fn opened(plan: Result<Plan, String>, branch: &str) -> Opened {
         gate: LogState::new(),
         opened: Mutex::default(),
         pushed: Mutex::default(),
+        beside: Mutex::new(beside),
+        pushed_each: Mutex::default(),
         forced: Mutex::default(),
         closed: Mutex::default(),
         news: LogState::new(),
@@ -260,14 +281,55 @@ fn g24_gt164_push_sends_what_is_shown() {
     assert_eq!(window.pushed(), [], "a button runs its command");
     run(&mut window.rt, PUSH_COMMITS);
     let order = Order {
+        repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
+        up_to: None,
     };
     assert_eq!(window.pushed(), [order]);
     assert_eq!(*window.source.closed.lock().unwrap(), ["topic"]);
     run(&mut window.rt, CANCEL);
     assert_eq!(window.pushed(), []);
     assert_eq!(*window.source.closed.lock().unwrap(), ["topic", "topic"]);
+}
+
+/// G8, GT-96: a part of a branch: the line says up to which commit, the bottom how many commits stay here, and the push
+/// has the commit. Where only the configuration of git says the place, the person names a branch of the remote first.
+#[test]
+fn g8_gt96_a_part_of_a_branch() {
+    let part = |stays| Plan {
+        stays: Some(stays),
+        ..plan()
+    };
+    let key = format!("main..{}", id(2));
+    let mut window = opened(Ok(part(3)), &key);
+    let line = element(&window.rt, TARGET);
+    let line = words_of(&window.rt, &line).join(" ");
+    assert_eq!(line, "main up to 02020202 → origin : main");
+    let said = "Commits to push: 2. Later commits of the branch, which stay here: 3";
+    assert_eq!(window.status(), said);
+    run(&mut window.rt, PUSH_COMMITS);
+    let pushed = window.pushed();
+    assert_eq!((pushed.len(), pushed[0].up_to), (1, Some(id(2))));
+    assert_eq!(*window.source.closed.lock().unwrap(), [key]);
+    assert_eq!(opened(Ok(part(0)), "").status(), "Commits to push: 2");
+
+    let mut there = part(3);
+    (there.commits, there.oldest) = (Vec::new(), None);
+    let window = opened(Ok(there), "");
+    let said = "Nothing to push: origin/main has 02020202 already";
+    assert_eq!(window.status(), said);
+    assert!(is_off(&window.rt, PUSH_BUTTON));
+
+    let mut configured = part(3);
+    configured.goes.as_mut().unwrap().target.as_configured = true;
+    let window = opened(Ok(configured), "");
+    assert!(
+        window
+            .status()
+            .starts_with("Git sends the whole branch to origin")
+    );
+    assert!(is_off(&window.rt, PUSH_BUTTON));
 }
 
 /// GT-164: the target is changed in place: the commits are looked for again, the branch is marked as new, and it becomes
@@ -305,7 +367,15 @@ fn g24_gt164_the_target_is_changed_in_place() {
         ..goes("origin", "topic").target
     };
     let branch = "main".to_owned();
-    assert_eq!(window.pushed(), [Order { branch, target }]);
+    assert_eq!(
+        window.pushed(),
+        [Order {
+            repository: Some("/project".into()),
+            branch,
+            target,
+            up_to: None,
+        }]
+    );
 }
 
 /// GT-164: Push while the name is typed takes the name first, and nothing is sent until its commits are read.
@@ -483,9 +553,130 @@ fn g25_gt165_force_push_is_behind_the_arrow() {
     assert_eq!(window.host.take_ran(), [FORCE], "the keyboard has no menu");
     run(&mut window.rt, FORCE);
     let order = Order {
+        repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
+        up_to: None,
     };
     let forced = std::mem::take(&mut *window.source.forced.lock().unwrap());
     assert_eq!(forced, [(order, "topic".to_owned())]);
+}
+
+/// One commit on `topic` of another repository of the project.
+fn library() -> Plan {
+    Plan {
+        repository: Some("/project/library".into()),
+        branch: "topic".into(),
+        tip: id(3),
+        stays: None,
+        goes: Some(goes("origin", "topic")),
+        commits: vec![Outgoing {
+            id: id(3),
+            subject: "Third".into(),
+            author: "Анна".into(),
+        }],
+        more: false,
+        oldest: Some(id(3)),
+    }
+}
+
+fn order_of(plan: &Plan) -> Order {
+    Order {
+        repository: plan.repository.clone(),
+        branch: plan.branch.clone(),
+        target: plan.goes.clone().unwrap().target,
+        up_to: plan.up_to(),
+    }
+}
+
+/// GT-179: with several repositories each has a row with its flag, its branch and its target. A press shows the commits of
+/// one; Push sends the ones that have their flag in one go.
+#[test]
+fn g51_gt179_the_repositories_with_something_to_push() {
+    let mut window = opened_beside(Ok(plan()), "", vec![library()]);
+    let each = |window: &Opened| std::mem::take(&mut *window.source.pushed_each.lock().unwrap());
+    assert_eq!(
+        window.rows(REPOSITORIES),
+        [
+            "project 2 main → origin/main",
+            "library 1 topic → origin/topic"
+        ]
+    );
+    assert!(is_selected(&window.rt, &repository_key(0)));
+    assert_eq!(window.rows(COMMITS)[0], "All commits 2");
+    let is_on = |window: &Opened, at| is_checked(&window.rt, &repository_flag_key(at));
+    assert_eq!(is_on(&window, 1).as_deref(), Some("checked"));
+    run(&mut window.rt, PUSH_COMMITS);
+    let (own, there) = (order_of(&plan()), order_of(&library()));
+    assert_eq!(each(&window), [vec![own.clone(), there.clone()]]);
+    assert_eq!(window.pushed(), [], "in one go");
+
+    click(&mut window.rt, &repository_key(1));
+    assert_eq!(
+        window.rows(COMMITS),
+        [
+            "All commits 1".to_owned(),
+            format!("Third Анна  {}", "03".repeat(4))
+        ]
+    );
+    assert_eq!(window.rows(FILES), ["first.ts src"]);
+    let both = "Commits to push: 3, repositories: 2";
+    assert_eq!(window.status(), both, "of both, whichever is shown");
+    let line = element(&window.rt, TARGET);
+    let line = words_of(&window.rt, &line).join(" ");
+    assert_eq!(line, "topic → origin/topic", "of the one that is shown");
+    click(&mut window.rt, &repository_flag_key(0));
+    assert_eq!(window.status(), "Commits to push: 1, repositories: 1");
+    assert_eq!(is_on(&window, 0).as_deref(), Some("unchecked"));
+    assert!(
+        is_selected(&window.rt, &repository_key(1)),
+        "it stays shown"
+    );
+    run(&mut window.rt, PUSH_COMMITS);
+    assert_eq!(each(&window), [vec![there]]);
+
+    focus(&mut window.rt, REPOSITORIES);
+    press(&mut window.rt, Key::Text(" ".into()));
+    assert_eq!(is_on(&window, 1).as_deref(), Some("unchecked"));
+    run(&mut window.rt, PUSH_COMMITS);
+    assert_eq!(each(&window), Vec::<Vec<Order>>::new(), "nothing is chosen");
+    assert_eq!(window.status(), "Nothing is chosen to push");
+    press(&mut window.rt, Key::Up);
+    press(&mut window.rt, Key::Text(" ".into()));
+    run(&mut window.rt, PUSH_COMMITS);
+    assert_eq!(each(&window), [vec![own]]);
+    press(&mut window.rt, Key::Right);
+    assert!(element(&window.rt, COMMITS).focused);
+    press(&mut window.rt, Key::Left);
+    assert!(element(&window.rt, REPOSITORIES).focused);
+}
+
+/// GT-179: the repository of the window is on no branch: the others are pushed without it. A branch that the person chose
+/// is of one repository, and so is a project with one.
+#[test]
+fn g51_gt179_what_has_no_list_of_repositories() {
+    let detached = Err("HEAD is not on a branch".to_owned());
+    let mut window = opened_beside(detached, "", vec![library()]);
+    assert_eq!(
+        window.rows(REPOSITORIES),
+        ["library 1 topic → origin/topic"]
+    );
+    assert_eq!(window.rows(COMMITS)[0], "All commits 1");
+    run(&mut window.rt, PUSH_COMMITS);
+    let each = window.source.pushed_each.lock().unwrap().clone();
+    assert_eq!(each, [vec![order_of(&library())]]);
+
+    let of_a_branch = opened_beside(Ok(plan()), "topic", vec![library()]);
+    assert!(found(&of_a_branch.rt, REPOSITORIES).is_none());
+    assert!(found(&opened(Ok(plan()), "").rt, REPOSITORIES).is_none());
+}
+
+/// GT-179: the target is changed for the repository of the window: its line comes back for it.
+#[test]
+fn g51_gt179_the_target_is_of_the_repository_of_the_window() {
+    let mut window = opened_beside(Ok(plan()), "", vec![library()]);
+    click(&mut window.rt, &repository_key(1));
+    window.name_the_target("other");
+    assert!(is_selected(&window.rt, &repository_key(0)));
+    assert_eq!(label(&window.rt, NAME).as_deref(), Some("other"));
 }

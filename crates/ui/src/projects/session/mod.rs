@@ -154,7 +154,7 @@ pub(crate) enum Tab {
     Kept(TabPlace),
     /// It is not a text file of the project any more: not there while its project is, not a text, a name that leads out
     /// of the project. The tab goes, and nobody is told: the person sees the tabs that could be opened.
-    Gone,
+    Gone(TabPlace),
 }
 
 /// Reads the files of the tabs, in a task of the project (AR-4).
@@ -163,7 +163,7 @@ pub(crate) fn read_tabs(paths: &webcyclone_core::ProjectPaths, tabs: Vec<TabPlac
     let root = paths.root().canonicalize().ok();
     let read = |place: TabPlace| match read_tab(paths, root.as_deref(), &configs, &place.path) {
         Ok(opened) => Tab::Read(Box::new(opened), place),
-        Err(NotRead::Gone) => Tab::Gone,
+        Err(NotRead::Gone) => Tab::Gone(place),
         Err(NotRead::Unreachable) => Tab::Kept(place),
     };
     tabs.into_iter().map(read).collect()

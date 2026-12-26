@@ -12,16 +12,17 @@ use webcyclone_plugin_api::texts::Message;
 use webcyclone_view_api::{Look, MenuLine};
 
 use super::{
-    Rows, Terminal, guarded,
+    Home, Rows, Terminal, guarded,
     history::History,
     keys,
     palette::{Palette, color},
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, RENAME_TAB, RETURN_TO_WINDOW, SCROLL_TO_END,
-    SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
+    AGENT, CLEAR, CLOSE_OTHERS, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, EXPLAIN, FIND,
+    FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, RENAME_TAB,
+    RETURN_TO_WINDOW, SCROLL_TO_END, SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, kept,
+    settings::RUN_SOFT_WRAP,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -194,6 +195,8 @@ pub(super) struct Group {
     pub(super) place: Place,
     /// The terminal that has the keys while the tab is in front.
     pub(super) last: usize,
+    /// It stays when the others are closed, and no other run takes it (RN-28).
+    pub(super) is_pinned: bool,
 }
 
 impl Group {
@@ -203,6 +206,7 @@ impl Group {
             name: None,
             place: Place::Pane(pane),
             last: pane,
+            is_pinned: false,
         }
     }
 }
@@ -371,7 +375,7 @@ impl Terminal {
         }
         self.look_again();
         if self.tabs.is_empty() && !self.is_in_the_editors() {
-            let _ = self.host.tool_windows.toggle(WINDOW.into());
+            let _ = self.host.tool_windows.toggle(self.window_id().into());
         }
         self.changed = true;
         self.unkept();
@@ -473,10 +477,24 @@ impl Terminal {
             Some(_) => &of_the_command[..],
             None => &[],
         };
+        // With the plugin of the agents only.
+        let of_the_agent = [Some((EXPLAIN, "commands.explain", true)), None];
+        let of_the_agent = match self.host.settings.get(AGENT.into()) {
+            Ok(_) => &of_the_agent[..],
+            Err(_) => &[],
+        };
+        let front = self.front().and_then(|front| self.groups.get(front));
+        let pin = match front.is_some_and(|group| group.is_pinned) {
+            true => "window.unpin",
+            false => "commands.pin",
+        };
+        let has_shells = self.home == Home::Window;
         let of_the_tab = [
-            Some((NEW_TAB, "commands.new_tab", true)),
+            Some((NEW_TAB, "commands.new_tab", has_shells)),
             Some((RENAME_TAB, "commands.rename_tab", true)),
+            Some((PIN, pin, true)),
             Some((CLOSE_TAB, "commands.close_tab", true)),
+            Some((CLOSE_OTHERS, "commands.close_others", has_others)),
             None,
         ];
         let of_the_split = [
@@ -502,17 +520,28 @@ impl Terminal {
             true => &of_the_editors[..],
             false => &of_the_window[..],
         };
-        let lines = first.iter().chain(of_the_command);
-        let lines = lines.chain(&of_the_split).chain(last);
-        let lines = lines.map(|line| match line {
+        let item = |line: &Option<(&str, &str, bool)>| match line {
             None => MenuLine::Separator,
             Some((command, title, available)) => MenuLine::Item {
                 command: (*command).to_owned(),
                 title: texts::text(title),
                 available: *available,
             },
-        });
-        window.open_menu(at, lines.collect());
+        };
+        let mut lines: Vec<MenuLine> = first.iter().map(item).collect();
+        if self.home == Home::Runs && !is_of_a_tab {
+            let wrap = MenuLine::Switch {
+                setting: RUN_SOFT_WRAP.into(),
+                title: texts::text("window.soft_wrap"),
+            };
+            // Before the line under what is about the text.
+            lines.insert(lines.len().saturating_sub(1), wrap);
+        }
+        let of_the_agent = of_the_agent.iter().filter(|_| !is_of_a_tab);
+        let others = of_the_command.iter().chain(of_the_agent);
+        let others = others.chain(&of_the_split).chain(last);
+        lines.extend(others.map(item));
+        window.open_menu(at, lines);
     }
 
     /// Whether a key is for the window and not for the program: with one terminal in the tab the keys that go over them

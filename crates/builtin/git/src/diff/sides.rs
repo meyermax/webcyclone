@@ -14,23 +14,30 @@ use std::{ops::ControlFlow, path::PathBuf, sync::Arc};
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
     BoxFuture,
+    commands::Argument,
     documents::DocumentEdits,
     errors::ApiError,
     text::{Position, Range, TextEdit},
     texts::Message,
+    vcs::Annotation,
 };
 
 use super::{
     Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides, texts::Given,
 };
 use crate::{
-    Git, base,
+    Git,
+    base::{self, commit_of},
+    dates,
     repository::{Opened, Read, ReadError},
+    review::{Place, ReviewState, detail::Say, lines::Talk, said, server::Trouble},
     worker,
 };
 
 /// The path of a file that is not there, as git gives it to the programs that compare.
 const NOTHING: &str = "/dev/null";
+/// The command of the editor that opens a file with its old version beside it.
+const EDIT_BESIDE: &str = "editor.edit-beside";
 
 /// What the plugin reads the differences through: its repository and the documents of the core.
 pub(crate) struct GitSource(pub(crate) Arc<Git>);
@@ -99,6 +106,74 @@ impl DiffSource for GitSource {
         Box::pin(async move { git.jump_to_source(&key, line).await })
     }
 
+    fn edit(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        let arguments = vec![
+            Argument::new("path", key.path.as_str()),
+            Argument::new("line", i64::try_from(line).unwrap_or(i64::MAX)),
+        ];
+        let commands = self.0.host.commands.clone();
+        Box::pin(async move { commands.execute(EDIT_BESIDE.into(), arguments) })
+    }
+
+    fn open_all(&self, key: &DiffKey) -> Result<(), ApiError> {
+        let views = &self.0.host.native_views;
+        views.open(super::commands::ALL_DIFFS.into(), key.encode(), true)
+    }
+
+    fn open_one(&self, key: &DiffKey) -> Result<(), ApiError> {
+        self.0.open_diff(key, true)
+    }
+
+    fn reviews(&self) -> Option<Arc<ReviewState>> {
+        Some(self.0.reviews.clone())
+    }
+
+    fn say(&self, talk: &Talk, say: Say) -> BoxFuture<'static, Result<(), Trouble>> {
+        let (git, talk) = (self.0.clone(), talk.clone());
+        Box::pin(async move { git.say_at_a_line(talk, say).await })
+    }
+
+    fn has_an_agent(&self) -> bool {
+        self.0.has_an_agent()
+    }
+
+    fn send_the_notes(&self) -> Result<(), ApiError> {
+        let commands = &self.0.host.commands;
+        commands.execute(crate::review::notes::SEND.into(), Vec::new())
+    }
+
+    fn annotated(&self) -> bool {
+        self.0.diffs_are_annotated()
+    }
+
+    fn set_annotated(&self, annotated: bool) {
+        self.0.set_diffs_annotated(annotated);
+    }
+
+    fn annotations(
+        &self,
+        key: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.annotations_of(&key).await })
+    }
+
+    fn show_commit(
+        &self,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.of_a_line(crate::log::commands::SHOW_COMMIT, key, revision)
+    }
+
+    fn annotate_before(
+        &self,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.of_a_line(crate::blame::options::PREVIOUS, key, revision)
+    }
+
     fn swap(&self, key: &DiffKey) -> Option<DiffKey> {
         self.0.swap_sides(key)
     }
@@ -128,6 +203,64 @@ impl DiffSource for GitSource {
 
     fn set_by_lines(&self, by_lines: bool) {
         self.0.set_diffs_by_lines(by_lines);
+    }
+
+    fn options(&self) -> super::Options {
+        super::Options::of(&*self.0.host.settings)
+    }
+}
+
+impl GitSource {
+    /// Runs a command of the plugin about a line of a revision.
+    fn of_a_line(
+        &self,
+        command: &str,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        // A revision has the names of the repository, a command takes the ones of the project.
+        let in_project = match key.is_working() {
+            true => None,
+            false => self.0.location().and_then(|it| it.in_project(&key.path)),
+        };
+        let path = in_project.unwrap_or_else(|| key.path.clone());
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("revision", revision),
+        ];
+        let (commands, command) = (self.0.host.commands.clone(), command.to_owned());
+        Box::pin(async move { commands.execute(command, arguments) })
+    }
+}
+
+impl Git {
+    /// Who last changed the lines of the sides that are revisions.
+    async fn annotations_of(&self, key: &DiffKey) -> Result<[Vec<Annotation>; 2], ApiError> {
+        let Some((opened, root)) = self.known_repository().await else {
+            return Ok(Default::default());
+        };
+        let in_repository = |path: &str| match key.is_working() {
+            true => opened.location.in_repository(path, &root),
+            false => Some(path.to_owned()),
+        };
+        let mut found: [Vec<Annotation>; 2] = Default::default();
+        let sides = [(&key.old, key.old_path()), (&key.new, key.path.as_str())];
+        for (found, (revision, path)) in found.iter_mut().zip(sides) {
+            let revision = match revision {
+                Revision::Head => "HEAD".to_owned(),
+                Revision::Commit(id) => id.clone(),
+                Revision::ParentOf(id) => format!("{id}^"),
+                // Not a commit: nobody knows who wrote its lines.
+                _ => continue,
+            };
+            // A side without the file has no lines: git says so, and the other one is annotated all the same.
+            if let Some(path) = in_repository(path)
+                && let Ok(annotations) = self.blame_at(&opened, &revision, &path).await
+            {
+                *found = annotations;
+            }
+        }
+        Ok(found)
     }
 }
 
@@ -173,6 +306,8 @@ struct Read2 {
     old_path: String,
     old_label: Message,
     new_label: Option<Message>,
+    old_about: Option<Message>,
+    new_about: Option<Message>,
     /// Not in HEAD and not in the index.
     untracked: bool,
 }
@@ -184,7 +319,12 @@ impl Git {
         if key.is_of_two() {
             return self.of_two(key).await;
         }
-        let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
+        // A file has its repository, and so has a commit, whichever one the window works with (G51).
+        let known = match key.is_working() {
+            true => self.known_repository_of(&key.path).await,
+            false => self.known_repository_with(key.commit()).await,
+        };
+        let (opened, root) = known.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
             true => opened.location.in_repository(&key.path, &root),
             false => Some(key.path.clone()),
@@ -222,7 +362,9 @@ impl Git {
             Ok(Err(error)) => return Err(Problem::Unreadable(error.0)),
             Err(worker::Gone) => return Err(Problem::Unreadable("reading git panicked".into())),
         };
-        let old = side(&read.old_path, read.old_label, read.old)?;
+        let read = self.with_the_server(key, read).await?;
+        let mut old = side(&read.old_path, read.old_label, read.old)?;
+        old.about = read.old_about;
         let (new, version, language) = match (working, read.new, read.new_label) {
             (Some((content, version, language)), _, _) => {
                 let label = Message::new("diff.side.working");
@@ -230,7 +372,9 @@ impl Git {
             }
             (None, Some(found), Some(label)) => {
                 let language = self.host.documents.language_of(path.clone());
-                (side(&path, label, found)?, None, language)
+                let mut new = side(&path, label, found)?;
+                new.about = read.new_about;
+                (new, None, language)
             }
             (None, _, _) => return Err(Problem::Unreadable("no new side".into())),
         };
@@ -241,6 +385,47 @@ impl Git {
             language,
             untracked: read.untracked,
         })
+    }
+
+    /// The sides whose commits the repository does not have, from the server of the merge request (G28,
+    /// docs/decisions/0200): it is read without a fetch. Where the person is not logged in, they stay unknown.
+    async fn with_the_server(&self, key: &DiffKey, mut read: Read2) -> Result<Read2, Problem> {
+        let Revision::Commit(old) = &key.old else {
+            return Ok(read);
+        };
+        let new = match &key.new {
+            Revision::Commit(new) => new,
+            // The file of the project has its text; an unread side of it is not unknown.
+            Revision::WorkingTree => old,
+            _ => return Ok(read),
+        };
+        let is_unknown = |found: &Found| matches!(found, Found::Unknown);
+        if !is_unknown(&read.old) && !read.new.as_ref().is_some_and(is_unknown) {
+            return Ok(read);
+        }
+        let Ok(Place::LoggedIn(project)) = self.place_of_the_reviews().await else {
+            return Ok(read);
+        };
+        let old_path = read.old_path.clone();
+        let sides = [
+            (old, old_path.as_str(), Some(&mut read.old)),
+            (new, key.path.as_str(), read.new.as_mut()),
+        ];
+        for (commit, path, found) in sides {
+            let Some(found) = found.filter(|found| is_unknown(found)) else {
+                continue;
+            };
+            let text = self.file_of_the_server(&project, commit, path).await;
+            *found = match text.map_err(|trouble| Problem::OfTheServer(said(&trouble)))? {
+                Some(bytes) => Found::Bytes(bytes),
+                None => Found::Absent,
+            };
+        }
+        // A changed file is on one side at least. On none: the server does not have the commits either.
+        match (&read.old, &read.new) {
+            (Found::Absent, Some(Found::Absent)) => Err(Problem::UnknownRevision),
+            _ => Ok(read),
+        }
     }
 
     /// Two files of the disk or of the editor, or texts that came with a command (U49, U48, U19): no repository is asked.
@@ -400,6 +585,8 @@ fn read_revisions(opened: &Opened, key: &DiffKey, path: &str, old_path: &str) ->
     Ok(Read2 {
         old,
         new,
+        old_about: about(&repository, &key.old),
+        new_about: about(&repository, &key.new),
         old_label: label(&repository, &key.old),
         new_label: (!key.is_working()).then(|| label(&repository, &key.new)),
         old_path,
@@ -469,11 +656,6 @@ fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Rea
     ))
 }
 
-fn commit_of<'repo>(repository: &'repo gix::Repository, id: &str) -> Option<gix::Commit<'repo>> {
-    let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
-    repository.find_commit(id).ok()
-}
-
 /// What a file that is not in HEAD is.
 enum Renamed {
     /// Renamed in the index from this path of HEAD.
@@ -531,6 +713,30 @@ fn label(repository: &gix::Repository, revision: &Revision) -> Message {
         // Not of the repository.
         _ => Message::new("diff.side.working"),
     }
+}
+
+/// The commit of a side, as a person reads it: the whole id, the author, the date and the message.
+fn about(repository: &gix::Repository, revision: &Revision) -> Option<Message> {
+    let id = match revision {
+        Revision::Head => repository.head_id().ok()?.detach(),
+        Revision::Commit(id) => commit_of(repository, id)?.id,
+        Revision::ParentOf(id) => {
+            let parent = commit_of(repository, id)?.parent_ids().next()?;
+            parent.detach()
+        }
+        // Not a commit.
+        _ => return None,
+    };
+    let commit = repository.find_commit(id).ok()?;
+    let decoded = commit.decode().ok()?;
+    let author = repository.open_mailmap().resolve(decoded.author().ok()?);
+    let message = decoded.message.to_str_lossy().trim().to_owned();
+    let message = Message::new("diff.side.about")
+        .with("revision", id.to_string())
+        .with("author", author.name.to_str_lossy().trim())
+        .with("date", dates::of_a_commit(author.time.seconds))
+        .with("message", message);
+    Some(message)
 }
 
 /// The bytes of a text as the core has a document: without a byte order mark, UTF-16 as UTF-8, `\n` for

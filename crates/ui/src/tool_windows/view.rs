@@ -49,6 +49,7 @@ use crate::{
     navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scopes, scroll_bars,
+    shell::title_branch,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
@@ -68,7 +69,11 @@ const CUT_OPACITY: f32 = 0.5;
 const DETAIL_WIDTH: f32 = 320.;
 
 /// How much faster the gray detail of a row gives up its width than the label does.
-const DETAIL_SHRINKS_FIRST: f32 = 1000.;
+const DETAIL_SHRINKS_FIRST: f32 = 1_000_000.;
+
+/// The same for what a directory is, such as its branch: after the detail, before the label (G36). Each is a thousand
+/// times the next: a part of a point is enough for a text to lose its last letters.
+const KIND_SHRINKS: f32 = 1000.;
 
 /// How many rows the list keeps built above and below the ones in sight.
 const PAGE_BEFORE_LAYOUT: usize = 10;
@@ -177,7 +182,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
     // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
-    for menu in super::menu::overlay(s, id) {
+    for menu in super::menu::overlay(s, id, cx.window_size().1) {
         frame = frame.portal(MENUS, menu);
     }
     frame
@@ -189,9 +194,13 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         })
         .child(title_bar(s, id, Some(panel), cx))
         .child(
-            beside::with_code(s, id, body.grow(1.).min_h(0.))
-                .grow(1.)
-                .min_h(0.),
+            crate::editor::debugger::frames::beside(
+                s,
+                id,
+                beside::with_code(s, id, body.grow(1.).min_h(0.)).grow(1.),
+            )
+            .grow(1.)
+            .min_h(0.),
         )
         .children(crate::find_window::view::below(s, id))
         .children(speed_search::plate(panel, look))
@@ -260,10 +269,11 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
-        bar = bar.child(options(s, panel));
     }
     bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
+    // The button of the menu is the last one before the one that minimizes the window, whatever stands there.
+    bar = bar.children(panel.map(|panel| options(s, panel)));
     crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
 }
 
@@ -560,6 +570,9 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let cut = s.tool_windows.cut.as_deref();
             let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
             let signs = crate::navigation::signs::of_row(s, window, &element.id);
+            let is_root = window == options::PROJECT && element.path.as_deref() == Some("");
+            // The branch at the root of the project (G36, docs/decisions/0195).
+            let branch = title_branch::words(s).filter(|_| is_root);
             let row = element_row(
                 window,
                 panel.is_tree(),
@@ -572,6 +585,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 cut,
                 is_excluded,
                 signs.as_ref(),
+                branch,
                 panel.searched().unwrap_or_default(),
                 levels,
                 &s.tool_windows.marks,
@@ -638,6 +652,7 @@ fn element_row(
     cut: Option<&str>,
     is_excluded: bool,
     signs: Option<&Signs>,
+    branch: Option<&str>,
     searched: &str,
     levels: options::Levels,
     marks: &Marks,
@@ -723,6 +738,8 @@ fn element_row(
     // The label keeps its width up to the whole row, the gray text gets what is left.
     let mut label = label_of(element, searched, look)
         .key(format!("{key}/label"))
+        // Under the pointer a text that is cut off is whole.
+        .help_when_truncated(element.label.to_string())
         .truncate()
         .max_w_full();
     if let Some(state) = state {
@@ -743,21 +760,23 @@ fn element_row(
     let library = (outside == Some(Outside::LibraryRoot))
         .then(|| t!("tool_windows.library_root").into_owned());
     // What the directory is, after its name.
-    let kind = library.or(mark);
+    let kind = library.or(mark).or_else(|| branch.map(str::to_owned));
     if let Some(words) = &kind {
         plate = plate.child(
             text(words.clone())
                 .key(format!("{key}/{KIND_ID}"))
+                .help_when_truncated(words.clone())
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
-                .shrink_by(DETAIL_SHRINKS_FIRST),
+                .shrink_by(KIND_SHRINKS),
         );
     }
     if let Some(detail) = &element.detail {
         plate = plate.child(
             text(detail.to_string())
                 .key(format!("{key}/{DETAIL_ID}"))
+                .help_when_truncated(detail.to_string())
                 .color(look.muted())
                 .ml(8.)
                 .max_w(DETAIL_WIDTH)
@@ -822,7 +841,8 @@ pub(crate) fn check_box(checked: bool, look: &Look) -> El {
             if checked {
                 look.accent()
             } else {
-                look.border()
+                // The line between two parts of a window is too faint for an empty box.
+                look.field_border()
             },
         );
     if checked {

@@ -211,10 +211,10 @@ pub(in crate::editor) fn view(
                 let selected = selected_in(tab, &at);
                 let pieces = pieces(words, tab_size, shown, &selected).into_iter();
                 if rows.height_of(of) > 1 {
-                    let part = tab.part_of(words, part);
+                    let (part, first) = tab.part_of(words, part);
                     let signs = in_a_row(words, tab_size, pieces, &part);
                     return row.children(signs.into_iter().map(|(before, signs)| {
-                        let left = rune::text::advance(&before, style);
+                        let left = first + rune::text::advance(&before, style);
                         let signs = text(signs).font(style).color(color).nowrap();
                         el().pin(Some(left), Some(0.), None, None).child(signs)
                     }));

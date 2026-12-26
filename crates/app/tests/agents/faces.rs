@@ -19,7 +19,7 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::table;
 use webcyclone_core::{Paths, api::notifications::Notifications as _};
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api_with},
     support::{FILE, Profile, Running},
 };
@@ -214,6 +214,9 @@ pub const THROUGH: &[(&str, &[&str])] = &[
             "window_events::ag6_ag1_an_event_that_does_not_fit_is_refused_by_each_face",
         ],
     ),
+    ("code.symbol", &["code::l12_lg145_what_a_name_is"]),
+    ("code.usages", &["code::l12_lg145_where_a_name_is_used"]),
+    ("code.calls", &["code::l12_lg145_who_calls_a_function"]),
     (
         "search.results",
         &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],
@@ -229,7 +232,7 @@ pub const THROUGH: &[(&str, &[&str])] = &[
 ];
 
 /// The engine and the converter compiled once for the tests of a run.
-use crate::support::cache;
+use crate::agents::support::cache;
 
 /// The fields of an answer that differ from call to call by their nature, not by the face: the ids of changes, times,
 /// the size of a recording (it has its times), what a plugin cost.
