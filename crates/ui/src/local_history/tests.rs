@@ -5,7 +5,7 @@ use std::fs;
 
 use futures_lite::future::block_on;
 use rune::Runtime;
-use webcyclone_core::writes;
+use webcyclone_core::{SettingsLayer, writes};
 
 use super::*;
 use crate::{
@@ -401,12 +401,10 @@ fn u18_ui159_the_history_is_cleared_after_a_question() {
     });
     assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("two"));
 
+    // By the setting, as a person does: the history reads it a little after the project is open, whatever it was told before.
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
-    let off = Wanted {
-        is_on: false,
-        ..wanted(&settings)
-    };
-    block_on(history(&rt).want(off));
+    let set = settings.set(SettingsLayer::User, super::ENABLED, false);
+    block_on(set.unwrap()).unwrap();
     run(&mut rt, SHOW_PROJECT, &[]);
     wait_until(&mut rt, "it says that it is off", |s| {
         rows(s)

@@ -3,6 +3,7 @@
 
 mod aligning;
 mod bulk;
+mod cleanup;
 mod create;
 mod generate;
 mod go_to_test;

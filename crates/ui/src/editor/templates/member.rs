@@ -513,13 +513,46 @@ pub fn declared(text: &str, name: usize) -> Option<Declared> {
 /// The place of the name in `class Name` or `interface Name` of the text.
 pub fn declaration_of(text: &str, name: &str) -> Option<usize> {
     let mut places = text.match_indices(name).map(|(at, _)| at);
-    places.find(|at| {
-        let before = text[..*at].trim_end_matches(' ');
-        let word = &before[scan::name_start(before, before.len())..];
-        before.len() < *at
-            && matches!(word, "class" | "interface")
-            && scan::name_end(text, *at) == at + name.len()
-    })
+    places.find(|at| is_declared_at(text, name, *at))
+}
+
+/// Whether the text declares a class or an interface of this name at the place.
+fn is_declared_at(text: &str, name: &str, at: usize) -> bool {
+    let before = text[..at].trim_end_matches(' ');
+    let word = &before[scan::name_start(before, before.len())..];
+    before.len() < at
+        && matches!(word, "class" | "interface")
+        && text.get(at..scan::name_end(text, at)) == Some(name)
+}
+
+/// How many parents of a type are looked for, the ones of the parents too: a chain that goes round ends.
+const ANCESTORS: usize = 24;
+
+/// The parents of the class or the interface that the text declares at the place, as a type is written, with the parents
+/// of the ones that are declared in the same text.
+pub fn ancestors(text: &str, name: &str, at: usize, arguments: Vec<String>) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    let mut left = match is_declared_at(text, name, at) {
+        true => vec![(at, arguments)],
+        false => Vec::new(),
+    };
+    while let Some((at, arguments)) = left.pop() {
+        let Some(declared) = declared(text, at) else {
+            continue;
+        };
+        for (parent, arguments) in declared.with_arguments(&arguments).parents {
+            let written = match arguments.is_empty() {
+                true => parent.clone(),
+                false => format!("{parent}<{}>", arguments.join(", ")),
+            };
+            if all.contains(&written) || all.len() == ANCESTORS {
+                continue;
+            }
+            all.push(written);
+            left.extend(declaration_of(text, &parent).map(|at| (at, arguments)));
+        }
+    }
+    all
 }
 
 fn parameter(code: &str) -> Parameter {
@@ -903,5 +936,32 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
                 .template(&[], true)
                 .contains("return")
         );
+    }
+
+    /// E44: a type has the parents of its parents too, with the arguments that the children give; a chain that goes round
+    /// ends, and what is no declaration has none.
+    #[test]
+    fn e44_the_parents_of_a_type() {
+        let code = "interface Keeps<T> extends Holds<T[]> {}\ninterface Holds<T> { it: T }\n\
+                    class Pet<T> extends Animal implements Keeps<T>, ns.Named {}\n\
+                    class Dog extends Pet<string> {}\nclass Loop extends Loop {}\ntype Id = { a: Dog };";
+        let of = |name: &str, arguments: Vec<String>| {
+            let at = code.find(&format!(" {name}")).expect("the name") + 1;
+            let mut all = ancestors(code, name, at, arguments);
+            all.sort_unstable();
+            all
+        };
+        let all = [
+            "Animal",
+            "Holds<string[]>",
+            "Keeps<string>",
+            "Named",
+            "Pet<string>",
+        ];
+        assert_eq!(of("Dog", Vec::new()), all);
+        assert_eq!(of("Keeps", vec!["User".into()]), ["Holds<User[]>"]);
+        assert_eq!(of("Loop", Vec::new()), ["Loop"]);
+        assert_eq!(of("Id", Vec::new()), [""; 0]);
+        assert_eq!(ancestors(code, "Dog", 0, Vec::new()), [""; 0]);
     }
 }

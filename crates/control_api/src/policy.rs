@@ -2246,6 +2246,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with the `path` of a file, then editor.reformat",
     ),
     asks(
+        "editor.code-cleanup",
+        "opens a window where a person chooses which files are cleaned up",
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.silent-code-cleanup",
+        "changes many files as the person chose the last time",
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
         "editor.prepare-files",
         "puts the files of a commit in order when the window Commit asks for it",
         "editor.open-file with the `path` of a file, then editor.reformat",

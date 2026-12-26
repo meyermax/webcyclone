@@ -94,7 +94,7 @@ impl SearchHandler for Source {
             }
             asked.has_ended = true;
             match query.text.as_str() {
-                "broken" => Err(replace::nothing_to_undo()),
+                "broken" => Err(replace::nothing_to_undo(replace::UNDO)),
                 _ => Ok(()),
             }
         })
@@ -615,7 +615,7 @@ fn n11_a_search_that_failed_replaces_nothing() {
 fn n11_an_undo_that_failed_can_be_tried_again() {
     let mut window = window();
     let made = |s: &State| s.find_in_files.replacing.made.len();
-    let error = Err(replace::nothing_to_undo());
+    let error = Err(replace::nothing_to_undo(replace::UNDO));
     window
         .rt
         .update(|s, _| replace::went_back(s, error, Arc::default()));

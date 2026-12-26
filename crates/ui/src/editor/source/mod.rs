@@ -8,6 +8,7 @@
 pub mod aligning;
 pub mod bulk;
 pub mod by_an_agent;
+pub mod cleanup;
 mod compose;
 mod controls;
 pub mod generate;
@@ -37,6 +38,8 @@ pub(in crate::editor) enum Said {
     Tidied(tidy::Found),
     /// Of the files of a directory ([`bulk`]).
     Bulk(bulk::Found),
+    /// Of the files that are cleaned up ([`cleanup`]).
+    Cleanup(cleanup::Found),
     /// Of the files of a commit ([`prepared`]).
     Prepared(prepared::Found),
 }
@@ -69,10 +72,12 @@ pub(in crate::editor) fn poll(s: &mut State, _tx: &mut Tx) -> bool {
             Said::Imports(found) => imports::heard(editor, id, found),
             Said::Tidied(found) => tidy::heard(editor, id, found),
             Said::Bulk(found) => bulk::heard(editor, id, found),
+            Said::Cleanup(found) => cleanup::heard(editor, id, found),
             Said::Prepared(found) => prepared::heard(editor, id, found),
         };
     }
     changed |= imports::poll(editor);
+    changed |= cleanup::poll(s);
     prepared::answer(s);
     changed
 }

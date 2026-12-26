@@ -785,7 +785,9 @@ pub(super) fn ask_matching(editor: &mut Editor) {
     };
     let version = here.record.version;
     let word_start = word_start(&here.text, here.caret);
+    let shared = editor.link.as_ref().and_then(|link| link.windows.shared());
     let asked = matching::Asked {
+        documents: shared.map(|shared| shared.documents.clone()),
         start: word_start,
         caret: here.caret,
         text: here.text,

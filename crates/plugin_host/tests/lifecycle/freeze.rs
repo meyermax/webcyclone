@@ -493,7 +493,7 @@ fn pl21_a_snapshot_that_is_not_what_was_frozen_is_not_loaded() {
         assert!(error.fix.contains("unfreeze"), "{error}");
         assert!(status.frozen, "it is listed as frozen, for Unfreeze");
         assert!(!world.registered("acme.edited"), "{file}");
-        assert!(world.told_codes().contains(&code.to_owned()));
+        world.hears_of(code);
         write(&frozen.join("frozen.toml"), &toml);
         write(&frozen.join("src/main.ts"), &main);
         wait_frozen(&world, "acme.edited", Origin::Global);
@@ -756,5 +756,5 @@ fn pl21_unfrozen_with_an_error_in_its_draft_the_plugin_fails_and_the_frozen_vers
         error.code, "typescript.syntax",
         "the frozen version does not answer: {error}"
     );
-    assert!(world.told_codes().contains(&"typescript.syntax".to_owned()));
+    world.hears_of("typescript.syntax");
 }

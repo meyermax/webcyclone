@@ -681,6 +681,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.reformat-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
 | `editor.reformat-files-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.code-cleanup` | opens a window where a person chooses which files are cleaned up | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.silent-code-cleanup` | changes many files as the person chose the last time | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
