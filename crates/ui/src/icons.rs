@@ -136,6 +136,14 @@ const OWN: &[(&str, &str)] = &[
     ),
     (TESTS, include_str!("../assets/icons/tests.svg")),
     (TESTS_BIG, include_str!("../assets/icons/tests@20x20.svg")),
+    (
+        MERGE_REQUESTS,
+        include_str!("../assets/icons/merge-requests.svg"),
+    ),
+    (
+        MERGE_REQUESTS_BIG,
+        include_str!("../assets/icons/merge-requests@20x20.svg"),
+    ),
     (AGENT, include_str!("../assets/icons/agent.svg")),
     (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
@@ -217,6 +225,10 @@ const REQUESTS_BIG: &str = "webcyclone/icons/requests@20x20.svg";
 const AGENT_SESSIONS: &str = "agent.sessions";
 const AGENT: &str = "webcyclone/icons/agent.svg";
 const AGENT_BIG: &str = "webcyclone/icons/agent@20x20.svg";
+// The same for the merge requests, of the plugin `git` (docs/decisions/0200).
+const REVIEWS: &str = "git.merge-requests";
+const MERGE_REQUESTS: &str = "webcyclone/icons/merge-requests.svg";
+const MERGE_REQUESTS_BIG: &str = "webcyclone/icons/merge-requests@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -988,6 +1000,7 @@ pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
         crate::editor::http::window::WINDOW => Some(Picture::tool_window(REQUESTS, REQUESTS_BIG)),
         crate::editor::test_runs::plugin::WINDOW => Some(Picture::tool_window(TESTS, TESTS_BIG)),
         AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
+        REVIEWS => Some(Picture::tool_window(MERGE_REQUESTS, MERGE_REQUESTS_BIG)),
         _ => icon.map(picture),
     }
 }

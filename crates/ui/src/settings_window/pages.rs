@@ -115,6 +115,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
+    ("commit", Some("version-control")),
     ("confirmation", Some("version-control")),
     ("git", Some("version-control")),
     ("directories", None),
@@ -132,6 +133,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("actions-on-save", Some("tools")),
     ("claude-code", Some("tools")),
     ("structure", Some("tools")),
+    ("tasks", Some("tools")),
     ("terminal", Some("tools")),
     (OTHER, None),
 ];
@@ -180,6 +182,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
+        "commit" => t!("settings_pages.commit"),
         "confirmation" => t!("settings_pages.confirmation"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
@@ -196,6 +199,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "actions-on-save" => t!("settings_pages.actions_on_save"),
         "claude-code" => t!("settings_pages.claude_code"),
         "structure" => t!("settings_pages.structure"),
+        "tasks" => t!("settings_pages.tasks"),
         "terminal" => t!("settings_pages.terminal"),
         OTHER => t!("settings_pages.other"),
         _ => return None,
@@ -693,6 +697,38 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
     (
+        "commit",
+        &[
+            ("", &["git.changes-open"]),
+            (
+                "commit-message",
+                &[
+                    "git.subject-limit",
+                    "git.body-limit",
+                    "git.task-pattern",
+                    "git.task-prefix",
+                    "git.commit-message-request",
+                ],
+            ),
+            (
+                "commit-checks",
+                &[
+                    "git.warn-crlf",
+                    "git.warn-no-branch",
+                    "git.warn-names",
+                    "git.warn-large-files",
+                ],
+            ),
+        ],
+    ),
+    (
+        "tasks",
+        &[(
+            "",
+            &["git.task-query", "git.task-branch", "git.task-message"],
+        )],
+    ),
+    (
         "confirmation",
         &[(
             "",
@@ -981,6 +1017,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),
         "file-structure" => t!("settings_groups.file_structure"),
+        "commit-message" => t!("settings_groups.commit_message"),
+        "commit-checks" => t!("settings_groups.commit_checks"),
         "git-push" => t!("settings_groups.git_push"),
         "git-update" => t!("settings_groups.git_update"),
         "hierarchy-window" => t!("settings_groups.hierarchy_window"),

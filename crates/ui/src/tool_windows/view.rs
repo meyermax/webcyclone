@@ -69,7 +69,11 @@ const CUT_OPACITY: f32 = 0.5;
 const DETAIL_WIDTH: f32 = 320.;
 
 /// How much faster the gray detail of a row gives up its width than the label does.
-const DETAIL_SHRINKS_FIRST: f32 = 1000.;
+const DETAIL_SHRINKS_FIRST: f32 = 1_000_000.;
+
+/// The same for what a directory is, such as its branch: after the detail, before the label (G36). Each is a thousand
+/// times the next: a part of a point is enough for a text to lose its last letters.
+const KIND_SHRINKS: f32 = 1000.;
 
 /// How many rows the list keeps built above and below the ones in sight.
 const PAGE_BEFORE_LAYOUT: usize = 10;
@@ -765,7 +769,7 @@ fn element_row(
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
-                .shrink_by(DETAIL_SHRINKS_FIRST),
+                .shrink_by(KIND_SHRINKS),
         );
     }
     if let Some(detail) = &element.detail {
