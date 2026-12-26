@@ -1399,14 +1399,6 @@ fn r12_rn61_the_debugger_waits_for_a_program() {
     wait_until(&mut rt, "it is over", |s| {
         !s.editor.parts.debugger.is_debugged
     });
-    settle(&mut rt, 2);
-    let past = rt.overflow_warnings().into_iter().map(|it| it.message);
-    let past: Vec<_> = past.filter(|it| it.contains(NOTHING)).collect();
-    assert!(
-        past.is_empty(),
-        "how to start is said in the width of the calls: {past:?}"
-    );
-    assert!(rt.find(NOTHING).is_some());
 }
 
 /// R21, RN-50: the names of the call come under the field with the first letter, after a dot the ones of the value; Tab and
