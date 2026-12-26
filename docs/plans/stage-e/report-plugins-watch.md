@@ -36,10 +36,10 @@
 - Той же гонкой падали ещё два теста из `flaky.txt` (нашла E3). Старая и новая программы рядом, загрузка 53–57: `pl3_qa2_the_diagnostics_example_installed_later_checks_the_documents_open` — 2 падения из 52 и 0 из 269, `ag12_the_project_of_a_port_is_read_from_the_folder` — 2 из 26 и 0 из 127. В журналах у них и статус «нет `plugin.toml`»: плагин прочли недописанным, а дозапись до начала слежения потерялась.
 - Новые тесты: `pl20_a_plugin_that_comes_before_the_system_watches_is_told`, `pl3_nothing_is_told_when_the_system_begins_to_watch`, `pl20_what_changed_since_a_time_is_the_plugins_that_were_written`, `pl20_the_plugins_that_changed_before_the_system_watched_the_project_are_read_again`.
 - Второй столбец и `0 из 820` сняты до того, как `begins` стал временем; глобальных плагинов это не касается.
+- Мутанты: 11 из 11 замечены тестами (`e4-mutate/watch.py`, `m92-test`).
 
 ## Не проверено
 
 - Порядок «сначала подписка, потом чтение» тестом не закреплён: между ними микросекунды, и поймать их нечем.
-- Мутанты этой правки (11) ещё не прогнаны.
 - Живое окно.
 - Файл, который заменён на месте со старым временем записи (`cp -p` поверх старого), до начала слежения не замечается: так же не видят его git и документы (`core::Seen`).
