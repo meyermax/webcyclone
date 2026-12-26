@@ -27,6 +27,7 @@ use webcyclone_ui::{
 
 use crate::agents::{
     control_calls::{Answered, Api, Face, Windows, api},
+    faces::files_of,
     support::{Clock, Profile, Running},
 };
 
@@ -672,6 +673,13 @@ fn l13_ag1_the_methods_that_ask_through_the_three_faces() {
     let started = with_everything();
     let agrees = person(&started, allows);
     let api = channel(&started).seen_by(&agrees);
+    let configuration = || {
+        let config = started.profile.config();
+        let of_the_person =
+            ["settings.toml", "keymap.toml"].map(|file| std::fs::read(config.join(file)).ok());
+        (of_the_person, files_of(&started.profile.plugins()))
+    };
+    let before = configuration();
     let listed = api.faces("runs.list", json!({})).unwrap();
     assert_eq!(listed["runs"][0]["name"], "build");
     let went = api
@@ -684,11 +692,14 @@ fn l13_ag1_the_methods_that_ask_through_the_three_faces() {
     assert_eq!(tested["tests"]["failed"], 1);
     let checked = api.faces("code.check", json!({"paths": [CART]})).unwrap();
     assert_eq!(checked["files"][0]["path"], CART);
-    let renamed = api.faces("code.rename", to("whole")).unwrap();
+    // By the place: after the first call it has the new name.
+    let again = json!({"path": TOTAL, "line": 0, "character": 18, "to": "whole"});
+    let renamed = api.faces("code.rename", again).unwrap();
     assert_eq!(renamed["files"][0]["places"], 2);
     started.running.app.registry.unregister("lsp").unwrap();
     let formatted = api.faces("code.format", json!({"paths": [TOTAL]})).unwrap();
     assert_eq!(formatted["changed"], json!([TOTAL]));
+    assert!(configuration() == before, "only the project changes");
     let asked = agrees.read().len();
     assert!(
         asked >= 5 * Face::ALL.len(),

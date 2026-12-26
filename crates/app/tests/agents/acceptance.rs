@@ -136,7 +136,11 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
         "tells the handler of a window of a plugin what a person did there: nothing written \
          (tests/application/window_events.rs)",
     ),
-    // What the person agrees to in the window, each call anew (L13, `asking.rs`): the project changes, not the configuration.
+];
+
+/// What the person agrees to in the window, each call anew (L13, docs/decisions/0212): the project changes, not the
+/// configuration. They are called in `asking.rs`, where the person answers; the test there looks at the configuration.
+pub const OF_THE_PROJECT: &[(&str, &str)] = &[
     (
         "code.rename",
         "changes the files of the project: Undo of the person takes it back",
@@ -160,14 +164,15 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
 ];
 
 /// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of
-/// the configuration, else [`WRITES_NOTHING`] — and every row is such a method: a new method that changes something
+/// the configuration, else [`WRITES_NOTHING`] or [`OF_THE_PROJECT`] — and every row is such a method: a new method that changes something
 /// without a step in the test of the rollback fails here.
 #[test]
 fn ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback() {
     let names = |rows: &[(&str, &str)]| -> BTreeSet<String> {
         rows.iter().map(|(name, _)| (*name).to_owned()).collect()
     };
-    let (rolled_back, writes_nothing) = (names(ROLLED_BACK), names(WRITES_NOTHING));
+    let rolled_back = names(ROLLED_BACK);
+    let writes_nothing = &names(WRITES_NOTHING) | &names(OF_THE_PROJECT);
     let mut problems = Vec::new();
     let mut acting = BTreeSet::new();
     // A method that waits for its handler (`NOT_YET`) cannot be called, so not rolled back either: the step that makes
