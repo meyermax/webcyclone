@@ -7,7 +7,7 @@ use rune::Runtime;
 
 use super::{
     own_types::EDIT,
-    types_page::{ADD_ID, PATTERN_ID, remove_key, type_key},
+    types_page::{ADD_ID, PATTERN_ID, names_key, remove_key, type_key},
 };
 use crate::{
     editor::{
@@ -16,7 +16,7 @@ use crate::{
         tests::{done, front_text, open, run, window},
     },
     settings_window::{self, Page},
-    testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
+    testing::{TestProject, click, element_text, press_keys, rect, settle, type_text, wait_until},
     window::State,
 };
 
@@ -82,6 +82,11 @@ fn l14_ui170_the_page_gives_a_type_the_names_of_its_files() {
         let line = element_text(&rt, &type_key(id)).unwrap_or_else(|| panic!("no line of {id}"));
         assert!(line.contains(name), "{line}");
     }
+    // The names of a type that has many go on in the next lines: nothing of them is cut off.
+    let [left, _, width, _] = rect(&rt, &type_key("dockerfile"));
+    let [names, _, long, height] = rect(&rt, &names_key("dockerfile"));
+    assert!(names + long <= left + width + 0.5, "{names} {long}");
+    assert!(height > rect(&rt, &names_key("typescript"))[3], "{height}");
 
     // Without a type nothing is added.
     click(&mut rt, PATTERN_ID);

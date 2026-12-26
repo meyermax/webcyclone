@@ -525,9 +525,16 @@ impl Open {
         if self.looked_for.is_empty() {
             return None;
         }
-        if self.count(&self.pages.page) == 0 {
+        // A page of this very name is the one that is meant: the first letters may have found others.
+        let query = self.looked_for.trim().to_lowercase();
+        let mut named = self.model.pages.iter();
+        let named = named.find(|row| row.name.to_lowercase() == query);
+        let named = named.filter(|row| self.count(&row.page) > 0);
+        let named = named.map(|row| row.page.clone());
+        if named.is_some() || self.count(&self.pages.page) == 0 {
             let mut pages = self.model.pages.iter().map(|row| &row.page);
-            let page = pages.find(|page| self.count(page) > 0)?.clone();
+            let first = || pages.find(|page| self.count(page) > 0).cloned();
+            let page = named.or_else(first)?;
             self.pages.turn_to(page);
             // What was found is what the page is scrolled to.
             self.pages.comes_back = false;

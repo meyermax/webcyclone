@@ -22,6 +22,7 @@ not_for_it = "This cannot be done with it"
 no_port = "No port of this computer leads into it"
 no_answer = "docker did not answer within %{count} s"
 failed = "docker failed and did not say why"
+not_running = "Docker is not running"
 
 [editor.docker.commands]
 build_image = "Build Docker Image"

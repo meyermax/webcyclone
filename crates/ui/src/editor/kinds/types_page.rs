@@ -34,6 +34,11 @@ pub fn type_key(language: &str) -> String {
     format!("file-type-{language}")
 }
 
+/// The names of the files of a type, in its line.
+pub fn names_key(language: &str) -> String {
+    format!("file-type-names-{language}")
+}
+
 /// The cross of a pattern of the person.
 pub fn remove_key(pattern: &str) -> String {
     format!("file-types-remove-{pattern}")
@@ -201,6 +206,7 @@ fn field(s: &State, lines: &[Line], kit: &Kit, lists: &mut Vec<El>) -> El {
     let languages = Select::options(LANGUAGE_ID, options)
         .current(page.language.as_deref())
         .label(t!("editor.kinds.page.type").into_owned())
+        .placeholder(t!("editor.kinds.page.type").into_owned())
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::Regular)
         .width(LANGUAGE_WIDTH)
@@ -232,7 +238,15 @@ fn line_view(s: &State, line: &Line) -> El {
         .flex_wrap()
         .center_y()
         .children(line.own.iter().map(|pattern| chip(pattern, look)))
-        .child(text(names.clone()).wrap().font(SMALL).color(look.muted()));
+        .child(
+            text(names.clone())
+                .key(names_key(&line.id))
+                .wrap()
+                .max_w_full()
+                .shrink()
+                .font(SMALL)
+                .color(look.muted()),
+        );
     row()
         .key(type_key(&line.id))
         .role("listitem")
