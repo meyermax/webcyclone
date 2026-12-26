@@ -347,6 +347,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `app.new-project` | opens a field where a person types | make the files yourself, then ask the person to open the directory |
+| `app.save-as-template` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.save-as-template-called` | makes a template of the project in the settings of the person | ask the person to do it in WebCyclone |
+| `app.rename-project` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.rename-project-to` | changes what the person calls the project | ask the person to do it in WebCyclone |
 | `app.clone-repository` | opens a field where a person types | run `git clone` yourself, then ask the person to open the directory |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
@@ -360,6 +365,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.import-vscode-settings` | asks the person which settings of VS Code they want here | settings.set |
 | `ui.restore-default-settings` | asks the person before their settings go back to the standard | settings.reset |
 | `ui.open-settings-file` | opens the settings file of the user in the editor for a person, making it if there is none | settings.set, or edit the file yourself and call changes.commit |
+| `ui.show-changed-settings` | opens the settings window for a person | settings.list says which layer a value comes from |
+| `ui.keymap-sheet` | opens the browser of the person | commands.list says the keys of every command |
 | `ui.open-keymap-file` | opens the keymap file of the user in the editor for a person, making it if there is none | keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit |
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
