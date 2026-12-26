@@ -438,21 +438,24 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     assert_eq!(scene.setting("editor.autosave"), json!(false), "at once");
 
     // Keys bound and taken away.
-    let undo = "editor.undo";
-    assert_eq!(scene.keys(undo), ["cmd-z"]);
+    let select_all = "editor.select-all";
+    assert_eq!(scene.keys(select_all), ["cmd-a"]);
     let before = faces.files();
     let bound = scene.change(
         "keymap.bind",
-        json!({"command": undo, "keys": "ctrl-alt-shift-d"}),
+        json!({"command": select_all, "keys": "ctrl-alt-shift-d"}),
     );
-    assert_eq!(scene.keys(undo).len(), 2);
+    assert_eq!(scene.keys(select_all).len(), 2);
     scene.roll_back("keymap.bind", &bound, &before);
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
     let before = faces.files();
-    let unbound = scene.change("keymap.unbind", json!({"command": undo, "keys": "cmd-z"}));
-    assert!(scene.keys(undo).is_empty());
+    let unbound = scene.change(
+        "keymap.unbind",
+        json!({"command": select_all, "keys": "cmd-a"}),
+    );
+    assert!(scene.keys(select_all).is_empty());
     scene.roll_back("keymap.unbind", &unbound, &before);
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
 
     // A command that writes the settings.
     let theme = scene.setting("ui.theme");
@@ -682,7 +685,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     );
     scene.change(
         "keymap.bind",
-        json!({"command": undo, "keys": "cmd-alt-shift-8"}),
+        json!({"command": select_all, "keys": "cmd-alt-shift-8"}),
     );
     scene.change("plugins.create", json!({"id": "acme.series"}));
     faces.until("acme.series registered", || scene.registered("acme.series"));
@@ -709,7 +712,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     assert!(differ.is_empty(), "a series since a change: {differ:#?}");
     scene.rolled.borrow_mut().insert("a series since a change");
     assert_eq!(scene.setting("editor.autosave"), json!(false), "at once");
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
     assert_eq!(scene.setting("ui.theme"), theme, "at once");
     faces.until("acme.series gone", || !scene.registered("acme.series"));
     assert!(!profile.plugins().join("acme.series").exists());

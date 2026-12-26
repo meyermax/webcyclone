@@ -962,11 +962,11 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     call("settings.reset", json!({"key": "terminal.option-as-meta"}));
     call(
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     );
     call(
         "keymap.unbind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     );
     call("plugins.create", json!({"id": "acme.made"}));
     call("plugins.reload", json!({"plugin": "acme.shape"}));
