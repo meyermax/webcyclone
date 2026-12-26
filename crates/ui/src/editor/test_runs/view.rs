@@ -224,13 +224,11 @@ impl View {
                 picture_button(&button_key(id), title(id), None, picture, look, command(id));
             button.help(self.tooltip(id)).disabled(!is_ready)
         };
-        let word = |id: &'static str, is_on: bool| {
-            let face = surface::Face::Ghost;
-            let button = surface::button(&button_key(id), title(id), face, look, command(id));
-            let button = surface::small(button)
-                .help(self.tooltip(id))
-                .says_checked(is_on)
-                .shrink_by(0.);
+        // Turns something on: the pressed one has a ground.
+        let switch = |id: &'static str, picture: icons::Picture, is_on: bool| {
+            let key = button_key(id);
+            let button = picture_button(&key, title(id), None, picture, look, command(id));
+            let button = button.help(self.tooltip(id)).says_checked(is_on);
             match is_on {
                 true => button.fill(look.button_on()),
                 false => button,
@@ -255,7 +253,7 @@ impl View {
                 ActionIcon::Refresh,
                 has_failed && is_over,
             ))
-            .child(word(plugin::REPEAT, run.repeats))
+            .child(switch(plugin::REPEAT, icons::auto_test(), run.repeats))
             .child(line_between(look))
             .child(button(
                 plugin::PREVIOUS_FAILED,
@@ -266,17 +264,24 @@ impl View {
             .child(button(plugin::EXPAND_ALL, ActionIcon::ExpandAll, true))
             .child(button(plugin::COLLAPSE_ALL, ActionIcon::CollapseAll, true))
             .child(line_between(look))
-            .child(word(
+            .child(switch(
                 plugin::SHOW_PASSED,
+                icons::passed(),
                 is_on(settings, plugin::HAS_PASSED),
             ))
-            .child(word(
+            .child(switch(
                 plugin::SHOW_IGNORED,
+                icons::ignored(),
                 is_on(settings, plugin::HAS_IGNORED),
             ))
-            .child(word(plugin::SORT_BY_NAME, shows.order == Order::Name))
-            .child(word(
+            .child(switch(
+                plugin::SORT_BY_NAME,
+                icons::sort_by_name(),
+                shows.order == Order::Name,
+            ))
+            .child(switch(
                 plugin::SORT_BY_DURATION,
+                icons::sort_by_time(),
                 shows.order == Order::Duration,
             ));
         let words = status_words(run);

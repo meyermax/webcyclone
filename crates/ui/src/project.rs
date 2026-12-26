@@ -553,6 +553,11 @@ pub fn open(
         runtime.clone(),
     );
     problems.extend(registry.register(markdown, TrustLevel::BuiltIn).err());
+    let shell = editor::shell::plugin::plugin(
+        registry.host_of(&host, editor::shell::plugin::PLUGIN),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(shell, TrustLevel::BuiltIn).err());
     let endpoints = editor::endpoints::plugin::plugin(
         registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
         registry.clone(),

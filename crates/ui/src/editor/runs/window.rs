@@ -875,6 +875,9 @@ fn turn_the_chosen(s: &mut State, turn: impl FnOnce(&mut Configuration)) {
     });
 }
 
+/// The names of the fields: the longest one, the directory of `package.json`, is whole in it.
+const NAMES_WIDTH: f32 = 180.;
+
 fn field_view(s: &State, at: usize, field: &Field, look: &Look) -> El {
     let title = title_of(field.name);
     let is_code = !matches!(field.name, NAME | FOLDER | NAMES);
@@ -895,8 +898,9 @@ fn field_view(s: &State, at: usize, field: &Field, look: &Look) -> El {
     let name = text(title)
         .font(TEXT)
         .color(look.muted())
-        .w(150.)
+        .w(NAMES_WIDTH)
         .shrink_by(0.)
+        .truncate()
         .a11y_hidden();
     row()
         .w_full()
@@ -932,7 +936,7 @@ fn scripts(window: &Window, field: &Field, look: &Look) -> El {
     });
     row()
         .w_full()
-        .pl(158.)
+        .pl(NAMES_WIDTH + 8.)
         .gap(4.)
         .flex_wrap()
         .children(fit.collect::<Vec<_>>())

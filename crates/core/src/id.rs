@@ -31,7 +31,7 @@ pub struct ContributionId(pub(crate) u64);
 /// of the product, also of the ones a build leaves out, and names that the product may need
 /// (docs/decisions/0069, 0070). A built-in plugin has one segment, so no third-party plugin takes its name or
 /// continues it, whichever is registered first.
-pub const RESERVED: [&str; 26] = [
+pub const RESERVED: [&str; 27] = [
     // The core: crates/ui, ui/navigation, editor, app, the tools and the types of files of the person, the packages of
     // `package.json`, the help in style sheets, the files of settings and data.
     "ui",
@@ -43,8 +43,9 @@ pub const RESERVED: [&str; 26] = [
     "file-types",
     "packages",
     "styles",
-    // The help in Markdown.
+    // The help in Markdown and in scripts of the shell.
     "markdown",
+    "shell",
     // The built-in plugins: crates/builtin.
     "agent",
     "git",
