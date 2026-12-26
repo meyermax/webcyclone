@@ -1,7 +1,7 @@
 //! The bar over a file whose schema is not on this computer (L3, docs/decisions/0207): the person lets it come from the
 //! network, for this file or for all of them, or does not.
 
-use rune::{Cursor, El, Tx, el, row, text};
+use rune::{Cursor, El, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsLayer,
