@@ -14,7 +14,7 @@ use crate::{
     },
     shell::{
         history::{WINDOW, remove_key},
-        last_message::{AGE_KEY, KEY},
+        last_message::{AGE_KEY, KEY, LEAST, ROOM_KEY},
         power,
         status_bar::{CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, POWER_KEY, item_key},
         status_order::{GAP_KEY, SETTING as ORDER},
@@ -245,6 +245,24 @@ fn u57_ui92_a_long_message_is_cut_before_the_items_at_the_right() {
         age_width > 10. && age + age_width <= x + width,
         "its time is whole"
     );
+
+    // In a window that leaves it no room it is not there, and in a wide one it is back.
+    let (wide, high) = crate::window::SIZE;
+    let leaves = |rt: &mut Runtime<State>, width: f32| {
+        rt.set_viewport((width, high), 2.);
+        settle(rt, 40);
+    };
+    let room = self::width(&rt, ROOM_KEY);
+    leaves(&mut rt, wide - room + LEAST + 4.);
+    let [x, _, width, _] = rect(&rt, KEY);
+    let [age, _, age_width, _] = rect(&rt, AGE_KEY);
+    assert!(age + age_width <= x + width, "whole in the least room");
+    assert!(x + width <= rect(&rt, CARET_KEY)[0] + 0.5);
+    leaves(&mut rt, wide - room + LEAST - 4.);
+    assert!(rt.find(KEY).is_none(), "no room for it");
+    leaves(&mut rt, wide);
+    assert_eq!(self::width(&rt, ROOM_KEY), room);
+    assert!(rt.find(KEY).is_some(), "it is back");
 }
 
 /// UI-90: an item that is dragged onto another one of its side takes its place, a line says where, and the order is kept; one

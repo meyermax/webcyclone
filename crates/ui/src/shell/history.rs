@@ -517,7 +517,7 @@ fn entry((entry, age): (&Entry, &Age), look: &Look) -> El {
     let key = entry.source.key();
     let plain = |words: &str, size: f32, weight: f32, color: Color| {
         text(words.to_owned())
-            .wrap()
+            .wrap_anywhere()
             .selectable(true)
             .font(TextStyle::new(size, weight))
             .color(color)
