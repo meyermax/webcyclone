@@ -449,6 +449,11 @@ fn config(request: &Outgoing, body: &Sent<'_>) -> Result<String, String> {
             lines.push(format!("{option} = {}", quoted(path)));
         }
     }
+    // A file with the certificate and its key together (PKCS 12); curl takes it for PEM until it is told.
+    let kind = way.certificate.as_ref().and_then(|path| path.extension());
+    if kind.is_some_and(|it| it.eq_ignore_ascii_case("p12") || it.eq_ignore_ascii_case("pfx")) {
+        lines.push("cert-type = \"P12\"".into());
+    }
     if way.is_unchecked {
         lines.push("insecure".into());
     }
@@ -862,6 +867,31 @@ mod tests {
             let left = other.headers.iter().map(|(name, _)| name.as_str());
             assert_eq!(left.collect::<Vec<_>>(), ["X-Own"], "{address}");
             assert_eq!(other.way, Way::default(), "{address}");
+        }
+    }
+
+    /// R28, RN-101: curl is told the kind of a certificate that is no PEM.
+    #[test]
+    fn r28_rn101_the_kind_of_a_certificate() {
+        for (path, is_packed) in [
+            ("/k/own.p12", true),
+            ("/k/OWN.PFX", true),
+            ("/k/own.pem", false),
+            ("/k/p12", false),
+        ] {
+            let request = Outgoing {
+                method: "GET".into(),
+                address: "https://a.com".into(),
+                way: Way {
+                    certificate: Some(path.into()),
+                    ..Way::default()
+                },
+                ..Outgoing::default()
+            };
+            let told = config(&request, &Sent::Nothing).unwrap();
+            let lines: Vec<&str> = told.lines().collect();
+            assert!(lines.contains(&format!("cert = \"{path}\"").as_str()));
+            assert_eq!(lines.contains(&"cert-type = \"P12\""), is_packed, "{path}");
         }
     }
 
