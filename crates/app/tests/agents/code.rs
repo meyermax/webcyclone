@@ -91,8 +91,11 @@ fn l12_lg145_what_a_name_is() {
     running.select(0..0);
     running.type_text("\n");
     language.forget_the_questions();
-    let asked = json!({"path": CART, "line": 4, "character": 10});
-    assert_eq!(api.faces("code.symbol", asked).unwrap(), said);
+    let by_place = json!({"path": CART, "line": 4, "character": 10});
+    assert_eq!(api.faces("code.symbol", by_place).unwrap(), said);
+    // The file on the disk has no such name in this line.
+    let by_name = json!({"path": CART, "line": 4, "name": "total"});
+    assert_eq!(api.faces("code.symbol", by_name).unwrap(), said);
     let questions = language.asked();
     assert!(
         questions.contains(&format!("locate {CART} 4:10 Declaration")),
