@@ -244,6 +244,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "Checkout",
             "New Branch from origin/zeta…",
             "New Branch from origin/zeta without Checkout…",
+            "New Worktree…",
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
             "Delete on the Server…",
@@ -256,6 +257,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "Checkout",
             "New Branch from alpha…",
             "New Branch from alpha without Checkout…",
+            "New Worktree…",
             "Merge alpha into main",
             "Rebase main onto alpha",
             "Delete",
@@ -267,6 +269,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
         [
             "New Branch from main…",
             "New Branch from main without Checkout…",
+            "New Worktree…",
             "Unmark as Favorite"
         ]
     );

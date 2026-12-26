@@ -225,8 +225,16 @@ impl Git {
     }
 
     pub(crate) fn toggle_favorite(&self, full: &str) -> Result<(), ApiError> {
+        self.toggle_favorites(&[full.to_owned()])
+    }
+
+    /// All of them become favorite ones, or none when all of them are.
+    pub(crate) fn toggle_favorites(&self, all: &[String]) -> Result<(), ApiError> {
         let mut favorites = self.favorites();
-        favorites.set(full, !favorites.has(full));
+        let becomes = !all.iter().all(|full| favorites.has(full));
+        for full in all {
+            favorites.set(full, becomes);
+        }
         self.keep_the_favorites(&favorites)?;
         // The tree reads the references again.
         self.log.repository_changed();

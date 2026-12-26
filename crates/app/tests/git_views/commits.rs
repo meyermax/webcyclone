@@ -77,7 +77,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let third = id(&project, "main");
     let lines = menu_of(&mut rt, "third");
     let shown = shown_in_menu(&lines);
-    let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push…, \
+    let of_main = "Branch 'main' ▸ New Branch from 'main'…, New Worktree…, —, Show Diff with Working Tree, —, Update, Push…, \
                    Tracked Branch…, Reset to the Tracked Branch…, —, Rename…, Delete (off), —, Mark as Favorite, Copy Name";
     let expected = [
         "Copy Revision Number".to_owned(),
@@ -119,8 +119,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
     assert_eq!(shown[18], "Rebase 'main' onto Selected Commit…");
-    let of_topic =
-        "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
+    let of_topic = "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, New Worktree…, Checkout and Rebase onto 'main', ";
     assert!(shown[21].starts_with(of_topic), "{shown:?}");
     assert!(shown[22].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
     // The window Git is at the bottom, and the whole menu is in sight still.

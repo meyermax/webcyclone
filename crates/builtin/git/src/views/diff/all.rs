@@ -49,7 +49,7 @@ use crate::{
         first_of,
     },
     views::{
-        parts::{Given, Picture, SMALL_PICTURE, small},
+        parts::{Given, Picture, SMALL_PICTURE, bar_height, small},
         shared::Shared,
     },
 };
@@ -801,7 +801,7 @@ fn bar(all: &All, inner: &Inner, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("all-diffs.title"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(8.)
         .gap(2.)
         .center_y()

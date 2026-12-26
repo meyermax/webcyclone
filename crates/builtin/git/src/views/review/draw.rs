@@ -21,7 +21,7 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE, controls};
 use super::{
     super::{
         log::write_date,
-        parts::{Given, SMALL_TEXT, small},
+        parts::{Given, SMALL_TEXT, bar_height, row_height, small},
         rows::{List, PADDING},
     },
     Core, Wants, login,
@@ -119,16 +119,17 @@ pub(super) fn view(core: &Rc<Core>, fields: &Fields<'_>, look: &Look) -> El {
 /// The words in the place of the list; they take the focus as it does.
 fn in_place(core: &Rc<Core>, given: &Given, role: &'static str, words: String, look: &Look) -> El {
     let words = text(words).key(STATUS).role(role).color(look.muted());
-    the_list(core, given).around(words.wrap().padding(16.), |_, _| false)
+    the_list(core, given, look).around(words.wrap().padding(16.), |_, _| false)
 }
 
-fn the_list<'a>(core: &'a Core, given: &Given) -> List<'a> {
+fn the_list<'a>(core: &'a Core, given: &Given, look: &'a Look) -> List<'a> {
     List {
         key: LIST,
         role: "list",
         label: given.text("tool_windows.merge-requests"),
         contexts: Vec::new(),
         place: &core.list,
+        look,
     }
 }
 
@@ -347,7 +348,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         .map(|zone| zone.to_datetime(jiff::Timestamp::now()).date());
     let numbers: Vec<u64> = model.reviews.iter().map(|review| review.number).collect();
     let (rows, row_given, row_look) = (core.clone(), given.clone(), look.clone());
-    let list = the_list(core, given).draw(
+    let list = the_list(core, given, look).draw(
         count,
         move |index| review_key(numbers.get(index).copied().unwrap_or_default()),
         move |index, focused| {
@@ -477,7 +478,7 @@ impl Drawing<'_> {
             )
             .says_selected(selected)
             .w_full()
-            .h(ROW)
+            .h(row_height(look, ROW))
             .px(6.)
             .child(plate)
             .on_press(TxHandler::any(move |tx: &mut Tx| {
@@ -590,7 +591,7 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let mut line = row()
         .key("git-reviews-bottom")
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(PADDING)
         .gap(PADDING)
