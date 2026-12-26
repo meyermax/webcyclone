@@ -136,6 +136,27 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
         "tells the handler of a window of a plugin what a person did there: nothing written \
          (tests/application/window_events.rs)",
     ),
+    // What the person agrees to in the window, each call anew (L13, `asking.rs`): the project changes, not the configuration.
+    (
+        "code.rename",
+        "changes the files of the project: Undo of the person takes it back",
+    ),
+    (
+        "code.format",
+        "changes the files of the project: Undo of the person takes it back",
+    ),
+    (
+        "code.check",
+        "runs the linters of the project: nothing of the configuration is written",
+    ),
+    (
+        "runs.start",
+        "runs a program of the project: nothing of the configuration is written",
+    ),
+    (
+        "tests.run",
+        "runs the tests of the project: nothing of the configuration is written",
+    ),
 ];
 
 /// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of

@@ -608,13 +608,11 @@ sed "s|{root}|$root|g" "$here/answer"
 exit 1
 "#;
 
-/// LG-146: the linter of the project looks through files after the person agreed, and only then; the command of the person that
-/// does the same is closed, or no question would be needed.
-#[test]
-fn l13_lg146_files_are_checked_when_the_person_agrees() {
+/// The project has ESLint, which says one thing about [`CART`].
+fn with_eslint(answers: Answers) -> Started {
     let profile = Profile::new();
     std::fs::write(profile.settings(), "[lsp]\nnode = \"/bin/sh\"\n").unwrap();
-    let started = start_in(profile, Answers::default());
+    let started = start_in(profile, answers);
     let package = r#"{"version": "9.1.0", "bin": {"eslint": "./bin/eslint.js"}}"#;
     let answer = r#"[{"filePath": "{root}/src/cart.ts", "messages": [
         {"ruleId": "prefer-const", "severity": 1, "message": "Use const.", "line": 3, "column": 1,
@@ -622,6 +620,99 @@ fn l13_lg146_files_are_checked_when_the_person_agrees() {
     a_program(&started, "node_modules/eslint/bin/eslint.js", ESLINT);
     started.write("node_modules/eslint/package.json", package);
     started.write("node_modules/eslint/bin/answer", answer);
+    started
+}
+
+/// The project has something for each method that asks.
+fn with_everything() -> Started {
+    // The new name is as long as the old one: the places are right for the next call too.
+    let started = with_eslint(Answers {
+        formatted: Some(vec![edit(0, 0, 0, "// Neat\n")]),
+        ..renamed("whole")
+    });
+    started.write("package.json", r#"{ "devDependencies": { "jest": "29" } }"#);
+    started.write("shop.test.ts", SHOP);
+    a_program(&started, "node_modules/.bin/jest", JEST);
+    has_runs(&started, vec![line("build", "exit 3")]);
+    started
+}
+
+/// An answer of each method, for the test that compares them with their schemas.
+pub fn answers() -> Vec<(&'static str, Value)> {
+    let started = with_everything();
+    let agrees = person(&started, allows);
+    let api = channel(&started).seen_by(&agrees);
+    let answer = |method: &'static str, input: Value| {
+        let answer = api.call(method, input);
+        (
+            method,
+            answer.unwrap_or_else(|error| panic!("{method}: {error:?}")),
+        )
+    };
+    let mut answers = vec![
+        answer("runs.list", json!({})),
+        answer("runs.start", json!({"name": "build", "wait": 60})),
+        answer("tests.run", json!({"path": "shop.test.ts"})),
+        answer("code.check", json!({"paths": [CART]})),
+        answer("code.rename", to("whole")),
+    ];
+    // The server of TypeScript is not there, and as a formatter it would say so.
+    started.running.app.registry.unregister("lsp").unwrap();
+    answers.push(answer(
+        "code.format",
+        json!({"paths": [TOTAL, "src/notes.txt"]}),
+    ));
+    answers
+}
+
+/// AG-1: the methods that ask give the same by the socket, by `ctl` and by MCP, each time after an answer of the person; what is
+/// wrong with the input is refused by each without a question.
+#[test]
+fn l13_ag1_the_methods_that_ask_through_the_three_faces() {
+    let started = with_everything();
+    let agrees = person(&started, allows);
+    let api = channel(&started).seen_by(&agrees);
+    let listed = api.faces("runs.list", json!({})).unwrap();
+    assert_eq!(listed["runs"][0]["name"], "build");
+    let went = api
+        .faces("runs.start", json!({"name": "build", "wait": 60}))
+        .unwrap();
+    assert_eq!(went["started"][0]["code"], 3);
+    let tested = api
+        .faces("tests.run", json!({"path": "shop.test.ts"}))
+        .unwrap();
+    assert_eq!(tested["tests"]["failed"], 1);
+    let checked = api.faces("code.check", json!({"paths": [CART]})).unwrap();
+    assert_eq!(checked["files"][0]["path"], CART);
+    let renamed = api.faces("code.rename", to("whole")).unwrap();
+    assert_eq!(renamed["files"][0]["places"], 2);
+    started.running.app.registry.unregister("lsp").unwrap();
+    let formatted = api.faces("code.format", json!({"paths": [TOTAL]})).unwrap();
+    assert_eq!(formatted["changed"], json!([TOTAL]));
+    let asked = agrees.read().len();
+    assert!(
+        asked >= 5 * Face::ALL.len(),
+        "each call of each asks: {asked}"
+    );
+
+    let never = person(&started, |_| panic!("nobody is asked"));
+    let api = api.seen_by(&never);
+    let wrong = |refused: webcyclone_control_api::types::Error| {
+        assert_eq!(refused.code, "control.invalid-params", "{refused:?}");
+    };
+    wrong(api.refused("runs.list", json!({"all": true})));
+    wrong(api.refused("runs.start", json!({"name": "nope"})));
+    wrong(api.refused("tests.run", json!({"path": "package.json"})));
+    wrong(api.refused("code.check", json!({"paths": []})));
+    wrong(api.refused("code.rename", to("two words")));
+    wrong(api.refused("code.format", json!({"paths": []})));
+}
+
+/// LG-146: the linter of the project looks through files after the person agreed, and only then; the command of the person that
+/// does the same is closed, or no question would be needed.
+#[test]
+fn l13_lg146_files_are_checked_when_the_person_agrees() {
+    let started = with_eslint(Answers::default());
     let runs = started
         .profile
         .project()

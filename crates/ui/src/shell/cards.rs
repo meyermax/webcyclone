@@ -18,6 +18,7 @@
 //! and hid them at once.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
     time::{Duration, Instant},
@@ -448,8 +449,8 @@ fn question_card(s: &State, front: &Front) -> El {
             .children(shown.chain(more));
         card = card.child(scroll_bars::down(lines, look));
     }
-    let button = |key: &str, title: &str, face, pressed: TxHandler| {
-        let title = t!(title).into_owned();
+    let button = |key: &str, title: Cow<'_, str>, face, pressed: TxHandler| {
+        let title = title.into_owned();
         surface::small(surface::button(key, title, face, look, pressed)).keyboard_focus_only()
     };
     let answer = move |is_allowed| {
@@ -459,20 +460,20 @@ fn question_card(s: &State, front: &Front) -> El {
         .gap(8.)
         .child(button(
             ALLOW_KEY,
-            "agent_questions.allow",
+            t!("agent_questions.allow"),
             Face::Main,
             answer(true),
         ))
         .child(button(
             DENY_KEY,
-            "agent_questions.deny",
+            t!("agent_questions.deny"),
             Face::Plain,
             answer(false),
         ));
     if let Some(difference) = question.difference() {
         let difference = difference.clone();
         let show = TxHandler::new(move |s: &mut State, _: &mut Tx| show(s, &difference));
-        let show = button(SHOW_KEY, "agent_questions.show", Face::Plain, show);
+        let show = button(SHOW_KEY, t!("agent_questions.show"), Face::Plain, show);
         buttons = buttons.child(show);
     }
     card.child(buttons)
@@ -496,11 +497,10 @@ fn answer_the_question(s: &mut State, number: u64, is_allowed: bool) {
 
 /// What would change, in a tab of its own; without the plugin git the list says it.
 fn show(s: &State, difference: &Difference) {
-    let title = |key: &str| t!(key).into_owned();
     let arguments = vec![
-        Argument::new("title", title("agent_questions.now")),
+        Argument::new("title", t!("agent_questions.now").into_owned()),
         Argument::new("text", difference.old.clone()),
-        Argument::new("new-title", title("agent_questions.after")),
+        Argument::new("new-title", t!("agent_questions.after").into_owned()),
         Argument::new("new-text", difference.new.clone()),
         Argument::new("language", difference.language.clone()),
     ];
