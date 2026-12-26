@@ -689,6 +689,15 @@
                                                 "click",
                                                 "focus"
                                               ],
+                                              "role": "button",
+                                              "key": "commit-write",
+                                              "name": "Write with AI"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
                                               "states": [
                                                 "unchecked"
                                               ],
@@ -1192,6 +1201,26 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-old-0",
+                                                          "name": "Note for the agent about line 1"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-new-0",
+                                                          "name": "Note for the agent about line 1"
+                                                        }
+                                                      ],
                                                       "key": "line-0"
                                                     },
                                                     {
@@ -1200,6 +1229,15 @@
                                                       ],
                                                       "role": "group",
                                                       "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-old-1",
+                                                          "name": "Note for the agent about line 2"
+                                                        },
                                                         {
                                                           "actions": [
                                                             "click",
@@ -1220,6 +1258,15 @@
                                                           "role": "button",
                                                           "key": "diff-group-0",
                                                           "name": "Revert this change"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-new-1",
+                                                          "name": "Note for the agent about line 2"
                                                         }
                                                       ],
                                                       "key": "line-1"
@@ -1229,6 +1276,17 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-new-2",
+                                                          "name": "Note for the agent about line 3"
+                                                        }
+                                                      ],
                                                       "key": "line-2"
                                                     },
                                                     {
@@ -1236,6 +1294,26 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-old-2",
+                                                          "name": "Note for the agent about line 4"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "git-diff-number-new-3",
+                                                          "name": "Note for the agent about line 4"
+                                                        }
+                                                      ],
                                                       "key": "line-3"
                                                     }
                                                   ],
@@ -1368,6 +1446,18 @@
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-agent.sessions",
+                      "name": "Agent Sessions",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-right-top"
@@ -1410,6 +1500,15 @@
             {
               "role": "group",
               "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Open Claude Code",
+                  "key": "status-item-agent.claude",
+                  "name": "Claude"
+                },
                 {
                   "actions": [
                     "click"

@@ -62,6 +62,8 @@ pub struct Listing {
     pub tags: Vec<String>,
     /// The full names of the ones a person wants first ([`crate::branch_options`]).
     pub favorites: BTreeSet<String>,
+    /// Only these branches are shown, full names, and the current one (`crate::branches_together`).
+    pub mine: Option<BTreeSet<String>>,
 }
 
 /// A group of the tree.
@@ -340,8 +342,13 @@ impl Tree {
     /// remote below it, as folders of the remote.
     fn tries(&self) -> Vec<(Group, Trie, String)> {
         let current = self.refs.current.branch();
+        let mine = self.refs.mine.as_ref();
+        let is_shown = |full: &str| mine.is_none_or(|mine| mine.contains(full));
         let mut local = Trie::default();
-        for branch in &self.refs.local {
+        let locals = self.refs.local.iter().filter(|branch| {
+            Some(branch.name.as_str()) == current || is_shown(&format!("{LOCAL}{}", branch.name))
+        });
+        for branch in locals {
             let kind = RefKind::Local {
                 current: Some(branch.name.as_str()) == current,
                 upstream: branch.upstream.clone(),
@@ -353,7 +360,8 @@ impl Tree {
         for name in &self.refs.remotes {
             remote.folders.entry(name.clone()).or_default();
         }
-        for branch in &self.refs.remote {
+        let remotes = self.refs.remote.iter();
+        for branch in remotes.filter(|branch| is_shown(&format!("{REMOTE}{}", branch.name))) {
             let node = remote.folders.entry(branch.remote.clone()).or_default();
             node.put(
                 &branch.branch,
@@ -576,6 +584,7 @@ pub(crate) fn read(repository: &gix::Repository) -> crate::repository::Read<List
         tags,
         // The repository does not know them.
         favorites: BTreeSet::new(),
+        mine: None,
     })
 }
 
@@ -669,6 +678,7 @@ mod tests {
             remotes: vec!["origin".into(), "upstream".into()],
             tags: vec!["v1.0".into(), "v2.0".into()],
             favorites: BTreeSet::new(),
+            mine: None,
         }
     }
 
@@ -850,6 +860,28 @@ mod tests {
         tree.set_query("  ");
         assert_eq!(tree.query(), "");
         assert_eq!(tree.rows()[0].id, HEAD);
+    }
+
+    /// G32, GT-70: of the branches the ones of the person and the current one; the tags stay.
+    #[test]
+    fn g32_gt70_only_the_branches_of_the_person() {
+        let mut tree = Tree::new();
+        let mine = ["refs/heads/topic", "refs/remotes/origin/main"];
+        tree.set_refs(Listing {
+            mine: Some(mine.map(str::to_owned).into()),
+            ..refs()
+        });
+        let rows = tree.rows().iter().filter(|row| row.is_ref());
+        let rows: Vec<&str> = rows.map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            rows,
+            [
+                "HEAD",
+                "refs/heads/feature/login",
+                "refs/heads/topic",
+                "refs/remotes/origin/main",
+            ]
+        );
     }
 
     /// UI-24: without remotes and tags the groups are there and empty or not shown; a branch of a remote that is not

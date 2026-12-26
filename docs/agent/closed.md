@@ -46,6 +46,29 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.record` | is the command Record of a person | call recording.start |
 | `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
 | `agent.start-claude-code` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are connected already; ask the person if another session is needed |
+| `agent.open-claude-code` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
+| `agent.insert-reference` | writes into the prompt of Claude Code, where a person writes | documents.list says which file and lines the person is at |
+| `git.write-commit-message` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.start-an-agent` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
+| `agent.start-other` | starts an agent, a program, in a tab of the terminal | you are an agent: do it yourself, or ask the person |
+| `app.copy-mcp-settings` | writes the clipboard of the system | docs.get with port.md says how an agent is connected |
+| `app.accept-agent-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit-with` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit-saying` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `agent.open-session` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
+| `agent.forget-session` | is about the list of the person | ask the person to do it in WebCyclone |
+| `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
+| `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.tell` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `git.send-notes-to-the-agent` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.edit-here` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
+| `agent.edit-here-as` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.accept-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `agent.discard-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `agent.ask-for-the-edit-again` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
+| `agent.stop-edit` | stops what the person asked an agent for | ask the person to do it in WebCyclone |
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
 | `app.create-launcher` | puts the command `webcyclone` into a directory where the shell of the person looks for programs | ask the person to choose Create Command-Line Launcher in WebCyclone |
 | `plugins.port` | is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
@@ -65,6 +88,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
 | `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
 | `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-turn` | writes over the files of the project with what they were | write the text you want into the file |
 | `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
 | `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
 | `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |
@@ -88,6 +112,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `terminal.show-run` | takes the focus of the person to a program | run the program yourself and look through what it writes |
+| `terminal.type-into-run` | writes to a program that the person works with | run the program yourself, or ask the person for what needs a terminal |
 | `docker.build-image` | runs the instructions of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
 | `docker.compose-up` | runs the services of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
 | `docker.start` | starts a container | run the program yourself, or ask the person for what needs a terminal |
@@ -389,6 +415,16 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `app.open-directory` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.open-worktree` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.open-worktree-of-branch` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.make-worktree` | opens a window with another project in front of the person | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.worktrees` | opens a list where a person chooses | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.worktree-actions` | opens a list where a person chooses | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.new-worktree` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.new-worktree-named` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.branch-new-worktree` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.delete-worktree` | asks the person to confirm that a directory goes with its files | ask the person to do it in WebCyclone |
 | `git.new-tag` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
 | `git.new-tag-named` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
 | `git.new-tag-at` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |

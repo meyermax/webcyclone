@@ -59,7 +59,9 @@ mod panel;
 mod tests;
 pub(super) mod tree;
 
-pub use bar::{OPTIONS_BUTTON, REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
+pub use bar::{
+    OPTIONS_BUTTON, OTHER_SIDE_BUTTON, REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key,
+};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
 pub use list::{LIST, author_key, commit_key, date_key, hash_key, labels_key, subject_key};
 pub use panel::{COPY_ID, FILES, PANEL, file_key, panel_button_key};
@@ -520,8 +522,12 @@ impl Log {
     /// The selected commits when they are several, the newest first: what a command with the parameter `elements` gets
     /// (G10).
     pub(super) fn elements(&self) -> Vec<String> {
+        // Of the tree the branches and the tags (GT-17).
+        if self.place() == Spot::Branches {
+            return self.refs.borrow().elements();
+        }
         let model = self.model.borrow();
-        if model.count_selected() < 2 || self.place() == Spot::Branches {
+        if model.count_selected() < 2 {
             return Vec::new();
         }
         let commits = model.selected_commits().into_iter();
@@ -774,6 +780,29 @@ fn button(
         Some(Spot::Files) => tool.in_low_bar(given, look, press),
         _ => tool.draw(given, look, press),
     };
+    button.shrink_by(0.).preserve_focus_on_press(true)
+}
+
+/// A button of the strip that is on or off.
+fn switch(
+    log: &Rc<Log>,
+    given: &Given,
+    look: &Look,
+    key: &str,
+    (command, title): (&'static str, &str),
+    (picture, enabled): (Picture, bool),
+    on: bool,
+) -> El {
+    let title = given.text(title);
+    let tool = Tool {
+        key,
+        command,
+        title: &title,
+        picture,
+        enabled,
+        on: Some(on),
+    };
+    let button = tool.draw(given, look, log.command(command, Some(Spot::Branches)));
     button.shrink_by(0.).preserve_focus_on_press(true)
 }
 

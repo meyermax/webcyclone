@@ -4,6 +4,7 @@ use webcyclone_core::api::{
     Plugin,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
+    dialogs::TextPrompt,
     errors::ApiError,
     manifest::{Contribution, StringResource},
     notifications::{Notification, NotificationAction},
@@ -19,6 +20,8 @@ use crate::{
         NOTHING_TO_ROLL_BACK, NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE,
         SHOW_AGENT_CHANGES, UNDO_AGENT_CHANGES,
     },
+    agent_edits,
+    agent_session::{self, COPY_MCP_SETTINGS},
     launcher::{
         self, CREATE_LAUNCHER, LAUNCHER_CREATED, LAUNCHER_NOT_CREATED, LAUNCHER_NOT_IN_PATH,
     },
@@ -54,6 +57,13 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
         (DOWNLOAD_RUST_COMPILER, "commands.download_rust_compiler"),
         // The command `webcyclone` of a terminal (U20, docs/decisions/0190).
         (CREATE_LAUNCHER, "commands.create_launcher"),
+        // The server of MCP for an agent that WebCyclone does not start (L39, docs/decisions/0212).
+        (COPY_MCP_SETTINGS, "commands.copy_mcp_settings"),
+        // The edits that Claude Code asks about (L11, docs/decisions/0212).
+        (agent_edits::ACCEPT, "commands.accept_agent_edit"),
+        (agent_edits::REJECT, "commands.reject_agent_edit"),
+        (agent_edits::REJECT_WITH, "commands.reject_agent_edit_with"),
+        (agent_edits::SHOW, "commands.show_agent_edit"),
     ];
     let mut contributions: Vec<Contribution> = commands
         .into_iter()
@@ -237,6 +247,7 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
             );
         }
     }
+    contributions.extend(agent_edits());
     // The control API (docs/decisions/0093): read from the settings of the user only; a change works at once.
     contributions.push(
         Setting {
@@ -279,6 +290,46 @@ fn joined_strings(mut strings: Vec<StringResource>, more: &str) -> Vec<StringRes
         }
     }
     strings
+}
+
+/// The question about an edit of Claude Code, and the field for what the person says when they reject it (L11).
+fn agent_edits() -> [Contribution; 3] {
+    let button = |title_key: &str, command: &str| NotificationAction {
+        title_key: title_key.into(),
+        command: command.into(),
+    };
+    [
+        Notification {
+            id: agent_edits::ASKS.into(),
+            severity: Severity::Warning,
+            text_key: "notifications.agent_asks_to_edit".into(),
+            actions: vec![
+                button("notifications.accept_edit", agent_edits::ACCEPT),
+                button("notifications.reject_edit", agent_edits::REJECT),
+                button("notifications.reject_edit_with", agent_edits::REJECT_WITH),
+                button("notifications.show_edit", agent_edits::SHOW),
+            ],
+        }
+        .into(),
+        TextPrompt {
+            id: agent_edits::WORDS.into(),
+            title_key: "agent_edits.words".into(),
+            placeholder_key: Some("agent_edits.words_example".into()),
+            command: agent_edits::REJECT_SAYING.into(),
+        }
+        .into(),
+        Command {
+            id: agent_edits::REJECT_SAYING.into(),
+            title_key: "commands.reject_agent_edit".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: agent_edits::TEXT.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+    ]
 }
 
 /// What the person sees of the changes of agents to the configuration (docs/decisions/0094).
@@ -339,11 +390,14 @@ fn agent_change_notifications() -> Vec<Notification> {
 /// A command of the program in the window of a project; `None`: it is not one the program does.
 pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Result<(), ApiError>> {
     let here = s.project.as_ref()?.root.clone();
-    if agent_changes::run(&here, command, s).is_some() {
+    if agent_changes::run(&here, command, s).is_some()
+        || agent_edits::run(&here, command, args, s).is_some()
+    {
         return Some(Ok(()));
     }
     match command {
         CREATE_LAUNCHER => launcher::run(&here, s),
+        COPY_MCP_SETTINGS => agent_session::copy_settings(&here, s),
         RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
         PORT_PLUGIN => port::run(&here, args, s),
         PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),

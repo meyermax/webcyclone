@@ -16,6 +16,7 @@ mod acting;
 mod app;
 mod changes;
 mod channel;
+mod code;
 mod commands;
 mod contract;
 mod diagnostics;
@@ -49,6 +50,7 @@ pub fn handlers() -> Handlers<State> {
     contract::register(&mut handlers);
     documents::register(&mut handlers);
     diagnostics::register(&mut handlers);
+    code::register(&mut handlers);
     plugins::register(&mut handlers);
     tool_windows::register(&mut handlers);
     search::register(&mut handlers);

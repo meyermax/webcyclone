@@ -462,6 +462,17 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     running.type_text("x");
     let mut commit = String::new();
     let main = folder.join("src/main.ts");
+    // A project without a language server refuses it, and no plugin has heard of it.
+    let about_the_code = |method: &'static str| -> (&'static str, Runs, Scenario) {
+        let asked = json!({"path": crate::agents::support::FILE, "line": 0, "character": 0});
+        (
+            method,
+            Runs::Nothing,
+            Box::new(move |running, _| {
+                let _ = call(running, method, asked.clone());
+            }),
+        )
+    };
     let reads =
         |method: &'static str, params: serde_json::Value| -> (&'static str, Runs, Scenario) {
             (
@@ -511,6 +522,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 .unwrap();
             }),
         ),
+        // The provider of the language is asked: none of this plugin's, and there may be no other.
+        about_the_code("code.symbol"),
+        about_the_code("code.usages"),
+        about_the_code("code.calls"),
         reads("notifications.list", json!({})),
         reads("status-bar.items", json!({})),
         reads("window.elements", json!({})),
@@ -845,6 +860,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
 const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
+        "agent.requests",
+        "what a person asks an agent about the code (L35)",
+    ),
+    (
         "runs.before-commit",
         "the name of a run that the person or the project has (G40)",
     ),
@@ -861,6 +880,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the name of a scheme of colors (U43)",
     ),
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
+    (
+        "git.commit-message-request",
+        "what an agent is asked for besides the message of a commit (L36)",
+    ),
     ("editor.spelling-words", "words of a person (L31)"),
     ("editor.spelling-project-words", "words of a project (L31)"),
     (
@@ -1023,6 +1046,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The program docker (R31, docs/decisions/0205).
             "docker.path",
             "git.path",
+            // What runs in a new working tree (G26, docs/decisions/0195).
+            "git.worktree-setup",
             "lsp.eslint",
             "lsp.eslint-config",
             "lsp.eslint-package",

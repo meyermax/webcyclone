@@ -187,6 +187,7 @@ pub(super) fn view(core: &Rc<Core>, applying: Applying, whole: El, look: &Look) 
         label: given.text("patch.title"),
         contexts: Vec::new(),
         place: &core.changes,
+        look,
     };
     let (rows, keys_core) = (Rc::new(applying.clone()), core.clone());
     let (row_core, row_given, row_look) = (core.clone(), given.clone(), look.clone());

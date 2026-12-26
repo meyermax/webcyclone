@@ -137,13 +137,6 @@ command = "ui.shrink-tool-window"
 keys = "ctrl-alt-down"
 context = "tool-window"
 
-# OpenIDEA, editor.splitRight (see NOTICE): splitting moves the tab into a new split
-# (docs/decisions/0031); the source has no keys for it on Windows and Linux.
-[[bindings]]
-command = "ui.split-and-move-right"
-keys = "cmd-\\"
-context = "editor"
-
 # The actions of the editor (step 4 of stage 2, docs/decisions/0029).
 
 # The convention of the systems.

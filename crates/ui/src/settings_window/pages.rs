@@ -660,6 +660,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.issue-links",
                     "git.log-branch-click",
                     "app.tabs-of-branches",
+                    "git.worktree-setup",
                 ],
             ),
             (
