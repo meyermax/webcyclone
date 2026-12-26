@@ -101,7 +101,10 @@ fn l25_lg072_shfmt_formats_a_script() {
     press_keys(&mut rt, "alt-cmd-l");
     until_text(&mut rt, "#!/bin/sh\necho $1\n");
     let asked = asked(&project);
-    assert!(asked.contains("--indent="), "{asked}");
+    let blanks = rt.state.editor.front().unwrap().indentation;
+    assert!(!blanks.tabs && blanks.size > 0, "{blanks:?}");
+    let blanks = format!("--indent={} ", blanks.size);
+    assert!(asked.contains(&blanks), "{asked}");
     assert!(asked.contains("--filename=deploy.sh -"), "{asked}");
 
     let two = "a   b\n    c   d\n";
@@ -114,6 +117,19 @@ fn l25_lg072_shfmt_formats_a_script() {
     select(&mut rt, 8..14);
     press_keys(&mut rt, "alt-cmd-l");
     until_text(&mut rt, "a   b\n    c d\n");
+}
+
+/// L25, LG-072: a file with tabs gets a tab for each level, which is no blanks for shfmt.
+#[test]
+fn l25_lg072_shfmt_writes_the_tabs_of_a_file() {
+    let project = project().file(".editorconfig", "[*.sh]\nindent_style = tab\n");
+    let mut rt = window(&project);
+    trusted(&mut rt);
+    open(&mut rt, FILE);
+    press_keys(&mut rt, "alt-cmd-l");
+    until_text(&mut rt, "#!/bin/sh\necho $1\n");
+    let asked = asked(&project);
+    assert!(asked.contains("--indent=0 "), "{asked}");
 }
 
 /// L25: without the programs nothing is marked, and Reformat Code leaves the text as it is; a script of zsh is not asked

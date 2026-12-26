@@ -248,7 +248,7 @@ fn alone(text: &str, written: Written, at: usize) -> usize {
 /// `>` ends an opening tag: the closing one is written after the caret.
 pub fn ends_a_tag(text: &str, caret: &Caret, language: &str) -> Option<Change> {
     let at = caret.focus;
-    if !caret.is_empty() || text[..at].ends_with('/') {
+    if !caret.is_empty() {
         return None;
     }
     let start = text[..at].rfind('<')?;
@@ -538,6 +538,8 @@ mod tests {
                 ("<br‸", None),
                 ("<‸", None),
                 ("<div /‸", None),
+                ("<div/‸", None),
+                ("</‸", None),
                 ("</div‸", None),
                 ("a ‸ b", None),
                 ("<!-- <div‸ -->", None),
@@ -554,6 +556,8 @@ mod tests {
                 ),
                 ("const a = <‸;", Some("const a = <>‸</>;")),
                 ("return <b><i‸</b>", Some("return <b><i>‸</i></b>")),
+                // The slash is the one of a comment.
+                ("a = <b /* c */‸;", Some("a = <b /* c */>‸</b>;")),
                 ("const a = <b onClick={() =‸}>c</b>;", None),
                 ("if (a ‸ b) {}", None),
                 ("const a: Array<string‸ = [];", None),
