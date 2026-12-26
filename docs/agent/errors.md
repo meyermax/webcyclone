@@ -264,7 +264,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `lsp` — The built-in language servers and Prettier
 
 - `lsp.checks-failed`: ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted. Fix: do what the message names; `lsp.node` names the program node.
-- `lsp.not-inspected`: ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed. Fix: do what the message names, then run lsp.inspect-code.
+- `lsp.not-inspected`: ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed. Fix: do what the message names, then run lsp.inspect-code with an empty `paths` for the whole project and `again` = true.
 - `lsp.not-running`: the language server needed for the command is not running. Fix: open a file of its language and call again in a moment; diagnostics.list shows when it works.
 - `lsp.prettier-failed`: Prettier did not format the file: it ended with an error or was stopped. Fix: read the message for the line Prettier stopped at; correct the syntax of the file and format again.
 - `lsp.prettier-skipped`: Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out. Fix: leave the file as it is, or take it out of the file that leaves it out.

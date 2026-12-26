@@ -16,8 +16,10 @@ use webcyclone_core::api::{
 use webcyclone_ui::{
     State,
     editor::{language::windows::PROBLEMS_WINDOW, problems::intentions::PREVIEW_CARD},
+    palettes::{self, Kind},
     testing::{
-        TestProject, click, element_text, open_file, press_keys, select, settle, wait_until,
+        TestProject, click, element_text, open_file, press_keys, select, settle, type_text,
+        wait_until,
     },
     tool_windows::{action_key, content_tab_key, row_key},
 };
@@ -513,6 +515,42 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(linted(&project), ["src/a.ts", "src/a.ts"]);
+}
+
+/// N44: Find Action has Inspect Code… for its name, not the command of the plugin behind it, which shows nothing; the menu
+/// opens with the window Problems when that was closed.
+#[test]
+fn n44_find_action_opens_the_menu_of_the_inspection() {
+    let project = with_eslint(OF_A);
+    crate::tool_windows::trusted(&project);
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/a.ts");
+    assert!(rt.find("code-view-menu-0").is_none());
+    rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
+    settle(&mut rt, 2);
+    type_text(&mut rt, "Inspect Code");
+    settle(&mut rt, 2);
+    let labels = palettes::labels(&rt.state);
+    assert_eq!(
+        labels.first().map(String::as_str),
+        Some("Inspect Code…"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().all(|label| !label.contains("ESLint")),
+        "{labels:?}"
+    );
+    press_keys(&mut rt, "enter");
+    for _ in 0..1000 {
+        if rt.find("code-view-menu-0").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        settle(&mut rt, 1);
+    }
+    assert!(rt.find("code-view-menu-0").is_some(), "the menu");
+    let button = action_key(PROBLEMS_WINDOW, "editor.inspect-code");
+    assert!(rt.find(&button).is_some(), "the window came with its menu");
 }
 
 /// N44: a project that is not trusted runs nothing of its own, and the window says so; so it does when ESLint fails. Run
