@@ -18,7 +18,7 @@ const FROM: &str = "from";
 
 /// The parameters with their settings.
 const SETTINGS: [(&str, &str, ValueKind); 4] = [
-    ("indent-size", "editor.indent-size", ValueKind::Integer),
+    ("indent-size", "editor.indent-size", ValueKind::Number),
     (
         "indent-with-tabs",
         "editor.indent-with-tabs",

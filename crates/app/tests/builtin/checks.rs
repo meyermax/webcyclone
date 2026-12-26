@@ -691,7 +691,7 @@ fn l46_lg104_the_code_style_of_eslint() {
     let write = Command {
         parameters: vec![
             parameter("from", ValueKind::Text),
-            parameter("indent-size", ValueKind::Integer),
+            parameter("indent-size", ValueKind::Number),
             parameter("indent-with-tabs", ValueKind::Boolean),
             parameter("quotes", ValueKind::Text),
             parameter("semicolons", ValueKind::Text),
@@ -701,6 +701,8 @@ fn l46_lg104_the_code_style_of_eslint() {
     let mut editor = plugin("editor", vec![write.into()]);
     editor.handlers.command_handler = Some(Arc::new(Taking(taken.clone())));
     let registry = &played.host.registry;
+    // The one of the tests knows other commands.
+    registry.unregister("editor").unwrap();
     registry.register(editor, TrustLevel::BuiltIn).unwrap();
     let ask = || {
         let calls = &played.host.calls;
@@ -720,7 +722,7 @@ fn l46_lg104_the_code_style_of_eslint() {
     eventually(|| !taken.lock().unwrap().is_empty());
     let expected = [
         Argument::new("indent-with-tabs", false),
-        Argument::new("indent-size", 2_i64),
+        Argument::new("indent-size", 2.),
         Argument::new("quotes", "single"),
         Argument::new("semicolons", "remove"),
         Argument::new("from", "ESLint"),

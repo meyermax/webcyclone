@@ -33,14 +33,14 @@ fn l46_lg104_a_code_style_goes_into_the_settings_of_the_project() {
         &rt,
         vec![
             from(),
-            Argument::new("indent-size", 3_i64),
+            Argument::new("indent-size", 3.),
             Argument::new("indent-with-tabs", false),
             Argument::new("quotes", "single"),
             Argument::new("semicolons", "remove"),
         ],
     );
     wait_until(&mut rt, "the style", |s| {
-        is(s, "editor.indent-size", Value::Integer(3))
+        is(s, "editor.indent-size", Value::Number(3.))
             && is(s, "editor.indent-with-tabs", Value::Boolean(false))
             && is(s, "lsp.quotes", Value::Text("single".into()))
             && is(s, "lsp.semicolons", Value::Text("remove".into()))

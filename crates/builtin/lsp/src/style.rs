@@ -100,7 +100,7 @@ impl Style {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Said {
     /// Its size; none with tabs.
-    indent: Option<(Option<i64>, bool)>,
+    indent: Option<(Option<u32>, bool)>,
     quotes: Option<String>,
     semicolons: Option<String>,
 }
@@ -111,9 +111,9 @@ impl Said {
             let text = answer[name].as_str()?;
             known.contains(&text).then(|| text.to_owned())
         };
-        let size = answer["indent"]
-            .as_i64()
-            .filter(|size| (1..=16).contains(size));
+        let size = answer["indent"].as_u64();
+        let size = size.and_then(|size| u32::try_from(size).ok());
+        let size = size.filter(|size| (1..=16).contains(size));
         let tabs = answer["tabs"].as_bool() == Some(true);
         Self {
             indent: (tabs || size.is_some()).then_some((size, tabs)),
@@ -126,7 +126,8 @@ impl Said {
         let mut arguments = Vec::new();
         if let Some((size, tabs)) = self.indent {
             arguments.push(Argument::new(INDENT_WITH_TABS, tabs));
-            arguments.extend(size.map(|size| Argument::new(INDENT_SIZE, size)));
+            // The setting of the editor is a number.
+            arguments.extend(size.map(|size| Argument::new(INDENT_SIZE, f64::from(size))));
         }
         let quotes = self.quotes.iter();
         arguments.extend(quotes.map(|it| Argument::new(OF_QUOTES, it.clone())));
@@ -196,7 +197,7 @@ mod tests {
         let text = |text: &str| Value::Text(text.into());
         let expected = [
             (INDENT_WITH_TABS.to_owned(), Value::Boolean(false)),
-            (INDENT_SIZE.to_owned(), Value::Integer(2)),
+            (INDENT_SIZE.to_owned(), Value::Number(2.)),
             (OF_QUOTES.to_owned(), text("single")),
             (OF_SEMICOLONS.to_owned(), text("remove")),
         ];

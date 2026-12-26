@@ -556,6 +556,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "do what the message names; `lsp.node` names the program node",
     },
     OtherCode {
+        code: "lsp.too-old",
+        from: From::BuiltIn,
+        meaning: "the package of a linter of the project is of a version that is not a language server yet",
+        fix: "update the package that the message names",
+    },
+    OtherCode {
         code: "debugger.not-trusted",
         from: From::BuiltIn,
         meaning: "the debugger was asked to attach to a program in a project that the person does not trust",
