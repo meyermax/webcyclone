@@ -102,6 +102,8 @@ pub struct Part {
     /// Changes the field of the text before it is built. The handlers of its keys, its changes and its presses, its
     /// highlights and its decorations are the editors': another one would take their place.
     pub field: fn(&State, &Tab, CodeEditor) -> CodeEditor,
+    /// What lies on the text and stays there, such as buttons beside what is chosen: under everything that is opened.
+    pub on_the_text: fn(&State, &mut Cx<State>) -> Vec<El>,
     /// What lies over the window: a menu, a list.
     pub overlay: fn(&State, &mut Cx<State>) -> Vec<El>,
     /// The scenes for `--scene`.
@@ -133,6 +135,7 @@ impl Part {
         highlights: |_, _| Vec::new(),
         decorations: |_, _| Vec::new(),
         field: |_, _, field| field,
+        on_the_text: |_, _| Vec::new(),
         overlay: |_, _| Vec::new(),
         scenes: &[],
     };
@@ -371,6 +374,12 @@ pub(super) fn decorations(s: &State, tab: &Tab) -> Vec<TextDecoration> {
 pub(super) fn field(s: &State, tab: &Tab, field: CodeEditor) -> CodeEditor {
     let parts = PARTS.iter();
     parts.fold(field, |field, part| (part.field)(s, tab, field))
+}
+
+/// What the parts show on the text.
+pub fn on_the_text(s: &State, cx: &mut Cx<State>) -> Vec<El> {
+    let parts = PARTS.iter();
+    parts.flat_map(|part| (part.on_the_text)(s, cx)).collect()
 }
 
 /// What the parts show over the window.

@@ -166,7 +166,7 @@ fn list(s: &State, walk: &Walk) -> Option<El> {
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border())
+        .border(1., look.line_on(look.popup()))
         .focusable(true)
         .autofocus()
         .no_focus_ring()
