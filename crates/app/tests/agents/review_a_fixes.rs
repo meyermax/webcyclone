@@ -895,6 +895,7 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the rules that say the languages of strings (L45)",
     ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
+    ("data-files.schemas", "which schemas files have (L22)"),
     (
         "editor.breadcrumbs-except",
         "the languages without them (E38)",
