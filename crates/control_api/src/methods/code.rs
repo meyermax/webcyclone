@@ -502,7 +502,7 @@ methods! {
             output: r#"{"files":[{"path":"src/cart.ts","provider":"lsp.eslint","diagnostics":[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":9}},"severity":"warning","message":"'total' is never used","code":"no-unused-vars","source":"eslint"}]}],"truncated":false,"failed":[]}"#,
         },
         errors: CHANGES,
-        since: "0.13.0",
+        since: "0.14.0",
     }
 }
 
