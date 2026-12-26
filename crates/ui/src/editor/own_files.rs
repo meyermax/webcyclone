@@ -15,8 +15,7 @@ use webcyclone_core::{
 };
 
 use crate::{
-    bell::{Bell, Inbox, forward},
-    projects,
+    bell::{Bell, Inbox, answer_of, forward},
     window::State,
 };
 
@@ -111,7 +110,7 @@ pub fn unreadable(name: &str, error: &io::Error) -> ApiError {
 }
 
 /// Opens a file among the settings of the person; made with `text` when there is none.
-pub fn open_of_the_person(s: &State, name: &str, text: &'static str) -> Result<(), ApiError> {
+pub fn open_of_the_person(s: &mut State, name: &str, text: &'static str) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Ok(());
     };
@@ -128,14 +127,13 @@ pub fn open_of_the_person(s: &State, name: &str, text: &'static str) -> Result<(
     Ok(())
 }
 
-/// Opens a file; made with `text` when there is none.
-pub fn open(s: &State, path: PathBuf, place: writes::Place, text: &'static str) {
+/// Opens a file in this window, as any other one (docs/decisions/0193); made with `text` when there is none.
+pub fn open(s: &mut State, path: PathBuf, place: writes::Place, text: &'static str) {
     let Some(project) = &s.project else {
         return;
     };
-    let (messages, root) = (project.messages.clone(), project.root.clone());
-    let open = s.settings_window.open_file.clone();
-    project.runtime.spawn(Box::pin(async move {
+    let messages = project.messages.clone();
+    let made = answer_of(project, &s.bell, async move {
         let file = path.clone();
         let written = writes::write(
             &path,
@@ -146,15 +144,19 @@ pub fn open(s: &State, path: PathBuf, place: writes::Place, text: &'static str) 
             move || begin(&file, text),
         );
         match written.await {
-            Ok(()) => projects::aside(move || open(&path, Some(&root))),
-            Err(error) => messages.command_failed(ErrorCode::SettingsUnwritableFile.error(
-                format!("file {}", path.display()),
-                format!("cannot write the file: {error}"),
-                "a file that can be written",
-                "allow to write the file and its directory, or make the file yourself",
-            )),
+            Ok(()) => Some(path),
+            Err(error) => {
+                messages.command_failed(ErrorCode::SettingsUnwritableFile.error(
+                    format!("file {}", path.display()),
+                    format!("cannot write the file: {error}"),
+                    "a file that can be written",
+                    "allow to write the file and its directory, or make the file yourself",
+                ));
+                None
+            }
         }
-    }));
+    });
+    s.projects.made.push(made);
 }
 
 /// The file with an example, when there is none.

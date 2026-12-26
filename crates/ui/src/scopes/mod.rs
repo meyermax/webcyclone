@@ -157,7 +157,7 @@ fn read(paths: &[PathBuf]) -> Read {
     all
 }
 
-fn edit(s: &State, of_the_project: bool) -> Result<(), ApiError> {
+fn edit(s: &mut State, of_the_project: bool) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Ok(());
     };

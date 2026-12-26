@@ -146,7 +146,9 @@ pub fn view(s: &State, kit: &Kit, lists: &mut Vec<El>) -> El {
         EDIT_ID,
         t!("editor.kinds.page.edit").into_owned(),
         Face::Plain,
-        |s, _| {
+        |s, tx| {
+            // The file opens under this window.
+            settings_window::close(s, tx);
             if let Err(error) = own_types::edit(s)
                 && let Some(project) = &s.project
             {

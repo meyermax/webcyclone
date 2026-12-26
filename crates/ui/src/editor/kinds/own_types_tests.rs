@@ -1,13 +1,13 @@
 //! The types of files a person describes, the page of the settings about the types and the first line of a script, in the
 //! window (L14, docs/decisions/0207).
 
-use std::fs;
+use std::{fs, path::Path};
 
 use rune::Runtime;
 
 use super::{
     own_types::EDIT,
-    types_page::{ADD_ID, PATTERN_ID, remove_key, type_key},
+    types_page::{ADD_ID, EDIT_ID, PATTERN_ID, remove_key, type_key},
 };
 use crate::{
     editor::{
@@ -134,6 +134,17 @@ fn l14_lg002_the_file_of_the_types_opens() {
     let file = project.paths().config_dir().join(FILE);
     let mut rt = window(&project);
     done(&mut rt, EDIT);
-    wait_until(&mut rt, "the file is made", |_| file.exists());
+    let is_there = |s: &State| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| Path::new(&tab.name) == file)
+    };
+    wait_until(&mut rt, "the file is made and opens", is_there);
+    // The button of the page puts the settings away: the file would open under them.
+    open(&mut rt, "a.ts");
+    rt.update(|s, tx| settings_window::open_at(s, Page::FILE_TYPES, tx));
+    settle(&mut rt, 3);
+    click(&mut rt, EDIT_ID);
+    wait_until(&mut rt, "the file opens from the page", is_there);
+    assert!(!rt.state.settings_window.is_open());
     assert!(fs::read_to_string(&file).unwrap().contains("# [[type]]"));
 }
