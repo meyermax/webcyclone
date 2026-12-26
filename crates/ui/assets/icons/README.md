@@ -14,7 +14,7 @@ or file format is used.
 | `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `step-over.svg`, `step-into.svg`, `step-out.svg`, `resume.svg`, `pause.svg`, `mute-breakpoints.svg` | The buttons of the window Debug (stage E, `docs/decisions/0203`); masks |
 | `debug.svg`, `more.svg`, `rerun.svg` | The runs (stage R, `docs/decisions/0201`): Debug beside Run in the title bar, a beetle, and three dots for the rest; in the window Run, a program that is started again; masks |
-| `services.svg`, `services@20x20.svg` | The window Services on the stripe, two servers one above the other (stage E, `docs/decisions/0202`): the contract has no such picture; masks |
+| `services.svg`, `services@20x20.svg` | The window Services on the stripe, a program that runs in a housing (stage E, `docs/decisions/0202`): the contract has no such picture; masks |
 | `tests.svg`, `tests@20x20.svg` | The window Tests on the stripe, a flask (stage E, `docs/decisions/0204`): the contract has no such picture, and the triangle is of the window Run; masks |
 | `auto-test.svg`, `passed.svg`, `ignored.svg`, `sort-by-name.svg`, `sort-by-time.svg` | The buttons of the window Tests that turn something on (stage E, `docs/decisions/0204`): the tests that run again by themselves, the passed and the ignored ones, the order of the tree; masks |
 | `todo.svg`, `todo@20x20.svg`, `clock@20x20.svg` | The windows TODO and Local History on the stripe (stage U, `docs/decisions/0188`): the contract has no such pictures; masks |
