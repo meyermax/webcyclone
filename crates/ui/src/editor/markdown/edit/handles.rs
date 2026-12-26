@@ -83,9 +83,20 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         return Vec::new();
     };
     let (row, column) = table.cell(text, at);
+    let Some([side, top, across, height]) = cx.window_layout(&editor_view::scroll_key(tab.id))
+    else {
+        return Vec::new();
+    };
     let place = |row: usize, column: usize| {
         let cell = table.rows.get(row)?.get(column)?;
-        place_of(s, cx, cell.whole.clone())
+        let [x, y, _, line] = place_of(s, cx, cell.whole.clone())?;
+        // A cell that goes on in the next line of the window ends here with its words, or with the line.
+        let in_this_line = |at: usize| {
+            let [end, below, ..] = place_of(s, cx, at..at)?;
+            ((below - y).abs() < 1.).then_some(end)
+        };
+        let end = in_this_line(cell.whole.end).or_else(|| in_this_line(cell.words.end));
+        Some([x, y, end.unwrap_or(side + across) - x, line])
     };
     let columns = (0..table.rows[0].len()).filter_map(|at| Some((at, place(0, at)?)));
     let mut columns: Vec<(usize, [f32; 4])> = columns.collect();
@@ -96,9 +107,6 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     });
     let head = place(0, column.min(columns.len().max(1) - 1));
     let (Some(head), Some(own)) = (head, own) else {
-        return Vec::new();
-    };
-    let Some([_, top, _, height]) = cx.window_layout(&editor_view::scroll_key(tab.id)) else {
         return Vec::new();
     };
     let is_in_sight = |[_, y, _, line]: [f32; 4]| y >= top && y + line <= top + height;

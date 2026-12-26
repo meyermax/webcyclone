@@ -277,6 +277,12 @@ fn l27_ed146_a_row_of_several_lines_is_carried() {
     let first = |line: &str| line.trim_start_matches("| ").chars().next();
     let firsts: String = text.lines().filter_map(first).collect();
     assert_eq!(firsts, "a|ecg");
+
+    // The handle of a column whose head goes on in the next line is as long as what is seen of it in the first.
+    let text = format!("| a | {long}‸|\n|---|---|\n| c | d |\n");
+    let (_project, rt) = with("a.md", &text, "");
+    let width = rect(&rt, handles::COLUMN)[2];
+    assert!(width > 100., "{width}");
 }
 
 /// L27, LG-079: what is opened lies over the handles, which lie on the text: the menu of the right button too.
