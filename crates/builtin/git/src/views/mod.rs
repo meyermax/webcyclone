@@ -48,10 +48,10 @@ pub use diff::{DiffView, add_diff_with, all::add_all_with};
 pub use history::{HISTORY_BAR, HISTORY_PATH};
 pub use lines::add_lines_with;
 pub use log::{
-    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON, PANEL,
-    PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key,
-    commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
-    strip_key, subject_key,
+    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON,
+    OTHER_SIDE_BUTTON, PANEL, PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key,
+    author_key, branch_key, commit_key, date_key, file_key, filter_key, hash_key, labels_key,
+    panel_button_key, reset_key, strip_key, subject_key,
 };
 pub use merge::add_merge_with;
 pub use push::{PushWindow, add_push_with};

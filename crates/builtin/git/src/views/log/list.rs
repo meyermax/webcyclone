@@ -18,7 +18,7 @@ use webcyclone_view_api::{Look, MenuLine, Says as _, UI_TEXT_SIZE};
 
 use super::{
     super::{
-        parts::Given,
+        parts::{Given, row_height},
         rows::{List, PADDING},
     },
     COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, links, panel, write_date,
@@ -122,6 +122,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
             false => Vec::new(),
         },
         place: &model.list,
+        look,
     };
     let keys = log.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| on_key(&keys, event, tx);
@@ -348,7 +349,7 @@ impl Drawing {
         let model = self.log.model.borrow();
         let look = &self.look;
         let Some(commit) = model.rows.commits.get(index) else {
-            return el().h(COMMIT_ROW);
+            return el().h(row_height(look, COMMIT_ROW));
         };
         let selected = model.is_selected(index);
         let author = model.rows.author(commit).to_owned();
@@ -415,20 +416,21 @@ impl Drawing {
             words.w(width).shrink_by(0.).truncate()
         };
         let gap = || el().w(PADDING).shrink_by(0.);
-        let mut line = row().w_full().h(COMMIT_ROW).min_w(0.).center_y();
+        let height = row_height(look, COMMIT_ROW);
+        let mut line = row().w_full().h(height).min_w(0.).center_y();
         let root = model.rows.root_of(commit).map(|root| root.name.clone());
         if let Some(name) = &root {
             let color = ROOTS[usize::from(commit.root) % ROOTS.len()];
             let stripe = el()
                 .key(root_key(index))
                 .w(ROOT)
-                .h(COMMIT_ROW)
+                .h(height)
                 .shrink_by(0.)
                 .fill(look.color(color));
             line = line.child(stripe.role("img").label(name.clone()).help(name.clone()));
         }
         if let Some(lines) = &model.rows.graph {
-            line = line.child(graph::cell(lines, index, &self.lines));
+            line = line.child(graph::cell(lines, index, &self.lines, height));
         }
         // The columns are as wide as in the reference; a name that is cut does not touch the date.
         line = line.child(first).child(gap());

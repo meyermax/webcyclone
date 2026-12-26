@@ -17,12 +17,13 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    super::parts::{Given, SMALL_TEXT},
-    BAR, Log, Spot, button, icon,
+    super::parts::{Given, SMALL_TEXT, bar_height},
+    BAR, Log, Spot, button, glyph, icon,
     model::{Model, Problem, Status},
 };
 use crate::{
     branch_tree::shown_filter,
+    branches_together::{OTHER_SIDE, other_side},
     log::{
         DateFilter, Filter,
         commands::{
@@ -40,6 +41,7 @@ pub const SEARCH: &str = "git-log-search";
 pub const STATUS: &str = "git-log-status";
 pub const REFRESH_BUTTON: &str = "git-log-refresh";
 pub const OPTIONS_BUTTON: &str = "git-log-options";
+pub const OTHER_SIDE_BUTTON: &str = "git-log-other-side";
 
 /// The key of the button of a filter by the command that shows its list, and the one of its "×".
 pub fn filter_key(choose: &str) -> String {
@@ -112,13 +114,26 @@ pub(super) fn view(
             reset: RESET_PATHS,
         },
     ];
+    // Two branches against each other: one side, then the other (GT-15).
+    let compares = filter.branch.as_deref().and_then(other_side).is_some();
+    let of_a_comparison = compares.then(|| {
+        button(
+            log,
+            given,
+            look,
+            OTHER_SIDE_BUTTON,
+            (OTHER_SIDE, "log.other-side"),
+            (glyph(Glyph::Compare), true),
+            None,
+        )
+    });
     let words = status(&log.model.borrow(), given);
     row()
         .key("git-log-bar")
         .role("toolbar")
         .label(given.text("log.bar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .min_w(0.)
         .px(8.)
@@ -128,6 +143,7 @@ pub(super) fn view(
         .child(field(log, given, search, look))
         .children(of_the_roots.map(|filter| filter.draw(log, given, look)))
         .children(filters.map(|filter| filter.draw(log, given, look)))
+        .children(of_a_comparison)
         .child(el().grow(1.).min_w(4.))
         .child(button(
             log,

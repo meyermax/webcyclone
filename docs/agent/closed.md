@@ -389,6 +389,16 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `app.open-directory` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.open-worktree` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.open-worktree-of-branch` | opens a window with another project in front of the person | ask the person to do it in WebCyclone |
+| `git.make-worktree` | opens a window with another project in front of the person | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.worktrees` | opens a list where a person chooses | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.worktree-actions` | opens a list where a person chooses | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.new-worktree` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.new-worktree-named` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.branch-new-worktree` | opens a field where a person types | run `git worktree list` or `git worktree add` in the directory of the project |
+| `git.delete-worktree` | asks the person to confirm that a directory goes with its files | ask the person to do it in WebCyclone |
 | `git.new-tag` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
 | `git.new-tag-named` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |
 | `git.new-tag-at` | opens a field where a person types | git.make-tag with `tag`, `commit` and `text`, the message or nothing |

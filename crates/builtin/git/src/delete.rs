@@ -65,6 +65,8 @@ const SEEN: &str = "seen";
 pub enum Step {
     /// The person said yes to the deletion of the branch, by its full name, at this commit.
     Confirmed { branch: String, seen: ObjectId },
+    /// Several local branches of the tree, each with the commit that the person was asked about (GT-17).
+    Several(Vec<(String, Option<ObjectId>)>),
     /// The branches of the last deletion: one, or all that Clean Up Branches… took.
     Restore(Vec<Gone>),
 }
@@ -74,13 +76,14 @@ impl Step {
     fn branch(&self) -> &str {
         match self {
             Self::Confirmed { branch, .. } => branch,
+            Self::Several(branches) => branches.first().map_or("", |(branch, _)| branch),
             Self::Restore(gone) => gone.first().map_or("", |gone| &gone.branch),
         }
     }
 
     pub(crate) fn message(&self) -> Message {
         let key = match self {
-            Self::Confirmed { .. } => "progress.delete",
+            Self::Confirmed { .. } | Self::Several(_) => "progress.delete",
             Self::Restore(_) => "progress.restore-branch",
         };
         Message::new(key).with("branch", short(self.branch()))
@@ -108,15 +111,20 @@ pub(crate) struct Deleted {
 }
 
 /// What a deletion takes away.
-struct Found {
-    gone: Gone,
+pub(crate) struct Found {
+    pub(crate) gone: Gone,
     /// The subjects of the commits that nothing else has, the newest first, and whether there are more of them.
-    lost: Vec<String>,
+    pub(crate) lost: Vec<String>,
     more: bool,
 }
 
-/// Reads a branch before it is deleted; `None`: there is no such branch.
-fn look(repository: &gix::Repository, branch: &str) -> Read<Option<Found>> {
+/// Reads a branch before it is deleted; `None`: there is no such branch. `with_it`: the ones that are deleted too, full
+/// names.
+pub(crate) fn look(
+    repository: &gix::Repository,
+    branch: &str,
+    with_it: &[String],
+) -> Read<Option<Found>> {
     let found = repository.try_find_reference(branch);
     let Some(mut reference) = found.map_err(ReadError::of)? else {
         return Ok(None);
@@ -132,7 +140,8 @@ fn look(repository: &gix::Repository, branch: &str) -> Read<Option<Found>> {
         let counts = [LOCAL, REMOTE, crate::branch_tree::TAG];
         // `origin/HEAD` is another name of a branch, perhaps of this one.
         let is_a_name = reference.try_id().is_none();
-        if name == branch || is_a_name || !counts.iter().any(|prefix| name.starts_with(prefix)) {
+        let goes = name == branch || with_it.contains(&name);
+        if goes || is_a_name || !counts.iter().any(|prefix| name.starts_with(prefix)) {
             continue;
         }
         if branch.starts_with(REMOTE) && follows(repository, &reference).as_deref() == Some(branch)
@@ -390,6 +399,7 @@ impl Git {
             Step::Confirmed { branch, seen } => {
                 self.delete_branch(operation, branch, Some(*seen)).await
             }
+            Step::Several(branches) => self.delete_them(operation, branches).await,
             Step::Restore(gone) => Some(self.restore(operation, gone).await),
         }
     }
@@ -418,7 +428,7 @@ impl Git {
         }
         let name = branch.to_owned();
         let found = match self
-            .read_now(move |repository| look(repository, &name))
+            .read_now(move |repository| look(repository, &name, &[]))
             .await
         {
             Ok(Some(found)) if is_local || there.is_some() => found,
@@ -543,7 +553,12 @@ impl Git {
 
     /// The branches that Clean Up Branches… deleted at once.
     pub(crate) fn remember_deleted(&self, gone: Vec<Gone>) {
-        for other in [DELETED, DELETED_FOLLOWER] {
+        for other in [
+            DELETED,
+            DELETED_FOLLOWER,
+            "git.deleted-merged",
+            "git.deleted-several",
+        ] {
             let _ = self.host.notifications.hide(other.into());
         }
         let repository = self.location().map(|location| location.workdir);
@@ -557,7 +572,7 @@ impl Git {
         branch: &str,
     ) -> Result<Option<Gone>, Failure> {
         let name = branch.to_owned();
-        let found = self.read_now(move |repository| look(repository, &name));
+        let found = self.read_now(move |repository| look(repository, &name, &[]));
         let Some(found) = found.await? else {
             return Ok(None);
         };

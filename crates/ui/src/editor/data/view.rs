@@ -75,6 +75,9 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             .radius(4.)
             .hover(look.button_hover())
             .cursor(Cursor::Pointer)
+            // The bar goes with the press: the person types on in the text.
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true)
             .on_press(move |s: &mut State, _: &mut Tx| pressed(s))
             .child(text(title).color(look.accent()).a11y_hidden())
     };

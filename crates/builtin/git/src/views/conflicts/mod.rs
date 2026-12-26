@@ -22,7 +22,7 @@ use webcyclone_view_api::{
 };
 
 use super::{
-    parts::{Given, separator, small},
+    parts::{Given, bar_height, separator, small},
     rows::{self, List, Place},
     shared::Shared,
 };
@@ -467,7 +467,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("conflicts.title"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(12.)
         .gap(8.)
         .center_y()
@@ -553,6 +553,7 @@ fn files(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         label: given.text("conflicts.files"),
         contexts: Vec::new(),
         place: &core.place,
+        look,
     };
     let version = {
         let mut hasher = DefaultHasher::new();
