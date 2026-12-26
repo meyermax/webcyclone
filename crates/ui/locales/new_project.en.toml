@@ -14,9 +14,6 @@ not_empty = "There are files in this directory already: choose another one, or o
 not_made = "The files of the project are not made: %{reason}"
 # A project becomes a template of the person.
 saved_from = "Saved from the project %{project}: its files without what Git ignores"
-taken = "There is a template with this name already, or the name is empty"
-too_big = "The project has more than 5000 files or 100 MB without what Git ignores: this is too much for a template"
-not_saved = "The template is not saved: %{reason}"
 
 [new_project.templates.empty]
 title = "Empty Project"

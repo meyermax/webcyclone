@@ -9,10 +9,11 @@ use webcyclone_core::api::{
     BoxFuture, Handlers, Plugin, VERSION,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
     dialogs::TextPrompt,
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
-    notifications::{Notification, Severity},
+    notifications::Notification,
     settings::Setting,
     values::{Value, ValueKind},
 };

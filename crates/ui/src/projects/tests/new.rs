@@ -164,7 +164,7 @@ fn u53_ui05_a_project_is_saved_as_a_template() {
     desk.wait("the template", |_| !templates::own(&folder).is_empty());
     desk.wait("the word about it", |desk| {
         let rt = &desk.front().rt;
-        rt.accessibility_json().contains("the template “Ours” now")
+        crate::testing::tree_text(rt).contains("the template “Ours” now")
     });
     assert!(desk.front().rt.state.palettes.open.is_none());
     save(&mut desk, "Ours");

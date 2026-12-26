@@ -164,7 +164,7 @@ mod tests {
         for (name, color) in NAMES.into_iter().zip(COLORS) {
             let mark = Mark {
                 color: Mark::color_named(name),
-                picture: None,
+                ..Mark::default()
             };
             assert_eq!(mark.color_of("web-cyclone"), color, "{name}");
             assert!(!mark.is_empty());

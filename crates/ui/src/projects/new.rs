@@ -17,7 +17,11 @@ use rune::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    api::{commands::Argument, texts::MessageArgument, themes::ColorRole},
+    api::{
+        commands::Argument,
+        texts::{Message, MessageArgument},
+        themes::ColorRole,
+    },
     project_templates::{self as templates, FOLDER, Own, Refused, TEMPLATES, Template},
 };
 use webcyclone_view_api::{Look, Says as _};
@@ -122,7 +126,7 @@ pub(crate) enum Heard {
     /// The files are there, or why they are not.
     Made(Result<(PathBuf, Begin), String>),
     /// The project is a template with this name, or why it is not.
-    Saved(String, Result<(), String>),
+    Saved(String, Result<(), Message>),
 }
 
 /// The directory of the templates of the person.
@@ -358,7 +362,7 @@ pub(super) fn poll(s: &mut Window) -> bool {
 }
 
 /// The command `app.save-as-template`: asks how the template of the project of the window is called, again when it was refused.
-pub(super) fn ask_for_a_template(s: &Window, typed: Option<String>, why: Option<String>) {
+pub(super) fn ask_for_a_template(s: &Window, typed: Option<String>, why: Option<Message>) {
     let Some(project) = &s.project else {
         return;
     };
@@ -387,12 +391,13 @@ pub(super) fn save_as(s: &Window, name: &str) {
     });
 }
 
-fn refusal(refused: &Refused) -> String {
+/// The words of the plugin `app`: the question says them.
+fn refusal(refused: &Refused) -> Message {
     match refused {
-        Refused::TooBig => t!("new_project.too_big").into_owned(),
-        Refused::Taken => t!("new_project.taken").into_owned(),
+        Refused::TooBig => Message::new("project_template.too_big"),
+        Refused::Taken => Message::new("project_template.taken"),
         Refused::Disk(error) => {
-            t!("new_project.not_saved", reason = error.to_string()).into_owned()
+            Message::new("project_template.not_saved").with("reason", error.to_string())
         }
     }
 }
