@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use webcyclone_builtin_git::{conflicts, smart};
+use webcyclone_builtin_git::{conflicts, history, smart};
 use webcyclone_core::{api::commands::Argument, testing::wait};
 
 use super::{
@@ -121,6 +121,27 @@ fn g2_a_new_branch_takes_the_changes_along() {
     assert!(running.told().is_empty());
     assert_eq!(fixture.head(&root), "topic");
     assert_eq!(status(&fixture, &root), "M a.txt");
+}
+
+/// G2: the commit that is checked out from the log takes the changes along too.
+#[test]
+fn g2_a_commit_of_the_log_takes_the_changes_along() {
+    let fixture = Fixture::new();
+    let root = two_branches(&fixture);
+    let commit = fixture.git(&root, &["rev-parse", "side"]);
+    write(&root.join("a.txt"), &LINES.replace("seven", "MINE"));
+    let running = start_in(&fixture, &root, Start::default());
+    let element = vec![Argument::new("element", commit.as_str())];
+    running.command(history::CHECKOUT, element).unwrap();
+    let told = running.the_told();
+    let refused = format!("git.checkout-refused: {} is not checked out", &commit[..8]);
+    assert!(told.starts_with(&refused), "{told}");
+    running.press(smart::SMART);
+    assert!(running.told().is_empty());
+    assert_eq!(fixture.head(&root), "HEAD", "on no branch");
+    assert_eq!(fixture.git(&root, &["rev-parse", "HEAD"]), commit);
+    let both = LINES.replace("one", "SIDE").replace("seven", "MINE");
+    assert_eq!(read(&root, "a.txt"), both);
 }
 
 /// G2, GT-09: changes that meet conflicts when they come back are in the files with markers, and in the stash too; what

@@ -260,6 +260,7 @@ fn u50_nv187_a_scope_is_searched() {
     window.ended();
     assert_eq!(window.dialog().file_set, FileSet::Named);
     assert_eq!(window.dialog().named.as_deref(), Some("Source"));
+    assert_eq!(window.says(FILE_SET).as_deref(), Some("Source"));
     let source = [SHOP, "src/components/MainMenu.tsx", "src/long.ts", MAIN];
     assert_eq!(window.files(), source);
     // Down from the scope that is chosen.

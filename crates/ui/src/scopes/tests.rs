@@ -108,6 +108,18 @@ fn u50_nv187_a_scope_gives_its_files_a_color() {
     }
 }
 
+/// NV-187: the project itself has no color, not even when a scope has every file of it.
+#[test]
+fn u50_nv187_the_project_has_no_color() {
+    let all = "[[scope]]\nname = \"All\"\nfiles = [\"*\"]\ncolor = \"red\"\n";
+    let project = TestProject::new().file(OF_THE_PROJECT, all);
+    let mut rt = window(&project);
+    until_named(&mut rt, &["All"]);
+    let red = tint(&rt.state.look, ColorRole::AnsiRed);
+    assert_eq!(background(&rt.state, "src", true), Some(red));
+    assert_eq!(background(&rt.state, "", true), None);
+}
+
 /// UI-180: Edit Scopes and Edit Scopes of the Project open the file, made with an example when there is none; one that is
 /// there stays as it is.
 #[test]

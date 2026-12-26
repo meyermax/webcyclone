@@ -219,6 +219,8 @@ pub struct Project {
     pub todo: editor::todo::plugin::Parts,
     /// What Docker has: the plugin `docker` and the window share it (R30).
     pub docker: editor::docker::follow::Parts,
+    /// The schemas of the files of data: the plugin `data-files` and the window share them (L3).
+    pub data_files: editor::data::plugin::Parts,
     /// The packages of `package.json` (R26): the window tells them the latest versions.
     pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
@@ -513,6 +515,15 @@ pub fn open(
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     packages.look_soon();
+    // A name of the environment leads to its file, whatever a server knows of `process.env`.
+    let (plugin, data_files) = editor::data::plugin::plugin(
+        registry.host_of(&host, editor::data::plugin::PLUGIN),
+        settings.clone(),
+        &runtime,
+        root.clone(),
+        paths.as_ref().map(|paths| paths.data_dir().to_owned()),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -692,6 +703,7 @@ pub fn open(
         debugger,
         todo,
         docker,
+        data_files,
         packages,
         local_history,
         watcher,

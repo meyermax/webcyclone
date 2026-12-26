@@ -180,7 +180,7 @@ pub(crate) fn parts(editor: &Editor) -> Option<Vec<Part>> {
 }
 
 /// How a part is called: `Animal`, `speak()`, `each() callback`, `div#main.wide`.
-fn title(structure: &Structure, content: &str, scope: &Scope) -> String {
+pub(in crate::editor) fn title(structure: &Structure, content: &str, scope: &Scope) -> String {
     let name = &content[scope.name.clone()];
     let title = match scope.kind {
         ScopeKind::Function if scope.is_named => format!("{name}()"),

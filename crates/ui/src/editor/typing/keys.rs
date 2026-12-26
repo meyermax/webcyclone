@@ -15,7 +15,7 @@ use super::{
     smart_keys,
     tags::{self, has_tags},
 };
-use crate::window::State;
+use crate::{editor::data, window::State};
 
 /// General > Smart Keys, Insert paired brackets.
 pub const PAIR_BRACKETS: &str = "editor.pair-brackets";
@@ -56,6 +56,7 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
                     in_a_name(s, tags::Key::Typed(character))
                         || may_be_a_mark(character)
                             && (of_a_tag(s, character)
+                                || of_data(s, character)
                                 || smart_key(s, character)
                                 || with_pairs(s, |here, rules| {
                                     pairs::typed(here.text, &here.carets, character, rules)
@@ -67,10 +68,11 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter if is_plain => with_one_caret(s, |here, caret| {
             let goes_on = here.is_on(COMMENT_CONTINUES);
             let comment = goes_on.then(|| jsdoc::enter(here.text, caret, here.language));
-            comment.flatten().or_else(|| {
+            let comment = comment.flatten().or_else(|| {
                 has_tags(here.language)
                     .then(|| tags::enter(here.text, caret, here.language, &here.unit))?
-            })
+            });
+            comment.or_else(|| data::entered(here, caret))
         }),
         Key::Backspace if is_plain => {
             in_a_name(s, tags::Key::Backspace)
@@ -129,6 +131,12 @@ fn of_a_tag(s: &mut State, character: char) -> bool {
         let is_on = has_tags(here.language) && here.is_on(setting);
         is_on.then(|| rule(here.text, caret, here.language))?
     })
+}
+
+/// The colon, the quotes and the brackets of JSON (L22).
+fn of_data(s: &mut State, character: char) -> bool {
+    matches!(character, ':' | '"' | '{' | '[')
+        && with_one_caret(s, |here, caret| data::typed(here, caret, character))
 }
 
 /// Letters, digits and blanks are typed the most and are no marks.

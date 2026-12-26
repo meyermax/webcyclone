@@ -350,8 +350,11 @@ fn rs1_nav3_cmd_click_asks_under_the_pointer() {
     let alt = Mods { alt: true, ..cmd() };
     press_on(&mut rt, "let u", alt);
     is_front(&mut rt, OTHER);
+    // Two questions apart: a declaration is looked for among the variables of `.env` before the server is asked (L24).
+    let mut asked = locates(&language);
+    asked.sort_unstable();
     let underline = "locate 1:4 Declaration";
-    assert_eq!(locates(&language), [underline, "locate 1:5 Implementation"]);
+    assert_eq!(asked, [underline, "locate 1:5 Implementation"]);
 
     open_file(&mut rt, FILE);
     let shift = Mods {
