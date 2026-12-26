@@ -396,6 +396,16 @@ pub const CLOSED: &[Closed] = &[
         "asks an agent something in the name of the person",
         DO_IT_YOURSELF,
     ),
+    person(
+        "agent.explain-output",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "terminal.explain-with-ai",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
     // The notes of the person about the changes (L37).
     person(
         "agent.tell",
