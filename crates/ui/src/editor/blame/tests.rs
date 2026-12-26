@@ -385,7 +385,7 @@ fn g17_the_words_are_not_behind_a_fold() {
 #[test]
 fn g17_a_file_behind_is_asked_about_when_it_comes() {
     let sample = Sample::default();
-    let (_project, mut rt) = window_with(&sample, &format!("\"{INLINE}\" = false\n"));
+    let (_project, mut rt) = window_with(&sample, "[editor]\ninline-blame = false\n");
     open_file(&mut rt, "new.txt");
     run(&mut rt, TOGGLE_INLINE);
     wait_until(&mut rt, "the setting", |s| {

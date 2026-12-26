@@ -784,11 +784,7 @@ fn g40_rn81_the_tests_before_a_commit() {
     // No test failed, and the program did not end well.
     jest(project.root(), &EVENTS[..2], "exit 2\n");
     let failed = check(&mut rt, &["src/shop.ts"]);
-    assert_eq!(failed.len(), 1, "{failed:?}");
-    assert!(
-        failed[0].starts_with(":0 Tests of the Commit"),
-        "{failed:?}"
-    );
+    assert_eq!(failed, [":0 “Tests of the Commit” ended with code 2"]);
     jest(project.root(), &EVENTS, "echo written\nexit 1\n");
 
     let parts = rt.state.project.as_ref().unwrap().runs.clone();

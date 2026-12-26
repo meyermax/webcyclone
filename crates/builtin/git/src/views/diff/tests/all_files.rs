@@ -205,8 +205,8 @@ fn g49_gt144_the_tab_goes_to_a_file() {
     assert_eq!(place(&rt, 1, 0), 0.);
     run(&mut rt, NEXT_DIFFERENCE);
     assert_eq!(view.summary(), "a.ts -/1, b.ts 1/1, c.ts -/1, d.ts -/1");
-    // Also when a difference was the current one before.
-    for _ in 0..2 {
+    // Also when a difference was the current one before; the lines above it are of the file before.
+    for _ in 0..3 {
         run(&mut rt, NEXT_FILE);
         settle(&mut rt, 3);
     }
