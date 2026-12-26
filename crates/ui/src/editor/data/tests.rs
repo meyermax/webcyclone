@@ -11,7 +11,9 @@ use std::{
 use rune::Runtime;
 use webcyclone_core::{
     SettingsLayer,
-    api::{documents::Documents as _, settings::Settings as _, values::Value},
+    api::{
+        documents::Documents as _, languages::RenameAnswer, settings::Settings as _, values::Value,
+    },
     data_files::store::{ALWAYS, NETWORK, NEVER},
 };
 
@@ -346,4 +348,373 @@ fn l3_lg062_a_schema_of_the_project() {
     wait_until(&mut rt, "what is wrong", |s| problems(s).len() == 1);
     settle(&mut rt, 3);
     assert!(rt.presented(BAR).is_none(), "nothing has to come");
+}
+
+const CI: &str = "\
+# $schema: ./ci.json
+stages: [lint, ship]
+.base: &base
+  image: node
+  script: [go]
+one:
+  <<: *base
+  stage: lint
+two:
+  stage: 1
+  extra: x
+";
+const CI_SCHEMA: &str = r#"{
+  "properties": {"stages": {"type": "array"}},
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "image": {"type": "string"},
+      "script": {"type": "array"},
+      "stage": {"type": "string", "description": "When it runs"},
+      "when": {"enum": ["always", "never"]}
+    },
+    "required": ["script"],
+    "additionalProperties": false
+  }
+}"#;
+
+fn list(rt: &Runtime<State>) -> Vec<String> {
+    rt.state.editor.language.completion_labels()
+}
+
+/// LG-063, LG-064: a file of GitLab CI has what is wrong by its schema, the keys and the values of it, the names of its own
+/// stages, and Add Missing Properties; what an alias brings is there.
+#[test]
+fn l4_lg064_a_file_of_gitlab_ci() {
+    let project = TestProject::new()
+        .file(".gitlab-ci.yml", CI)
+        .file("ci.json", CI_SCHEMA);
+    let mut rt = window(&project);
+    open(&mut rt, ".gitlab-ci.yml");
+    wait_until(&mut rt, "what is wrong", |s| problems(s).len() == 3);
+    assert_eq!(
+        problems(&rt.state),
+        [
+            "The property script is missing",
+            "The value has to be of the type: string",
+            "There is no property extra here",
+        ]
+    );
+
+    put_caret(&mut rt, CI.find("\n  extra").unwrap());
+    typed(&mut rt, "\nw");
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["when"]);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert!(
+        front_text(&rt).contains("  stage: 1\n  when: "),
+        "{}",
+        front_text(&rt)
+    );
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["always", "never"]);
+    press_keys(&mut rt, "escape");
+
+    let text = front_text(&rt);
+    put_caret(&mut rt, text.find("stage: 1").unwrap() + 8);
+    press_keys(&mut rt, "backspace");
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["lint", "ship"]);
+    press_keys(&mut rt, "escape");
+    assert!(list(&rt).is_empty());
+
+    let text = front_text(&rt);
+    put_caret(&mut rt, text.find("two:").unwrap());
+    press_keys(&mut rt, "alt-enter");
+    let title = "Add missing properties: script";
+    wait_until(&mut rt, "the fix", |s| {
+        let pick = s.editor.language.tools.pick();
+        pick.is_some_and(|pick| pick.rows.iter().any(|(own, _)| own == title))
+    });
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the key is there", |s| {
+        s.editor
+            .front()
+            .unwrap()
+            .edit
+            .text
+            .trim_end()
+            .ends_with("script: []")
+    });
+}
+
+/// LG-063: an alias leads to its anchor, both have a new name at once, and a pasted way becomes keys.
+#[test]
+fn l4_lg063_the_anchors_of_a_file() {
+    let text = "a: &one\n  b: 1\nc: *one\nd: *one\n";
+    let project = TestProject::new().file("a.yaml", text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.yaml");
+    settle(&mut rt, 3);
+    let at =
+        |what: &str| webcyclone_core::api::positions::position(text, text.find(what).unwrap() + 1);
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let document = documents(&rt).open_documents().remove(0);
+    let target = webcyclone_core::api::languages::Target::Declaration;
+    let found = calls
+        .locate(&document, at("*one"), target)
+        .expect("a provider");
+    let found = crate::editor::tests::answer_of(&mut rt, found).unwrap();
+    let found = found.expect("the anchor").value;
+    assert_eq!(found[0].range.start, at("&one"));
+
+    let provider = "data-files.documents";
+    let renamed = calls
+        .rename(provider, &document, at("*one"), "two")
+        .expect("a provider");
+    let renamed = crate::editor::tests::answer_of(&mut rt, renamed).unwrap();
+    let RenameAnswer::Edits(edits) = renamed else {
+        panic!("{renamed:?}");
+    };
+    assert_eq!(edits[0].edits.len(), 3);
+
+    put_caret(&mut rt, text.len());
+    rt.update(|s, _| {
+        let id = s.editor.front.unwrap();
+        assert!(crate::editor::typing::copying::paste(
+            &mut s.editor,
+            id,
+            "x.y.z"
+        ));
+    });
+    settle(&mut rt, 2);
+    assert!(
+        front_text(&rt).ends_with("x:\n  y:\n    z: "),
+        "{}",
+        front_text(&rt)
+    );
+}
+
+/// ED-48, LG-064: a name of JSON gets its quotes with the colon, Enter behind a value brings the comma, a pasted piece has
+/// the commas around it, and the line below a key of YAML stands deeper. The setting turns it off.
+#[test]
+fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
+    let project = TestProject::new()
+        .file("a.json", "{}\n")
+        .file("a.yaml", "a:\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.json");
+    put_caret(&mut rt, 1);
+    typed(&mut rt, "\nname:1");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1\n}\n");
+    typed(&mut rt, "\n");
+    typed(&mut rt, "b:");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1,\n    \"b\": \n}\n");
+    let paste = |rt: &mut Runtime<State>, content: &'static str| {
+        rt.update(move |s, _| {
+            let id = s.editor.front.unwrap();
+            assert!(crate::editor::typing::copying::paste(
+                &mut s.editor,
+                id,
+                content
+            ));
+        });
+        settle(rt, 2);
+    };
+    paste(&mut rt, "2");
+    put_caret(&mut rt, 6);
+    paste(&mut rt, "\"c\": 3");
+    assert_eq!(
+        front_text(&rt),
+        "{\n    \"c\": 3,\"name\": 1,\n    \"b\": 2\n}\n"
+    );
+
+    open(&mut rt, "a.yaml");
+    put_caret(&mut rt, 2);
+    typed(&mut rt, "\nb");
+    assert_eq!(front_text(&rt), "a:\n  b\n");
+
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let off = settings.set(
+        SettingsLayer::User,
+        super::plugin::SMART_TYPING,
+        Value::Boolean(false),
+    );
+    off.expect("the setting is known").detach();
+    open(&mut rt, "a.json");
+    put_caret(&mut rt, 1);
+    typed(&mut rt, "x:");
+    assert!(front_text(&rt).starts_with("{x:\n"), "{}", front_text(&rt));
+}
+
+/// LG-069: Copy Reference on a key says the way to it.
+#[test]
+fn l22_lg069_the_reference_of_a_key() {
+    let text = "{\"scripts\": {\"build\": \"x\"}}\n";
+    let project = TestProject::new()
+        .file("package.json", text)
+        .file("a.yaml", "a:\n  - b: 1\n")
+        .file("a.ts", "let a;\n");
+    let mut rt = window(&project);
+    let way = |rt: &mut Runtime<State>, path: &str, at: usize| {
+        open(rt, path);
+        put_caret(rt, at);
+        super::way_in(rt.state.editor.front().unwrap())
+    };
+    let at = text.find("build").unwrap();
+    assert_eq!(
+        way(&mut rt, "package.json", at).as_deref(),
+        Some("scripts.build")
+    );
+    assert_eq!(way(&mut rt, "a.yaml", 7).as_deref(), Some("a[0].b"));
+    assert_eq!(way(&mut rt, "a.ts", 1), None);
+}
+
+/// LG-063: the status bar says the schema of the file; another one that is chosen, or none, is written into the settings
+/// of the project and holds at once.
+#[test]
+fn l22_lg063_the_schema_of_a_file_is_chosen() {
+    let project = TestProject::new()
+        .file(
+            "schemas/a.json",
+            MAIN.replace("ports.json", "#/properties/mode").as_str(),
+        )
+        .file("config/b.json", "{\"mode\": \"x\"}\n")
+        .file("a.ts", "let a;\n");
+    let mut rt = window(&project);
+    let says = |rt: &Runtime<State>| super::view::status(&rt.state).map(|(name, _)| name);
+    open(&mut rt, "a.ts");
+    assert_eq!(says(&rt), None);
+    open(&mut rt, "config/b.json");
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let of_the_person = vec!["config/*.json = schemas/a.json".to_owned()];
+    let set = settings.set(
+        SettingsLayer::User,
+        "data-files.schemas",
+        Value::Texts(of_the_person),
+    );
+    set.expect("the setting is known").detach();
+    wait_until(&mut rt, "what is wrong by the schema", |s| {
+        problems(s).len() == 1
+    });
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("a.json"));
+
+    click(&mut rt, crate::shell::status_bar::SCHEMA_KEY);
+    settle(&mut rt, 3);
+    click(&mut rt, &crate::editor::menu::view::item_key("no-schema"));
+    wait_until(&mut rt, "nothing is wrong without a schema", |s| {
+        problems(s).is_empty()
+    });
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
+    let written = std::fs::read_to_string(project.root().join(".webcyclone/settings.toml"));
+    let written = written.unwrap_or_default();
+    assert!(written.contains("/config/b.json = none"), "{written}");
+}
+
+/// LG-070: a code has the names of the files `.env` beside it and above it after `process.env.`, a name leads to its files,
+/// the nearest first, and a name that a file has twice is said. A file that changes is read again.
+#[test]
+fn l24_lg070_a_code_knows_the_variables_of_the_project() {
+    let code = "const a = process.env.API_KEY;\n";
+    let project = TestProject::new()
+        .file(".env", "API_KEY=1\nHOST=a\nHOST=b\n")
+        .file(
+            "api/.env.local",
+            "API_KEY=2\nPORT=3\nURL=http://x:${PORT}\n",
+        )
+        .file("api/src/a.ts", code)
+        .file("b.ts", "");
+    let mut rt = window(&project);
+    open(&mut rt, "api/src/a.ts");
+    let names = |s: &State, path: &str| {
+        let envs = &s.project.as_ref().unwrap().data_files.envs;
+        let names = envs.names_for(path).into_iter();
+        names
+            .map(|(name, files)| format!("{name}: {files}"))
+            .collect::<Vec<_>>()
+    };
+    let all = [
+        "API_KEY: api/.env.local, .env",
+        "PORT: api/.env.local",
+        "URL: api/.env.local",
+        "HOST: .env",
+    ];
+    wait_until(&mut rt, "the variables", |s| {
+        names(s, "api/src/a.ts") == all
+    });
+    assert_eq!(names(&rt.state, "b.ts"), ["API_KEY: .env", "HOST: .env"]);
+    let offered = |rt: &Runtime<State>, at: usize| -> Vec<String> {
+        let items = crate::editor::completion::own::items(&rt.state.editor, at).into_iter();
+        let items = items.filter(|item| item.is_a_name());
+        items.map(|item| item.item.label).collect()
+    };
+    settle(&mut rt, 2);
+    let start = code.find("API").unwrap();
+    assert_eq!(offered(&rt, start), ["API_KEY", "PORT", "URL", "HOST"]);
+    assert!(offered(&rt, 0).is_empty());
+
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let target = webcyclone_core::api::languages::Target::Declaration;
+    let leads = |rt: &mut Runtime<State>, path: &str, text: &str, at: usize| -> Vec<String> {
+        let open = documents(rt).open_documents().into_iter();
+        let document = open
+            .into_iter()
+            .find(|document| document.path == path)
+            .unwrap();
+        let place = webcyclone_core::api::positions::position(text, at);
+        let found = calls.locate(&document, place, target).expect("a provider");
+        let found = crate::editor::tests::answer_of(rt, found).unwrap();
+        let found = found
+            .map(|found| found.value)
+            .unwrap_or_default()
+            .into_iter();
+        found
+            .map(|place| format!("{}:{}", place.path, place.range.start.line))
+            .collect()
+    };
+    let found = leads(&mut rt, "api/src/a.ts", code, start + 2);
+    assert_eq!(found, ["api/.env.local:0", ".env:0"]);
+
+    open(&mut rt, "api/.env.local");
+    let text = front_text(&rt);
+    let at = text.find("{PORT").unwrap() + 2;
+    let found = leads(&mut rt, "api/.env.local", &text, at);
+    assert_eq!(found, ["api/.env.local:1"]);
+    put_caret(&mut rt, 0);
+    typed(&mut rt, "X");
+    wait_until(&mut rt, "the new name", |s| {
+        names(s, "api/src/a.ts")[0].starts_with("XAPI_KEY")
+    });
+
+    open(&mut rt, ".env");
+    wait_until(&mut rt, "the name that is there twice", |s| {
+        problems(s) == ["The file has HOST above: only one of them counts"]
+    });
+}
+
+/// LG-066: Structure has the parts of the languages without a server.
+#[test]
+fn l23_lg066_structure_of_the_files_beside_the_code() {
+    let project = TestProject::new()
+        .file("a.md", "# One\n## Two\n")
+        .file("a.css", ".a {}\n")
+        .file("a.yaml", "a:\n  b: 1\n")
+        .file(".env", "A=1\n");
+    let mut rt = window(&project);
+    for (path, expected) in [
+        ("a.md", vec!["One", "Two"]),
+        ("a.css", vec![".a"]),
+        ("a.yaml", vec!["a", "b"]),
+        (".env", vec!["A"]),
+    ] {
+        open(&mut rt, path);
+        let calls = rt.state.project.as_ref().unwrap().calls.clone();
+        let mut open = documents(&rt).open_documents().into_iter();
+        let document = open.find(|document| document.path == path).unwrap();
+        let symbols = calls.document_symbols(&document).expect("a provider");
+        let symbols = crate::editor::tests::answer_of(&mut rt, symbols).unwrap();
+        let symbols = symbols.expect("the parts").value.into_iter();
+        let names: Vec<String> = symbols.map(|symbol| symbol.name).collect();
+        assert_eq!(names, expected, "{path}");
+    }
 }

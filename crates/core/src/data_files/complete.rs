@@ -5,8 +5,9 @@ use std::ops::Range;
 use serde_json::Value as Json;
 
 use super::{
-    Id, Slot, Tree, Value, Written, json,
-    schema::{About, Described},
+    Id, Slot, Tree, Value, Written, json, names,
+    schema::{About, Described, Key},
+    yaml::{self, Document},
 };
 
 /// A line of the list.
@@ -83,6 +84,124 @@ pub fn in_json(text: &str, tree: &Tree, at: usize, schema: &Described<'_>) -> Op
                 choices: choices.collect(),
             })
         }
+    }
+}
+
+/// The parts of the file itself that may be named at a byte of a text of YAML: they need no schema.
+pub fn names_in_yaml(path: &str, text: &str, document: &Document, at: usize) -> Option<Choices> {
+    let place = yaml::place(text, document, at)?;
+    let own = place.values.or(place.keys.map(|(id, _)| id))?;
+    let parts = names::parts_for(path, &document.tree, own).into_iter();
+    let choices = parts.map(|part| Choice {
+        text: match place.quote {
+            Some(_) => part.name.clone(),
+            None => written_in_yaml(&part.name),
+        },
+        label: part.name,
+        is_a_key: false,
+        detail: None,
+        words: None,
+        is_deprecated: false,
+    });
+    Some(Choices {
+        choices: choices.collect(),
+        range: place.written,
+    })
+}
+
+/// The same for a text of YAML; a value and the first key of an object may stand at one place.
+pub fn in_yaml(
+    text: &str,
+    document: &Document,
+    at: usize,
+    schema: &Described<'_>,
+) -> Option<Choices> {
+    let place = yaml::place(text, document, at)?;
+    let tree = &document.tree;
+    let rest = text[place.written.end..].lines().next().unwrap_or_default();
+    let has_colon = rest.trim_start_matches(['"', '\'']).starts_with(':');
+    let mut choices = Vec::new();
+    if let Some(id) = place.values {
+        let parent = tree.nodes[id].parent.zip(tree.path(id).pop());
+        let values = match parent {
+            Some((parent, step)) => schema.values_in(parent, &step),
+            None => Vec::new(),
+        };
+        choices.extend(values.into_iter().map(|one| {
+            let label = one
+                .value
+                .as_str()
+                .map_or_else(|| one.value.to_string(), str::to_owned);
+            Choice {
+                text: match (&one.value, place.quote) {
+                    (_, Some(_)) => label.clone(),
+                    (Json::String(word), None) => written_in_yaml(word),
+                    (other, None) => other.to_string(),
+                },
+                label,
+                is_a_key: false,
+                detail: None,
+                words: one.words,
+                is_deprecated: false,
+            }
+        }));
+    }
+    let keys = match place.keys {
+        Some((object, typed)) => schema.keys(object, typed),
+        // The first key of a file.
+        None if place.values.is_none() => schema.keys_of_a_new_file(),
+        None => Vec::new(),
+    };
+    choices.extend(keys.into_iter().map(|key| {
+        let end = match has_colon {
+            true => String::new(),
+            false => behind_a_key(&key, place.column),
+        };
+        let name = match place.quote {
+            Some(_) => key.name.clone(),
+            None => written_in_yaml(&key.name),
+        };
+        Choice {
+            text: format!("{name}{end}"),
+            is_a_key: true,
+            detail: key.about.kind(),
+            words: words_of(&key.about),
+            is_deprecated: key.about.is_deprecated,
+            label: key.name,
+        }
+    }));
+    Some(Choices {
+        range: place.written,
+        choices,
+    })
+}
+
+/// What stands behind a key: its value begins on the same line, or deeper on the next one.
+fn behind_a_key(key: &Key, column: usize) -> String {
+    let types = &key.about.types;
+    let is_all = |name: &str| !types.is_empty() && types.iter().all(|one| one == name);
+    let deeper = " ".repeat(column + 2);
+    if is_all("object") {
+        format!(":\n{deeper}")
+    } else if is_all("array") {
+        format!(":\n{deeper}- ")
+    } else {
+        ": ".to_owned()
+    }
+}
+
+/// A text as YAML reads it back: with quotes when it would be something else without them.
+pub fn written_in_yaml(word: &str) -> String {
+    let is_the_same = {
+        let file = yaml::parse(word);
+        let tree = file.documents.first().map(|document| &document.tree);
+        let root = tree.and_then(|tree| tree.text(tree.root()?));
+        file.problems.is_empty() && root == Some(word)
+    };
+    let begins_well = !word.starts_with(['"', '\'', '|', '>', '%', '@', '`', '&', '*', '!']);
+    match is_the_same && begins_well {
+        true => word.to_owned(),
+        false => Json::from(word).to_string(),
     }
 }
 
@@ -201,6 +320,78 @@ mod tests {
             ["{\"list\": [true]}", "{\"list\": [false]}"]
         );
         assert_eq!(after("{\"module\": 1 |}"), [""; 0]);
+    }
+
+    fn after_in_yaml(marked: &str) -> Vec<String> {
+        let at = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        let file = yaml::parse(&text);
+        let document = file.at(at).unwrap();
+        let mut library = Library::default();
+        let schema = json!({"properties": {
+            "image": {"type": "string", "enum": ["node", "yes: no"]},
+            "on": {"type": "object", "properties": {"push": {"type": "boolean"}}},
+            "steps": {"type": "array", "items": {
+                "anyOf": [{"enum": ["go"]}, {"properties": {"run": {}}}],
+            }},
+        }, "additionalProperties": {"properties": {"when": {"enum": ["always", "never"]}}}});
+        library.add("a", Arc::new(schema));
+        let schema = Described::new(&library, "a", &document.tree, |_, _| None).unwrap();
+        let found = in_yaml(&text, document, at, &schema);
+        let choices = found.map(|found| {
+            let (before, after) = (&text[..found.range.start], &text[found.range.end..]);
+            let choices = found.choices.iter();
+            choices
+                .map(|one| format!("{before}{}{after}", one.text))
+                .collect()
+        });
+        choices.unwrap_or_default()
+    }
+
+    /// LG-064: a key goes on where its value stands, and a text has quotes only when it needs them.
+    #[test]
+    fn l4_lg064_what_the_list_puts_in_a_file_of_yaml() {
+        assert_eq!(after_in_yaml("|"), ["image: ", "on:\n  ", "steps:\n  - "]);
+        assert_eq!(after_in_yaml("im|: a\n")[0], "image: a\n");
+        assert_eq!(
+            after_in_yaml("image: |"),
+            ["image: node", "image: \"yes: no\""]
+        );
+        assert_eq!(
+            after_in_yaml("image: \"n|\""),
+            ["image: \"node\"", "image: \"yes: no\""]
+        );
+        // A value between the keys of an object, as it is while it is typed.
+        assert_eq!(
+            after_in_yaml("one:\n  a: 1\n  when: |\n  b: 2\n"),
+            [
+                "one:\n  a: 1\n  when: always\n  b: 2\n",
+                "one:\n  a: 1\n  when: never\n  b: 2\n"
+            ]
+        );
+        assert_eq!(after_in_yaml("steps:\n  -|"), [""; 0]);
+        assert_eq!(after_in_yaml("on:\n  |\n"), ["on:\n  push: \n"]);
+        assert_eq!(after_in_yaml("on:\n  p|\n"), ["on:\n  push: \n"]);
+        assert_eq!(
+            after_in_yaml("steps:\n  - |"),
+            ["steps:\n  - go", "steps:\n  - run: "]
+        );
+        assert_eq!(
+            after_in_yaml("image: a\n|"),
+            ["image: a\non:\n  ", "image: a\nsteps:\n  - "]
+        );
+        for (word, written) in [
+            ("a b", "a b"),
+            ("12", "\"12\""),
+            ("true", "\"true\""),
+            ("a: b", "\"a: b\""),
+            ("", "\"\""),
+            ("*a", "\"*a\""),
+            ("- a", "\"- a\""),
+            ("https://a.b", "https://a.b"),
+        ] {
+            assert_eq!(written_in_yaml(word), written);
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@
 | Задача | Состояние | Чего нет |
 | --- | --- | --- |
 | G1 Окно Branches (GT-02, GT-03) | Сделано, влито `341e5632`: Recent, теги, Commit… и Checkout Tag or Revision… сверху, ветки одной папки рядом, клавиша ⌃⇧\` | Папку нельзя свернуть: раздел 5 |
-| G2 Smart Checkout (GT-09, GT-158) | Сделано, влито `495fda7e`: Smart Checkout, Force Checkout…, Smart Merge; Rebase и Update Project берут правки с собой | Checkout Revision в журнале и ветка merge request при отказе Smart Checkout не предлагают: это чужие операции |
+| G2 Smart Checkout (GT-09, GT-158) | Сделано, влито `495fda7e`: Smart Checkout, Force Checkout…, Smart Merge; Rebase и Update Project берут правки с собой | Когда ветка merge request сливает в себя целевую и мешают правки, Smart Checkout только переходит на неё: слияние надо повторить |
 | G3 Удаление веток (GT-10, GT-11) | Сделано, влито `7ba3ec9d`: вопрос о неслитой, Restore, View Commits, удаление на сервере | — |
 | G32 Избранные, имя, опции, уборка | Влито `7ba3ec9d` и `14a88059`. Часть 1: Copy Name и ⌘C (GT-14), Tracked Branch… (GT-13), Rename с F2, ⇧F6 и Stop Tracking (GT-12). Часть 2: избранные (GT-04). Часть 3: Clean Up Branches… (GT-18), New Branch without Checkout… и исправление имени (GT-06). Часть 4, влита `487c7927`: несколько веток сразу (GT-17), Show Only My Branches (GT-70) | В New Branch нет подсказки приставки: поле ядра её не умеет |
 | G33 Pull…, Merge…, Rebase… с опциями (GT-07, GT-08, GT-19, GT-160…GT-163) | Сделано, влито `7671023d`: выбор ветки и способа, вопрос о разошедшихся ветках, Reset to the Tracked Branch…; настройка Fetch tags — `3476506c` | Нельзя выбрать два ключа сразу |
