@@ -19,7 +19,9 @@ use crate::{
         tests::{done, front_text, open, run, until_text, window},
         typing::change::marked,
     },
-    testing::{TestProject, click, press_keys, rect, settle, type_text, wait_until},
+    testing::{
+        TestProject, click, press_keys, rect, settle, type_text, wait_until, words_under_pointer,
+    },
     window::State,
 };
 
@@ -303,6 +305,20 @@ fn l27_lg079_a_menu_lies_over_the_handles() {
     };
     let menu = place(context_menu::MENU);
     assert!(place(handles::ROW) < menu && place(handles::COLUMN) < menu);
+}
+
+/// L27, LG-079: a handle says what it is for under the pointer, and not over the menu that a press opens.
+#[test]
+fn l27_lg079_the_words_of_a_handle_go_when_its_menu_comes() {
+    let (_project, mut rt) = with("a.md", "| a | b |\n|---|---|\n| c‸ | d |\n", "");
+    let says = |rt: &mut Runtime<State>| {
+        let words = words_under_pointer(rt, handles::ROW);
+        words.iter().any(|words| words.contains("press for what"))
+    };
+    assert!(says(&mut rt));
+    click(&mut rt, handles::ROW);
+    assert!(!says(&mut rt));
+    assert!(menu::opened(&rt.state).is_some(), "the menu is still there");
 }
 
 /// L27, LG-079, ED-147: the menu of a Markdown text has Insert; the one of another text has not.

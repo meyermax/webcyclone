@@ -990,7 +990,11 @@ impl Commit {
             state.before_amend = None;
             state.put_by_amend = None;
         }
-        state.choice.committed(&plan.paths(), left);
+        match plan.operation {
+            // Git took the files whole, so nothing of them is left out of the next commit.
+            Some(_) => state.choice.committed_whole(&plan.paths()),
+            None => state.choice.committed(&plan.paths(), left),
+        }
         state.said = Some(Said::Committed { commit, subject });
         self.changed(state);
     }
@@ -1110,6 +1114,40 @@ mod tests {
         commit.committed(&plan, "1234567".into(), "Fix".into(), &BTreeMap::new());
         assert_eq!(commit.lock().message, "");
         assert_eq!(commit.lock().message_version, 1);
+    }
+
+    /// GIT-2: a commit that ends a merge takes the files whole, also the groups that were left out before the merge: nothing
+    /// of that choice is left for the next change of the file.
+    #[test]
+    fn git2_a_commit_of_a_merge_forgets_what_was_left_out() {
+        use crate::diff::{Difference, Side};
+        use webcyclone_plugin_api::texts::Message;
+
+        let keys = |old: &str, new: &str| {
+            let side = |text: &str| Side::bytes("a.txt", Message::new("x"), text.as_bytes());
+            choice::group_keys(&Difference::new(side(old), side(new)))
+        };
+        let commit = Commit::new();
+        let files = || vec![change("a.txt", Kind::Modified)];
+        commit.set_changes(files());
+        let two = keys("a\nb\nc\nd\n", "A\nb\nc\nD\n");
+        commit.set_group("a.txt", &two, two[0], false);
+        assert_eq!(commit.lock().choice.excluded_groups("a.txt").len(), 1);
+        commit.set_operation(Some(Operation::Merge));
+        commit.set_message("Merge".into());
+        let plan = commit.plan(false).unwrap();
+        assert!(plan.files[0].excluded_groups.is_empty(), "git takes all");
+        commit.committed(&plan, "abc".into(), "Merge".into(), &BTreeMap::new());
+        commit.set_operation(None);
+
+        commit.set_changes(files());
+        let state = commit.lock();
+        let now = state.choice.check(&files()[0], false);
+        assert_eq!(now, Check::Checked, "a new change is in the next commit");
+        drop(state);
+        let next = keys("A\nb\nc\nD\n", "AA\nb\nc\nD\n");
+        commit.seen_groups("a.txt", &next);
+        assert!(commit.lock().choice.excluded_groups("a.txt").is_empty());
     }
 
     /// UI-27 (decision 59): Amend puts the message of the last commit into an empty field and takes it away again when

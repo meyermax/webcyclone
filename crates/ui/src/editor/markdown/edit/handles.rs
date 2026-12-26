@@ -407,6 +407,13 @@ mod tests {
         commands.collect()
     }
 
+    /// Whether the menu ends with a line between groups, or has two of them together.
+    fn has_a_stray_line(lines: &[Line]) -> bool {
+        let is_a_line = |line: &Line| matches!(line, Line::Separator);
+        let has_two = lines.windows(2).any(|two| two.iter().all(is_a_line));
+        has_two || lines.last().is_some_and(is_a_line)
+    }
+
     /// L27, LG-079: the menu has only what does something at the place of the row and of the column.
     #[test]
     fn l27_lg079_the_menu_has_what_can_be_done() {
@@ -424,7 +431,9 @@ mod tests {
             ),
             ((3, 4), vec![ROW_ABOVE, ROW_BELOW, ROW_UP, ROW_GOES]),
         ] {
-            assert_eq!(commands_of(&of_a_row(row)), has, "{row:?}");
+            let lines = of_a_row(row);
+            assert_eq!(commands_of(&lines), has, "{row:?}");
+            assert!(!has_a_stray_line(&lines), "{row:?}");
         }
         for (column, has) in [
             ((0, 1), [false, false, false]),
@@ -436,9 +445,7 @@ mod tests {
             let commands = commands_of(&lines);
             let there = [COLUMN_LEFT, COLUMN_RIGHT, COLUMN_GOES].map(|one| commands.contains(&one));
             assert_eq!(there, has, "{column:?}");
-            let is_an_edge = |line: &Line| matches!(line, Line::Separator);
-            assert!(!lines.last().is_some_and(is_an_edge));
-            assert!(!lines.windows(2).any(|two| two.iter().all(is_an_edge)));
+            assert!(!has_a_stray_line(&lines), "{column:?}");
         }
     }
 }

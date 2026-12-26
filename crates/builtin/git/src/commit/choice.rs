@@ -382,6 +382,16 @@ impl Choice {
         self.groups_that_are(path, &Resolved::Undecided)
     }
 
+    /// A commit took all of these files, whatever was left out of them, as the one that ends a merge does.
+    pub fn committed_whole(&mut self, paths: &[String]) {
+        for path in paths {
+            self.included.remove(path);
+            self.excluded.remove(path);
+            self.groups.remove(path);
+            self.known_groups.remove(path);
+        }
+    }
+
     /// A commit took these files: what was chosen of them is forgotten, and what was left out of a file stays left out, as
     /// the rest of its changes. `left` has, for a file committed in part, the keys of the groups of its difference against
     /// the new HEAD: all of them are what was left out.
@@ -515,10 +525,12 @@ mod tests {
         choice.set_group(&file, &keys, keys[0], false);
         choice.set_group(&file, &keys, keys[1], false);
         assert_eq!(choice.check(&file, false), Check::Unchecked);
-        // The file is out: a group that comes later is out too.
-        let more = group_keys(&difference("a\nb\nc\nd\n", "A\nB\nc\nD\n"));
-        choice.seen_groups("a.txt", &more);
-        assert_eq!(choice.check(&file, false), Check::Unchecked, "a new group");
+        // The file is out: a group that comes later is out too, also one with nothing to do with the others.
+        for more in ["A\nB\nc\nD\n", "A\nb\nnew\nc\nD\n"] {
+            let more = group_keys(&difference("a\nb\nc\nd\n", more));
+            choice.seen_groups("a.txt", &more);
+            assert_eq!(choice.check(&file, false), Check::Unchecked, "a new group");
+        }
         choice.seen_groups("a.txt", &keys);
         choice.set_group(&file, &keys, keys[1], true);
         assert_eq!(choice.check(&file, false), Check::Partial);
@@ -664,6 +676,55 @@ mod tests {
             "a chosen group, split by an edit: both halves in"
         );
     }
+
+    /// GIT-2 (review C, finding 9): a new group elsewhere may be what a group that is gone became. When that one was not
+    /// wholly in the commit, the person says what the new one is; and what is chosen in a file knows only its groups.
+    #[test]
+    fn git2_a_new_group_is_undecided_while_a_left_out_one_is_lost() {
+        let base = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        let of = |work: &str| group_keys(&difference(base, work));
+        let lost = of("1\ndebug\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        let now = of("1\n2\n3\n4\n5\n6\n7\n8\nother\n9\n");
+        for (was, is) in [
+            (Resolved::Out, Resolved::Undecided),
+            (Resolved::Part(lines(&[], &[0])), Resolved::Undecided),
+            (Resolved::Undecided, Resolved::Undecided),
+            (Resolved::In, Resolved::In),
+        ] {
+            assert_eq!(resolve(&[(lost[0], was.clone())], &now), [is], "{was:?}");
+        }
+
+        let keys = of("ONE\n2\n3\nFOUR\n5\n6\nSEVEN\n8\n9\n");
+        let file = change("a.txt", Kind::Modified);
+        let mut choice = Choice::default();
+        choice.set_group(&file, &keys, keys[0], false);
+        choice.set_group(&file, &keys, keys[1], false);
+        // The first one is gone, and the flag of a new one is pressed at once.
+        let now = of("1\n2\n3\nFOUR\n5\n6\nSEVEN\n8\nNINE\n");
+        assert_eq!(now.len(), 3);
+        choice.set_group(&file, &now, now[2], false);
+        assert_eq!(
+            choice.excluded_groups("a.txt"),
+            BTreeSet::from([now[0], now[2]])
+        );
+    }
+
+    /// GIT-2: what the person had still to decide is forgotten with the commit that took the file.
+    #[test]
+    fn git2_an_undecided_group_is_forgotten_after_the_commit() {
+        let base = "1\n2\n3\n4\n5\n";
+        let keys = group_keys(&difference(base, "1\nTWO\n3\nFOUR\n5\n"));
+        let file = change("a.txt", Kind::Modified);
+        let mut choice = Choice::default();
+        choice.set_group(&file, &keys, keys[0], false);
+        let joined = group_keys(&difference(base, "1\nTWO\nTHREE\nFOUR\n5\n"));
+        choice.seen_groups("a.txt", &joined);
+        assert_eq!(choice.undecided_groups("a.txt").len(), 1);
+        choice.committed(&["a.txt".to_owned()], &BTreeMap::new());
+        assert!(choice.undecided_groups("a.txt").is_empty());
+        assert_eq!(choice.check(&file, false), Check::Checked);
+    }
+
     fn lines(old: &[usize], new: &[usize]) -> Lines {
         Lines {
             old: old.iter().copied().collect(),

@@ -110,6 +110,11 @@ fn g42_gt67_the_directories_and_the_reverse() {
     assert_eq!(kinds, [Modified, Deleted, Added]);
     let fits = [0, 1, 2].map(|index| applying(&commit).fits(index));
     assert_eq!(fits, [true, false, true]);
+    // The file that the patch adds is there already.
+    let known = ["src/a.ts", "src/new.ts"].map(str::to_owned);
+    let applying = Applying::of(parse(PATCH), HashSet::from(known));
+    let fits = [0, 1, 2].map(|index| applying.fits(index));
+    assert_eq!(fits, [true, false, false]);
 }
 
 /// G42: files are chosen for one thing at a time.
