@@ -525,8 +525,9 @@ mod tests {
         choice.set_group(&file, &keys, keys[0], false);
         choice.set_group(&file, &keys, keys[1], false);
         assert_eq!(choice.check(&file, false), Check::Unchecked);
-        // The file is out: a group that comes later is out too, also one with nothing to do with the others.
-        for more in ["A\nB\nc\nD\n", "A\nb\nnew\nc\nD\n"] {
+        // The file is out: a group that comes later is out too, also one with nothing to do with the others, which is the
+        // first here: after the other one there would be a group beside it that was out.
+        for more in ["A\nb\nnew\nc\nD\n", "A\nB\nc\nD\n"] {
             let more = group_keys(&difference("a\nb\nc\nd\n", more));
             choice.seen_groups("a.txt", &more);
             assert_eq!(choice.check(&file, false), Check::Unchecked, "a new group");
