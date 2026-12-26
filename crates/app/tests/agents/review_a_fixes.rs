@@ -1071,6 +1071,9 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // Node.js and the package manager of the runs (R18, docs/decisions/0201).
             "runs.node",
             "runs.package-manager",
+            // ShellCheck and shfmt (L25, docs/decisions/0208).
+            "shell.shellcheck-path",
+            "shell.shfmt-path",
             // The variables of the shell of a tab (U30, docs/decisions/0190).
             "terminal.environment",
             "terminal.shell-arguments",

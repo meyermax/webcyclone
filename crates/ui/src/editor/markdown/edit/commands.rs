@@ -21,6 +21,7 @@ use crate::{
     editor::{
         menu::items::INSERT,
         no_editor,
+        shell::plugin as shell,
         typing::{
             change::Change,
             commands::{Here, make},
@@ -256,7 +257,10 @@ pub const INSERTS: [&str; 4] = [LINK, IMAGE, TABLE, CONTENTS];
 
 /// Whether an item of the menu of a text is for a text of this language.
 pub fn is_shown(command: &str, language: &str) -> bool {
-    language == "markdown" || !INSERTS.contains(&command)
+    match command {
+        shell::EXPLAIN => language == shell::LANGUAGE,
+        command => language == "markdown" || !INSERTS.contains(&command),
+    }
 }
 
 pub fn contributions() -> impl Iterator<Item = Contribution> {

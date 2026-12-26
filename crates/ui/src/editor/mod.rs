@@ -59,6 +59,7 @@ pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
+pub mod shell;
 mod sight;
 pub mod tab;
 pub mod tabs;
