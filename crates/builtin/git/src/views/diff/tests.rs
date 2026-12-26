@@ -1469,10 +1469,8 @@ fn g1_ui28_a_narrow_bar_has_two_lines() {
             );
         }
         let options = element(&rt, SHOW_OPTIONS).rect;
-        assert!(
-            options[1] > element(&rt, PREVIOUS_DIFFERENCE).rect[1],
-            "{options:?}"
-        );
+        let previous = element(&rt, PREVIOUS_DIFFERENCE).rect;
+        assert!(options[1] >= previous[1] + previous[3], "{options:?}");
         assert!(
             options[0] + options[2] >= width - 12.,
             "at the right edge: {options:?}"

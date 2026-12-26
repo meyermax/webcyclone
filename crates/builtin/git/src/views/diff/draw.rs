@@ -383,9 +383,9 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     }
     let mut right = row()
         .key("diff-toolbar-right")
+        // Not `shrink`: a group that may shrink to nothing lies over the buttons instead of going to the next line.
         .grow(1.)
-        .shrink()
-        .min_w(0.)
+        .max_w_frac(1.)
         .gap(2.)
         .center_y()
         .justify_end();
