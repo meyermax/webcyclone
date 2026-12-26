@@ -347,6 +347,7 @@ fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>
         context: &webcyclone_core::ContextKeys::default(),
         marks: &HashMap::new(),
         recent,
+        names: &program.names(),
     });
     let run = |chosen: Chosen| {
         move |s: &mut Host, tx: &mut Tx| match &chosen {

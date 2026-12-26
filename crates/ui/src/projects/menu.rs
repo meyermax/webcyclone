@@ -134,6 +134,8 @@ pub struct Facts<'a> {
     pub marks: &'a HashMap<&'static str, bool>,
     /// The projects of the person, the last one first, without the one of the window.
     pub recent: &'a [PathBuf],
+    /// The names that the person gave to projects.
+    pub names: &'a titles::Names,
 }
 
 /// The items of the menu, menu by menu.
@@ -328,7 +330,7 @@ impl Facts<'_> {
 
     fn recent_projects(&self) -> Vec<What> {
         let shown = &self.recent[..self.recent.len().min(RECENT)];
-        let titles = titles::titles(shown);
+        let titles = titles::titles(shown, self.names);
         let items = shown.iter().zip(titles).map(|(root, title)| What::Project {
             root: root.clone(),
             title,

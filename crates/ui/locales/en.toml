@@ -145,6 +145,7 @@ show_cut = "Show Cut File"
 # The commands of the set of projects (UI-8, docs/decisions/0038).
 quit = "Quit"
 trust_project = "Trust Project"
+rename_project = "Rename Project…"
 open = "Open…"
 open_project = "Open Project…"
 open_directory = "Open Directory as Project"
@@ -482,6 +483,9 @@ top = "Top"
 hidden = "Don't Show"
 nothing = "Nothing here"
 
+[rename_project]
+placeholder = "The name of the directory"
+
 [title_menu]
 # What a screen reader says of the two menus of the title bar; the first one is the tooltip of the gear too.
 gear = "Settings and more"
@@ -489,6 +493,7 @@ project = "The look of the project"
 colors = "Change Project Color"
 color_of_the_name = "By the Name"
 set_icon = "Set Custom Project Icon…"
+rename = "Rename Project…"
 remove_icon = "Remove Custom Project Icon"
 gradient = "Show Project Gradient"
 

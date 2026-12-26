@@ -94,6 +94,7 @@ fn made(of: Of, given: Given) -> Vec<Item> {
         context: &given.context,
         marks: &given.marks,
         recent: &given.recent,
+        names: &[],
     })
 }
 
@@ -126,7 +127,12 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     let always: BTreeSet<_> = always.into();
     let waiting: BTreeSet<_> = always.iter().copied().chain(of_projects).collect();
     let mut project = waiting.clone();
-    project.extend([plugin::TRUST_PROJECT, plugin::RELOAD_ALL, "editor.save-all"]);
+    project.extend([
+        plugin::TRUST_PROJECT,
+        plugin::RELOAD_ALL,
+        plugin::RENAME,
+        "editor.save-all",
+    ]);
     assert_eq!(enabled(&made(Of::Welcome, Given::default())), always);
     assert_eq!(enabled(&made(Of::Nothing, Given::default())), always);
     assert_eq!(enabled(&made(Of::Waiting, Given::default())), waiting);
@@ -229,7 +235,7 @@ fn u41_the_last_projects_are_in_the_menu() {
         .iter()
         .filter_map(|path| path.strip_prefix("File > Recent Projects > "))
         .collect();
-    let titles = titles::titles(&recent);
+    let titles = titles::titles(&recent, &[]);
     assert_eq!(
         of_recent,
         [&titles[0], &titles[1], "lib", "-", "All Recent Projects…"]

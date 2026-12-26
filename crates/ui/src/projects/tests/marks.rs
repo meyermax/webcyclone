@@ -123,8 +123,8 @@ fn u24_the_person_gives_a_project_a_picture() {
     // A file that is no picture leaves the letters.
     let gone = pictures.root().join("gone.svg");
     let mark = Mark {
-        color: None,
         picture: Some(gone.clone()),
+        ..Mark::default()
     };
     desk.program.mark(a.root(), mark);
     desk.settle(10);
@@ -186,4 +186,43 @@ fn u24_the_buttons_at_the_right_of_the_title_bar() {
         let rt = &desk.front().rt;
         rt.find(crate::palettes::SEARCH_EVERYWHERE_ID).is_some()
     });
+}
+
+/// UI-10: a project is called as the person says, in its title and after a start; an empty name is the one of the directory
+/// again.
+#[test]
+fn u53_ui10_a_project_has_a_name_of_its_own() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    let before = desk.titles();
+    let rename = |desk: &mut Desk, name: &str| {
+        right_click(desk, "title-bar");
+        choose(desk, "app.rename-project");
+        desk.wait("the question", |desk| {
+            desk.front().rt.state.palettes.open.is_some()
+        });
+        let rt = &mut desk.front().rt;
+        press_keys(rt, "cmd-a");
+        press_keys(rt, "backspace");
+        crate::testing::type_text(rt, name);
+        press_keys(rt, "enter");
+        desk.settle(5);
+    };
+    rename(&mut desk, "The Shop");
+    desk.wait("the title", |desk| desk.titles()[1] == "The Shop");
+    assert_eq!(desk.titles()[0], before[0], "the other project");
+    assert_eq!(mark_of(&desk, &b).name.as_deref(), Some("The Shop"));
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the title after a start", |desk| {
+        desk.titles().contains(&"The Shop".to_owned())
+    });
+    let key = desk.key_of(b.root());
+    desk.focus(&key);
+    rename(&mut desk, "");
+    desk.wait("the name of the directory", |desk| desk.titles() == before);
+    assert_eq!(mark_of(&desk, &b), Mark::default());
 }

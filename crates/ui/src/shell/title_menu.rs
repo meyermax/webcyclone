@@ -20,6 +20,7 @@ use crate::{
         view::{self, Names, Whose},
     },
     palettes,
+    projects::{plugin, titles::name_of},
     settings_window::{self, Page},
     switcher::mark::{Mark, NAMES},
     tool_windows::shown_keys,
@@ -164,6 +165,7 @@ fn of_the_project(s: &State) -> Option<Vec<Line>> {
         lines.push(Line::Item(remove));
     }
     lines.extend([
+        Line::Item(Item::new(plugin::RENAME, t!("title_menu.rename"))),
         Line::Separator,
         Line::Item(Item {
             is_checked: Some(has_gradient(s)),
@@ -272,6 +274,14 @@ fn mark(s: &mut State, change: impl FnOnce(&mut Mark)) {
     let mut mark = program.mark_of(&root);
     change(&mut mark);
     program.mark(&root, mark);
+}
+
+/// The project of the window is called so; an empty name, or the one of the directory, is none of the person's.
+pub(crate) fn rename(s: &mut State, name: &str) {
+    let of_the_directory = root(s).map(|root| name_of(&root));
+    let name = Some(name.trim().to_owned());
+    let name = name.filter(|name| !name.is_empty() && Some(name) != of_the_directory.as_ref());
+    mark(s, |mark| mark.name = name);
 }
 
 /// Asks the system for the file of the picture.

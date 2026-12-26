@@ -915,6 +915,12 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("app.recent-projects", CHOOSE, ASK),
+    asks("app.rename-project", TYPE, ASK),
+    asks(
+        "app.rename-project-to",
+        "changes what the person calls the project",
+        ASK,
+    ),
     asks(
         "app.clone-repository",
         TYPE,

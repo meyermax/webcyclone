@@ -42,6 +42,8 @@ pub(crate) struct Mark {
     pub color: Option<&'static str>,
     /// The file of the picture that stands in place of the letters.
     pub picture: Option<PathBuf>,
+    /// What the person calls the project (UI-10); `None`: the name of its directory.
+    pub name: Option<String>,
 }
 
 impl Mark {

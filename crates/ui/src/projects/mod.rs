@@ -420,7 +420,14 @@ impl Set {
 
     fn retitle(&mut self) {
         let roots: Vec<PathBuf> = self.open.iter().map(|open| open.root.clone()).collect();
-        for (open, title) in self.open.iter_mut().zip(titles::titles(&roots)) {
+        // The titles are of the directories as they were opened, the marks of the real ones.
+        let names = self.open.iter().filter_map(|open| {
+            let mark = self.marks.iter();
+            let mut mark = mark.filter(|(root, _)| *root == open.directory.real);
+            Some((open.root.clone(), mark.next()?.1.name.clone()?))
+        });
+        let names: Vec<(PathBuf, String)> = names.collect();
+        for (open, title) in self.open.iter_mut().zip(titles::titles(&roots, &names)) {
             open.title = match open.is_of_files {
                 true => t!("open.files_title").into_owned(),
                 false => title,
@@ -1229,9 +1236,21 @@ impl Program {
         mark.map(|(_, mark)| mark.clone()).unwrap_or_default()
     }
 
-    /// The person marked a project.
+    /// The person marked a project. Another name is in the titles of every window at once.
     pub(crate) fn mark(&self, root: &Path, mark: Mark) {
-        put_mark(&mut self.0.set.borrow_mut().marks, root, mark);
+        let mut set = self.0.set.borrow_mut();
+        put_mark(&mut set.marks, root, mark);
+        set.retitle();
+        drop(set);
+        self.0.rings.ring_all();
+    }
+
+    /// The names that the person gave to projects (UI-10), by their real roots.
+    pub(crate) fn names(&self) -> Vec<(PathBuf, String)> {
+        let set = self.0.set.borrow();
+        let named = set.marks.iter();
+        let named = named.filter_map(|(root, mark)| Some((root.clone(), mark.name.clone()?)));
+        named.collect()
     }
 
     /// The title of the window of a project.

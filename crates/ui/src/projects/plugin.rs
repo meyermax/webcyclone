@@ -9,6 +9,7 @@ use webcyclone_core::api::{
     BoxFuture, Handlers, Plugin, VERSION,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
     settings::Setting,
@@ -30,6 +31,12 @@ pub const CLONE: &str = "app.clone-repository";
 pub const RECENT_PROJECTS: &str = "app.recent-projects";
 /// Command that asks the person whether the project is trusted (SEC-2).
 pub const TRUST_PROJECT: &str = "app.trust-project";
+/// Command that asks what the project of the window is called (UI-10), and the one that hears the answer: [`TEXT`]; an empty
+/// one takes the name of the directory again.
+pub const RENAME: &str = "app.rename-project";
+pub(super) const RENAME_TO: &str = "app.rename-project-to";
+pub(super) const TEXT: &str = "text";
+pub(super) const NAME_PROMPT: &str = "app.project-name";
 /// Command that closes the project of the window, after the question about its documents.
 pub const CLOSE_PROJECT: &str = "app.close-project";
 /// Commands that close every open project, or every one but the one of the window (U41); each window asks about its own
@@ -74,6 +81,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         (CLONE, "commands.clone_repository"),
         (RECENT_PROJECTS, "commands.recent_projects"),
         (TRUST_PROJECT, "commands.trust_project"),
+        (RENAME, "commands.rename_project"),
         (CLOSE_PROJECT, "commands.close_project"),
         (CLOSE_ALL, "commands.close_all_projects"),
         (CLOSE_OTHERS, "commands.close_other_projects"),
@@ -84,9 +92,9 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         (PREVIOUS_PROJECT, "commands.previous_project"),
     ];
     // Of a project that is put together.
-    let commands = commands
-        .into_iter()
-        .filter(|(id, _)| scope == Scope::Project || ![TRUST_PROJECT, RELOAD_ALL].contains(id));
+    let commands = commands.into_iter().filter(|(id, _)| {
+        scope == Scope::Project || ![TRUST_PROJECT, RELOAD_ALL, RENAME].contains(id)
+    });
     let mut contributions: Vec<Contribution> = commands
         .map(|(id, title_key)| {
             Command {
@@ -99,19 +107,29 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         })
         .collect();
     if scope == Scope::Project {
-        contributions.push(
-            Command {
-                id: OPEN_DIRECTORY.into(),
-                title_key: "commands.open_directory".into(),
+        for (id, title_key, name) in [
+            (OPEN_DIRECTORY, "commands.open_directory", PATH),
+            (RENAME_TO, "commands.rename_project", TEXT),
+        ] {
+            let command = Command {
+                id: id.into(),
+                title_key: title_key.into(),
                 condition: None,
                 parameters: vec![Parameter {
-                    name: PATH.into(),
+                    name: name.into(),
                     kind: ValueKind::Text,
                     required: true,
                 }],
-            }
-            .into(),
-        );
+            };
+            contributions.push(command.into());
+        }
+        let prompt = TextPrompt {
+            id: NAME_PROMPT.into(),
+            title_key: "commands.rename_project".into(),
+            placeholder_key: Some("rename_project.placeholder".into()),
+            command: RENAME_TO.into(),
+        };
+        contributions.push(prompt.into());
     }
     let switches = [
         (REOPEN_PROJECTS, "settings.reopen_projects"),

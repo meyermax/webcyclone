@@ -61,6 +61,7 @@ const FILE: &[Entry] = &[
     Do("app.open-project"),
     Do("app.clone-repository"),
     Under(|| t!("commands.recent_projects"), RECENT),
+    Do("app.rename-project"),
     Do("app.close-project"),
     Do("app.close-all-projects"),
     Do("app.close-other-projects"),

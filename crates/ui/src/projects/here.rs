@@ -31,7 +31,8 @@ use crate::{
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
     project::Project,
-    shell, switcher,
+    shell::{self, title_menu},
+    switcher,
     theme::ThemeChanges,
     tool_windows,
     window::{Done, State},
@@ -760,6 +761,18 @@ pub(super) fn run_from_the_menu(s: &mut State, command: &str, tx: &mut Tx) {
     run_bound(s, command, &context, tx);
 }
 
+/// Asks what the project of the window is called (UI-10).
+fn ask_for_a_name(s: &State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let now = switcher::name(s).unwrap_or_default();
+    let dialogs = &project.host.dialogs;
+    if let Err(error) = dialogs.ask_text(plugin::NAME_PROMPT.into(), now, None, Vec::new()) {
+        shell::said(s, error);
+    }
+}
+
 /// The commands of the plugin `app`.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
@@ -772,6 +785,13 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
                 (&s.projects.program, path.map(|path| &path.value))
             {
                 program.open_directory(path.into());
+            }
+        }
+        plugin::RENAME => ask_for_a_name(s),
+        plugin::RENAME_TO => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                title_menu::rename(s, name);
             }
         }
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
