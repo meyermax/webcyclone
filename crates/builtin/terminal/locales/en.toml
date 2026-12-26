@@ -150,7 +150,7 @@ completion = "Terminal: when the list of completions of the shell opens. The she
 
 [choices]
 complete-on-request = "With the shortcut only"
-complete-parameters = "While you type what comes after a command"
+complete-parameters = "After a command, as you type"
 complete-always = "While you type"
 restore-output = "Tabs, directories and output"
 restore-tabs = "The tabs and their directories"
