@@ -917,6 +917,30 @@ fn e53_ed14_the_bar_is_where_the_person_wants_it() {
     assert!(text(&rt)[3] > 200.);
 }
 
+/// ED-14, ED-01: the button of a bar under the text lists the tabs that are out of sight over the bar; a bar at a side has
+/// neither the button nor the list, whoever asks for it.
+#[test]
+fn e53_ed14_the_hidden_tabs_of_a_bar_under_the_text() {
+    let (_project, mut rt) = with_many_tabs("tabs-placement = \"bottom\"\n");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    assert!(listed(&rt).contains(&"file-01.ts".to_owned()));
+    let (list, bar) = (element(&rt, MENU).rect, element(&rt, "editor-tabs").rect);
+    assert!(
+        list[1] >= 0. && list[1] + list[3] <= bar[1] + bar[3],
+        "{list:?} {bar:?}"
+    );
+
+    let (_project, mut rt) = with_many_tabs("tabs-placement = \"left\"\n");
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
+    assert!(
+        rt.state.editor.parts.tabs.open.is_none(),
+        "nothing waits for its place"
+    );
+}
+
 /// ED-14, ED-11: in a bar at a side a tab is dragged up and down.
 #[test]
 fn e53_ed14_a_tab_is_dragged_along_a_bar_at_a_side() {
