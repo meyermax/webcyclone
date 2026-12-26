@@ -8,7 +8,7 @@ use webcyclone_builtin_terminal::{
 use webcyclone_view_api::MenuLine;
 
 use super::{
-    keeping::{answer, ask},
+    keeping::{answer, ask, close},
     *,
 };
 
@@ -214,6 +214,32 @@ fn u5_ui146_tabs_become_parts_and_parts_tabs() {
             .all(|size| size.0 == whole.0 && size.1 < whole.1),
         "{sizes:?}"
     );
+}
+
+/// UI-145, UI-146: the name of a tab goes to the terminal that has the keys when each gets a tab of its own.
+#[test]
+fn u5_ui145_the_name_stays_with_the_keys() {
+    for (command, expected) in [
+        (None, ["Local", "work*"]),
+        (Some(PREVIOUS_PANE), ["work*", "Local (2)"]),
+    ] {
+        let project = project();
+        let mut rt = open(&project);
+        focus(&mut rt);
+        split(&mut rt, SPLIT_RIGHT);
+        ask(&mut rt);
+        answer(&mut rt, "work");
+        wait(&mut rt, "the name", |rt| tabs(rt) == ["work*"]);
+        if let Some(command) = command {
+            rt.state.execute(command, Vec::new());
+            wait(&mut rt, "the keys of the first one", |rt| {
+                has_the_keys(rt, 0)
+            });
+        }
+        rt.state.execute(UNSPLIT, Vec::new());
+        wait(&mut rt, "two tabs", |rt| tabs(rt) == expected);
+        close(rt);
+    }
 }
 
 /// UI-146: the divider goes with the pointer, and the programs get their new sizes.

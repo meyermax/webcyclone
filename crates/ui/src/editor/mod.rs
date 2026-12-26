@@ -48,6 +48,7 @@ pub mod changes;
 pub mod changes_view;
 pub mod clicks;
 pub mod code;
+pub mod code_style;
 pub mod find;
 mod flash;
 pub mod go_to_line;
@@ -148,6 +149,7 @@ pub mod injected;
 // --- The part `runs`.
 
 pub mod runs;
+pub mod services;
 
 // --- The part `tabs`.
 

@@ -35,7 +35,7 @@ use super::{
     cli,
     follow::Parts,
     language::{self, DOCKERFILE, DockerfileRules},
-    things::{self, NOTE, Thing},
+    things::Thing,
 };
 use crate::editor::{bookmarks::plugin::text_of, language::simple::Simple, plugin::SAVE_ALL};
 
@@ -446,15 +446,7 @@ impl ToolWindowHandler for Handler {
             let refused = unexpected(&window, "the plugin has no such window");
             return Box::pin(std::future::ready(Err(refused)));
         }
-        if parent.is_none() {
-            self.parts.look();
-        }
-        let known = self.parts.lock();
-        let nodes = match (&known.error, known.is_read) {
-            (Some(reason), _) => things::why(reason),
-            (None, false) => vec![TreeNode::new(NOTE, t!("editor.docker.asking").into_owned())],
-            (None, true) => known.things.nodes(parent.as_deref()),
-        };
+        let nodes = self.parts.nodes(parent.as_deref());
         Box::pin(std::future::ready(Ok(nodes)))
     }
 

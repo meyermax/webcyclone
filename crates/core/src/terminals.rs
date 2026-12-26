@@ -34,6 +34,18 @@ use crate::{
     user_path::{FoundPath, UserPath, find_in_path},
 };
 
+/// A program that a plugin runs in the terminal, for the window Services (R20, docs/decisions/0202).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// The number of the run.
+    pub run: u32,
+    /// The plugin that runs it: nobody else may end it ([`TerminalService::of`]).
+    pub owner: Option<String>,
+    pub title: String,
+    /// Once it has ended: its exit code, none when it was killed.
+    pub ended: Option<Option<i32>>,
+}
+
 /// The service of the host. A clone is the same service.
 #[derive(Clone)]
 pub struct TerminalService {
@@ -59,11 +71,15 @@ struct Inner {
 #[derive(Default)]
 struct State {
     last: u32,
+    /// Grows when a run comes or ends.
+    version: u64,
     /// Every run the provider took, the ended ones too: `wait` answers them at once.
     runs: BTreeMap<u32, Run>,
 }
 
 struct Run {
+    owner: Option<String>,
+    title: String,
     /// The contribution of the provider, and its own id, which `ended` names.
     provider: ContributionId,
     provider_key: String,
@@ -135,6 +151,7 @@ impl TerminalService {
                     for run in runs.filter(|run| run.provider == id && run.code.is_none()) {
                         run.end(None);
                     }
+                    state.version += 1;
                 }
             }
         }));
@@ -149,6 +166,23 @@ impl TerminalService {
     pub fn with_user_path(self, user_path: UserPath) -> Self {
         *lock(&self.inner.user_path) = user_path;
         self
+    }
+
+    /// Every program that was run, the oldest first, with a number that grows when something of it changes.
+    pub fn known(&self) -> (u64, Vec<Known>) {
+        let state = lock(&self.inner.state);
+        let known = state.runs.iter().map(|(number, run)| Known {
+            run: *number,
+            owner: run.owner.clone(),
+            title: run.title.clone(),
+            ended: run.code,
+        });
+        (state.version, known.collect())
+    }
+
+    /// The number of [`Self::known`] alone: it is asked in every frame.
+    pub fn version(&self) -> u64 {
+        lock(&self.inner.state).version
     }
 
     /// The service as `plugin` calls it: a run of a third-party plugin gets a clean environment (PL-12).
@@ -296,8 +330,12 @@ impl Terminals for TerminalService {
             let number = {
                 let mut state = lock(&self.inner.state);
                 state.last += 1;
+                state.version += 1;
                 let number = state.last;
+                let owner = self.caller.as_ref();
                 let run = Run {
+                    owner: owner.map(|owner| owner.as_str().to_owned()),
+                    title: title.clone(),
                     provider: provider.entry.id,
                     provider_key: provider.entry.value.id.clone(),
                     plugin: third_party,
@@ -316,7 +354,9 @@ impl Terminals for TerminalService {
             match taken {
                 Ok(()) => Ok(number),
                 Err(error) => {
-                    lock(&self.inner.state).runs.remove(&number);
+                    let mut state = lock(&self.inner.state);
+                    state.runs.remove(&number);
+                    state.version += 1;
                     Err(error)
                 }
             }
@@ -364,6 +404,7 @@ impl Terminals for TerminalService {
         let found = found.ok_or_else(|| unknown_run(run))?;
         if found.code.is_none() {
             found.end(code);
+            state.version += 1;
         }
         Ok(())
     }
@@ -486,6 +527,37 @@ mod tests {
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
         }
+    }
+
+    /// R20: every program is known by its plugin and its title, also when it has ended, and the number grows with each change.
+    #[test]
+    fn r20_rn35_the_programs_of_the_terminal() {
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        assert_eq!(f.service.known(), (0, Vec::new()));
+        let command = ProcessCommand::new("claude", [""; 0]);
+        let run = f.run_as(&f.service.of("agent"), command).unwrap();
+        let (version, known) = f.service.known();
+        let running = Known {
+            run,
+            owner: Some("agent".into()),
+            title: "test".into(),
+            ended: None,
+        };
+        assert_eq!(known, std::slice::from_ref(&running));
+        assert_eq!(f.service.version(), version);
+        f.service
+            .ended("term.terminal".into(), run, Some(1))
+            .unwrap();
+        let ended = Known {
+            ended: Some(Some(1)),
+            ..running
+        };
+        assert_eq!(f.service.known().1, [ended]);
+        assert!(f.service.version() > version);
+        f.run().unwrap();
+        assert_eq!(f.service.known().1[1].owner, None);
     }
 
     /// Review A, findings A-6 and A-9 (PL-12, PL-14, docs/decisions/0084): a run of a third-party plugin in the

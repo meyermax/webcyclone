@@ -9,7 +9,8 @@
 //! - [`sync`]: what the server knows about the documents;
 //! - [`features`]: completion, hover and signatures;
 //! - [`locate`]: TypeScript of the project or the downloaded one;
-//! - [`described`]: a server that a contribution `language-server` describes, one client for each.
+//! - [`described`]: a server that a contribution `language-server` describes, one client for each;
+//! - [`package_servers`]: Biome and Oxlint, whose packages have a server, clients of the same kind.
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
@@ -64,6 +65,7 @@ mod marks;
 mod members;
 mod navigation;
 pub mod own_checks;
+mod package_servers;
 pub mod prettier;
 pub mod project_errors;
 mod promises;
@@ -71,11 +73,13 @@ mod service;
 pub mod services;
 mod snippet;
 mod status;
+pub mod style;
 mod sync;
 mod uri;
 
 pub use described::{Asked, Described, Permit, described, plugin_id};
 use glob::Glob;
+pub use package_servers::{BIOME, OXLINT, biome, oxlint};
 
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
@@ -666,6 +670,25 @@ fn contributions() -> Vec<Contribution> {
             "notifications.message",
             &[],
         ),
+        command(style::TAKE, "commands.take-code-style"),
+        notification(
+            style::TAKEN,
+            Severity::Information,
+            "notifications.code-style-taken",
+            &[],
+        ),
+        notification(
+            style::NOTHING_SAID,
+            Severity::Warning,
+            "notifications.no-code-style",
+            &[],
+        ),
+        notification(
+            style::NO_ESLINT,
+            Severity::Warning,
+            "notifications.no-eslint",
+            &[],
+        ),
         BackgroundTask {
             id: CONVERSATION.into(),
             at_start: false,
@@ -688,6 +711,7 @@ fn contributions() -> Vec<Contribution> {
         contributions.push(download.into());
     }
     contributions.extend(imports::contributions());
+    contributions.extend(style::contributions());
     contributions
 }
 
@@ -882,6 +906,8 @@ pub(crate) struct State {
     service: service::Service,
     /// What the two said last, for the status bar and the list of the services (L17).
     tools: services::Tools,
+    /// Of a server that comes with a package of the project (L46).
+    package: package_servers::Kept,
 }
 
 #[derive(Clone)]
@@ -952,6 +978,9 @@ impl Lsp {
 
     /// The person turned the language server of TypeScript off (docs/decisions/0120): nothing starts it.
     pub(crate) fn is_off(&self) -> bool {
+        if let Some(own) = self.own() {
+            return self.text_setting(own.setting()).as_deref() == Some(live::OFF);
+        }
         // Only the server of TypeScript has the setting: a described server is turned off with its plugin.
         if !matches!(self.kind, Kind::TypeScript) {
             return false;
@@ -1086,7 +1115,7 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            if self.takes(&event) {
+            if self.takes(&event) || self.is_idle(&event) {
                 return Ok(());
             }
             // The types below and above may be other ones now (NAV-8).
@@ -1167,8 +1196,9 @@ impl ProjectHandler for Lsp {
                     self.errors_are_old(&changes);
                     self.inspect_changed(&changes);
                     self.checks_changed(&changes);
+                    let of_the_package = self.package_changed(&changes);
                     self.files_changed(changes);
-                    Ok(())
+                    of_the_package
                 }
                 // The protocol has no «look again»: a new server does.
                 ProjectEvent::Rescan(_) => {
@@ -1229,6 +1259,7 @@ impl CommandHandler for Lsp {
                 }
                 services::SERVICES => self.show_the_services(),
                 services::RESTART_CHECKS => self.restart_the_checks(),
+                style::TAKE => self.take_the_style().await,
                 project_errors::CHECK => {
                     let only_stale = args.iter().any(|arg| {
                         arg.name == project_errors::ONLY_STALE

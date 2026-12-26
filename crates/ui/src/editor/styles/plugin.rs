@@ -71,8 +71,46 @@ struct Seen {
     published: BTreeSet<String>,
     /// The names of the sheets of the project, once somebody asked for them.
     names: Option<BTreeMap<String, Arc<[There]>>>,
-    /// The sheets that changed since they were read.
-    changed: BTreeSet<String>,
+    /// The sheets that are still to be read, each with the number of its last change. One is here until it was read: a
+    /// question is dropped on its way by Escape and by the next letter, and the next one goes on from there.
+    unread: BTreeMap<String, u64>,
+    /// The number of the last change of a sheet.
+    last: u64,
+}
+
+impl Seen {
+    fn changed(&mut self, path: String) {
+        self.last += 1;
+        self.unread.insert(path, self.last);
+    }
+
+    /// The sheets of the project were found. Nothing is new when somebody else who asks was faster.
+    fn found(&mut self, paths: BTreeSet<String>) {
+        if self.names.is_none() {
+            self.names = Some(BTreeMap::new());
+            paths.into_iter().for_each(|path| self.changed(path));
+        }
+    }
+
+    fn next(&self) -> Option<(String, u64)> {
+        let next = self.unread.first_key_value();
+        next.map(|(path, change)| (path.clone(), *change))
+    }
+
+    /// A sheet was read as it was at a change. It stays to be read when it changed meanwhile.
+    fn read(&mut self, path: String, change: u64, there: Option<Arc<[There]>>) {
+        if self.unread.get(&path) != Some(&change) {
+            return;
+        }
+        self.unread.remove(&path);
+        // Without the names all of the project is found again: it was scanned anew.
+        if let Some(names) = &mut self.names {
+            match there.filter(|there| !there.is_empty()) {
+                Some(there) => drop(names.insert(path, there)),
+                None => drop(names.remove(&path)),
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -346,26 +384,24 @@ impl Styles {
     /// The names of every sheet but this one, by the path. The first time the whole project is read, later what changed.
     async fn names_beside(&self, path: &str) -> Vec<(String, Arc<[There]>)> {
         let is_known = self.lock().names.is_some();
-        let wanted = match is_known {
-            true => std::mem::take(&mut self.lock().changed),
-            false => match self.find().await {
-                Some(paths) => paths,
-                None => return Vec::new(),
-            },
-        };
-        for wanted in wanted {
+        if !is_known {
+            let Some(paths) = self.find().await else {
+                return Vec::new();
+            };
+            self.lock().found(paths);
+        }
+        loop {
+            let next = self.lock().next();
+            let Some((wanted, change)) = next else {
+                break;
+            };
             let read = self.host.documents.read(wanted.clone()).await;
             let text = read.ok().filter(|text| text.len() <= LONGEST);
             let there = text.map(|text| declared(&wanted, &text));
-            let mut seen = self.lock();
-            let names = seen.names.get_or_insert_default();
-            match there.filter(|there| !there.is_empty()) {
-                Some(there) => drop(names.insert(wanted, there)),
-                None => drop(names.remove(&wanted)),
-            }
+            self.lock().read(wanted, change, there);
         }
-        let mut seen = self.lock();
-        let names = seen.names.get_or_insert_default().iter();
+        let seen = self.lock();
+        let names = seen.names.iter().flatten();
         let others = names.filter(|(other, _)| *other != path);
         others
             .map(|(path, there)| (path.clone(), there.clone()))
@@ -376,7 +412,7 @@ impl Styles {
     fn changed(&self, path: &str) {
         let is_of_a_library = path.split('/').any(|part| part == "node_modules");
         if is_a_sheet(path) && !is_of_a_library {
-            self.lock().changed.insert(path.to_owned());
+            self.lock().changed(path.to_owned());
         }
     }
 
@@ -726,5 +762,51 @@ impl LanguageHandler for Styles {
         _: Range,
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         no("line-marks")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(paths: &[&str]) -> BTreeSet<String> {
+        paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    fn known(seen: &Seen) -> Vec<&str> {
+        let names = seen.names.iter().flatten();
+        names.map(|(path, _)| path.as_str()).collect()
+    }
+
+    /// L21: a question may be dropped between two sheets, or while one is read: the next question reads the rest. A sheet
+    /// that changed while it was read is read again, and one without names is not kept.
+    #[test]
+    fn l21_a_question_that_is_dropped_loses_no_sheet() {
+        let mut seen = Seen::default();
+        seen.found(found(&["a.scss", "b.scss", "c.scss"]));
+        let read = |seen: &mut Seen, (path, change): (String, u64), text: &str| {
+            let there = declared(&path, text);
+            seen.read(path, change, Some(there));
+        };
+        let first = seen.next().expect("a sheet");
+        read(&mut seen, first, "$a: 1;");
+        // This one was asked for, and nobody waits for the answer any more.
+        let dropped = seen.next().expect("a sheet");
+        assert_eq!(dropped.0, "b.scss");
+        // Somebody else who asked found the same.
+        seen.found(found(&["a.scss"]));
+        let again = seen.next().expect("a sheet");
+        assert_eq!(again, dropped);
+
+        seen.changed("b.scss".into());
+        read(&mut seen, again, "$old: 1;");
+        assert_eq!(known(&seen), ["a.scss"], "it changed meanwhile");
+        let changed = seen.next().expect("a sheet");
+        assert_eq!(changed.0, "b.scss");
+        read(&mut seen, changed, "$b: 1;");
+        let last = seen.next().expect("a sheet");
+        read(&mut seen, last, ".c {}");
+        assert_eq!(seen.next(), None);
+        assert_eq!(known(&seen), ["a.scss", "b.scss"]);
     }
 }

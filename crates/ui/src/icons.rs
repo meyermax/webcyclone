@@ -145,6 +145,11 @@ const OWN: &[(&str, &str)] = &[
         MERGE_REQUESTS_BIG,
         include_str!("../assets/icons/merge-requests@20x20.svg"),
     ),
+    (SERVICES, include_str!("../assets/icons/services.svg")),
+    (
+        SERVICES_BIG,
+        include_str!("../assets/icons/services@20x20.svg"),
+    ),
     (AGENT, include_str!("../assets/icons/agent.svg")),
     (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
@@ -181,6 +186,9 @@ pub const OF_A_COMPOUND: &str = "webcyclone.compound-run";
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
 const RERUN: &str = "webcyclone/icons/rerun.svg";
+// The window Services on the stripe (docs/decisions/0202).
+const SERVICES: &str = "webcyclone/icons/services.svg";
+const SERVICES_BIG: &str = "webcyclone/icons/services@20x20.svg";
 // The window Tests: its picture on the stripe, and what its buttons turn on (docs/decisions/0204).
 const TESTS: &str = "webcyclone/icons/tests.svg";
 const TESTS_BIG: &str = "webcyclone/icons/tests@20x20.svg";
@@ -1001,6 +1009,9 @@ pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
         crate::shell::history::WINDOW => Some(bell()),
         crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
         crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        crate::editor::services::plugin::WINDOW => {
+            Some(Picture::tool_window(SERVICES, SERVICES_BIG))
+        }
         crate::editor::debugger::plugin::WINDOW => Some(Picture::tool_window(DEBUG, DEBUG_BIG)),
         crate::editor::endpoints::plugin::WINDOW => {
             Some(Picture::tool_window(ENDPOINTS, ENDPOINTS_BIG))

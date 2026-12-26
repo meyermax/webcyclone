@@ -69,10 +69,11 @@ stale = "The code in %{name} is another one by now: select it and ask again"
 title = "Agent Sessions"
 none = "Claude Code was not started here yet"
 started = "New session"
-works = "%{title} · works"
-asks = "%{title} · asks you"
-waits = "%{title} · waits for a message"
-ended = "%{title} · over, Enter goes on"
+# How the session is comes first: a long message is cut at its end.
+works = "Works · %{title}"
+asks = "Asks you · %{title}"
+waits = "Waits · %{title}"
+ended = "Over · %{title} · Enter goes on"
 
 [status]
 asks = "Claude asks"

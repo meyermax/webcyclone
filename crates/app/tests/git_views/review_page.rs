@@ -643,6 +643,21 @@ fn g28_gt184_the_conflicts_are_resolved_here() {
     assert!(merged.contains("<<<<<<<"), "{merged}");
 }
 
+/// GT-190: a branch that is there already gets the commits that came since then, and no commit is made for it.
+#[test]
+fn g28_gt190_a_branch_that_is_there_already() {
+    let told = told();
+    let root = told.project.root();
+    git(root, &["branch", "card"]);
+    let mut rt = page(&told);
+    click(&mut rt, &button_key(CHECKOUT));
+    wait_for(&mut rt, "the new commits", |_| {
+        current_branch(root) == "card" && is_on_the_disk(&told.project, FILE, &theirs())
+    });
+    let head = git(root, &["rev-parse", "HEAD"]);
+    assert_eq!(head.trim(), told.remote.head());
+}
+
 /// GT-190: work that is not committed is not lost: git refuses the checkout, and the window says why; Smart Checkout takes the
 /// work along (G2).
 #[test]

@@ -573,7 +573,10 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             comment.color(look.muted()).a11y_hidden()
         }))
         .child(
+            // A value that is too long to stand beside the name goes under it: the name is whole.
             row()
+                .w_full()
+                .flex_wrap()
                 .gap(8.)
                 .center_y()
                 .child(
@@ -716,8 +719,20 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
         let height = lines.min(ITEM_LINES) as f32 * ITEM_LINE + 6.;
         let list = t!("settings_window.an_item_on_a_line").into_owned();
         let input = input.placeholder(list, look.muted());
-        let field = small_field(look, is_wrong).h(height).py(3.);
-        return field.w(CONTROL_WIDTH).child(input);
+        // A longer list and a longer item scroll inside of the field.
+        let place = col()
+            .key(format!("{}-lines", field_key(&found.key)))
+            .w_full()
+            .h_full()
+            .px(8.)
+            .py(3.)
+            .scroll_xy()
+            .child(input);
+        // Not over the border.
+        let field = small_field(look, is_wrong).h(height).px(1.).py(1.);
+        return field
+            .w(CONTROL_WIDTH)
+            .child(scroll_bars::both(place, 0., look));
     }
     let input = match tested::found_by_itself(open, found) {
         Some(program) => input.placeholder(program, look.muted()),

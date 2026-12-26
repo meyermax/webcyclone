@@ -165,6 +165,7 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::{Project, accounts::Account, model::Person};
 
     fn branch(kind: Kind, is_by_number: bool) -> ReviewBranch {
         ReviewBranch {
@@ -175,6 +176,37 @@ mod tests {
             is_by_number,
             then: Then::Checkout,
         }
+    }
+
+    /// The server may have deleted the branch of what is merged or closed, and has the one of a fork elsewhere.
+    #[test]
+    fn g28_gt190_whose_branch_is_taken_by_the_number() {
+        let of = |stage, is_of_a_fork| {
+            let account = Account {
+                kind: Kind::GitLab,
+                address: "https://git.example.com".into(),
+                person: Person::default(),
+            };
+            let project = Project {
+                account,
+                path: "team/shop".into(),
+            };
+            let review = Selected {
+                project,
+                number: 12,
+                updated: 0,
+                address: String::new(),
+                stage,
+                source: "card/pay".into(),
+                target: "main".into(),
+                is_of_a_fork,
+            };
+            ReviewBranch::new(&review, Then::Checkout).local()
+        };
+        assert_eq!(of(Stage::Open, false), "card/pay");
+        assert_eq!(of(Stage::Open, true), "review/12");
+        assert_eq!(of(Stage::Merged, false), "review/12");
+        assert_eq!(of(Stage::Closed, false), "review/12");
     }
 
     #[test]

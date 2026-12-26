@@ -196,6 +196,6 @@ fn language(own: &OwnType) -> Contribution {
     .into()
 }
 
-pub(super) fn edit(s: &State) -> Result<(), ApiError> {
+pub(super) fn edit(s: &mut State) -> Result<(), ApiError> {
     own_files::open_of_the_person(s, FILE, NEW_FILE)
 }

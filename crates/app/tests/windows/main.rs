@@ -3,6 +3,14 @@
 //! tested beside it (`crates/ui/src/settings_window/tests.rs`).
 
 #[cfg(all(
+    target_os = "macos",
+    feature = "builtin-git",
+    feature = "builtin-terminal",
+    feature = "builtin-agent",
+    feature = "builtin-project-tree"
+))]
+mod guide;
+#[cfg(all(
     feature = "builtin-git",
     feature = "builtin-terminal",
     feature = "builtin-agent",

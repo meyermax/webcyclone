@@ -12,8 +12,14 @@ use webcyclone_view_api::NativeViews;
 type BuiltIn = (&'static str, fn(Host) -> Plugin);
 
 const PLUGINS: &[BuiltIn] = &[
+    // Before `lsp`: who formats a file is asked in the order of the plugins, and Biome of a project comes before Prettier and
+    // TypeScript (L46, docs/decisions/0209).
+    #[cfg(feature = "builtin-lsp")]
+    ("biome", webcyclone_builtin_lsp::biome),
     #[cfg(feature = "builtin-lsp")]
     ("lsp", webcyclone_builtin_lsp::plugin),
+    #[cfg(feature = "builtin-lsp")]
+    ("oxlint", webcyclone_builtin_lsp::oxlint),
     #[cfg(feature = "builtin-project-tree")]
     ("project-tree", webcyclone_builtin_project_tree::plugin),
     #[cfg(feature = "builtin-search")]
@@ -237,6 +243,11 @@ mod tests {
     fn ar1_the_names_are_the_directories_of_the_plugins() {
         let with_views = WITH_VIEWS.iter().map(|(name, _)| name);
         for name in PLUGINS.iter().map(|(name, _)| name).chain(with_views) {
+            // The clients of the servers in the packages of a project are in the plugin of the language servers (L46).
+            let name = match *name {
+                "biome" | "oxlint" => "lsp",
+                name => name,
+            };
             let directory = format!("../builtin/{}", name.replace('-', "_"));
             let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
             assert!(directory.is_dir(), "{}", directory.display());

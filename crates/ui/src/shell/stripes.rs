@@ -600,7 +600,11 @@ fn button_view(s: &State, button: Button) -> El {
         .radius(CONTROL_RADIUS)
         .center()
         .fill(background)
-        .hover(s.look.button_hover())
+        // The picture on the accent is made for it: the ground under the pointer stays.
+        .hover(match look {
+            Look::Focused => background,
+            Look::Hidden | Look::Shown => s.look.button_hover(),
+        })
         .role("button")
         .label(title)
         .says_checked(look != Look::Hidden)

@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `service-tree`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -270,6 +270,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `lsp.prettier-skipped`: Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out. Fix: leave the file as it is, or take it out of the file that leaves it out.
 - `lsp.project-not-checked`: TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed. Fix: do what the message names, then run lsp.check-project.
 - `lsp.server-error`: the language server answered the request with an error. Fix: read the message of the server; correct the file it is about or call again.
+- `lsp.too-old`: the package of a linter of the project is of a version that is not a language server yet. Fix: update the package that the message names.
 - `lsp.unexpected-call`: the built-in plugin of language servers was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `lsp.unknown-folder`: the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start. Fix: unfreeze the plugin or reload it with plugins.reload.
 - `lsp.unusable-answer`: the language server answered a rename with edits WebCyclone cannot apply to the files of the project. Fix: rename by editing the files yourself.
@@ -471,6 +472,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `secrets.timeout`: the keychain did not answer within 120 s, often because the system waits for the person in its own window. Fix: ask the person to answer the window of the system or unlock the keychain, then try again.
 - `secrets.too-big`: the secret is bigger than 16 KiB. Fix: keep big data elsewhere, such as in `storage`, and only its key in `secrets`.
 - `secrets.unsupported`: this build of WebCyclone keeps no secrets: there is no keychain it can use. Fix: ask the person for the secret each time it is needed, for example with `dialogs.askText`.
+
+## `service-tree` — Other
+
+- `service-tree.unexpected-call`: the built-in window Services was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `settings` — Settings
 

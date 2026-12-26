@@ -1640,6 +1640,59 @@ fn u45_ui117_a_list_has_an_item_on_each_line() {
     let written = "[forge]\narguments = [\"--types=a,b\", \"--fast\"]\n";
     window.written(Some(written));
     assert_eq!(window.view().field(ARGUMENTS), Some("--types=a,b\n--fast"));
+
+    // A long list with long items stays in its field, and scrolls there.
+    let items = format!("{}{}", "--a-long-argument".repeat(4), "\n-b".repeat(8));
+    window.write(ARGUMENTS, &items);
+    settle(&mut window.rt, 2);
+    let row = rect(&window.rt, &setting_key(ARGUMENTS));
+    let place = rect(&window.rt, &format!("{}-lines", field_key(ARGUMENTS)));
+    assert!(place[1] >= row[1] && place[1] + place[3] <= row[1] + row[3]);
+    assert!(place[0] >= row[0] && place[0] + place[2] <= row[0] + row[2]);
+    let list = element(&window.rt, &field_key(ARGUMENTS));
+    let seen = list.visible;
+    for at in [0, 1] {
+        let (from, to) = (place[at] - 1., place[at] + place[at + 2] + 1.);
+        assert!(
+            seen[at] >= from && seen[at] + seen[at + 2] <= to,
+            "{seen:?}"
+        );
+    }
+}
+
+/// U45: the name of a setting is whole whatever its standard value is: a long value goes under it.
+#[test]
+fn u45_the_name_of_a_setting_is_whole() {
+    const LONG: &str = "long.a-setting-with-a-rather-long-name";
+    let default = Value::Texts(vec!["an-item-of-a-long-list".into(); 12]);
+    let setting = Setting {
+        key: LONG.into(),
+        kind: default.kind(),
+        default,
+        description_key: "words".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let mut plugin = core_testing::plugin("long", vec![setting.into()]);
+    plugin.manifest.name_key = "name".into();
+    plugin.manifest.strings[0].toml = "name = \"Long\"\nwords = \"A long list\"\n".into();
+    plugin.handlers = core_testing::handlers(|_| std::future::ready(Ok(())));
+    let mut window = Window::over(TestProject::new());
+    let registry = window.core().registry.clone();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    settle(&mut window.rt, 2);
+    window.open();
+    window.page("Long");
+    let elements = window.rt.elements();
+    let place_of = |words: &str| {
+        let mut texts = elements.iter().filter(|it| it.text.is_some());
+        let found = texts.find(|it| it.text.as_deref().unwrap().starts_with(words));
+        found.unwrap_or_else(|| panic!("no {words}")).rect
+    };
+    let (name, value) = (place_of(LONG), place_of("Default: "));
+    let field = rect(&window.rt, &field_key(LONG));
+    assert!(value[1] >= name[1] + name[3], "{name:?} {value:?}");
+    assert!(name[0] + name[2] <= field[0] && value[0] + value[2] <= field[0]);
 }
 
 /// U45, UI-121: a page comes back to the place it was scrolled to, in the open window and in the one that opens again.

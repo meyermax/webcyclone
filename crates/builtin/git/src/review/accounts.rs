@@ -301,6 +301,9 @@ mod tests {
             None
         );
         assert_eq!(of(plain, "git@other.example.com:group/team/shop"), None);
+        // A host whose name only ends so is another one.
+        let longer = "https://evil-git.example.com/group/team/shop";
+        assert_eq!(of(plain, longer), None);
     }
 
     #[test]
@@ -309,6 +312,11 @@ mod tests {
         let kept = account.to_json();
         assert_eq!(Account::of_json(&kept), Some(account.clone()));
         assert_eq!(account.secret(), "review ivanova@git.example.com");
+        let mut other = account.clone();
+        other.person.name = "Anna Ivanova".into();
+        assert!(account.is_the_same(&other), "the login says who it is");
+        other.person.login = "petrov".into();
+        assert!(!account.is_the_same(&other), "two people of one server");
         assert_eq!(Account::of_json(&json!({"kind": "Gitea"})), None);
     }
 }

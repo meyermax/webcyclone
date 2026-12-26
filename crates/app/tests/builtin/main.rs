@@ -9,3 +9,5 @@ mod checks;
 mod git;
 #[cfg(feature = "builtin-lsp")]
 mod lsp;
+#[cfg(feature = "builtin-lsp")]
+mod package_servers;

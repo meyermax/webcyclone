@@ -1054,7 +1054,8 @@ fn row_of(session: Session) -> ListItem {
         Event::Works | Event::GoesOn => ("sessions.works", ActionIcon::Run),
         Event::Asks => ("sessions.asks", ActionIcon::Locked),
         Event::Waits => ("sessions.waits", ActionIcon::Terminal),
-        Event::Ended => ("sessions.ended", ActionIcon::History),
+        // Enter begins it again.
+        Event::Ended => ("sessions.ended", ActionIcon::Refresh),
     };
     let title = match session.title.is_empty() {
         true => TAB.to_owned(),
