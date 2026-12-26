@@ -677,45 +677,56 @@ fn rs2_ui27_the_flag_amend_and_the_names_of_the_buttons() {
     assert_eq!(field.as_deref(), Some("Fix"));
 }
 
-/// UI-27, G7: in a window as wide as it is at first, and in a narrower one, every flag and button under the list is seen
-/// whole, with Amend too.
+/// UI-27, G7: every flag and button under the list is seen whole however narrow the window is, with Amend too: what does
+/// not fit beside the others goes to the next line. The widths are measured first: the letters of a test are of another
+/// font than the ones of the program.
 #[test]
 fn g7_ui27_what_is_under_the_list_has_room_in_a_narrow_window() {
-    for width in [420., 274., 230.] {
+    const FLAGS: [&str; 6] = [
+        AMEND,
+        CHOOSE,
+        HOOKS,
+        WRITE,
+        crate::commit::checks::SHOW,
+        HISTORY,
+    ];
+    const BUTTONS: [&str; 2] = [COMMIT_BUTTON, AND_PUSH];
+    let open = |width: f32| {
         let commit = Commit::new();
         commit.set_changes(changes());
         commit.set_amend(true);
         let shelf = Arc::new(TestShelf::default());
         let mut window = open_of(&commit, shelf, false, (width, 700.));
         window.settle();
-        for key in [
-            AMEND,
-            CHOOSE,
-            HOOKS,
-            WRITE,
-            crate::commit::checks::SHOW,
-            HISTORY,
-            COMMIT_BUTTON,
-            AND_PUSH,
-        ] {
-            let [x, y, wide, high] = element(&window.rt, key).rect;
-            assert!(
-                x >= 8. && x + wide <= width - 7. && y + high <= 700.,
-                "{key} in {width}: {x} {y} {wide} {high}"
-            );
-        }
-        let middle = |key: &str| {
-            let [_, y, _, high] = element(&window.rt, key).rect;
-            y + high / 2.
-        };
-        // What fits stands on one line. In the window as it is at first the flags do; here the letters are of another font.
-        let are_together = |one: &str, other: &str| (middle(one) - middle(other)).abs() < 1.;
-        if width != 274. {
-            assert_eq!(are_together(AMEND, HISTORY), width > 274., "{width}");
+        window
+    };
+    let wide = open(1000.);
+    let length = |keys: &[&str]| -> f32 {
+        let widths = keys.iter().map(|key| element(&wide.rt, key).rect[2]);
+        widths.sum()
+    };
+    // With the gaps between them and the room at both edges.
+    let flags = length(&FLAGS) + 2. + 8. + 8. + 2. + 2. + 16.;
+    let buttons = length(&BUTTONS) + 8. + 16.;
+    for (keys, needed) in [(&FLAGS[..], flags), (&BUTTONS[..], buttons)] {
+        for (width, is_one_line) in [(needed + 1., true), (needed - 2., false)] {
+            let window = open(width);
+            for key in FLAGS.iter().chain(&BUTTONS) {
+                let [x, y, wide, high] = element(&window.rt, key).rect;
+                assert!(
+                    x >= 7.9 && x + wide <= width - 7.9 && y + high <= 700.,
+                    "{key} in {width}: {x} {y} {wide} {high}"
+                );
+            }
+            let middle = |key: &str| {
+                let [_, y, _, high] = element(&window.rt, key).rect;
+                y + high / 2.
+            };
+            let apart = middle(keys[keys.len() - 1]) - middle(keys[0]);
             assert_eq!(
-                are_together(COMMIT_BUTTON, AND_PUSH),
-                width > 274.,
-                "{width}"
+                apart.abs() < 1.,
+                is_one_line,
+                "{keys:?} in {width}: {apart}"
             );
         }
     }
