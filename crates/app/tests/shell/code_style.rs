@@ -54,7 +54,16 @@ fn l46_lg104_a_code_style_goes_into_the_settings_of_the_project() {
         "lsp.semicolons",
         Value::Text("remove".into())
     ));
-    let written = project.root().join(".webcyclone/settings.toml");
-    let written = std::fs::read_to_string(written).unwrap();
-    assert!(written.contains("quotes = \"double\""), "{written}");
+    // A value counts at once, the file has it a moment later.
+    let file = project.root().join(".webcyclone/settings.toml");
+    wait_until(&mut rt, "the file of the project", |_| {
+        let written = std::fs::read_to_string(&file).unwrap_or_default();
+        [
+            "quotes = \"double\"",
+            "semicolons = \"remove\"",
+            "indent-size = 3",
+        ]
+        .iter()
+        .all(|line| written.contains(line))
+    });
 }

@@ -243,6 +243,11 @@ mod tests {
     fn ar1_the_names_are_the_directories_of_the_plugins() {
         let with_views = WITH_VIEWS.iter().map(|(name, _)| name);
         for name in PLUGINS.iter().map(|(name, _)| name).chain(with_views) {
+            // The clients of the servers in the packages of a project are in the plugin of the language servers (L46).
+            let name = match *name {
+                "biome" | "oxlint" => "lsp",
+                name => name,
+            };
             let directory = format!("../builtin/{}", name.replace('-', "_"));
             let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
             assert!(directory.is_dir(), "{}", directory.display());
