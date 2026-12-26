@@ -124,12 +124,7 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
         plugin::SHOW_LOG,
         plugin::COLLECT_LOGS,
     ];
-    let of_projects = [
-        plugin::CLOSE_PROJECT,
-        plugin::CLOSE_ALL,
-        plugin::NEXT_PROJECT,
-        plugin::PREVIOUS_PROJECT,
-    ];
+    let of_projects = [plugin::CLOSE_PROJECT, plugin::CLOSE_ALL];
     let always: BTreeSet<_> = always.into();
     let waiting: BTreeSet<_> = always.iter().copied().chain(of_projects).collect();
     let mut project = waiting.clone();
@@ -144,7 +139,7 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     assert_eq!(enabled(&made(Of::Nothing, Given::default())), always);
     assert_eq!(enabled(&made(Of::Waiting, Given::default())), waiting);
     assert_eq!(enabled(&made(Of::Project, Given::default())), project);
-    // Close Other Projects waits for another one.
+    // Close Other Projects waits for another one, and so do the ones that go to it.
     let others = made(
         Of::Project,
         Given {
@@ -152,8 +147,44 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
             ..Given::default()
         },
     );
-    project.insert(plugin::CLOSE_OTHERS);
+    project.extend([
+        plugin::CLOSE_OTHERS,
+        plugin::NEXT_PROJECT,
+        plugin::PREVIOUS_PROJECT,
+    ]);
     assert_eq!(enabled(&others), project);
+}
+
+/// webcyclone-952.5: the row of the tabs is of any window with a project; there is something to merge when another one is
+/// open. Zoom is an item of Rune, not one more of ours.
+#[test]
+fn b952_5_the_items_of_the_tabs_wait_for_another_project() {
+    let can = |of: Of, has_others: bool, wanted: Act| {
+        let given = Given {
+            has_others,
+            ..Given::default()
+        };
+        let mut items = made(of, given).into_iter();
+        let found = items.find_map(|item| match item.what {
+            What::OfWindow {
+                act, is_enabled, ..
+            } if act == wanted && item.place == Place::Window => Some(is_enabled),
+            _ => None,
+        });
+        found.expect("an item of the menu Window")
+    };
+    for of in [Of::Project, Of::Waiting] {
+        assert!(!can(of, false, Act::MergeAll) && can(of, true, Act::MergeAll));
+        assert!(can(of, false, Act::TabBar) && can(of, true, Act::TabBar));
+    }
+    for of in [Of::Welcome, Of::Nothing] {
+        assert!(!can(of, true, Act::MergeAll) && !can(of, true, Act::TabBar));
+    }
+    let titles = paths(&made(Of::Project, Given::default()));
+    assert!(
+        !titles.iter().any(|title| title == "Window > Zoom"),
+        "{titles:?}"
+    );
 }
 
 /// U41, U42: a command that nobody registered has no item, nor one that asks for an argument, and no menu, submenu or
