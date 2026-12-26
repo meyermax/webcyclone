@@ -262,7 +262,7 @@ fn calls(s: &State) -> El {
             .font(TEXT)
             .color(look.muted())
             .wrap();
-        return list.child(el().padding(10.).child(words));
+        return list.child(col().w_full().padding(10.).child(words));
     };
     let mut rows = vec![why(&standing.stop.why, look)];
     let mut hidden = 0;
