@@ -141,6 +141,11 @@ mod tests {
                 place("/p/a b/x.test.ts", 12, Some(5)),
             ),
             ("    at /p/a b/x.js:3:1", place("/p/a b/x.js", 3, Some(1))),
+            // A step of Playwright, as its reporter here says it (R24).
+            (
+                "    at step locator.click(getByRole('button')) (/p/cart.ts:7:9)",
+                place("/p/cart.ts", 7, Some(9)),
+            ),
             (
                 "    at async file:///p/a%20b/x.mjs:7:30",
                 place("/p/a b/x.mjs", 7, Some(30)),

@@ -63,6 +63,9 @@ pub const UPDATE_SNAPSHOTS: &str = "tests.update-snapshots";
 pub const OPEN_SOURCE: &str = "tests.open-source";
 pub const OPEN_FAILURE: &str = "tests.open-failure";
 pub const SHOW_DIFFERENCE: &str = "tests.show-difference";
+/// Playwright shows its report of the run, and the trace of the selected test (R24).
+pub const SHOW_REPORT: &str = "tests.show-report";
+pub const SHOW_TRACE: &str = "tests.show-trace";
 
 pub const ENVIRONMENT: &str = "tests.environment";
 pub const HAS_PASSED: &str = "tests.has-passed";
@@ -338,6 +341,18 @@ const COMMANDS: [Described; 27] = [
         "editor.tests.commands.show_difference",
         Some(IN_WINDOW),
         ["cmd-d", "ctrl-d"],
+    ),
+    (
+        SHOW_REPORT,
+        "editor.tests.commands.show_report",
+        Some(IN_WINDOW),
+        ["", ""],
+    ),
+    (
+        SHOW_TRACE,
+        "editor.tests.commands.show_trace",
+        Some(IN_WINDOW),
+        ["", ""],
     ),
 ];
 

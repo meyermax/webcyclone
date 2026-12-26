@@ -59,6 +59,20 @@ pub enum About {
     End,
 }
 
+/// A file that a test leaves behind (R24): a trace of Playwright, a picture of the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+impl Attachment {
+    /// Whether it is a trace, which only Playwright shows.
+    pub fn is_trace(&self) -> bool {
+        self.name == "trace" && self.path.extension().is_some_and(|it| it == "zip")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub about: About,
@@ -71,6 +85,7 @@ pub struct Event {
     pub line: Option<u32>,
     pub failures: Vec<Failure>,
     pub output: String,
+    pub attachments: Vec<Attachment>,
     /// So many snapshots are not what the test made.
     pub snapshots: u32,
     /// The test is tried again, after it failed.
@@ -107,6 +122,13 @@ pub fn read(line: &str) -> Option<Event> {
             .zip(text(failure, "actual"))
             .map(|(expected, actual)| Values { expected, actual }),
     });
+    let attachments = list("attachments").unwrap_or_default();
+    let attachments = attachments.iter().filter_map(|attachment| {
+        Some(Attachment {
+            name: text(attachment, "name")?,
+            path: attachment.get("path")?.as_str()?.into(),
+        })
+    });
     let number = |name: &str| {
         let number = value.get(name).and_then(Value::as_u64);
         number.and_then(|number| u32::try_from(number).ok())
@@ -120,6 +142,7 @@ pub fn read(line: &str) -> Option<Event> {
         line: number("line").filter(|line| *line > 0),
         failures: failures.collect(),
         output: text(&value, "output").unwrap_or_default(),
+        attachments: attachments.collect(),
         snapshots: number("snapshots").unwrap_or(0),
         is_again: value.get("again").and_then(Value::as_bool) == Some(true),
     })
@@ -212,5 +235,22 @@ mod tests {
         );
         assert_eq!(plain("first\n1 of 9\r2 of 9"), "first\n2 of 9");
         assert_eq!(plain("\u{1b}["), "");
+    }
+    /// RN-71: the files that a test left behind are read by their names; only the archive of a trace is one.
+    #[test]
+    fn r24_rn71_the_files_of_a_test() {
+        let line = r#"{"is":"test","file":"/a","names":["a"],"state":"failed","attachments":[{"name":"trace","path":"/r/trace.zip"},{"name":"video","path":"/r/v.webm"},{"name":"no path"}]}"#;
+        let files = read(line).unwrap().attachments;
+        let of: Vec<_> = files
+            .iter()
+            .map(|file| (file.name.as_str(), file.is_trace()))
+            .collect();
+        assert_eq!(of, [("trace", true), ("video", false)]);
+        assert_eq!(files[0].path, PathBuf::from("/r/trace.zip"));
+        let text = Attachment {
+            name: "trace".into(),
+            path: "/r/trace.txt".into(),
+        };
+        assert!(!text.is_trace());
     }
 }

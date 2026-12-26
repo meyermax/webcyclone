@@ -362,7 +362,11 @@ pub fn arguments(
         }
         Framework::Playwright => {
             add("test".into());
-            add(format!("--reporter=list,{reporter}"));
+            // The report is for a person who looks at it afterwards; the debugger has the page before them.
+            add(match extra.is_debugged {
+                true => format!("--reporter=list,{reporter}"),
+                false => format!("--reporter=list,{reporter},html"),
+            });
             if let Some(settings) = settings {
                 add(format!("--config={settings}"));
             }
@@ -624,7 +628,7 @@ mod tests {
         );
         assert_eq!(
             run(Framework::Playwright, &test),
-            "test --reporter=list,/r.cjs /p/a\\.test\\.ts:7"
+            "test --reporter=list,/r.cjs,html /p/a\\.test\\.ts:7"
         );
         assert_eq!(
             run(Framework::Node, &test),
