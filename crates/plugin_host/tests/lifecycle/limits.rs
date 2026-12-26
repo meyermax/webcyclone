@@ -56,7 +56,7 @@ fn pl16_rel1_an_endless_loop_at_the_top_level_ends_with_the_limit_of_loading() {
         again.code, "call.timeout",
         "the same error at once, no new load"
     );
-    assert_eq!(world.told_codes(), ["call.timeout"], "told once");
+    assert_eq!(world.hears_codes(1), ["call.timeout"], "told once");
 }
 
 /// REL-1: a plugin that throws at every load is not loaded again and again: its calls end with the exception
@@ -146,7 +146,7 @@ fn ag6_a_broken_source_is_told_with_its_place() {
         "{}",
         error.place
     );
-    let told = world.told();
+    let told = world.hears(1);
     assert_eq!(told, std::slice::from_ref(&error));
     assert!(error.to_string().contains("src/main.ts:2:1"), "{error}");
 }

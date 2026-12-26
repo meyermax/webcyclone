@@ -232,6 +232,38 @@ impl World {
         std::mem::take(&mut self.told.lock().unwrap())
     }
 
+    /// What was told, when there are `count` of them, and empties it. The status of a plugin has a problem, and a call has its
+    /// error, a moment before the person hears of it.
+    fn hears(&self, count: usize) -> Vec<ApiError> {
+        eventually(|| self.told.lock().unwrap().len() >= count);
+        self.told()
+    }
+
+    fn hears_codes(&self, count: usize) -> Vec<String> {
+        self.hears(count)
+            .into_iter()
+            .map(|error| error.code)
+            .collect()
+    }
+
+    /// Waits until this error is told, and empties what was.
+    fn hears_of(&self, code: &str) {
+        eventually(|| {
+            self.told
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|told| told.code == code)
+        });
+        self.told();
+    }
+
+    /// What was taken back, as [`World::hears`].
+    fn takes_back(&self, count: usize) -> Vec<ApiError> {
+        eventually(|| self.withdrawn.lock().unwrap().len() >= count);
+        self.withdrawn()
+    }
+
     /// What was taken back of what was told, and empties it.
     fn withdrawn(&self) -> Vec<ApiError> {
         std::mem::take(&mut self.withdrawn.lock().unwrap())
