@@ -74,9 +74,12 @@ pub(super) const STRIP_GAP: f32 = 4.;
 /// The numbers have room for as many digits at least.
 const DIGITS: usize = 3;
 
-/// After the numbers: the place of the arrows that fold, 18 with the gap of 6 after it less what the text keeps off its
+/// Before the text: the place of the arrows that fold, 18 with the gap of 6 after it less what the text keeps off its
 /// field.
 const GUTTER_RIGHT: f32 = LANE;
+
+/// Between the numbers and the marks after them, when there are any.
+pub(super) const GAP_AFTER_NUMBERS: f32 = 6.;
 
 /// How long the line of a jump goes out, in seconds.
 const FLASH_OUT: f32 = 0.35;
@@ -122,13 +125,13 @@ pub(super) struct Gutter {
     lead: f32,
     /// Who last changed the lines (G16).
     blame: f32,
-    /// The arrows of the tests and of the scripts (R4, R13).
-    arrows: f32,
-    /// The marks of inheritance have their place before all of it.
-    marks: f32,
     /// The marks of the changes.
     strip: f32,
     numbers: f32,
+    /// After the numbers, as in the reference: the arrows of the tests and of the scripts (R4, R13).
+    arrows: f32,
+    /// The marks of inheritance (E15) or of what a line runs.
+    marks: f32,
 }
 
 impl Gutter {
@@ -157,16 +160,36 @@ impl Gutter {
                 tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
                 changes_view::STRIP + STRIP_GAP,
             ),
-            numbers: digits + GUTTER_RIGHT,
+            numbers: digits,
         }
     }
 
     pub(super) fn width(&self) -> f32 {
-        self.before_the_marks() + self.marks + self.strip + self.numbers
+        self.end_of_the_numbers() + self.after_the_numbers()
+    }
+
+    fn before_the_strip(&self) -> f32 {
+        self.lead + self.blame + GUTTER_LEFT
+    }
+
+    fn end_of_the_numbers(&self) -> f32 {
+        self.before_the_strip() + self.strip + self.numbers
+    }
+
+    /// The gap between the numbers and what a line has after its number.
+    fn gap(&self) -> f32 {
+        match self.arrows + self.marks > 0. {
+            true => GAP_AFTER_NUMBERS,
+            false => 0.,
+        }
+    }
+
+    fn after_the_numbers(&self) -> f32 {
+        self.gap() + self.arrows + self.marks + GUTTER_RIGHT
     }
 
     fn before_the_arrows(&self) -> f32 {
-        self.lead + self.blame + GUTTER_LEFT
+        self.end_of_the_numbers() + self.gap()
     }
 
     fn before_the_marks(&self) -> f32 {
@@ -199,7 +222,10 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let settings = s.editor.link.as_ref().map(|link| &link.settings);
     let numbered = Gutter::numbers_of(settings, tab);
     let gutter = Gutter::of(settings, tab, style);
-    let (numbers_width, gutter_width) = (gutter.numbers, gutter.width());
+    let gutter_width = gutter.width();
+    // A press on what is after a number is one on the number, where nothing else is.
+    let after_the_numbers = gutter.after_the_numbers();
+    let numbers_width = gutter.numbers + after_the_numbers;
     // What a fold hides has the row of the line the fold begins on.
     let caret_line = rows.shown(tab.caret_line);
     let caret_row = rows.of(caret_line);
@@ -241,7 +267,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                     .h(line)
                     .w_full()
                     .justify_end()
-                    .pr(GUTTER_RIGHT)
+                    .pr(after_the_numbers)
                     .child(text(number).font(style).color(color));
                 debugger::margin::pressed(number, id, &name, at)
             },
@@ -276,7 +302,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(gutter.before_the_marks() + gutter.marks)
+        .pl(gutter.before_the_strip())
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -322,7 +348,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             rows,
             look,
             &bookmarks::margin::Numbers {
-                right: gutter_width - GUTTER_RIGHT,
+                right: gutter.end_of_the_numbers(),
                 line,
                 height: s.editor.height.points_of(id),
             },
@@ -333,7 +359,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             rows,
             look,
             &debugger::margin::Numbers {
-                right: gutter_width - GUTTER_RIGHT,
+                right: gutter.end_of_the_numbers(),
                 line,
                 height: s.editor.height.points_of(id),
             },
@@ -377,7 +403,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         numbers: numbered,
         caret_line,
         margin: gutter_width,
-        after_the_numbers: GUTTER_RIGHT,
+        after_the_numbers,
     };
     let sticky = settings.map_or_else(Vec::new, |settings| {
         sticky::view(settings, tab, rows, look, &drawn)

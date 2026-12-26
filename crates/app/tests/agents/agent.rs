@@ -1120,6 +1120,14 @@ fn l10_lg132_the_key_goes_to_the_claude_code_that_runs() {
     running.execute_by_person(REFERENCE, Vec::new());
     settle_a_while(&running);
     assert_eq!(played().typed(), "", "the shell was started last");
+    // Of two of them it is the one that was started last.
+    running.execute_by_person(START, Vec::new());
+    running.until("another Claude Code", |running| tabs(running).len() == 3);
+    running.open_file("src/sum.ts");
+    running.execute_by_person(REFERENCE, Vec::new());
+    running.until("the reference", |_| {
+        played().typed().contains("@src/sum.ts")
+    });
 }
 
 /// L10, LG-134: the file and the selected lines stand in the prompt; nothing is sent. Without Claude Code it is started.

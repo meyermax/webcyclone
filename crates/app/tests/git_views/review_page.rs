@@ -16,7 +16,7 @@ use webcyclone_builtin_git::{
     review::mode::{COMMENT_HERE, MODE, NEXT_COMMENT, PROVIDER as OF_THE_MODE},
     views::diff::talk::{COMMENT as AT_A_LINE, SAY as SAY_AT_A_LINE, number_key, talk_key},
     views::review::{
-        new::{CREATE_BUTTON, DESCRIPTION, TITLE},
+        new::{CREATE_BUTTON, DESCRIPTION, REFUSAL, TITLE},
         page::{FILES, MERGE_NOW, MESSAGE, SQUASH, button_key, file_key, viewed_key},
         review_key,
     },
@@ -26,7 +26,7 @@ use webcyclone_ui::{
     State,
     editor::changes_view::{SHOW_DIFF, bar_key},
     shell::status_bar::item_key,
-    testing::{TestProject, click, element, open_file},
+    testing::{TestProject, click, element, open_file, settle},
 };
 
 use crate::git_views::{
@@ -255,6 +255,13 @@ fn g29_gt185_a_comment_at_a_line_of_the_difference() {
     let now = json!([{"id": "d9", "individual_note": false, "notes": [note]}]);
     server.answer(&format!("GET {REVIEW}/discussions?"), 200, &now);
     server.answer(&format!("POST {REVIEW}/discussions"), 201, &json!({}));
+    // The page may be closed by then: the difference reads itself what the server has.
+    let mut views = rt.state.editor.views.iter();
+    let page = views.find(|tab| tab.title() == "!12 Pay by card");
+    let page = page.expect("the page").id;
+    rt.update(|s, _| webcyclone_ui::editor::ask_to_close(&mut s.editor, page));
+    settle(&mut rt, 2);
+    assert!(!rt.state.editor.views.iter().any(|tab| tab.id == page));
     click(&mut rt, SAY_AT_A_LINE);
     wait_for(&mut rt, "the conversation under the line", |rt| {
         has(rt, &talk_key("d9")) && !has(rt, AT_A_LINE)
@@ -537,30 +544,18 @@ fn g28_gt190_the_branch_is_checked_out() {
     assert_eq!(current_branch(root), "main");
 }
 
-/// GT-189: the branch goes to the server first, then the merge request is created by what is in the fields, and its page
-/// opens in the place of the tab.
-#[test]
-fn g30_gt189_a_merge_request_is_created_with_its_branch() {
-    let told = told();
+/// The tab of a new merge request for the branch `sum`, which has a commit and is not on the server. Its commits go to the
+/// address `push`: the ones to read from and to push to are apart, as the server of the test gives a repository and takes none.
+fn a_new_one(told: &Told, push: &str) -> Runtime<State> {
     let (server, root) = (&told.server, told.project.root());
-    // The addresses to read from and to push to are apart: the server of the test gives a repository and takes none.
+    git(root, &["remote", "set-url", "--push", "origin", push]);
     let bare = told.remote.bare.path().to_str().expect("UTF-8");
-    git(root, &["remote", "set-url", "--push", "origin", bare]);
-    git(
-        root,
-        &[
-            "fetch",
-            "-q",
-            bare,
-            "+refs/heads/main:refs/remotes/origin/main",
-        ],
-    );
+    let main = "+refs/heads/main:refs/remotes/origin/main";
+    git(root, &["fetch", "-q", bare, main]);
     git(root, &["switch", "-q", "-c", "sum"]);
     write(&told.project, FILE, "let sum;\n");
-    git(
-        root,
-        &["commit", "-q", "-am", "Round the sum\n\nTo a cent."],
-    );
+    let message = "Round the sum\n\nTo a cent.";
+    git(root, &["commit", "-q", "-am", message]);
     let habits = json!({"default_branch": "main", "remove_source_branch_after_merge": true});
     server.answer("GET /api/v4/projects/shop%2Fsite", 200, &habits);
     let list = REVIEW.trim_end_matches("/12");
@@ -575,21 +570,32 @@ fn g30_gt189_a_merge_request_is_created_with_its_branch() {
     log_in_there(&mut rt);
     server.answer(&format!("GET {list}?"), 200, &json!([]));
     wait_for(&mut rt, "the fields", |rt| has(rt, CREATE_BUTTON));
+    server.asked();
+    let created = merge_request(server, 12, "Round the sum");
+    server.answer(&format!("POST {list}"), 201, &created);
+    rt
+}
+
+/// GT-189: the branch goes to the server first, then the merge request is created by what is in the fields, and its page
+/// opens in the place of the tab.
+#[test]
+fn g30_gt189_a_merge_request_is_created_with_its_branch() {
+    let told = told();
+    let bare = told.remote.bare.path();
+    let mut rt = a_new_one(&told, bare.to_str().expect("UTF-8"));
     assert_eq!(element(&rt, TITLE).text.as_deref(), Some("Round the sum"));
     assert_eq!(
         element(&rt, DESCRIPTION).text.as_deref(),
         Some("To a cent.")
     );
 
-    server.asked();
-    let created = merge_request(server, 12, "Round the sum");
-    server.answer(&format!("POST {list}"), 201, &created);
     click(&mut rt, CREATE_BUTTON);
     wait_for(&mut rt, "the page of the new one", |rt| has(rt, FILES));
     assert_eq!(rt.state.editor.views.len(), 1, "in the place of the tab");
-    let there = git(told.remote.bare.path(), &["rev-parse", "refs/heads/sum"]);
-    assert_eq!(there, git(root, &["rev-parse", "HEAD"]), "with its commits");
-    let asked = server.asked();
+    let there = git(bare, &["rev-parse", "refs/heads/sum"]);
+    let here = git(told.project.root(), &["rev-parse", "HEAD"]);
+    assert_eq!(there, here, "with its commits");
+    let asked = told.server.asked();
     let sent = asked.iter().find(|asked| asked.what.starts_with("POST "));
     let body = &sent.expect("the creation").body;
     assert_eq!(
@@ -598,6 +604,27 @@ fn g30_gt189_a_merge_request_is_created_with_its_branch() {
     );
     assert_eq!(body["title"], "Round the sum");
     assert_eq!(body["remove_source_branch"], true);
+}
+
+/// GT-189: a branch that could not be sent makes no merge request, which would be of nothing or of old commits; the tab says
+/// why and keeps what is written, and the next press goes on once the way is there.
+#[test]
+fn g30_gt189_a_branch_that_was_not_sent_makes_no_merge_request() {
+    let told = told();
+    let nowhere = told.remote.work.path().join("nowhere");
+    let mut rt = a_new_one(&told, nowhere.to_str().expect("UTF-8"));
+    click(&mut rt, CREATE_BUTTON);
+    wait_for(&mut rt, "why it is not created", |rt| has(rt, REFUSAL));
+    let asked = told.server.asked();
+    let is_a_creation = |what: &str| what.starts_with("POST ") && !what.ends_with("/graphql");
+    assert!(!asked.iter().any(|asked| is_a_creation(&asked.what)));
+    assert_eq!(element(&rt, TITLE).text.as_deref(), Some("Round the sum"));
+
+    let bare = told.remote.bare.path().to_str().expect("UTF-8");
+    let root = told.project.root();
+    git(root, &["remote", "set-url", "--push", "origin", bare]);
+    click(&mut rt, CREATE_BUTTON);
+    wait_for(&mut rt, "the page of the new one", |rt| has(rt, FILES));
 }
 
 /// GT-190: the branch of a fork is not in the project: it comes by the number of the merge request, and nothing is pushed

@@ -1595,6 +1595,24 @@ mod tests {
         assert_eq!(second.change(Change::Explain(Which::Near)), None);
     }
 
+    /// AR-4, LG-126: what was asked for while the task that parses had the model is told after its part, the text to explain
+    /// as one for an agent: it is not put on the clipboard.
+    #[test]
+    fn l35_lg126_what_is_explained_later_is_not_copied() {
+        let (session, _) = session(&[b"one two"]);
+        session.take_told();
+        let held = session.model.lock();
+        let at = point_at(0, 0, 0);
+        session.change(Change::Select(SelectionType::Semantic, at, Side::Left));
+        for change in [Change::Copy, Change::Explain(Which::Near)] {
+            assert_eq!(session.change(change), None);
+        }
+        drop(held);
+        apply_queued(&mut session.model.lock(), &session.shared);
+        let expected = [Told::Copied("one".into()), Told::Explained("one".into())];
+        assert_eq!(session.take_told(), expected);
+    }
+
     /// RUN-1: a selection by words and the copy of its text; the scrollback.
     #[test]
     fn run1_a_selection_is_copied_and_the_scrollback_scrolls() {

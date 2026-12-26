@@ -245,6 +245,13 @@ fn g29_gt185_a_comment_at_a_line() {
     tab.click(SAY);
     let same = line(2, 2, LineKind::Same);
     assert_eq!(tab.said(), [new_at(same, same, "Ok", false)]);
+    // So what is above it is of the new side, also from the number of the old one.
+    tab.click(&number_key(true, 2));
+    tab.type_text("Both");
+    tab.click(MORE);
+    tab.click(SAY);
+    let above = line(2, 1, LineKind::Added);
+    assert_eq!(tab.said(), [new_at(above, same, "Both", false)]);
 }
 
 /// GT-185: an answer and the end of a conversation; what the server refuses stays in the field with the reason, and what it

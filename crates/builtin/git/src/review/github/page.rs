@@ -249,7 +249,11 @@ pub(in crate::review) async fn commits(
     number: u64,
 ) -> Result<Vec<ReviewCommit>, Trouble> {
     let commits = all(server, &format!("{}/commits", address(project, number))).await?;
-    Ok(commits.iter().rev().filter_map(commit).collect())
+    Ok(newest_first(&commits))
+}
+
+fn newest_first(commits: &[Value]) -> Vec<ReviewCommit> {
+    commits.iter().rev().filter_map(commit).collect()
 }
 
 fn commit(value: &Value) -> Option<ReviewCommit> {
@@ -489,6 +493,11 @@ mod tests {
         assert_eq!(detail.obstacles, [Obstacle::ChangesRequested]);
         assert_eq!(detail.pipeline, None);
 
+        // Nobody approves what is their own.
+        let mut own = one();
+        own["user"] = json!({"id": 7, "login": "ann"});
+        assert!(!of(&own, &[]).approvals.unwrap().may);
+
         let mut fork = one();
         fork["head"]["repo"]["id"] = 2.into();
         assert!(of(&fork, &[]).review.is_of_a_fork);
@@ -515,6 +524,11 @@ mod tests {
         assert_eq!(state("behind"), (false, vec![Obstacle::NeedsRebase(0)]));
         assert_eq!(state("blocked"), (false, vec![Obstacle::Rules]));
         assert_eq!(state("unknown"), (false, vec![Obstacle::Checking]));
+        // The rules of the branch are not named beside the reviewer who asks for changes: that is what they say.
+        let mut value = one();
+        value["mergeable_state"] = "blocked".into();
+        let detail = of(&value, &[said(9, "eve", "CHANGES_REQUESTED")]);
+        assert_eq!(detail.obstacles, [Obstacle::ChangesRequested]);
     }
 
     #[test]
@@ -535,6 +549,7 @@ mod tests {
         assert_eq!(of(&[(done, "skipped")]), Some(Progress::Skipped));
         let failed = [("in_progress", ""), (done, "failure")];
         assert_eq!(of(&failed), Some(Progress::Failed), "it says more");
+        assert_eq!(of(&[(done, "timed_out")]), Some(Progress::Failed));
         assert_eq!(
             of(&[("in_progress", ""), ("queued", "")]),
             Some(Progress::Running)
@@ -564,6 +579,9 @@ mod tests {
         }));
         let one = one.unwrap();
         assert_eq!((&*one.subject, one.parent.as_deref()), ("Pay", Some("p1")));
+        let all = [json!({"sha": "old"}), json!({"sha": "new"})];
+        let all: Vec<String> = newest_first(&all).into_iter().map(|one| one.id).collect();
+        assert_eq!(all, ["new", "old"]);
     }
 
     #[test]
