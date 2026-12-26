@@ -180,7 +180,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 27] = [
+const COMMANDS: [Described; 29] = [
     (
         TOGGLE_WINDOW,
         "editor.tests.commands.toggle_window",
