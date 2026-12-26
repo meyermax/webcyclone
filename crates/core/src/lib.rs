@@ -52,6 +52,7 @@ mod processes;
 pub mod program_log;
 mod project;
 mod project_paths;
+pub mod project_templates;
 mod registry;
 pub mod routes;
 pub mod run_configurations;
