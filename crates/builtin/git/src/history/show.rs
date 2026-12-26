@@ -135,7 +135,7 @@ impl Git {
         })
     }
 
-    async fn show_history(&self, path: &str) -> Result<(), ApiError> {
+    pub(crate) async fn show_history(&self, path: &str) -> Result<(), ApiError> {
         if !self.repository_now().await {
             return self.say("git.no-repository-branches");
         }

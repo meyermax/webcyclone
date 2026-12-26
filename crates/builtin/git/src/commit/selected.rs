@@ -10,7 +10,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Change, Commit, Kind, commands::IN_THE_COMMIT_TAB};
+use super::{Change, Commit, Kind, State, commands::IN_THE_COMMIT_TAB};
 use crate::{
     Git,
     diff::{DiffKey, commands::DIFF},
@@ -19,6 +19,8 @@ use crate::{
 pub const COPY_PATH: &str = "git.copy-selected-path";
 pub const COPY_RELATIVE_PATH: &str = "git.copy-selected-relative-path";
 pub const DELETE: &str = "git.delete-selected";
+/// The history of the file or of the directory (G15).
+pub const SHOW_HISTORY: &str = "git.show-history-of-selected";
 /// Preview Diff: the difference of the selected file is shown as the person goes through the files.
 pub const PREVIEW: &str = "git.preview-diff";
 /// Shows the file the person went to, while the preview is on; the view runs it.
@@ -37,6 +39,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (COPY_PATH, "commands.copy-selected-path"),
         (COPY_RELATIVE_PATH, "commands.copy-selected-relative-path"),
         (DELETE, "commands.delete-selected"),
+        (SHOW_HISTORY, "commands.show-history-of-selected"),
         (PREVIEW, "commands.preview-diff"),
         (FOLLOW, "commands.follow-selected"),
     ];
@@ -72,6 +75,21 @@ fn difference_of(change: &Change) -> Option<DiffKey> {
     has_one.then(|| DiffKey::for_commit(change.in_project.clone()))
 }
 
+impl State {
+    /// The one file or directory of the selected row that the last commit has.
+    pub fn path_with_a_history(&self) -> Option<String> {
+        let is_known = |change: &Change| {
+            matches!(
+                change.kind,
+                Kind::Modified | Kind::Deleted | Kind::Conflicted
+            )
+        };
+        let mut paths = self.paths_at_cursor();
+        let is_one = paths.len() == 1 && self.changes_at_cursor().iter().any(is_known);
+        paths.pop().filter(|_| is_one)
+    }
+}
+
 impl Commit {
     pub fn set_previews(&self, previews: bool) {
         let mut state = self.lock();
@@ -103,6 +121,13 @@ impl Git {
                 }
             }
             DELETE => self.delete_selected(),
+            SHOW_HISTORY => {
+                let path = self.commit.lock().path_with_a_history();
+                match path {
+                    Some(path) => self.show_history(&path).await,
+                    None => self.say("git.no-file-for-history"),
+                }
+            }
             PREVIEW => {
                 let previews = !self.commit.lock().previews;
                 self.commit.set_previews(previews);
