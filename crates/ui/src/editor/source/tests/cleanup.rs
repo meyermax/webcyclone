@@ -16,7 +16,7 @@ use crate::{
         source::cleanup::{CARD, CLEANUP, DIRECTORY, LEAVE, PATH, RUN, SILENT, UNDO, choice_key},
         tests::run,
     },
-    testing::{click, element, settle, wait_until},
+    testing::{click, element, open_file, settle, wait_until},
 };
 
 /// The linter puts another name into the first line, then the text is formatted.
@@ -78,13 +78,18 @@ fn until_on_disk(desk: &mut Desk, path: &str, expected: &str) {
     });
 }
 
+/// What can be chosen, in its order.
+fn choices(desk: &Desk) -> Vec<String> {
+    let keys = (0..9).map(choice_key);
+    let there = keys.filter(|key| desk.rt.find(key).is_some());
+    let labels = there.map(|key| element(&desk.rt, &key).label.unwrap_or_default());
+    labels.collect()
+}
+
 fn choose(desk: &mut Desk, title: &str) {
-    let at = (0..9).find(|at| {
-        let key = choice_key(*at);
-        let is_there = desk.rt.find(&key).is_some();
-        is_there && element(&desk.rt, &key).label.as_deref() == Some(title)
-    });
-    let at = at.unwrap_or_else(|| panic!("no choice {title}"));
+    let choices = choices(desk);
+    let at = choices.iter().position(|choice| choice == title);
+    let at = at.unwrap_or_else(|| panic!("no {title} among {choices:?}"));
     click(&mut desk.rt, &choice_key(at));
     settle(&mut desk.rt, 1);
 }
@@ -96,6 +101,9 @@ fn n58_nv121_the_files_are_counted_cleaned_and_go_back_together() {
     let mut desk = desk(true);
     run(&desk.rt, CLEANUP, Vec::new());
     until(&mut desk, "1 file will be looked through");
+    // There is no version control.
+    let expected = ["Whole Project", "File 'src/a.ts'", "Directory 'src'"];
+    assert_eq!(choices(&desk), expected);
     choose(&mut desk, "Whole Project");
     until(&mut desk, "4 files will be looked through");
     choose(&mut desk, "Directory 'src'");
@@ -134,6 +142,20 @@ fn n58_a_silent_cleanup_does_what_was_chosen_last() {
     run(&desk.rt, SILENT, Vec::new());
     until_on_disk(&mut desk, "lib/d.ts", CLEANED);
     assert!(desk.rt.find(CARD).is_none());
+
+    // The file is the one that is in front now.
+    run(&desk.rt, CLEANUP, vec![Argument::new(PATH, "src/a.ts")]);
+    until(&mut desk, "1 file will be looked through");
+    click(&mut desk.rt, RUN);
+    wait_until(&mut desk.rt, "the file in front", |s| {
+        s.editor.front().unwrap().edit.text == CLEANED
+    });
+    open_file(&mut desk.rt, "src/b.ts");
+    run(&desk.rt, SILENT, Vec::new());
+    wait_until(&mut desk.rt, "the other one", |s| {
+        s.editor.front().unwrap().edit.text == CLEANED
+    });
+    assert_eq!(desk.on_disk("src/deep/c.ts"), BEFORE);
 }
 
 /// N58: without a tab the change goes back by the command, and a file that is another one by now stays.
@@ -194,6 +216,23 @@ fn n58_the_files_that_stay_are_named() {
     press(&mut desk.rt, Key::Enter);
     settle(&mut desk.rt, 30);
     assert_eq!(said(&desk), None);
+}
+
+/// N58: a file that may not be written stays, and the ones beside it are done.
+#[test]
+fn n58_a_read_only_file_stays() {
+    let mut desk = desk(true);
+    let file = desk.project.root().join("src/b.ts");
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions).unwrap();
+    run(&desk.rt, CLEANUP, vec![Argument::new(DIRECTORY, "src")]);
+    until(&mut desk, "3 files will be looked through");
+    click(&mut desk.rt, RUN);
+    until(&mut desk, "Code Cleanup changed 2 of 3 files");
+    assert!(named(&desk, "src/b.ts: the file is read-only"));
+    assert_eq!(desk.on_disk("src/b.ts"), BEFORE);
+    assert_eq!(desk.on_disk("src/deep/c.ts"), CLEANED);
 }
 
 /// N58, SEC-2: the linters are programs of the project: without trust nothing is asked.
