@@ -1469,6 +1469,10 @@ fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
 
     window.search("font");
     assert_eq!(window.view().page(), Some(&Page::Own("font")), "it stays");
+    // The words are on other pages before it too: the page of this name is meant.
+    window.search("file types");
+    assert_eq!(window.view().page(), Some(&Page::Own("file-types")));
+    window.search("ligatures");
     window.search("zzz");
     assert!(window.tree().is_empty());
     assert_eq!(window.view().page(), Some(&Page::Own("font")));

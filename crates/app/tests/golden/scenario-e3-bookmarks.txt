@@ -357,20 +357,6 @@
                                           "actions": [
                                             "click"
                                           ],
-                                          "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
-                                          "key": "tool-window-options-bookmarks.window",
-                                          "name": "Options"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
                                           "states": [
                                             "unchecked"
                                           ],
@@ -388,6 +374,20 @@
                                           "key": "code-beside-button-bookmarks.window",
                                           "name": "Show Code Preview",
                                           "role": "switch"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-bookmarks.window",
+                                          "name": "Options"
                                         },
                                         {
                                           "actions": [

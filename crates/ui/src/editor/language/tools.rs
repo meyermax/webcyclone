@@ -8,7 +8,7 @@ use std::{collections::HashMap, ops::Range as Offsets, sync::Arc, time::Duration
 use rune::{KeyEvent, Mods, TextEdit};
 use rust_i18n::t;
 use webcyclone_core::{
-    Answer, Calls, Request, Runtime,
+    Answer, Calls, ErrorCode, Request, Runtime,
     api::{
         documents::{Document as Record, DocumentEdits, Documents as _},
         errors::ApiError,
@@ -754,6 +754,15 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                 Wanted::FirstFix => t!("editor.problems.no_fix").into_owned(),
                 Wanted::List => t!("editor.tools.no_actions").into_owned(),
             },
+            // The editor has actions of its own for each file, only not at this place. Of a file that is opened alone the
+            // reason is worth a word.
+            Err(error)
+                if wanted == Wanted::List
+                    && error.code == ErrorCode::LanguagesNoProvider.as_str()
+                    && !services.calls.is_alone(&asked.record.path) =>
+            {
+                t!("editor.tools.no_actions").into_owned()
+            }
             Err(error) => {
                 let tool = match kind {
                     Some(_) => t!("editor.commands.optimize_imports"),
