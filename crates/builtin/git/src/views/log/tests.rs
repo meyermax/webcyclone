@@ -2496,6 +2496,46 @@ fn rs5_ar4_fifty_thousand_commits() {
     }
 }
 
+/// U14: in Compact Mode a page of the branches is the lower rows in sight but one, and the row the keys come to under the
+/// edge stands at it.
+#[test]
+fn u14_the_branches_scroll_by_the_rows_of_compact_mode() {
+    let source = Fake::new();
+    let mut branches = listing();
+    let more = (0..80).map(|number| Local {
+        name: format!("b{number:02}"),
+        upstream: None,
+        ahead_behind: None,
+    });
+    branches.local.extend(more);
+    *source.branches.lock().unwrap() = Some(Ok(branches));
+    let mut window = open_of(&source, (1200., 500.), false);
+    window.rt.state.look.is_compact = true;
+    source.give_all(0, 5);
+    focus(&mut window.rt, BRANCHES);
+    window.press(&[Key::Home]);
+    let selected = |window: &Opened| {
+        let rows = rows_of(&window.rt, BRANCHES).into_iter();
+        let keys = rows.filter_map(|row| row.key);
+        let mut selected = keys.filter(|key| is_selected(&window.rt, key));
+        window.rect(&selected.next().expect("a selected row in sight"))
+    };
+    let (first, list) = (selected(&window), window.rect(BRANCHES));
+    assert_eq!(first[3], 20., "the rows of Compact Mode");
+    let page = (list[3] / 20.) as usize - 1;
+    window.press(&[Key::PageDown]);
+    let went = (selected(&window)[1] - first[1]) / 20.;
+    assert!((went - page as f32).abs() < 0.1, "{went} rows, not {page}");
+    for _ in 0..2 {
+        window.press(&[Key::PageDown]);
+        let row = selected(&window);
+        assert!(
+            (bottom(row) - bottom(list)).abs() < 1.,
+            "{row:?} at the end of {list:?}"
+        );
+    }
+}
+
 /// UI-25: the console and the log are the tabs of the window; back on the log its list is scrolled where it was.
 #[test]
 fn rs5_ui25_the_log_keeps_its_place_behind_the_console() {
