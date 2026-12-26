@@ -456,7 +456,7 @@ impl Open {
         // A page of this very name is the one that is meant: the first letters may have found others.
         let query = self.looked_for.trim().to_lowercase();
         let mut named = self.model.pages.iter();
-        let named = named.find(|row| row.title.to_lowercase() == query);
+        let named = named.find(|row| row.name.to_lowercase() == query);
         let named = named.filter(|row| self.count(&row.page) > 0);
         let named = named.map(|row| row.page.clone());
         if named.is_some() || self.count(&self.pages.page) == 0 {
