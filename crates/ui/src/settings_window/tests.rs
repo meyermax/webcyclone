@@ -1457,6 +1457,25 @@ fn u45_ui117_a_list_has_an_item_on_each_line() {
     let written = "[forge]\narguments = [\"--types=a,b\", \"--fast\"]\n";
     window.written(Some(written));
     assert_eq!(window.view().field(ARGUMENTS), Some("--types=a,b\n--fast"));
+
+    // A long list with long items stays in its field, and scrolls there.
+    let long = "--a-long-argument".repeat(8);
+    let items = vec![long.as_str(); 12].join("\n");
+    window.write(ARGUMENTS, &items);
+    settle(&mut window.rt, 2);
+    let row = rect(&window.rt, &setting_key(ARGUMENTS));
+    let place = rect(&window.rt, &format!("{}-lines", field_key(ARGUMENTS)));
+    assert!(place[1] >= row[1] && place[1] + place[3] <= row[1] + row[3]);
+    assert!(place[0] >= row[0] && place[0] + place[2] <= row[0] + row[2]);
+    let list = element(&window.rt, &field_key(ARGUMENTS));
+    let seen = list.visible;
+    for at in [0, 1] {
+        let (from, to) = (place[at] - 1., place[at] + place[at + 2] + 1.);
+        assert!(
+            seen[at] >= from && seen[at] + seen[at + 2] <= to,
+            "{seen:?}"
+        );
+    }
 }
 
 /// U45, UI-121: a page comes back to the place it was scrolled to, in the open window and in the one that opens again.
