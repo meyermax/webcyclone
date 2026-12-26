@@ -1,4 +1,4 @@
-//! The marks of inheritance before the numbers of the lines (E15, NV-01, NAV-8, docs/decisions/0039, 0180): what
+//! The marks of inheritance after the numbers of the lines (E15, NV-01, NAV-8, docs/decisions/0039, 0180): what
 //! implements or overrides a declaration below, what a declaration implements or overrides above. The provider of the
 //! language is asked for the lines in sight and [`MARGIN`] around them, after the text has stayed the same for [`PAUSE`]; a
 //! scroll to other lines asks at once; until the answer a mark goes with its line. A mark is a command, as everything that
@@ -61,8 +61,8 @@ pub const PAUSE: Duration = Duration::from_millis(600);
 /// How many lines around the ones a scroll shows soon are asked for too: a short scroll needs no question.
 const MARGIN: usize = 40;
 
-/// The width of a column of the marks and the size of a picture in it: what is above in the first, what is below next to
-/// the numbers.
+/// The width of a column of the marks and the size of a picture in it: what is above in the first, what is below in the
+/// second.
 pub const SLOT: f32 = 14.;
 const PICTURE: f32 = 12.;
 /// The width of the place of the marks.
@@ -124,7 +124,7 @@ pub struct Marks {
 }
 
 impl Marks {
-    /// Whether the marks have their place before the numbers.
+    /// Whether the marks have their place after the numbers.
     pub(in crate::editor) fn is_on(&self) -> bool {
         self.is_on
     }

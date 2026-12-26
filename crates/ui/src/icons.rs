@@ -847,7 +847,7 @@ pub fn chevron(expanded: bool) -> Picture {
     }
 }
 
-/// The picture of a mark of inheritance before the number of a line (NAV-8), for the editor of R3: the marks of the
+/// The picture of a mark of inheritance after the number of a line (NAV-8), for the editor of R3: the marks of the
 /// reference, of their own colors.
 pub fn line_mark(kind: LineMarkKind) -> Picture {
     match kind {
