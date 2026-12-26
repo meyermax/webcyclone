@@ -1188,6 +1188,27 @@ fn rs12_the_mark_of_a_check_box_can_be_seen_on_the_accent() {
     }
 }
 
+/// An empty check box is drawn as a field is, in both themes: the border of the parts of a window can hardly be seen.
+#[test]
+fn rs12_an_empty_check_box_can_be_seen() {
+    for dark in [false, true] {
+        let look = crate::theme::Look::standard(dark);
+        assert_ne!(look.field_border(), look.border(), "dark: {dark}");
+        let view = |dark: &bool, _: &mut rune::Cx<bool>| {
+            let look = crate::theme::Look::standard(*dark);
+            rune::row().child(super::view::check_box(false, &look).key("check"))
+        };
+        let mut rt = Runtime::new(dark, view, (100., 100.), rune::Env::new(dark, 1.0));
+        rt.frame(0.);
+        let elements = rt.elements();
+        let check = elements
+            .iter()
+            .find(|it| it.key.as_deref() == Some("check"));
+        let border = check.expect("the box").border_color;
+        assert_eq!(border, Some(look.field_border()), "dark: {dark}");
+    }
+}
+
 /// RS-12, A5 of the comparison: the press of a screen reader on a row of a tree selects it.
 #[test]
 fn rs12_a_screen_reader_selects_a_row_of_a_tree() {

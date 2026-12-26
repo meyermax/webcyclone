@@ -832,7 +832,8 @@ pub(crate) fn check_box(checked: bool, look: &Look) -> El {
             if checked {
                 look.accent()
             } else {
-                look.border()
+                // The line between two parts of a window is too faint for an empty box.
+                look.field_border()
             },
         );
     if checked {
