@@ -14,7 +14,7 @@ use webcyclone_ui::{
     editor::todo::plugin::WINDOW,
     shell::Focus,
     testing::{click, element_text, press_keys, wait_until},
-    tool_windows::{content_tab_key, row_key},
+    tool_windows::{content_tab_key, minimize_key, options_key, row_key},
 };
 
 const FILES: [(&str, &str); 6] = [
@@ -279,6 +279,14 @@ fn n40_nv98_the_code_is_beside_the_notes() {
     assert!(rt.state.editor.tabs.is_empty(), "no tab was opened");
     assert!(rt.find(&beside::button_key(WINDOW)).is_some());
     assert!(rt.find(&beside::autoscroll_key(WINDOW)).is_none());
+    // The menu of the window is the last button before the one that minimizes it.
+    let buttons = [
+        beside::button_key(WINDOW),
+        options_key(WINDOW),
+        minimize_key(WINDOW),
+    ];
+    let places = buttons.map(|key| webcyclone_ui::testing::rect(&rt, &key)[0]);
+    assert!(places.is_sorted(), "{places:?}");
 
     select(&mut rt, "FIXME two");
     press_keys(&mut rt, "enter");

@@ -269,6 +269,13 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     }));
 }
 
+/// Runs a line of the program itself, such as the report of Playwright, in a tab of the window Run with this name. It comes into
+/// no list; a second one with the name takes its place.
+pub fn once(s: &mut State, name: String, line: String) {
+    let run = Configuration::new(name, Kind::Command { line });
+    begin(s, Wanted::Own(Box::new(run)), How::Run, String::new());
+}
+
 /// Starts the run of the code: it is one of the list from now on, and the selected one.
 pub fn start_the_code(s: &mut State, run: Configuration, how: How) {
     let name = parts(s).map(|parts| parts.runs.change(|list| list.of_the_code(run)));

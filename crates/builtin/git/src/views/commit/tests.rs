@@ -24,7 +24,9 @@ use crate::{
         GROUP_BY_DIRECTORY, JUMP_TO_SOURCE, Kind, LastCommit, REFRESH, ROLLBACK,
         SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
         ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        amended::CHOOSE,
         commands::{CHANGES_KEY, SHELF_KEY},
+        message::HISTORY,
         selected::SHOW_HISTORY,
     },
     failure::{Failure, Reason},
@@ -144,9 +146,13 @@ fn open_with(commit: &Arc<Commit>, shelf: Arc<TestShelf>) -> Opened {
 
 /// The same in a light or in a dark theme.
 fn open_in(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool) -> Opened {
+    open_of(commit, shelf, dark, SIZE)
+}
+
+fn open_of(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool, size: (f32, f32)) -> Opened {
     let window = CommitWindow::new(commit.clone(), shelf);
     let core = window.core.clone();
-    let (mut rt, host) = stage_of(Rc::new(window), SIZE, dark);
+    let (mut rt, host) = stage_of(Rc::new(window), size, dark);
     // The words of when do not depend on the machine.
     core.shelf.borrow_mut().zone = Some(TimeZone::UTC);
     core.touch();
@@ -669,6 +675,61 @@ fn rs2_ui27_the_flag_amend_and_the_names_of_the_buttons() {
     // The message of the last commit came into the field with the flag.
     let field = element(&window.rt, MESSAGE).text;
     assert_eq!(field.as_deref(), Some("Fix"));
+}
+
+/// UI-27, G7: every flag and button under the list is seen whole however narrow the window is, with Amend too: what does
+/// not fit beside the others goes to the next line. The widths are measured first: the letters of a test are of another
+/// font than the ones of the program.
+#[test]
+fn g7_ui27_what_is_under_the_list_has_room_in_a_narrow_window() {
+    const FLAGS: [&str; 6] = [
+        AMEND,
+        CHOOSE,
+        HOOKS,
+        WRITE,
+        crate::commit::checks::SHOW,
+        HISTORY,
+    ];
+    const BUTTONS: [&str; 2] = [COMMIT_BUTTON, AND_PUSH];
+    let open = |width: f32| {
+        let commit = Commit::new();
+        commit.set_changes(changes());
+        commit.set_amend(true);
+        let shelf = Arc::new(TestShelf::default());
+        let mut window = open_of(&commit, shelf, false, (width, 700.));
+        window.settle();
+        window
+    };
+    let wide = open(1000.);
+    let length = |keys: &[&str]| -> f32 {
+        let widths = keys.iter().map(|key| element(&wide.rt, key).rect[2]);
+        widths.sum()
+    };
+    // With the gaps between them and the room at both edges.
+    let flags = length(&FLAGS) + 2. + 8. + 8. + 2. + 2. + 16.;
+    let buttons = length(&BUTTONS) + 8. + 16.;
+    for (keys, needed) in [(&FLAGS[..], flags), (&BUTTONS[..], buttons)] {
+        for (width, is_one_line) in [(needed + 1., true), (needed - 2., false)] {
+            let window = open(width);
+            for key in FLAGS.iter().chain(&BUTTONS) {
+                let [x, y, wide, high] = element(&window.rt, key).rect;
+                assert!(
+                    x >= 7.9 && x + wide <= width - 7.9 && y + high <= 700.,
+                    "{key} in {width}: {x} {y} {wide} {high}"
+                );
+            }
+            let middle = |key: &str| {
+                let [_, y, _, high] = element(&window.rt, key).rect;
+                y + high / 2.
+            };
+            let apart = middle(keys[keys.len() - 1]) - middle(keys[0]);
+            assert_eq!(
+                apart.abs() < 1.,
+                is_one_line,
+                "{keys:?} in {width}: {apart}"
+            );
+        }
+    }
 }
 
 /// UI-27 (decision 60): the window has the tabs Commit and Shelf, Commit in front; a tab selected is told to the

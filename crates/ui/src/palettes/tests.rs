@@ -1464,7 +1464,19 @@ fn ru6_git4_a_list_of_a_plugin_loads_filters_and_runs_what_is_chosen() {
         labels(&rt.state),
         ["Add a fruit…", "apple", "pear", "lemon", "lime"]
     );
+    // A long name without a detail has the room of the whole row, and one with a detail leaves it some.
+    let long = "A fruit with a name that is as long as the subject of a commit may be, and longer";
+    rt.update(|s, _| {
+        let rows = &mut s.palettes.open.as_mut().unwrap().rows;
+        assert!(rows[0].detail.is_none() && rows[3].detail.is_some());
+        for row in [0, 3] {
+            rows[row].label = long.into();
+        }
+    });
     settle(&mut rt, 2);
+    let [whole, beside] =
+        [0, 3].map(|at| crate::testing::rect(&rt, &format!("palette-row-{at}-name"))[2]);
+    assert!(whole > 400. && beside <= 300., "{whole} {beside}");
     type_text(&mut rt, "zzz");
     assert_eq!(labels(&rt.state), ["Add a fruit…"]);
     assert_eq!(
@@ -1473,6 +1485,39 @@ fn ru6_git4_a_list_of_a_plugin_loads_filters_and_runs_what_is_chosen() {
     );
     press(&mut rt, "escape");
     ran_nothing(&mut rt, &log);
+}
+
+/// GIT-4: a detail longer than its row, such as the address of a remote, gives up its width; the name beside it is whole.
+#[test]
+fn ru6_git4_a_long_detail_leaves_the_name_whole() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let (open_gate, gate) = async_channel::unbounded();
+    register_fruit(&mut rt, &Log::default(), gate);
+    let anchor = webcyclone_core::api::pick_lists::PickAnchor::Center;
+    let host = fruit_host(&rt);
+    host.pick_lists
+        .show("fruit.list".into(), None, anchor)
+        .unwrap();
+    open_gate.try_send(()).unwrap();
+    wait_until(&mut rt, "the items come", |s| labels(s).len() == 5);
+    let widths = |rt: &mut Runtime<State>| {
+        settle(rt, 4);
+        ["name", "detail"].map(|part| {
+            let key = format!("palette-row-3-{part}");
+            crate::testing::rect(rt, &key)[2]
+        })
+    };
+    let [name, short] = widths(&mut rt);
+    let palette = rt.state.palettes.open.as_mut().unwrap();
+    palette.rows[3].detail = Some("/a/long/way/to/the/repository".repeat(20));
+    let [beside, long] = widths(&mut rt);
+    assert!(long > short, "{short} {long}");
+    // A text that may be cut is measured a part of a point wider.
+    assert!(beside >= name - 0.01, "{name} {beside}");
+    let row = crate::testing::rect(&rt, &view::row_key(3));
+    let detail = crate::testing::rect(&rt, "palette-row-3-detail");
+    assert!(detail[0] + detail[2] <= row[0] + row[2], "it is in the row");
 }
 
 /// GIT-4 (`main`: `git4_a_list_opens_above_the_status_item_and_runs_what_is_chosen`): a list asked for from an item of

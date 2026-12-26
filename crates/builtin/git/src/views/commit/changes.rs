@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
 use rune::{
     Color, El, Key, KeyEvent, KeyHandler, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx,
-    TxHandler, col, el, row, text, text_input,
+    TxHandler, col, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -290,7 +290,8 @@ pub(super) fn label_of(
             };
             (name.clone(), detail)
         }
-        RowKind::Elsewhere { change } => label_of_change(given, change, false),
+        // Its section says the repository: the directory is the one in it.
+        RowKind::Elsewhere { change } => label_of_path(given, change, &change.path, false),
         RowKind::Ignored { path } => {
             let (name, directory) = name_and_directory(path);
             (name, (!directory.is_empty()).then(|| directory.to_owned()))
@@ -302,7 +303,16 @@ pub(super) fn label_of(
 
 /// The name of a changed file, and muted after it its directory and where it came from.
 fn label_of_change(given: &Given, change: &Change, grouped: bool) -> (String, Option<String>) {
-    let (name, directory) = name_and_directory(&change.in_project);
+    label_of_path(given, change, &change.in_project, grouped)
+}
+
+fn label_of_path(
+    given: &Given,
+    change: &Change,
+    path: &str,
+    grouped: bool,
+) -> (String, Option<String>) {
+    let (name, directory) = name_and_directory(path);
     let renamed = match &change.kind {
         Kind::Renamed { from } => {
             let from = Message::new("commit.renamed-from").with("path", from.as_str());
@@ -1007,7 +1017,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         key: HISTORY,
         command: HISTORY,
         title: &title,
-        picture: Picture::Icon(Icon::Action(ActionIcon::History)),
+        picture: Picture::Glyph(Glyph::Recent),
         enabled: true,
         on: None,
     };
@@ -1046,20 +1056,23 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
     });
     let flags = row()
         .w_full()
+        .flex_wrap()
         .gap(8.)
         .center_y()
         .child(
             row()
-                .gap(4.)
+                .gap(2.)
                 .center_y()
                 .child(amend.draw(core, given, look))
                 .child(earlier),
         )
         .child(hooks.draw(core, given, look))
-        .child(el().grow(1.))
         .child(
+            // At the right edge, on a line of their own too.
             row()
-                .gap(4.)
+                .grow(1.)
+                .justify_end()
+                .gap(2.)
                 .center_y()
                 .child(write)
                 .child(checks.in_low_bar(given, look, core.command(checks::SHOW)))
@@ -1260,6 +1273,8 @@ fn buttons(
     row()
         .key("commit-buttons")
         .w_full()
+        // With Amend the words are longer than the window is wide at first.
+        .flex_wrap()
         .padding(8.)
         .gap(8.)
         .child(button(
