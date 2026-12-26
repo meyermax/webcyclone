@@ -24,6 +24,9 @@
               "role": "button"
             },
             {
+              "actions": [
+                "context-menu"
+              ],
               "role": "group",
               "children": [
                 {
@@ -65,7 +68,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -73,7 +77,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -935,6 +940,21 @@
             {
               "role": "group",
               "key": "status-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The TypeScript language server is not found. Download TypeScript 7.0.2 from npm for completion, hover and signatures?\nJust now",
+                  "key": "status-message",
+                  "name": "The TypeScript language server is not found. Download TypeScript 7.0.2 from npm for completion, hover and signatures?, Just now"
+                }
+              ],
+              "key": "status-middle"
             },
             {
               "role": "group",
