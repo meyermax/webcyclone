@@ -10,13 +10,9 @@ use rune::{Align, El, HasPopup, ScrollPos, ScrollSpec, Side, Tx, col, row};
 use rust_i18n::t;
 use webcyclone_core::api::{settings::Settings as _, values::Value};
 
-use super::{
-    menu, pins,
-    placement::{self, Placement},
-    popup::Popup,
-};
+use super::{menu, pins, popup::Popup};
 use crate::{
-    editor::{Editor, bar::tab_key, splits::layout::GroupId},
+    editor::{Editor, bar::tab_key, splits::layout::GroupId, view::has_tabs},
     icons, look,
     surface::CONTROL_RADIUS,
     window::State,
@@ -260,8 +256,9 @@ fn button(s: &State, bar: Bar) -> El {
 
 /// Opens the list of the tabs of a bar that are out of sight; nothing without any.
 pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
-    // A bar at a side has no such button: all of it scrolls. Without a bar there is the switcher.
-    if !matches!(placement::of(&s.editor), Placement::Top | Placement::Bottom) {
+    // Without a row that scrolls there is no button to place the list under, while the last place of the row is still known.
+    // In a bar at a side every tab is as wide as the bar, so none is hidden.
+    if !has_tabs(s) || layout(&s.editor) == Layout::Rows {
         return;
     }
     let parts = &s.editor.parts;

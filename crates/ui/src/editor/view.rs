@@ -83,10 +83,13 @@ fn beside_the_tabs(s: &State, group: &Group, key: String, content: impl FnOnce(E
     }
 }
 
-/// The bar of the tabs, unless only the text is wanted (U58) or the person wants no bar.
+/// Whether there are bars of tabs: not when only the text is wanted (U58) or the person wants no bar (ED-14).
+pub(super) fn has_tabs(s: &State) -> bool {
+    !s.view_modes.is_quiet() && placement::of(&s.editor) != Placement::Hidden
+}
+
 fn tabs_of(s: &State, group: &Group) -> Option<El> {
-    let has_tabs = !s.view_modes.is_quiet() && placement::of(&s.editor) != Placement::Hidden;
-    has_tabs.then(|| bar::view(s, group.id, group.tabs(), group.front()))
+    has_tabs(s).then(|| bar::view(s, group.id, group.tabs(), group.front()))
 }
 
 /// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a
