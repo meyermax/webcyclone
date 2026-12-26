@@ -172,6 +172,7 @@ impl Shell {
         shell.status.read_operations(project);
         shell.history.borrow_mut().read_the_choices(project);
         shell.cards.read_notifications(project);
+        shell.cards.read_question(project);
         shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
         shell
@@ -406,6 +407,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if notifications {
         moved |= s.shell.cards.read_notifications(project);
     }
+    moved |= s.shell.cards.read_question(project);
     if writes {
         let refused = writes::is_refused();
         moved |= s.shell.cards.refused != refused;
@@ -469,6 +471,13 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             None
         }
         history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
+        cards::GO_TO_QUESTION => {
+            if s.shell.cards.question.is_some() {
+                // The one that does no harm.
+                tx.focus(cards::DENY_KEY, true);
+            }
+            None
+        }
         cards::CLOSE_FIRST | cards::CLOSE_ALL => {
             cards::close(s, command == cards::CLOSE_ALL);
             None

@@ -11,33 +11,41 @@
 //!   until it is closed, and what was closed does not come back; errors that are not true any more leave it;
 //! - a command that did not work or could not run is a card of its own text, which hides by itself like a notification
 //!   that informs; the same text again replaces it;
-//! - the refusal of the system to write is one card for the window while it lasts.
+//! - the refusal of the system to write is one card for the window while it lasts;
+//! - the question of an agent stands above all of them until it is answered (L13, [`crate::agent_questions`]).
 //!
 //! A card springs in from the right and out to the right (`Transition` with a `SpringPair`); the window on GPUI showed
 //! and hid them at once.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use rune::{
-    Color, Cx, El, Spring, SpringPair, TextStyle, Transition, Tx, TxHandler, col, el, row, text,
+    Color, Cx, El, ScrollSpec, Spring, SpringPair, TextStyle, Transition, Tx, TxHandler, col, el,
+    row, text,
 };
 use rust_i18n::t;
 use webcyclone_core::{
     HIDES_AFTER, ShownAction, ShownNotification,
     api::{
-        commands::Command, diagnostics::Severity, errors::ApiError, icons::Icon,
+        commands::{Argument, Command},
+        diagnostics::Severity,
+        errors::ApiError,
+        icons::Icon,
         manifest::Contribution,
     },
 };
 
 use crate::{
+    agent_questions::{Difference, Front, LINES},
     icons,
     messages::{Message, MessageKind, error_line},
     project::Project,
+    scroll_bars,
     surface::{self, CONTROL_RADIUS, Face},
     window::State,
 };
@@ -51,10 +59,13 @@ const EDGE: f32 = 12.;
 /// Commands that close the card at the top, and all of them (U40, UI-89).
 pub const CLOSE_FIRST: &str = "ui.close-first-notification";
 pub const CLOSE_ALL: &str = "ui.close-all-notifications";
+/// Gives the keyboard to the question of the agent: its card does not take it.
+pub const GO_TO_QUESTION: &str = "ui.go-to-agent-question";
 
 /// The commands, for the plugin `ui`.
-pub(crate) fn contributions() -> [Contribution; 2] {
+pub(crate) fn contributions() -> [Contribution; 3] {
     let titles = [
+        (GO_TO_QUESTION, "commands.go_to_agent_question"),
         (CLOSE_FIRST, "commands.close_first_notification"),
         (CLOSE_ALL, "commands.close_all_notifications"),
     ];
@@ -73,6 +84,16 @@ pub(crate) fn contributions() -> [Contribution; 2] {
 pub const STACK_KEY: &str = "cards";
 /// The key of the card of what is not used.
 pub const NOT_USED_KEY: &str = "message-not-used";
+/// The question of an agent (L13), its list, and its buttons.
+pub const QUESTION_KEY: &str = "agent-question";
+const QUESTION_LINES_KEY: &str = "agent-question-lines";
+pub const ALLOW_KEY: &str = "agent-question-allow";
+pub const DENY_KEY: &str = "agent-question-deny";
+pub const SHOW_KEY: &str = "agent-question-show";
+/// The highest list of the files or of the command: it scrolls then.
+const QUESTION_LINES: f32 = 180.;
+/// The command of the plugin git that draws how two texts differ.
+const COMPARE_TEXT: &str = "git.compare-text";
 /// The key of the card of the refusal of the system to write.
 pub const WRITE_REFUSAL_KEY: &str = "write-refusal";
 
@@ -132,6 +153,8 @@ pub struct Cards {
     pub refused: bool,
     /// The person closed the card of the refusal: it comes back with the next refusal.
     pub refusal_closed: bool,
+    /// What an agent asks (L13).
+    pub question: Option<Front>,
 }
 
 impl Cards {
@@ -146,6 +169,19 @@ impl Cards {
         let changed = shown != self.notifications;
         self.notifications = shown;
         changed
+    }
+
+    /// Looks which question of an agent is in front now; whether it is another one.
+    pub fn read_question(&mut self, project: &Project) -> bool {
+        let next = Front::next(
+            self.question.as_ref(),
+            &project.agent_questions,
+            Instant::now(),
+        );
+        let number = |front: &Option<Front>| front.as_ref().map(|front| front.number);
+        let is_another = number(&self.question) != number(&next);
+        self.question = next;
+        is_another
     }
 
     /// A message of the core.
@@ -271,6 +307,9 @@ pub fn lines(messages: &[Message]) -> String {
 pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let cards = &s.shell.cards;
     let mut stack: Vec<El> = Vec::new();
+    if let Some(front) = &cards.question {
+        stack.push(question_card(s, front));
+    }
     if cards.refused && !cards.refusal_closed {
         stack.push(refusal(s));
     }
@@ -366,6 +405,110 @@ fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) ->
 }
 
 type Closing = Box<dyn Fn(&mut State)>;
+
+/// The question of an agent: who asks what, all of the files or of the command, and the answers. It has no cross: not to
+/// answer is an answer too, after a while.
+fn question_card(s: &State, front: &Front) -> El {
+    let (look, number) = (&s.look, front.number);
+    let question = &front.question;
+    let muted = |text_: String| {
+        text(text_)
+            .wrap_anywhere()
+            .font(TextStyle::new(12., 400.))
+            .color(look.muted())
+    };
+    let who = t!("agent_questions.asks", who = question.who()).into_owned();
+    let label = [who.clone(), question.what().to_owned()];
+    let label = label.into_iter().chain(question.lines().iter().cloned());
+    let label = label.collect::<Vec<_>>().join("\n");
+    let mark = icons::element(&Icon::Severity(Severity::Warning), look.dark, 14.);
+    let title = row()
+        .w_full()
+        .gap(8.)
+        .child(el().pt(2.).child(mark.a11y_hidden()))
+        .child(body_text(s, &who, 600.).grow(1.).min_w(0.));
+    let mut card = frame(s, QUESTION_KEY, "alertdialog", label)
+        .child(title)
+        .child(body_text(s, question.what(), 400.));
+    if !question.lines().is_empty() {
+        let shown = question.lines().iter().take(LINES).map(|line| {
+            text(line.clone())
+                .wrap_anywhere()
+                .font(TextStyle::new(12., 400.).mono())
+                .color(look.popup_text())
+        });
+        let more = question.lines().len().saturating_sub(LINES);
+        let more = (more > 0).then(|| muted(t!("messages.more", count = more).into_owned()));
+        let lines = col()
+            .key(QUESTION_LINES_KEY)
+            .w_full()
+            .max_h(QUESTION_LINES)
+            .gap(4.)
+            .items_start()
+            .scroll(ScrollSpec::default())
+            .children(shown.chain(more));
+        card = card.child(scroll_bars::down(lines, look));
+    }
+    let button = |key: &str, title: Cow<'_, str>, face, pressed: TxHandler| {
+        let title = title.into_owned();
+        surface::small(surface::button(key, title, face, look, pressed)).keyboard_focus_only()
+    };
+    let answer = move |is_allowed| {
+        TxHandler::new(move |s: &mut State, _: &mut Tx| answer_the_question(s, number, is_allowed))
+    };
+    let mut buttons = row()
+        .gap(8.)
+        .child(button(
+            ALLOW_KEY,
+            t!("agent_questions.allow"),
+            Face::Main,
+            answer(true),
+        ))
+        .child(button(
+            DENY_KEY,
+            t!("agent_questions.deny"),
+            Face::Plain,
+            answer(false),
+        ));
+    if let Some(difference) = question.difference() {
+        let difference = difference.clone();
+        let show = TxHandler::new(move |s: &mut State, _: &mut Tx| show(s, &difference));
+        let show = button(SHOW_KEY, t!("agent_questions.show"), Face::Plain, show);
+        buttons = buttons.child(show);
+    }
+    card.child(buttons)
+}
+
+/// The answer of a button: only to the question that it stands under, and not to one that has just come.
+fn answer_the_question(s: &mut State, number: u64, is_allowed: bool) {
+    let cards = &mut s.shell.cards;
+    let front = cards.question.as_ref();
+    let Some(front) = front.filter(|front| front.number == number) else {
+        return;
+    };
+    if is_allowed && front.is_too_early(Instant::now()) {
+        return;
+    }
+    if let Some(project) = &s.project {
+        project.agent_questions.answer(number, is_allowed);
+        cards.read_question(project);
+    }
+}
+
+/// What would change, in a tab of its own; without the plugin git the list says it.
+fn show(s: &State, difference: &Difference) {
+    let arguments = vec![
+        Argument::new("title", t!("agent_questions.now").into_owned()),
+        Argument::new("text", difference.old.clone()),
+        Argument::new("new-title", t!("agent_questions.after").into_owned()),
+        Argument::new("new-text", difference.new.clone()),
+        Argument::new("language", difference.language.clone()),
+    ];
+    if let Some(project) = &s.project {
+        let commands = &project.host.commands;
+        let _ = commands.execute(COMPARE_TEXT.into(), arguments);
+    }
+}
 
 fn body_text(s: &State, text_: &str, weight: f32) -> El {
     text(text_.to_owned())

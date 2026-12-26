@@ -7,6 +7,7 @@
 
 pub mod aligning;
 pub mod bulk;
+pub mod by_an_agent;
 pub mod cleanup;
 mod compose;
 mod controls;

@@ -431,6 +431,8 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     first_frame(&running);
     call(&running, "changes.list", json!({})).unwrap();
+    // The methods that change the code ask for it. Before the scenarios: the plugins hear of the trust, which is the person's.
+    running.app.trust.set(true);
     running.open_file(crate::agents::support::FILE);
     let copy = |text: &str| {
         running.copy(text);
@@ -483,6 +485,16 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 }),
             )
         };
+    let refused =
+        |method: &'static str, params: serde_json::Value| -> (&'static str, Runs, Scenario) {
+            (
+                method,
+                Runs::Nothing,
+                Box::new(move |running, _| {
+                    call(running, method, params.clone()).unwrap_err();
+                }),
+            )
+        };
     let mut scenarios: Vec<(&str, Runs, Scenario)> = vec![
         // What a person does with an element of its window, told by the agent (review B of stage 6, finding 12).
         (
@@ -526,6 +538,24 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         about_the_code("code.symbol"),
         about_the_code("code.usages"),
         about_the_code("code.calls"),
+        // A file without a tab is shown to the servers before the person is asked, and every plugin hears of it (L13).
+        (
+            "code.rename",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                let _ = call(
+                    running,
+                    "code.rename",
+                    json!({"path": crate::agents::support::OTHER_FILE, "line": 0, "name": "o", "to": "p"}),
+                );
+            }),
+        ),
+        // Refused: whatever they do comes after the consent of the person (`asking.rs`).
+        refused("code.format", json!({"paths": []})),
+        refused("code.check", json!({"paths": []})),
+        refused("runs.start", json!({"name": "nope"})),
+        refused("tests.run", json!({"path": "../nope"})),
+        reads("runs.list", json!({})),
         reads("notifications.list", json!({})),
         reads("status-bar.items", json!({})),
         reads("window.elements", json!({})),

@@ -35,6 +35,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
 use crate::{
+    agent_questions::Questions,
     commands::CommandRunner,
     editor::{self, language::windows},
     messages::{MessageRequests, Messages, messages},
@@ -227,6 +228,8 @@ pub struct Project {
     pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
     pub local_history: LocalHistory,
+    /// What the agents ask before they change the code or run a program (L13).
+    pub agent_questions: Questions,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -748,6 +751,7 @@ pub fn open(
         data_files,
         packages,
         local_history,
+        agent_questions: Questions::default(),
         watcher,
         paths: project_paths,
         messages,

@@ -16,8 +16,9 @@ use crate::{
     wire::{self, Caller},
 };
 
-/// The longest a client waits for an answer: longer than the longest method (300 s, `plugins.test`).
-pub const ANSWER_LIMIT: Duration = Duration::from_secs(330);
+/// The longest a client waits for an answer: longer than the longest method (600 s, `tests.run`: the question to the person,
+/// then the tests).
+pub const ANSWER_LIMIT: Duration = Duration::from_secs(630);
 
 pub struct Client {
     writer: UnixStream,

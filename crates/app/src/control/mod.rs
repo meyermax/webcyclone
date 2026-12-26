@@ -14,9 +14,11 @@ use webcyclone_ui::State;
 
 mod acting;
 mod app;
+mod asking;
 mod changes;
 mod channel;
 mod code;
+mod code_changes;
 mod commands;
 mod contract;
 mod diagnostics;
@@ -29,6 +31,7 @@ mod person;
 pub(crate) mod plugins;
 mod project;
 mod recording;
+mod runs;
 mod search;
 mod settings;
 mod shown;
@@ -51,6 +54,7 @@ pub fn handlers() -> Handlers<State> {
     documents::register(&mut handlers);
     diagnostics::register(&mut handlers);
     code::register(&mut handlers);
+    code_changes::register(&mut handlers);
     plugins::register(&mut handlers);
     tool_windows::register(&mut handlers);
     search::register(&mut handlers);
@@ -62,6 +66,7 @@ pub fn handlers() -> Handlers<State> {
     keymap::register(&mut handlers);
     changes::register(&mut handlers);
     recording::register(&mut handlers);
+    runs::register(&mut handlers);
     // Not of the table: the command of a terminal (U20).
     person::register(&mut handlers);
     handlers

@@ -120,6 +120,7 @@ fn of_the_control_api(code: ErrorCode) -> bool {
             | "project.not-open"
             | "project.ambiguous"
             | "project.opening"
+            | "project.untrusted"
             | "docs.not-found"
             | "documents.not-open"
             | "plugin.exists"

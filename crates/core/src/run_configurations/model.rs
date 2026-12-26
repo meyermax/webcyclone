@@ -134,6 +134,17 @@ impl Configuration {
         }
     }
 
+    /// The run of a script that stands before another one.
+    pub fn of_a_script(package: &str, script: &str) -> Self {
+        let kind = Kind::Npm {
+            package: package.to_owned(),
+            script: script.to_owned(),
+            arguments: String::new(),
+            options: String::new(),
+        };
+        Self::new(script, kind)
+    }
+
     /// The texts that may have macros in them (RN-19): not the names of a script or of a test.
     pub fn texts_mut(&mut self) -> Vec<&mut String> {
         let mut texts = match &mut self.kind {

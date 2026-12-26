@@ -23,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.12.0";
+pub const API_VERSION: &str = "0.14.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -110,13 +110,16 @@ pub enum Source {
     /// their notifications and the ones WebCyclone showed about them, their items of the status bar (decision of
     /// the owner 0106, question 5; docs/decisions/0107).
     Shown,
+    /// The runs that a project has a name for: their names and kinds, not what the person keeps in them (the task L13 of the
+    /// list of the owner, decision of 2026-12-26; docs/decisions/0212, section 10).
+    Runs,
     /// The window of a project as the person sees it: its elements and a picture of it, without the terminal and what
     /// the person typed into fields (the requirement RS-4 of stage S; docs/decisions/0165).
     Window,
 }
 
 impl Source {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Application,
         Self::Documentation,
         Self::Contract,
@@ -128,6 +131,7 @@ impl Source {
         Self::History,
         Self::Recordings,
         Self::Shown,
+        Self::Runs,
         Self::Window,
     ];
 
@@ -145,6 +149,7 @@ impl Source {
             Self::History => "the history of the configuration",
             Self::Recordings => "the recordings of a plugin",
             Self::Shown => "what the third-party plugins show the person",
+            Self::Runs => "the runs of the project",
             Self::Window => "the window as the person sees it",
         }
     }
@@ -183,10 +188,16 @@ pub enum Effect {
     /// runs, and nothing of the configuration is written. Installing the compiler is not one: only a person allows
     /// that (AG-5).
     Compile,
+    /// Changes the code of the project as the person agreed: every call asks in the window, and nothing is remembered (the
+    /// task L13 of the list of the owner, decision of 2026-12-26; docs/decisions/0212, section 10). One step of undo.
+    ProjectFiles,
+    /// Runs a program of the project as the person agreed (L13): a run that the project has a name for, its tests, its
+    /// linters. Every call asks in the window with the whole command; there is no method for a command line.
+    Program,
 }
 
 impl Effect {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::SettingsFile,
         Self::KeymapFile,
         Self::PluginFolder,
@@ -198,6 +209,8 @@ impl Effect {
         Self::Replay,
         Self::Compile,
         Self::WindowEvent,
+        Self::ProjectFiles,
+        Self::Program,
     ];
 
     /// What may change in the directory of the settings, relative to it; `<plugin>` is the plugin the method
@@ -213,7 +226,12 @@ impl Effect {
             Self::Rollback => &["plugins/", "settings.toml", "keymap.toml"],
             Self::Command => &["settings.toml", "keymap.toml"],
             Self::Recording => &["plugins/<plugin>/recordings/"],
-            Self::PluginCode | Self::Replay | Self::WindowEvent | Self::Compile => &[],
+            Self::PluginCode
+            | Self::Replay
+            | Self::WindowEvent
+            | Self::Compile
+            | Self::ProjectFiles
+            | Self::Program => &[],
         }
     }
 
@@ -235,6 +253,8 @@ impl Effect {
             Self::Compile => {
                 "compiles the sources in Rust of a plugin in the sandbox of the system"
             }
+            Self::ProjectFiles => "changes the files of the project when the person agrees",
+            Self::Program => "runs a program of the project when the person agrees",
         }
     }
 }

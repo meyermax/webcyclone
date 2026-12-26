@@ -181,13 +181,19 @@ pub struct Desk {
 }
 
 /// Why a run did not start, for the person.
-fn cannot(name: &str, message: String, fix: String) -> ApiError {
+pub(super) fn cannot(name: &str, message: String, fix: String) -> ApiError {
     ErrorCode::ProcessesCannotStart.error(
         format!("run {name}"),
         message,
         "a run that is whole",
         fix,
     )
+}
+
+/// A run names one that is not there.
+pub(super) fn no_run(name: &str, gone: &str) -> ApiError {
+    let message = t!("editor.runs.wrong.no_run", name = gone).into_owned();
+    cannot(name, message, t!("editor.runs.wrong.fix").into_owned())
 }
 
 fn told(name: &str, wrong: &Wrong) -> ApiError {
@@ -211,19 +217,26 @@ impl Desk {
     /// that goes on already is ended first, unless it may repeat. Completes when everything has started.
     pub async fn start(&self, name: &str, how: How) -> Result<Vec<u64>, ApiError> {
         let list = self.parts.runs.lock().list.clone();
-        let all = list.started_by(name).map_err(|gone| {
-            let message = t!("editor.runs.wrong.no_run", name = gone).into_owned();
-            cannot(name, message, t!("editor.runs.wrong.fix").into_owned())
-        })?;
+        self.start_from(&list, name, how).await
+    }
+
+    /// The same, of a list that may be another one by now.
+    pub(super) async fn start_from(
+        &self,
+        list: &List,
+        name: &str,
+        how: How,
+    ) -> Result<Vec<u64>, ApiError> {
+        let all = list.started_by(name).map_err(|gone| no_run(name, &gone))?;
         // The steps of a compound come before all of its runs.
         if let Some(compound) = list.get(name)
             && matches!(compound.kind, Kind::Compound { .. })
         {
-            self.steps(&list, compound, 0).await?;
+            self.steps(list, compound, 0).await?;
         }
         let mut started = Vec::new();
         for run in all {
-            started.push(self.start_one(&list, run, how, 0).await?);
+            started.push(self.start_one(list, run, how, 0).await?);
         }
         Ok(started)
     }
@@ -236,7 +249,7 @@ impl Desk {
     }
 
     /// `depth`: how many runs wait for this one. A circle of steps cannot be made in the window, but a file may have one.
-    async fn start_one(
+    pub(super) async fn start_one(
         &self,
         list: &List,
         run: &Configuration,
@@ -274,21 +287,9 @@ impl Desk {
             let step = match step {
                 Step::Run(name) => match list.get(name) {
                     Some(step) => step.clone(),
-                    None => {
-                        let message = t!("editor.runs.wrong.no_run", name = name).into_owned();
-                        let fix = t!("editor.runs.wrong.fix").into_owned();
-                        return Err(cannot(&run.name, message, fix));
-                    }
+                    None => return Err(no_run(&run.name, name)),
                 },
-                Step::Script { package, script } => Configuration::new(
-                    script.clone(),
-                    Kind::Npm {
-                        package: package.clone(),
-                        script: script.clone(),
-                        arguments: String::new(),
-                        options: String::new(),
-                    },
-                ),
+                Step::Script { package, script } => Configuration::of_a_script(package, script),
             };
             let started = self.start_a_step(list, &step, depth + 1).await?;
             let code = self.wait(started).await;
@@ -335,7 +336,7 @@ impl Desk {
     }
 
     /// The run with its macros put in: the file in front, the root of the project, what the person typed.
-    async fn filled(&self, run: &Configuration) -> Configuration {
+    pub(super) async fn filled(&self, run: &Configuration) -> Configuration {
         let mut run = run.clone();
         let mut texts = run.texts_mut();
         if texts.iter().any(|text| text.contains('$')) {
@@ -350,7 +351,7 @@ impl Desk {
     }
 
     /// Reads the disk.
-    fn command_of(&self, run: &Configuration) -> Result<ProcessCommand, ApiError> {
+    pub(super) fn command_of(&self, run: &Configuration) -> Result<ProcessCommand, ApiError> {
         let root = self.parts.root();
         let (node, manager) = (
             choice(&self.parts.settings, NODE),

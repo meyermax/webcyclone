@@ -24,6 +24,9 @@ use crate::agents::{
     support::{FILE, Profile, Running},
 };
 
+/// The test of the methods that the person agrees to (L13).
+const THE_ONES_THAT_ASK: &str = "asking::l13_ag1_the_methods_that_ask_through_the_three_faces";
+
 /// The tests of each method that answers through the three faces — the one place that says which (task "Three faces",
 /// item 2). Together they call the method by each face once with an answer (`faces`, `acts` or `writes`) and once
 /// with a refusal (`refused`, or `faces` with `unwrap_err`/`expect_err`), the name of the method written as the
@@ -217,6 +220,12 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ("code.symbol", &["code::l12_lg145_what_a_name_is"]),
     ("code.usages", &["code::l12_lg145_where_a_name_is_used"]),
     ("code.calls", &["code::l12_lg145_who_calls_a_function"]),
+    ("code.rename", &[THE_ONES_THAT_ASK]),
+    ("code.format", &[THE_ONES_THAT_ASK]),
+    ("code.check", &[THE_ONES_THAT_ASK]),
+    ("runs.list", &[THE_ONES_THAT_ASK]),
+    ("runs.start", &[THE_ONES_THAT_ASK]),
+    ("tests.run", &[THE_ONES_THAT_ASK]),
     (
         "search.results",
         &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],

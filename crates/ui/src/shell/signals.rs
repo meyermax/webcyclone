@@ -93,6 +93,8 @@ pub struct Signals {
     /// The store of the operations keeps it no longer than this does, and the one of the notifications the next.
     _hears: Arc<HearsEnds>,
     _asked: Arc<AskedFirst>,
+    /// Gives the system what an agent asks (L13), by the name of the agent.
+    asks: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Signals {
@@ -124,6 +126,15 @@ impl Signals {
             })
         };
         notifications.ask_first(RANG, &asked);
+        let asks: Arc<dyn Fn(&str) + Send + Sync> = {
+            let (seen, own) = (is_in_front.clone(), root.to_owned());
+            let (settings, signal) = (settings.clone(), signal.clone());
+            Arc::new(move |who: &str| {
+                if !seen.load(Ordering::SeqCst) && is_wanted(&settings) {
+                    signal(of_a_question(who, &own));
+                }
+            })
+        };
         let (seen, own) = (is_in_front.clone(), root.to_owned());
         let hears: Arc<HearsEnds> = Arc::new(move |ended: &EndedOperation| {
             if ended.project.as_deref() != Some(&*own)
@@ -143,7 +154,13 @@ impl Signals {
             rang,
             _hears: hears,
             _asked: asked,
+            asks,
         }
+    }
+
+    /// An agent waits for an answer of the person (L13): the system says so when the window is not in front.
+    pub fn an_agent_asks(&self, who: &str) {
+        (self.asks)(who);
     }
 
     #[cfg(test)]
@@ -169,6 +186,15 @@ fn name_of(root: &Path) -> std::borrow::Cow<'_, str> {
     root.file_name()
         .unwrap_or(root.as_os_str())
         .to_string_lossy()
+}
+
+/// Who asks and where: what it is about may have the name of a file.
+fn of_a_question(who: &str, root: &Path) -> Said {
+    Said {
+        id: "agent-question".into(),
+        title: t!("agent_questions.asks", who = who).into_owned(),
+        body: t!("signals.asked", project = name_of(root)).into_owned(),
+    }
 }
 
 fn of_the_bell(arguments: &[MessageArgument], root: &Path) -> Option<Said> {

@@ -1010,6 +1010,10 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     for (method, answer) in crate::agents::code::reads(&api, &running) {
         answers.insert(method, answer);
     }
+    // What the person agrees to (L13), in a project of its own.
+    for (method, answer) in crate::agents::asking::answers() {
+        answers.insert(method, answer);
+    }
     // What a person does in a tool window, told by the agent: the table `reads` opened (review B of stage 6).
     answers.insert(
         "tool-windows.event",

@@ -71,7 +71,7 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
 }
 
 /// Works for the answer off the main thread, unless the call ended meanwhile.
-fn answered<A, T, F>(
+pub(super) fn answered<A, T, F>(
     cx: &mut State,
     call: Call,
     asked: Result<A, ApiError>,
@@ -103,7 +103,7 @@ where
 }
 
 /// A name in a file, and whom to ask about it.
-struct Asked {
+pub(super) struct Asked {
     method: &'static str,
     /// The path as the agent gave it, and the name of the project of the file.
     given: String,
@@ -119,9 +119,9 @@ struct Asked {
     turns: Option<(ProjectTurns, PathBuf)>,
 }
 
-type Place = (String, u32, Option<String>, Option<u32>);
+pub(super) type Place = (String, u32, Option<String>, Option<u32>);
 
-fn asked(
+pub(super) fn asked(
     cx: &mut State,
     call: &Call,
     method: &'static str,
@@ -161,7 +161,7 @@ type Said<T> = Result<T, ApiError>;
 
 impl Asked {
     /// The document and the place of the name in it, once the servers of the project have started.
-    async fn place(&mut self) -> Said<(Document, Position)> {
+    pub(super) async fn place(&mut self) -> Said<(Document, Position)> {
         if let Some((turns, root)) = self.turns.take()
             && !turns.settled_within(SERVERS_WAIT).await
         {
@@ -196,7 +196,7 @@ impl Asked {
     }
 
     /// Nobody for the language of the file is a refusal with what to do.
-    fn refused(&self, error: ApiError) -> ApiError {
+    pub(super) fn refused(&self, error: ApiError) -> ApiError {
         match error.code == ErrorCode::LanguagesNoProvider.as_str() {
             true => refusals::no_provider(self.method, &self.given, &error),
             false => error,

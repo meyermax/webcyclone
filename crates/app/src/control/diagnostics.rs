@@ -44,10 +44,12 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
 struct Asked {
     store: DiagnosticsStore,
     paths: std::sync::Arc<ProjectPaths>,
-    /// The name the core gives the file of `path`.
-    only: Option<String>,
+    /// The names the core gives the files that are asked about; `None`: every file.
+    only: Option<Vec<String>>,
     severity: Severity,
     limit: usize,
+    /// The most bytes of the answer.
+    most: usize,
     /// The turns of the starts of the language servers of the project, and its root for the refusal.
     turns: Option<(ProjectTurns, PathBuf)>,
 }
@@ -94,7 +96,7 @@ fn asked(cx: &mut State, call: &Call, input: &DiagnosticsListInput) -> Result<As
             if !inside::by_name(&name) {
                 return Err(refusals::outside_root(path));
             }
-            Some(name)
+            Some(vec![name])
         }
         None => None,
     };
@@ -111,7 +113,26 @@ fn asked(cx: &mut State, call: &Call, input: &DiagnosticsListInput) -> Result<As
         only,
         severity: input.severity(),
         limit,
+        most: DiagnosticsList::METHOD.limits.output,
         turns,
+    })
+}
+
+/// All that is known of some files now, within so many bytes: what `code.check` answers (L13).
+pub(super) fn of_files(
+    store: DiagnosticsStore,
+    paths: std::sync::Arc<ProjectPaths>,
+    files: Vec<String>,
+    most: usize,
+) -> DiagnosticsListAnswer {
+    answer(Asked {
+        store,
+        paths,
+        only: Some(files),
+        severity: Severity::Hint,
+        limit: usize::MAX,
+        most,
+        turns: None,
     })
 }
 
@@ -123,13 +144,16 @@ fn answer(asked: Asked) -> DiagnosticsListAnswer {
         only,
         severity,
         limit,
+        most,
         turns: _,
     } = asked;
     let files: BTreeMap<String, Vec<webcyclone_core::Published>> = match &only {
-        Some(name) => BTreeMap::from([(name.clone(), store.of(name))]),
+        Some(names) => {
+            let files = names.iter().map(|name| (name.clone(), store.of(name)));
+            files.collect()
+        }
         None => store.files(),
     };
-    let most = DiagnosticsList::METHOD.limits.output;
     // `{"files":[],"truncated":false}` and a margin.
     let mut bytes = 64;
     let mut given = 0;

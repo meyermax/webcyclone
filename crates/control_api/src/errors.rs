@@ -217,6 +217,35 @@ pub const ABOUT: &[About] = &[
         fix: "ask the person to do it in WebCyclone; no setting allows it through the API",
     },
     About {
+        code: ErrorCode::ControlPersonRefused,
+        place: "a method that asks the person first, such as code.rename",
+        meaning: "the person read the question in WebCyclone and pressed Deny: nothing was changed or run",
+        expected: "a change or a run that the person agrees to",
+        fix: "do not call again with the same input; ask the person in words what should be done instead",
+    },
+    About {
+        code: ErrorCode::ControlPersonSilent,
+        place: "a method that asks the person first, such as code.rename",
+        meaning: "nobody answered the question in WebCyclone in time: nothing was changed or run",
+        expected: "a person at the window of the project",
+        fix: "tell the person that WebCyclone will ask, then call again when they are there",
+    },
+    About {
+        code: ErrorCode::ControlChangedMeanwhile,
+        place: "a method that asks the person first, such as code.rename",
+        meaning: "what the person agreed to is not what is there now: a file or a command changed after the question, so \
+                  nothing was done",
+        expected: "files and commands that nobody changes while the person reads the question",
+        fix: "call again: the person is asked about how it is now",
+    },
+    About {
+        code: ErrorCode::ControlNameTaken,
+        place: "code.rename: `to`",
+        meaning: "the new name meets another thing with this name, and the code would mean something else",
+        expected: "a name that is free wherever the renamed thing is used; the message lists the places",
+        fix: "choose another name",
+    },
+    About {
         code: ErrorCode::ControlClipboard,
         place: "commands.execute: `command`; a call of the clipboard by a plugin in a command an agent started",
         meaning: "the command, or the plugin in a command an agent started, reads or writes the clipboard of the system, which the control API does not touch",
@@ -342,6 +371,13 @@ pub const ABOUT: &[About] = &[
                   its language servers are starting, one at a time in WebCyclone",
         expected: "a project whose documents are open and whose language servers run",
         fix: "call again in a moment",
+    },
+    About {
+        code: ErrorCode::ProjectUntrusted,
+        place: "the methods that change or run the code of a project: `project`",
+        meaning: "the person has not said that they trust the project, so nothing of it is run or changed for an agent",
+        expected: "a project that the person trusts",
+        fix: "ask the person to trust the project in WebCyclone",
     },
     About {
         code: ErrorCode::DocsNotFound,

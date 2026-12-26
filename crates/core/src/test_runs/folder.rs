@@ -34,6 +34,10 @@ pub struct Folder {
 }
 
 impl Folder {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// A folder that nobody guesses.
     pub fn new() -> io::Result<Self> {
         let name = RandomState::new().build_hasher().finish();

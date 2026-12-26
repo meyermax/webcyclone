@@ -39,6 +39,8 @@ const OFTEN: Duration = Duration::from_millis(80);
 const MOST: usize = 50_000;
 /// The most runs that have a tab.
 const TABS: usize = 8;
+/// What stands for the folder of the results, which is another one for each start.
+pub const RESULTS: &str = "<results>";
 
 /// How the tests are run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -398,22 +400,7 @@ pub async fn start(
             "trust the project, then run the tests again",
         ));
     }
-    let path = parts.user_path.get().await.path.clone();
-    let root = parts.root();
-    let program = program_of(&asked, &root, &path)?;
-    let measurer = measurer_of(&asked, &root)?;
-    let folder = Folder::new().map_err(|error| {
-        cannot_start(
-            &asked,
-            format!("the run has no folder for its results: {error}"),
-            "free some room on the disk, then run the tests again",
-        )
-    })?;
-    let mut command = command(&parts, &asked, &folder, program, path);
-    if let Some((name, measurer)) = measurer {
-        let program = std::mem::replace(&mut command.program, measurer);
-        command.arguments = measured(name, &folder.coverage(), &program, command.arguments);
-    }
+    let (command, folder) = whole_command(&parts, &asked).await?;
     let title = what.title().unwrap_or(several);
     let (id, before) = parts.runs.lock().begin(title.clone(), what, is_quiet);
     bell.ring();
@@ -467,6 +454,38 @@ pub async fn start(
         ended.is_over.store(true, Ordering::Release);
     }));
     Ok(id)
+}
+
+/// The command that runs the tests, and the folder for its results.
+async fn whole_command(parts: &Parts, asked: &What) -> Result<(ProcessCommand, Folder), ApiError> {
+    let path = parts.user_path.get().await.path.clone();
+    let root = parts.root();
+    let program = program_of(asked, &root, &path)?;
+    let measurer = measurer_of(asked, &root)?;
+    let folder = Folder::new().map_err(|error| {
+        cannot_start(
+            asked,
+            format!("the run has no folder for its results: {error}"),
+            "free some room on the disk, then run the tests again",
+        )
+    })?;
+    let mut command = command(parts, asked, &folder, program, path);
+    if let Some((name, measurer)) = measurer {
+        let program = std::mem::replace(&mut command.program, measurer);
+        command.arguments = measured(name, &folder.coverage(), &program, command.arguments);
+    }
+    Ok((command, folder))
+}
+
+/// The command as a person reads it before the start: [`RESULTS`] stands for the folder.
+pub(super) async fn described(parts: &Parts, asked: &What) -> Result<ProcessCommand, ApiError> {
+    let (mut command, folder) = whole_command(parts, asked).await?;
+    let own = folder.path().to_string_lossy();
+    let put = |text: &mut String| *text = text.replace(&*own, RESULTS);
+    command.arguments.iter_mut().for_each(put);
+    let values = command.environment.iter_mut();
+    values.filter_map(|one| one.value.as_mut()).for_each(put);
+    Ok(command)
 }
 
 /// Runs the program under the debugger, in a tab of the terminal, where it writes what it writes.
