@@ -648,6 +648,15 @@ fn l22_lg063_the_schema_of_a_file_is_chosen() {
     settle(&mut rt, 3);
     assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let schemas = rt
+        .state
+        .project
+        .as_ref()
+        .unwrap()
+        .data_files
+        .schemas
+        .clone();
+    let before = schemas.begin_to_look();
     let of_the_person = vec!["config/*.json = schemas/a.json".to_owned()];
     let set = settings.set(
         SettingsLayer::User,
@@ -658,6 +667,8 @@ fn l22_lg063_the_schema_of_a_file_is_chosen() {
     wait_until(&mut rt, "what is wrong by the schema", |s| {
         problems(s).len() == 1
     });
+    // A look that began before the schema was here ends last: it does not take away what is wrong by the schema.
+    schemas.say("config/b.json", before, || panic!("an older look is heard"));
     settle(&mut rt, 3);
     assert_eq!(says(&rt).as_deref(), Some("a.json"));
 
