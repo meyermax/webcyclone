@@ -107,7 +107,12 @@ fn open_menu(s: &mut State, id: u64, at: Option<PointerPress>) {
 /// Whether there is somebody to look for problems in a file; it may not have done it yet.
 fn has_a_checker(s: &State, tab: &Tab) -> bool {
     let calls = s.editor.link.as_ref().map(|link| &link.calls);
-    calls.is_some_and(|calls| calls.has_feature(&tab.language, Feature::Declaration))
+    // One that only leads somewhere, as from a variable of the environment to its `.env` (L24), checks nothing.
+    let knows_it = [Feature::Declaration, Feature::Completion];
+    calls.is_some_and(|calls| {
+        let has = |feature| calls.has_feature(&tab.language, feature);
+        knows_it.into_iter().all(has)
+    })
 }
 
 /// The corner over the text of a tab; nothing for a file nobody checks. It has no ground until the pointer is over it: under

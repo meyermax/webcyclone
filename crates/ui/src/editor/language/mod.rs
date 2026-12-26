@@ -662,7 +662,16 @@ pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_as
 /// Shows a list with the items of the program for its place among the ones of the provider. Whether what is shown changed.
 fn show(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
     let (start, is_asked) = (list.start, list.is_asked);
-    let own = own::items(editor, start);
+    let mut own = own::items(editor, start);
+    // A variable of the environment that the types declare is there already.
+    own.retain(|own| {
+        let is_known = || {
+            list.items
+                .iter()
+                .any(|item| item.item.label == own.item.label)
+        };
+        !own.is_a_name() || !is_known()
+    });
     list.items.extend(own);
     // A list that came in parts: the methods of the parents are known.
     let last = editor.language.list.take();
@@ -1093,6 +1102,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 _ => Shown::of(String::new(), version, word_start, Vec::new()),
             };
             list.is_asked = is_asked;
+            list.caret = Some(here.caret);
             // The rest of a list that came in parts: the person is in it still.
             let last = language.list.as_ref();
             list.is_moved = last.is_some_and(|last| last.start == list.start && last.is_moved);
