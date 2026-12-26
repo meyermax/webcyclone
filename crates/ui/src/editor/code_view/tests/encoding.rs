@@ -69,7 +69,7 @@ fn rs12_the_words_about_a_button_are_not_over_its_list() {
     let (_project, mut rt) = started("a.txt");
     let told = |rt: &mut Runtime<State>| {
         words_under_pointer(rt, ENCODING_KEY);
-        rt.help_tooltip().map(|(words, _)| words)
+        rt.help_tooltip().map(|(words, _)| words.to_owned())
     };
     let words = "The encoding of the file: press to change it";
     assert_eq!(told(&mut rt).as_deref(), Some(words));
