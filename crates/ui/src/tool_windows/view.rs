@@ -265,10 +265,11 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
-        bar = bar.child(options(s, panel));
     }
     bar = bar.children(crate::find_window::view::options_button(s, id));
     bar = bar.children(beside::buttons(s, id));
+    // The button of the menu is the last one before the one that minimizes the window, whatever stands there.
+    bar = bar.children(panel.map(|panel| options(s, panel)));
     crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
 }
 
