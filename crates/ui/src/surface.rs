@@ -159,8 +159,8 @@ pub fn kit(look: &Look) -> Kit {
         fg: look.popup_text(),
         accent: look.accent(),
     });
-    if !kit.dark {
-        // Rune gives the knob of a switch the color of the text: a black one, with a white sheen over it.
+    if !look.dark {
+        // The palette gives the knob of a switch the color of the text: a black one in a light theme.
         (kit.c.knob, kit.c.knob_on) = (Color::WHITE, Color::WHITE);
     }
     kit
@@ -192,6 +192,18 @@ mod tests {
 
     use super::*;
 
+    /// RS-12: the knob of a switch is light in both themes, on and off, as the ones of the system are.
+    #[test]
+    fn rs12_the_knob_of_a_switch_is_light() {
+        for dark in [false, true] {
+            let kit = kit(&Look::standard(dark));
+            for knob in [kit.c.knob, kit.c.knob_on] {
+                let [red, green, blue] = [knob.r, knob.g, knob.b];
+                assert!(red.min(green).min(blue) > 0.5, "dark: {dark}, {knob:?}");
+            }
+        }
+    }
+
     /// RS-12: what lies over the window is opaque, whatever the theme gives, and the window under it is dimmed as in
     /// `main`: by a twentieth of black in a light theme, by a fifth in a dark one.
     #[test]
@@ -217,17 +229,6 @@ mod tests {
             let card = card.expect("the card");
             assert_eq!(card.fill, look.popup());
             assert_eq!(card.backdrop_blur, 0.);
-        }
-    }
-
-    /// U45: the knob of a switch is light in every theme, on its track and on the accent.
-    #[test]
-    fn u45_the_knob_of_a_switch_is_light() {
-        for dark in [false, true] {
-            let colors = kit(&Look::standard(dark)).c;
-            for knob in [colors.knob, colors.knob_on] {
-                assert!(knob.luminance() > 0.6, "dark: {dark}: {knob:?}");
-            }
         }
     }
 
