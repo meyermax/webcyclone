@@ -106,17 +106,17 @@ fn words_of(at: rune::LocalTime) -> (String, String) {
     (day, format.time(at.hour, at.minute))
 }
 
-/// What a record did to a file.
+/// What a record did to a file. The picture `History` is the one of the log of git, which this history has nothing to do with.
 fn what_of(changes: &[Change], change: &Change) -> (String, ActionIcon) {
     if let Some(from) = renamed_from(changes, change) {
         let text = t!("local_history.renamed", from = from.path.as_str());
-        return (text.into_owned(), ActionIcon::History);
+        return (text.into_owned(), ActionIcon::Draft);
     }
     let (text, icon) = match (change.before, change.after) {
         (_, Was::Absent) => (t!("local_history.deleted"), ActionIcon::Close),
         (Was::Absent, _) => (t!("local_history.created"), ActionIcon::Add),
-        (_, Was::NotKept) => (t!("local_history.not_kept"), ActionIcon::History),
-        _ => (t!("local_history.changed"), ActionIcon::History),
+        (_, Was::NotKept) => (t!("local_history.not_kept"), ActionIcon::Draft),
+        _ => (t!("local_history.changed"), ActionIcon::Draft),
     };
     (text.into_owned(), icon)
 }
@@ -217,7 +217,6 @@ pub fn of_a_file(states: &[State], records: &[Record], now: Moment) -> Vec<TreeN
                 0,
                 TreeNode {
                     detail: Some(detail),
-                    icon: Some(Icon::Action(ActionIcon::History)),
                     label: Label::Data(state.path.clone()),
                     ..TreeNode::new(Node::First.id(), "")
                 },
@@ -291,7 +290,7 @@ pub fn of_a_directory(records: &[Record], directory: &str, now: Moment) -> Vec<T
         rows.push(TreeNode {
             label: time_of(record.at, now),
             detail: Some(with_when(detail, record)),
-            icon: Some(Icon::Action(ActionIcon::History)),
+            icon: Some(Icon::Action(ActionIcon::Draft)),
             expandable: true,
             ..TreeNode::new(Node::Record(record.number).id(), "")
         });
