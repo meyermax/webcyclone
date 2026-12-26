@@ -1603,6 +1603,24 @@ fn e23_each_split_has_its_preview() {
     assert_eq!(previews, [true, true]);
 }
 
+/// ED-08, ED-01: the row of the tabs scrolls after the tab in front when a pin takes it to the left; the pin of another tab
+/// leaves the one in front in sight.
+#[test]
+fn e24_the_row_follows_the_tab_in_front_that_is_pinned() {
+    let (_project, mut rt) = with_many_tabs("");
+    choose(&mut rt, "file-19.ts", "pin");
+    settle(&mut rt, 60);
+    assert_eq!(
+        (names(&rt)[0].as_str(), front(&rt)),
+        ("file-19.ts", "file-20.ts")
+    );
+    assert!(is_the_front_in_sight(&rt, 0) && !is_in_sight(&rt, "file-19.ts"));
+    done(&mut rt, pins::PIN);
+    settle(&mut rt, 60);
+    assert_eq!(names(&rt)[..2], ["file-19.ts", "file-20.ts"]);
+    assert!(is_the_front_in_sight(&rt, 0));
+}
+
 /// What a reader of the screen hears of the button of a tab.
 fn button_of(rt: &Runtime<State>, name: &str) -> String {
     element_text(rt, &close_key(id_of(rt, name))).expect("the button of the tab")
