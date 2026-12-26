@@ -511,8 +511,10 @@ fn rs13_ui13_new_makes_a_file_or_a_directory() {
     window.answer("new/one.ts");
     window.until_selected("lib/new/one.ts");
     assert_eq!(window.read("lib/new/one.ts"), "");
-    let front = window.rt.state.editor.front().map(|tab| tab.name.clone());
-    assert_eq!(front.as_deref(), Some("lib/new/one.ts"));
+    window.until("its tab", |window| {
+        let front = window.rt.state.editor.front();
+        front.is_some_and(|tab| tab.name == "lib/new/one.ts")
+    });
 
     window.choose("lib", "project-tree.new");
     window.answer("empty/");

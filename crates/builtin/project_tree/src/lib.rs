@@ -638,13 +638,13 @@ impl ProjectTree {
     }
 
     /// The person selected a row: the tree does not go on to what was made or moved before, which comes a moment later. The
-    /// row of Rename… and Move… itself may be told of after the command.
+    /// row that a command was about may be told of after the command: the one of Rename… and Move…, the directory of New….
     fn stays_at(&self, path: &str) {
         let mut renaming = self.renaming();
         renaming.take_if(|row| row != path);
         drop(renaming);
         let mut revealing = self.revealing();
-        revealing.take_if(|way| way.node != path);
+        revealing.take_if(|way| way.node != path && !way.above.contains(path));
     }
 
     /// Select Opened File: the file of the editor in front, the directories above it expanded, the window shown.
