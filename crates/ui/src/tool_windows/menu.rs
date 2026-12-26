@@ -193,6 +193,16 @@ const WHOSE: Whose = Whose {
     },
     choose,
     close: |s, _| s.tool_windows.menu = None,
+    names: |s| {
+        let open = s.tool_windows.menu.as_ref();
+        let window = open.map_or("", |open| &*open.window);
+        Names {
+            menu: menu_key(window),
+            submenu: format!("tool-window-submenu-{window}"),
+            item: menu_item_key(window, ""),
+            theme: submenu_key(window, ""),
+        }
+    },
     is_modal: false,
 };
 
@@ -639,27 +649,16 @@ pub fn shown_keys(keys: &Keys) -> String {
     strokes.collect::<Vec<_>>().join(" ")
 }
 
-/// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer. When it does
-/// not fit under the pointer in a window of the system `height` high, it goes up as far as it has to: the menu of a commit
-/// is longer than the room under a tool window at the bottom (G8).
+/// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer in a window of
+/// the system `height` high.
 pub(crate) fn overlay(s: &State, window: &str, height: f32) -> Vec<El> {
     let open = s.tool_windows.menu.as_ref();
     let Some(open) = open.filter(|open| open.window == window) else {
         return Vec::new();
     };
-    let names = Names {
-        menu: menu_key(window),
-        submenu: format!("tool-window-submenu-{window}"),
-        item: menu_item_key(window, ""),
-        theme: submenu_key(window, ""),
-    };
-    view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, |menu| {
+    view::overlay(s, &open.menu, WHOSE, MENU_WIDTH, height, |menu| {
         let menu = match &open.spot {
-            Spot::At(x, y) => {
-                let lowest = height - view::MARGIN - view::height_of(open.menu.lines());
-                let y = y.min(lowest).max(view::MARGIN);
-                menu.anchored_rect([*x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
-            }
+            Spot::At(x, y) => view::under_the_pointer(menu, &open.menu, (*x, *y), height),
             Spot::Under(key, align) => menu.anchored(key.as_str(), Side::Bottom, *align, 4.),
         };
         // The keys of the window are the menu's; this is for the focus that went elsewhere.
