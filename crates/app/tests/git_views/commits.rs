@@ -156,8 +156,10 @@ fn g42_gt66_the_patch_of_a_commit_from_its_menu() {
     press(&mut rt, Key::Enter, Mods::NONE);
     let id = id(&project, "main~2");
     let file = project.root().join(format!("{}.patch", &id[..8]));
-    wait_for(&mut rt, "the file", |_| file.is_file());
-    let written = std::fs::read_to_string(&file).unwrap();
+    // git makes the file first and writes into it after that.
+    let read = || std::fs::read_to_string(&file).unwrap_or_default();
+    wait_for(&mut rt, "the file", |_| !read().is_empty());
+    let written = read();
     assert!(written.starts_with(&format!("From {id} ")), "{written}");
 }
 
