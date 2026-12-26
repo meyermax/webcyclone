@@ -517,3 +517,34 @@ fn u15_the_keys_are_written_as_the_keymap_writes_them() {
         assert_eq!(keymap.as_bound(&keys(pressed)), keys(written), "{pressed}");
     }
 }
+
+/// UI-134: the keymap that the person chose is in force at once, under the file of the person, until another one is chosen.
+#[test]
+fn u59_ui134_the_person_chooses_a_ready_keymap() {
+    let registry = registry();
+    let ours = command("ui.find-action", None);
+    register(&registry, "ui", vec![ours]);
+    let mut fixture = Fixture::new(registry);
+    fixture.write(&bind("cmd-shift-p", "a.one"));
+    fixture.reload().unwrap();
+    assert_eq!(
+        fixture.list(),
+        ["cmd-shift-a ui.find-action", "cmd-shift-p a.one"]
+    );
+    fixture.changed();
+    fixture.store.choose(Scheme::VsCode);
+    assert_eq!(
+        fixture.list(),
+        [
+            "cmd-shift-a ui.find-action",
+            "cmd-shift-p ui.find-action",
+            "f1 ui.find-action",
+            "cmd-shift-p a.one"
+        ]
+    );
+    assert_eq!(fixture.changed(), 1);
+    fixture.store.choose(Scheme::VsCode);
+    assert_eq!(fixture.changed(), 0);
+    fixture.store.choose(Scheme::Default);
+    assert_eq!(fixture.list().len(), 2);
+}

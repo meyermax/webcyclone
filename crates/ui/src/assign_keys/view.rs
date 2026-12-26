@@ -1,6 +1,6 @@
 //! How the window that gives a command its keys looks.
 
-use rune::{El, PointerEvent, TextStyle, Tx, TxHandler, col, row, text};
+use rune::{El, PointerEvent, TextStyle, Tx, TxHandler, col, row, text, text_input};
 use rust_i18n::t;
 use webcyclone_core::{
     Binding, Source,
@@ -9,9 +9,9 @@ use webcyclone_core::{
 use webcyclone_view_api::Look;
 
 use super::{
-    ASSIGN_ID, CANCEL_ID, COMMAND_ID, FIELD_ID, Open, RESET_ID, SECOND_ID, TAKE_ID, TITLE_ID,
-    WARNINGS_ID, WINDOW_ID, assign, clicked, leave, of_the_mouse, pressed, remove, remove_key,
-    reset, turn_second, turn_takes,
+    ABBREVIATION_ID, ASSIGN_ID, CANCEL_ID, COMMAND_ID, FIELD_ID, Open, RESET_ID, SECOND_ID,
+    TAKE_ID, TITLE_ID, WARNINGS_ID, WINDOW_ID, clicked, finish, leave, of_the_mouse, pressed,
+    remove, remove_key, reset, turn_second, turn_takes,
 };
 use crate::{
     dialog::{self, Words, button},
@@ -52,6 +52,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     if open.keys.is_some() {
         content = content.children(warnings(s, open));
     }
+    content = content.child(abbreviation(open, look));
     if let Some(error) = &open.error {
         let error = text(error.as_str())
             .role("alert")
@@ -68,8 +69,8 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     let cancel = t!("assign_keys.cancel").into_owned();
     buttons.push(button(look, CANCEL_ID, cancel, false, |s, _| leave(s)));
     let title = t!("assign_keys.assign").into_owned();
-    let main = button(look, ASSIGN_ID, title, true, assign);
-    buttons.push(main.disabled(!open.can_assign()));
+    let main = button(look, ASSIGN_ID, title, true, finish);
+    buttons.push(main.disabled(!open.can_finish()));
     let card = dialog::card_with(look, words, leave, Some(content), buttons);
     dialog::layer("assign-keys-layer", look, card)
 }
@@ -135,6 +136,27 @@ fn field(open: &Open, look: &Look) -> El {
             }
         })
         .child(inside.a11y_hidden())
+}
+
+/// The words that find the command (UI-133).
+fn abbreviation(open: &Open, look: &Look) -> El {
+    let title = t!("assign_keys.abbreviation").into_owned();
+    let hint = t!("assign_keys.abbreviation_hint").into_owned();
+    let input = text_input(&open.typed, BODY)
+        .key(ABBREVIATION_ID)
+        .label(title.clone())
+        .placeholder(hint, look.muted())
+        .single_line()
+        .grow(1.)
+        .caret_color(look.color(ColorRole::Caret))
+        .color(look.text())
+        .on_edit_opt(|s: &mut State| Some(&mut s.assign_keys.open.as_mut()?.typed))
+        .on_submit(finish);
+    row()
+        .gap(12.)
+        .center_y()
+        .child(said(title, look).a11y_hidden())
+        .child(surface::field_box(false, look).grow(1.).child(input))
 }
 
 /// The title of a command, with its keys when they are others than the new ones.

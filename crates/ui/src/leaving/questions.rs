@@ -14,7 +14,9 @@ use super::{After, Leaving};
 use crate::{
     bell::Bell,
     dialog::{self, Words, button},
+    editor::code_view::settings::is_on,
     project::Project,
+    projects::{self, plugin},
     window::State,
 };
 
@@ -29,6 +31,9 @@ pub const MARKS_LIST_ID: &str = "leaving-marks-list";
 pub const KEEP_WORKING_ID: &str = "leaving-keep-working";
 /// The button that leaves all the same.
 pub const LEAVE_ANYWAY_ID: &str = "leaving-anyway";
+/// The question whether the program quits at all (UI-128), and the button that quits.
+pub const CONFIRM_ID: &str = "leaving-confirm";
+pub const QUIT_ID: &str = "leaving-quit";
 /// The wait for what changes the files.
 pub const FINISHING_ID: &str = "leaving-finishing";
 /// What it waits for.
@@ -50,6 +55,8 @@ pub(super) enum Step {
     Documents,
     /// The plugins would lose these.
     Marks(Lines),
+    /// The person wants to be asked each time.
+    Confirm,
     Finishing(Waiting),
 }
 
@@ -79,8 +86,22 @@ impl Waiting {
     }
 }
 
-/// What the plugins would lose now, a line each; `None` when nothing.
+/// Whether the person wants to be asked before the program quits, and nobody asked them yet (UI-128).
+pub(super) fn confirms(s: &State) -> bool {
+    let wants = |project: &Project| is_on(&project.settings, plugin::CONFIRM_QUIT);
+    s.project.as_ref().is_some_and(wants) && !projects::is_confirmed(s)
+}
+
+/// Whether what runs is stopped without a question (UI-128).
+fn stops_without_a_word(project: &Project) -> bool {
+    is_on(&project.settings, plugin::STOP_PROGRAMS)
+}
+
+/// What the plugins would lose now, a line each; `None` when nothing, or when the person wants no question about it.
 pub(super) fn marks(project: &Project) -> Option<Lines> {
+    if stops_without_a_word(project) {
+        return None;
+    }
     let marks = project.own.leaving.shown(&rust_i18n::locale());
     let lines = marks
         .iter()
@@ -95,7 +116,7 @@ pub(super) fn marks(project: &Project) -> Option<Lines> {
 
 /// Whether something of the project asks or is waited for before the window leaves it.
 pub(super) fn has_any(project: &Project) -> bool {
-    !project.own.leaving.is_empty()
+    !(project.own.leaving.is_empty() || stops_without_a_word(project))
         || !project.services.background.finishing().0.is_empty()
         || !project.processes.finishing().0.is_empty()
 }
@@ -180,6 +201,26 @@ pub(crate) fn overlay(s: &State) -> Option<El> {
             let card = dialog::card(look, words, stay, buttons);
             let card = dialog::return_closes(card, stay);
             Some(dialog::layer("leaving-marks-layer", look, card))
+        }
+        Step::Confirm => {
+            let title = t!("leaving.confirm_title", name = crate::t_app_name());
+            let detail = t!("leaving.confirm");
+            let words = Words {
+                key: "leaving-confirm-dialog",
+                title_key: CONFIRM_ID,
+                title: &title,
+                detail_key: "leaving-confirm-detail",
+                detail: &detail,
+                is_private: false,
+            };
+            let keep = t!("leaving.cancel").into_owned();
+            let quit = t!("leaving.quit").into_owned();
+            let buttons = [
+                button(look, KEEP_WORKING_ID, keep, false, |s, _| stay(s)),
+                button(look, QUIT_ID, quit, true, |s, _| answer(s, Answer::Go)),
+            ];
+            let card = dialog::card(look, words, stay, buttons);
+            Some(dialog::layer("leaving-confirm-layer", look, card))
         }
         Step::Finishing(waiting) => {
             let (title, now) = match after {

@@ -61,6 +61,7 @@ impl Process {
             current_platform(),
             user.map(Paths::keymap),
         );
+        crate::keymap::follow(&settings, &keymap, runtime.as_ref());
         Self {
             registry,
             settings,

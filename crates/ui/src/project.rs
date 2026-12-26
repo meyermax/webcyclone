@@ -693,6 +693,7 @@ pub fn open(
         signal,
     ));
     keymap.watch(WATCH_INTERVAL);
+    crate::keymap::follow(&settings, &keymap, runtime.as_ref());
     // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
     let of_the_program = paths.as_ref().map(Paths::data_dir);
     if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
