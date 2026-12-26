@@ -960,39 +960,45 @@
                                               "role": "button"
                                             },
                                             {
-                                              "role": "label",
-                                              "key": "diff-differences",
-                                              "name": "1 difference, 1 included"
-                                            },
-                                            {
-                                              "states": [
-                                                "disabled",
-                                                "checked"
+                                              "role": "group",
+                                              "children": [
+                                                {
+                                                  "role": "label",
+                                                  "key": "diff-differences",
+                                                  "name": "1 difference, 1 included"
+                                                },
+                                                {
+                                                  "states": [
+                                                    "disabled",
+                                                    "checked"
+                                                  ],
+                                                  "key": "diff-split",
+                                                  "name": "Side by Side",
+                                                  "role": "button"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "focus"
+                                                  ],
+                                                  "states": [
+                                                    "unchecked"
+                                                  ],
+                                                  "key": "diff-unified",
+                                                  "name": "Unified",
+                                                  "role": "button"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "focus"
+                                                  ],
+                                                  "role": "button",
+                                                  "key": "git.diff-options",
+                                                  "name": "Diff View Options…"
+                                                }
                                               ],
-                                              "key": "diff-split",
-                                              "name": "Side by Side",
-                                              "role": "button"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "focus"
-                                              ],
-                                              "states": [
-                                                "unchecked"
-                                              ],
-                                              "key": "diff-unified",
-                                              "name": "Unified",
-                                              "role": "button"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "focus"
-                                              ],
-                                              "role": "button",
-                                              "key": "git.diff-options",
-                                              "name": "Diff View Options…"
+                                              "key": "diff-toolbar-right"
                                             }
                                           ],
                                           "key": "diff-toolbar",

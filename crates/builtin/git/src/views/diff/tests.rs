@@ -1420,6 +1420,64 @@ fn rs2_ui28_the_flag_of_the_whole_file_and_the_count_of_the_included() {
     });
 }
 
+/// UI-28: in a narrow tab, such as half of the editors, what is at the right of the bar goes to a line of its own: no button is
+/// behind the edge. In a wide one the bar has one line, and the buttons stand in its middle.
+#[test]
+fn g1_ui28_a_narrow_bar_has_two_lines() {
+    let (source, _commit) = a_tab_of_a_commit();
+    let (mut rt, _, _) = open_in(&source, &DiffKey::for_commit(PATH), true);
+    let right = [
+        "diff-differences",
+        "diff-split",
+        "diff-unified",
+        SHOW_OPTIONS,
+    ];
+    let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.;
+    let bar = element(&rt, "diff-toolbar").rect;
+    let first = element(&rt, PREVIOUS_DIFFERENCE).rect;
+    assert_eq!(
+        bar[3],
+        crate::views::parts::bar_height(&Look::standard(true), 29.)
+    );
+    assert!(
+        (middle(bar) - middle(first)).abs() <= 1.,
+        "{bar:?} {first:?}"
+    );
+    for key in right {
+        let rect = element(&rt, key).rect;
+        assert!(
+            (middle(rect) - middle(first)).abs() <= 1.,
+            "{key}: {rect:?}"
+        );
+    }
+    for width in [560., 420.] {
+        rt.set_viewport((width, 600.), 2.);
+        settle(&mut rt, 5);
+        let bar = element(&rt, "diff-toolbar").rect;
+        for key in right
+            .into_iter()
+            .chain([PREVIOUS_DIFFERENCE, IGNORE_DIFFERENCES])
+        {
+            let rect = element(&rt, key).rect;
+            assert!(
+                rect[0] >= 0. && rect[0] + rect[2] <= width,
+                "{key}: {rect:?} of {width}"
+            );
+            assert!(
+                rect[1] >= bar[1] && rect[1] + rect[3] <= bar[1] + bar[3],
+                "{key}: {rect:?}"
+            );
+        }
+        let options = element(&rt, SHOW_OPTIONS).rect;
+        let previous = element(&rt, PREVIOUS_DIFFERENCE).rect;
+        assert!(options[1] >= previous[1] + previous[3], "{options:?}");
+        assert!(
+            options[0] + options[2] >= width - 12.,
+            "at the right edge: {options:?}"
+        );
+    }
+}
+
 /// RS-12, UI-28: the pictures of a difference are the ones of `main`: the buttons of the bar with the sizes they have
 /// there, the boxes with a mark that can be seen on the accent, the arrow that takes a group back.
 #[test]

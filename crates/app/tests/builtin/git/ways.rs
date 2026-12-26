@@ -87,7 +87,8 @@ fn g33_gt161_the_ways_of_a_merge() {
     assert_eq!(subjects(&fixture, &root, "side..main"), "of main");
 }
 
-/// G33, GT-162: Rebase… moves the branches that point at the rebased commits, when that way is chosen.
+/// G33, GT-162: Rebase… moves the branches that point at the rebased commits, folds the commits that repair others and
+/// keeps the merges, each when that way is chosen.
 #[test]
 fn g33_gt162_a_rebase_with_an_option() {
     let fixture = Fixture::new();
@@ -102,6 +103,30 @@ fn g33_gt162_a_rebase_with_an_option() {
     assert_eq!(told, "git.rebased: Rebased topic onto main");
     assert_eq!(subjects(&fixture, &root, "main..half"), "first");
     assert_eq!(subjects(&fixture, &root, "main..topic"), "second, first");
+
+    fixture.commit(&root, "t.txt", "3\n", "fixup! second");
+    running.settled();
+    let told = join(&running, "rebase", "refs/heads/main", "autosquash");
+    assert_eq!(told, "git.rebased: Rebased topic onto main");
+    assert_eq!(subjects(&fixture, &root, "main..topic"), "second, first");
+    assert_eq!(fixture.git(&root, &["show", "topic:t.txt"]), "3");
+
+    fixture.git(&root, &["switch", "-q", "-c", "part", "half"]);
+    fixture.commit(&root, "p.txt", "p\n", "of part");
+    fixture.git(&root, &["switch", "-q", "main"]);
+    fixture.commit(&root, "n.txt", "n\n", "of main again");
+    fixture.git(&root, &["switch", "-q", "topic"]);
+    fixture.git(&root, &["merge", "-q", "--no-edit", "part"]);
+    running.settled();
+    let told = join(&running, "rebase", "refs/heads/main", "rebase-merges");
+    assert_eq!(told, "git.rebased: Rebased topic onto main");
+    let merges = ["log", "--merges", "--format=%s", "main..topic"];
+    assert_eq!(
+        fixture.git(&root, &merges),
+        "Merge branch 'part' into topic"
+    );
+    let base = fixture.git(&root, &["merge-base", "main", "topic"]);
+    assert_eq!(base, fixture.git(&root, &["rev-parse", "main"]));
 }
 
 /// A branch `topic` that has a commit here and another one on the server, while `main` is checked out.
@@ -225,6 +250,13 @@ fn g33_gt07_a_pull_of_another_branch() {
         "git.merged: Merged origin/side into main"
     );
     assert!(work.join("second").exists());
+    // From the list of the ways it is fetched too.
+    send("third");
+    assert_eq!(
+        join(&running, "pull", side, "merge"),
+        "git.merged: Merged origin/side into main"
+    );
+    assert!(work.join("third").exists());
     assert_eq!(
         join(&running, "pull", side, "merge"),
         "git.merge-up-to-date: main has every commit of origin/side already"

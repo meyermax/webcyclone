@@ -8,11 +8,13 @@ or file format is used.
 | File | What it stands for |
 | --- | --- |
 | `file-tsx.svg`, `file-jsx.svg`, `file-scss.svg` and their `_dark.svg` | Files `.tsx`, `.jsx`, `.scss` (and `.sass`), which the open pictures of the reference do not have (step 6a, UI-18): a square with round corners in a color of the scales of the theme of the reference — the blue of TypeScript, the yellow of JavaScript, the purple of the scales — with two letters, `TX`, `JX`, `SC`, as its pictures of TypeScript and JavaScript are; for the light and for the dark theme |
+| `file-http.svg`, `file-dockerfile.svg` and their `_dark.svg` | Files `.http` and `.rest`, a request with its answer, and `Dockerfile`, a container (stage E, `docs/decisions/0205`), in the blue of the scales of the reference; for the light and for the dark theme |
 | `delete.svg` | What the console of the window Git draws where neither the contract nor the pictures of the reference here have a picture (stage S, `docs/decisions/0163`): the removal; a mask in the color of its place |
 | `hide-panel.svg`, `show-panel.svg`, `update.svg`, `remove.svg`, `fetch.svg`, `soft-wrap.svg`, `scroll-to-end.svg` | The buttons of the window Git (stage S, `docs/decisions/0167`): the panel of the branches that hides and comes back, a branch that is updated, one that is deleted, the branches that are fetched, and in the console the wrap of long lines and the end; masks as well |
 | `pin.svg` | A tab that is pinned (stage E, `docs/decisions/0176`): in the place of its cross, takes the pin out; a mask |
 | `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `step-over.svg`, `step-into.svg`, `step-out.svg`, `resume.svg`, `pause.svg`, `mute-breakpoints.svg` | The buttons of the window Debug (stage E, `docs/decisions/0203`); masks |
+| `compound.svg` | Several runs that start together (stage R, `docs/decisions/0201`): a folder would be the same picture as the folders the runs lie in; a mask |
 | `debug.svg`, `more.svg`, `rerun.svg` | The runs (stage R, `docs/decisions/0201`): Debug beside Run in the title bar, a beetle, and three dots for the rest; in the window Run, a program that is started again; masks |
 | `services.svg`, `services@20x20.svg` | The window Services on the stripe, a program that runs in a housing (stage E, `docs/decisions/0202`): the contract has no such picture; masks |
 | `tests.svg`, `tests@20x20.svg` | The window Tests on the stripe, a flask (stage E, `docs/decisions/0204`): the contract has no such picture, and the triangle is of the window Run; masks |

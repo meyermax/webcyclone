@@ -438,10 +438,11 @@ fn contributions() -> Vec<Contribution> {
             title_key: "commands.inspect-code".into(),
             condition: None,
             parameters: vec![
+                // Required, so Find Action has only Inspect Code… of the window, which shows what is found.
                 Parameter {
                     name: eslint::PATHS.into(),
                     kind: ValueKind::Text,
-                    required: false,
+                    required: true,
                 },
                 Parameter {
                     name: eslint::AGAIN.into(),

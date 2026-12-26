@@ -293,6 +293,15 @@ fn ru3_ui11_a_mask_is_drawn_in_the_color_it_is_given() {
     assert_ne!(color("own").0, Some(Tone::Plain.color(false)));
 }
 
+/// RN-12: several runs that start together are told from the folders that runs lie in.
+#[test]
+fn r3_rn12_a_compound_has_a_picture_of_its_own() {
+    let compound = picture(&Icon::File(OF_A_COMPOUND.into()));
+    assert_eq!(compound.path_for(true, 16.), COMPOUND);
+    assert_eq!(compound.path_for(false, 16.), COMPOUND);
+    assert_ne!(compound, picture(&Icon::Directory));
+}
+
 /// U12: the bell is a drawing of our own for both sizes, and Rune draws it.
 #[test]
 fn u12_the_bell_has_a_picture_for_the_stripe() {
@@ -305,4 +314,30 @@ fn u12_the_bell_has_a_picture_for_the_stripe() {
             .count()
             == 2
     );
+}
+
+/// R27, R31: the files of requests and of images have drawings of our own, each for both themes, and Rune draws them.
+#[test]
+fn r27_r31_requests_and_images_have_pictures_of_their_own() {
+    for (names, light, dark) in [
+        (["api.http", "src/API.REST"], HTTP, HTTP_DARK),
+        (
+            ["Dockerfile", "a/Containerfile"],
+            DOCKERFILE,
+            DOCKERFILE_DARK,
+        ),
+        (
+            ["Dockerfile.dev", "web.dockerfile"],
+            DOCKERFILE,
+            DOCKERFILE_DARK,
+        ),
+    ] {
+        for name in names {
+            let picture = file_picture(name);
+            assert_eq!(picture.path_for(false, ICON_SIZE), light, "{name}");
+            assert_eq!(picture.path_for(true, ICON_SIZE), dark, "{name}");
+        }
+        assert!([light, dark].iter().all(|path| loaded(path).is_some()));
+    }
+    assert_eq!(file_picture("dockerfiles.md"), file_picture("a.md"));
 }

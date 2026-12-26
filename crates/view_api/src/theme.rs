@@ -160,11 +160,11 @@ impl Look {
         self.color(ColorRole::InputBorder)
     }
 
-    /// The ground of a switch of a bar that is on. The theme has no role for it: `main` leaves the color of gpui-kit, the
-    /// same in every theme of an appearance (docs/decisions/0173).
+    /// The ground of a switch of a bar that is on. The theme has no role for it: it is the same in every theme of an appearance
+    /// (docs/decisions/0173), a grey that is seen on the grounds of the bars.
     pub fn button_on(&self) -> Color {
         match self.dark {
-            true => Color::srgba_u8(0x21, 0x21, 0x21, 255),
+            true => Color::srgba_u8(0x43, 0x45, 0x4a, 255),
             false => Color::srgba_u8(0xd4, 0xd4, 0xd4, 255),
         }
     }
