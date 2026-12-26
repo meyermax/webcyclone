@@ -11,7 +11,7 @@ use webcyclone_core::{
 };
 
 use super::{model::Model, sheet};
-use crate::{plugin::FIND_ACTION, project::Project};
+use crate::{fonts::Families, plugin::FIND_ACTION, project::Project};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserFile {
@@ -45,7 +45,7 @@ pub(super) fn make(
     let template = match file {
         UserFile::Keymap => keymap_template(&project.keymap),
         UserFile::Settings => t!("settings_window.settings_template").into_owned(),
-        UserFile::Sheet => sheet::page(&Model::read(project, &[], &[]).keymap),
+        UserFile::Sheet => sheet::page(&Model::read(project, &Families::carried(), &[]).keymap),
     };
     Ok(Box::pin(async move {
         make_file(&path, template, file == UserFile::Sheet)
