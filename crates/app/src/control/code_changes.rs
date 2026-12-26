@@ -7,8 +7,9 @@ use rust_i18n::t;
 use webcyclone_control_api::{
     Handlers,
     code::{
-        ChangedFile, CodeFormat, CodeFormatAnswer, CodeFormatInput, CodeRename, CodeRenameAnswer,
-        CodeRenameInput, MOST_FILES, NotFormatted, new_name, refusals,
+        ChangedFile, CodeCheck, CodeCheckAnswer, CodeCheckInput, CodeFormat, CodeFormatAnswer,
+        CodeFormatInput, CodeRename, CodeRenameAnswer, CodeRenameInput, MOST_FILES, NotChecked,
+        NotFormatted, new_name, refusals,
     },
     errors::invalid_params,
     project::opening,
@@ -16,13 +17,14 @@ use webcyclone_control_api::{
     table::Spec,
 };
 use webcyclone_core::{
-    ErrorCode, ProjectPaths,
+    DiagnosticsStore, ErrorCode, ProjectPaths,
     api::{errors::ApiError, secret_files::is_secret},
     documents::DocumentService,
 };
 use webcyclone_ui::{
     State,
     editor::{
+        problems::by_an_agent::Checks,
         refactor::plan::Plan,
         source::by_an_agent::{Changes, Made, difference},
     },
@@ -31,7 +33,7 @@ use webcyclone_ui::{
 use super::{
     asking::{Asking, trusted},
     code::{Asked, answered, asked},
-    inside,
+    diagnostics, inside,
 };
 use crate::projects::Application;
 
@@ -51,6 +53,23 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             wanted,
             |(here, asking, asked, changes, to)| async move {
                 rename(&here, &asking, asked, &changes, to).await
+            },
+        )
+    });
+    handlers.long::<CodeCheck>(|cx, call, input: CodeCheckInput| {
+        let method = CodeCheck::METHOD.name;
+        let wanted = trusted(cx, &call, method).and_then(|(app, asking)| {
+            let paths = files_of(&app, method, &input.paths)?;
+            let checks = Checks::of(&app.project).ok_or_else(|| opening(&app.root))?;
+            let store = app.services.diagnostics.clone();
+            Ok((Here::from(&app), asking, checks, store, paths))
+        });
+        answered(
+            cx,
+            call,
+            wanted,
+            |(here, asking, checks, store, paths)| async move {
+                check(&here, &asking, &checks, store, paths).await
             },
         )
     });
@@ -87,6 +106,30 @@ impl From<&Application> for Here {
             root: app.root.clone(),
         }
     }
+}
+
+/// The linters look through the files after the person agreed; the answer has what is known of them then.
+async fn check(
+    here: &Here,
+    asking: &Asking,
+    checks: &Checks,
+    store: DiagnosticsStore,
+    paths: Vec<String>,
+) -> Result<CodeCheckAnswer, ApiError> {
+    let method = CodeCheck::METHOD;
+    are_ours(&here.paths, method.name, &paths)?;
+    let what = t!("agent_asks.check", files = paths.len());
+    asking.allowed(&what, paths.clone(), None).await?;
+    let failed = checks.check(&paths).await.into_iter();
+    let failed = failed.map(|(by, reason)| NotChecked { by, reason });
+    // The reasons need some room too.
+    let most = method.limits.output / 2;
+    let known = diagnostics::of_files(store, here.paths.clone(), paths, most);
+    Ok(CodeCheckAnswer {
+        files: known.files,
+        truncated: known.truncated,
+        failed: failed.collect(),
+    })
 }
 
 fn changes(cx: &State, app: &Application) -> Result<Changes, ApiError> {

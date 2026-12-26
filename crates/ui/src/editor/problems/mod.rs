@@ -4,6 +4,7 @@
 //! theirs.
 
 pub mod bulb;
+pub mod by_an_agent;
 pub mod fixes;
 pub mod inspection;
 pub mod intentions;

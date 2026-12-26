@@ -5,12 +5,12 @@
 //! same list ([`Desk::start_as_described`]). What the programs themselves do is in files of the project, which an agent
 //! writes anyway: the question shows the script of a `package.json`, not more.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rust_i18n::t;
 use webcyclone_core::{
     api::{BoxFuture, errors::ApiError, processes::ProcessCommand},
-    run_configurations::{Configuration, Kind, List, Step, Tests},
+    run_configurations::{Configuration, Kind, List, Step, Tests, script_of},
     test_runs::{Shows, State},
 };
 
@@ -309,13 +309,4 @@ fn cut(text: &str) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
     }
-}
-
-/// The text of a script of a `package.json`.
-fn script_of(package: &Path, script: &str) -> Option<String> {
-    let manifest: PathBuf = package.join("package.json");
-    let manifest = std::fs::read_to_string(manifest).ok()?;
-    let manifest: serde_json::Value = serde_json::from_str(&manifest).ok()?;
-    let text = manifest["scripts"][script].as_str()?;
-    Some(text.to_owned())
 }

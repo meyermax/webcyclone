@@ -136,7 +136,7 @@ pub mod refusals {
     pub fn no_run(method: &str, name: &str, known: &[&str]) -> ApiError {
         let known = match known {
             [] => "it has none".to_owned(),
-            known => format!("it has {}", webcyclone_core::quoted_names(known)),
+            known => format!("it has `{}`", known.join("`, `")),
         };
         invalid_params(method, format!("the project has no run {name:?}: {known}"))
     }

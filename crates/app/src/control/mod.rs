@@ -31,6 +31,7 @@ mod person;
 pub(crate) mod plugins;
 mod project;
 mod recording;
+mod runs;
 mod search;
 mod settings;
 mod shown;
@@ -65,6 +66,7 @@ pub fn handlers() -> Handlers<State> {
     keymap::register(&mut handlers);
     changes::register(&mut handlers);
     recording::register(&mut handlers);
+    runs::register(&mut handlers);
     // Not of the table: the command of a terminal (U20).
     person::register(&mut handlers);
     handlers

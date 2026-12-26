@@ -50,6 +50,11 @@ pub(super) fn trusted(
 }
 
 impl Asking {
+    /// The root of the project, as it was opened.
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Asks and waits: `what` is a sentence, `lines` are the files or the whole command. The question goes with this future,
     /// so an agent that gave up leaves none.
     pub(super) async fn allowed(
