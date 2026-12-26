@@ -342,5 +342,12 @@ class B { @Get() c() {} @EventPattern('x') d() {} }
             paths(&by_header),
             ["/api/users", "/api/users", "/api/plain", "x"]
         );
+        for of_the_path in ["", "{ defaultVersion: '1' }"] {
+            let main = main.replace("{ type: VersioningType.URI }", of_the_path);
+            assert_eq!(paths(&main), whole, "{main}");
+        }
+        // A function with this name is not the one of the application.
+        let own = main.replace("app.enableVersioning", "enableVersioning");
+        assert_eq!(paths(&own), paths(&by_header));
     }
 }

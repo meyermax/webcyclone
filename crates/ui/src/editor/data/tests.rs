@@ -18,7 +18,7 @@ use webcyclone_core::{
         text::Position,
         values::Value,
     },
-    data_files::store::{ALWAYS, NETWORK, NEVER},
+    data_files::store::{ALWAYS, NETWORK, NEVER, Reason},
 };
 
 use super::view::{ALWAYS_ID, BAR, DOWNLOAD_ID, HIDE_ID, NEVER_ID};
@@ -366,6 +366,28 @@ fn l3_sec2_whom_the_network_hears() {
     settle(&mut rt, 3);
     assert_eq!(network(&rt), NEVER);
     assert!(rt.presented(BAR).is_none());
+}
+
+/// SEC-2: a schema comes by https only, also when the person asks for it; the bar says why there is none.
+#[test]
+fn l3_sec2_an_address_without_https_is_not_asked() {
+    let text = "{\"$schema\": \"ftp://127.0.0.1/a.json\"}\n";
+    let project = TestProject::new().file("a.json", text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.json");
+    let wanted = |s: &State| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas.wanted("a.json")
+    };
+    wait_until(&mut rt, "the question", |s| wanted(s).is_some());
+    settle(&mut rt, 3);
+    click(&mut rt, DOWNLOAD_ID);
+    wait_until(&mut rt, "why it did not come", |s| {
+        wanted(s).is_some_and(|(_, reason)| reason.is_some())
+    });
+    let (address, reason) = wanted(&rt.state).unwrap();
+    assert_eq!(address, "ftp://127.0.0.1/a.json");
+    assert_eq!(reason, Some(Reason::NotHttps));
 }
 
 /// LG-062: a schema of the project is a file of it, and is read again when it changes.
