@@ -46,9 +46,9 @@ pub struct ProjectChanges {
     pub rescan: Vec<String>,
     /// Nothing that was told can be relied on.
     pub everything: bool,
-    /// The system watches from now: a file read before may have changed since, and nobody was told. The plugins do not
-    /// hear it: it says of no file that it changed.
-    pub begins: bool,
+    /// The system watches since this time, told once: a file read before it may have changed since it was read, and nobody
+    /// was told. The plugins do not hear it: it says of no file that it changed.
+    pub begins: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ struct Pending {
     paths: BTreeMap<PathBuf, bool>,
     rescan: BTreeSet<PathBuf>,
     lost: bool,
-    begins: bool,
+    begins: Option<SystemTime>,
 }
 
 impl ProjectWatcher {
@@ -182,7 +182,7 @@ impl ProjectWatcher {
 
     /// As if the system began to watch.
     pub fn begins(&self) {
-        lock(&self.0.pending).begins = true;
+        lock(&self.0.pending).begins = Some(SystemTime::now());
         let _ = self.0.signal.try_send(());
     }
 
@@ -221,7 +221,7 @@ fn watch(shared: &Arc<Shared>, asked: SystemTime) -> Result<(), ApiError> {
         .map_err(cannot)?;
     *lock(&shared.watcher) = Some(watcher);
     let mut pending = lock(&shared.pending);
-    pending.begins = true;
+    pending.begins = Some(SystemTime::now());
     // Something came into the root or went from it meanwhile: whoever listed it hears that it is not what it was.
     if fs::metadata(&root).is_ok_and(|root| changed_since(&root, asked)) {
         pending.rescan.insert(root);
@@ -658,10 +658,11 @@ mod tests {
             if comes {
                 fs::write(dir.path().join("b.ts"), "new").unwrap();
             }
+            let written = SystemTime::now();
             runtime.run();
             runtime.advance(PAUSE);
             let told = changes.try_next().expect("the watching began");
-            assert!(told.begins);
+            assert!(told.begins.is_some_and(|begins| begins >= written));
             assert_eq!(told.everything, comes);
             let rescans = lock(&heard).contains(&ProjectEvent::Rescan(Vec::new()));
             assert_eq!(rescans, comes);

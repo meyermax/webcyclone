@@ -1238,7 +1238,7 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
             .rescan
             .iter()
             .any(|dir| dir.is_empty() || name.starts_with(&format!("{dir}/")));
-        changes.everything || changes.begins || is_named || in_rescan
+        changes.everything || changes.begins.is_some() || is_named || in_rescan
     };
     for tab in &editor.tabs {
         if is_touched(&tab.name) {
