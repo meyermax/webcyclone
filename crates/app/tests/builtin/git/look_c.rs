@@ -223,7 +223,17 @@ fn cut_commit(fixture: &Fixture, root: &Path, name: &str) {
         .run_command("git.commit", Vec::new())
         .unwrap();
     wait(call).unwrap();
-    wait_for(&started, "the read after the commit did not start");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !started.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the read after the commit did not start: {:?}; the changes {:?}; the last commit {}",
+            running.told(),
+            changes(&running),
+            fixture.git(root, &["log", "-1", "--format=%s"])
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
     running.host.registry.unregister("git").unwrap();
     std::thread::sleep(Duration::from_millis(2500));
     drop(running);

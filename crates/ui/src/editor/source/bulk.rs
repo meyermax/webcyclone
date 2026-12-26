@@ -76,9 +76,9 @@ pub const IMPORTS: &str = "reformat-files-imports";
 pub const MASK: &str = "reformat-files-mask";
 
 /// How many files are asked about at once.
-const AT_ONCE: usize = 4;
+pub(super) const AT_ONCE: usize = 4;
 /// How many of the files that failed the window names.
-const NAMED: usize = 6;
+pub(super) const NAMED: usize = 6;
 /// What nobody formats, also when version control does not say so.
 const PASSED: [&str; 4] = [".git", ".hg", ".svn", "node_modules"];
 
@@ -162,7 +162,7 @@ enum Stage {
 }
 
 /// A file and why it stays as it is.
-type Failed = (String, String);
+pub(super) type Failed = (String, String);
 
 #[derive(Default)]
 struct Running {
@@ -180,10 +180,17 @@ struct Running {
 
 /// The new text of a file that has no tab.
 pub(in crate::editor) struct Ready {
-    path: String,
+    pub(super) path: String,
     /// Of the text the edits are for.
     hash: u64,
-    edits: Vec<Edit>,
+    pub(super) edits: Vec<Edit>,
+}
+
+impl Ready {
+    /// Whether the edits are for this text.
+    pub(super) fn is_for(&self, text: &str) -> bool {
+        hash(text) == self.hash
+    }
 }
 
 /// What the tasks say.

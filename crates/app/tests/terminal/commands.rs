@@ -413,9 +413,9 @@ fn u29_the_list_goes_with_its_line() {
     // Also when both shells read a line.
     rt.state.execute(NEXT_TAB, Vec::new());
     wait(&mut rt, "the second tab", |rt| tabs(rt)[1] == "Local (2)*");
-    played().say("\r");
-    played().say(&prompt());
-    wait_for_screen(&mut rt, "$");
+    // A shell begins with a prompt of its own, without the marks.
+    played().say(&runs("pwd", "/work\r\n"));
+    wait_for_screen(&mut rt, "/work\n$");
     type_text(&mut rt, "c");
     opens(&mut rt);
     rt.state.execute(PREVIOUS_TAB, Vec::new());
