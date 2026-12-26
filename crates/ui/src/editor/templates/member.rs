@@ -526,11 +526,11 @@ fn is_declared_at(text: &str, name: &str, at: usize) -> bool {
 }
 
 /// How many parents of a type are looked for, the ones of the parents too: a chain that goes round ends.
-const PARENTS: usize = 24;
+const ANCESTORS: usize = 24;
 
 /// The parents of the class or the interface that the text declares at the place, as a type is written, with the parents
 /// of the ones that are declared in the same text.
-pub fn parents(text: &str, name: &str, at: usize, arguments: Vec<String>) -> Vec<String> {
+pub fn ancestors(text: &str, name: &str, at: usize, arguments: Vec<String>) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     let mut left = match is_declared_at(text, name, at) {
         true => vec![(at, arguments)],
@@ -545,7 +545,7 @@ pub fn parents(text: &str, name: &str, at: usize, arguments: Vec<String>) -> Vec
                 true => parent.clone(),
                 false => format!("{parent}<{}>", arguments.join(", ")),
             };
-            if all.contains(&written) || all.len() == PARENTS {
+            if all.contains(&written) || all.len() == ANCESTORS {
                 continue;
             }
             all.push(written);
@@ -947,7 +947,7 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
                     class Dog extends Pet<string> {}\nclass Loop extends Loop {}\ntype Id = { a: Dog };";
         let of = |name: &str, arguments: Vec<String>| {
             let at = code.find(&format!(" {name}")).expect("the name") + 1;
-            let mut all = parents(code, name, at, arguments);
+            let mut all = ancestors(code, name, at, arguments);
             all.sort_unstable();
             all
         };
@@ -962,6 +962,6 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
         assert_eq!(of("Keeps", vec!["User".into()]), ["Holds<User[]>"]);
         assert_eq!(of("Loop", Vec::new()), ["Loop"]);
         assert_eq!(of("Id", Vec::new()), [""; 0]);
-        assert_eq!(parents(code, "Dog", 0, Vec::new()), [""; 0]);
+        assert_eq!(ancestors(code, "Dog", 0, Vec::new()), [""; 0]);
     }
 }

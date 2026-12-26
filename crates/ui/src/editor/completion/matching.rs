@@ -197,8 +197,9 @@ struct Types<'a> {
     opened: String,
     /// What the names stand for; `None`: for themselves.
     meanings: HashMap<String, Option<String>>,
-    /// The parents of a type, as it is written.
+    /// The parents of a type, as it is written, and how many times they were looked for.
     parents: HashMap<String, Vec<String>>,
+    looked: usize,
 }
 
 impl<'a> Types<'a> {
@@ -209,6 +210,7 @@ impl<'a> Types<'a> {
             opened: String::new(),
             meanings: HashMap::new(),
             parents: HashMap::new(),
+            looked: 0,
         };
         types.opened = types.open(expected).await;
         types
@@ -269,7 +271,11 @@ impl<'a> Types<'a> {
             if types::named(one).is_none() {
                 return false;
             }
-            if !self.parents.contains_key(one) && self.parents.len() < MOST_TYPES {
+            let known = self.parents.get(one);
+            // Another name of the type may tell where it is declared when the first one did not.
+            let is_known = known.is_some_and(|known| !known.is_empty() || at.is_none());
+            if !is_known && self.looked < MOST_TYPES {
+                self.looked += 1;
                 let parents = self.asked.parents(one, at).await;
                 self.parents.insert(one.clone(), parents);
             }
@@ -314,7 +320,7 @@ impl Asked {
                 let Some((text, at)) = parents::text_at(documents, &place).await else {
                     continue;
                 };
-                let found = member::parents(&text, name, at, arguments.clone());
+                let found = member::ancestors(&text, name, at, arguments.clone());
                 if !found.is_empty() {
                     return found;
                 }

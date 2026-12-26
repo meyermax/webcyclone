@@ -628,6 +628,8 @@ fn e44_a_child_fits_where_its_parent_is_expected() {
     };
     let answers = |target, places| Answers {
         completion: vec![
+            // Of the same type, but nothing in the text says where it is.
+            known("afar", "const afar: Puppy"),
             of("rex", SymbolKind::Constant),
             known("cat", "const cat: Cat"),
             known("nobody", "const nobody: Animal | undefined"),
@@ -640,8 +642,22 @@ fn e44_a_child_fits_where_its_parent_is_expected() {
     for expected in ["Animal", "Dog | null", "Keeps<string>", "Puppy"] {
         let code = format!("{make}const a: {expected} = ");
         let fit = that_fit(&code, answers(Target::TypeDefinition, at(3, "Puppy")));
-        let fit: Vec<_> = fit.iter().map(String::as_str).collect();
-        assert_eq!(fit, ["rex"], "{expected}");
+        // The one that stands in the text; the other one also where its type is written.
+        assert!(
+            fit.iter().any(|label| label == "rex"),
+            "{expected}: {fit:?}"
+        );
+        let is_written = expected == "Puppy";
+        assert_eq!(
+            fit.iter().any(|label| label == "afar"),
+            is_written,
+            "{expected}"
+        );
+        assert_eq!(
+            fit.len(),
+            1 + usize::from(is_written),
+            "{expected}: {fit:?}"
+        );
     }
     for expected in ["Keeps<number>", "Cat[]"] {
         let code = format!("{make}const a: {expected} = ");
@@ -658,7 +674,7 @@ fn e44_a_child_fits_where_its_parent_is_expected() {
         hover_at: [("1:4".to_owned(), said("let rex: Puppy"))].into(),
         ..answers(Target::Declaration, at(3, "Puppy"))
     };
-    assert_eq!(that_fit(code, answers), ["rex"]);
+    assert_eq!(that_fit(code, answers), ["afar", "rex"]);
 }
 
 /// E44: the names of the type that the place expects stay: by their type, by what a function gives, by the words of the
