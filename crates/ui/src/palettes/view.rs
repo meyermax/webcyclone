@@ -496,6 +496,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     }
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))
+        .help_when_truncated(found.label.as_str())
         .truncate()
         .font(TEXT)
         .color(color);
@@ -516,6 +517,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         line = line.child(
             text(detail.as_str())
                 .key(format!("palette-row-{index}-detail"))
+                .help_when_truncated(detail.as_str())
                 .truncate()
                 .shrink_by(DETAIL_SHRINKS_FIRST)
                 .font(style)

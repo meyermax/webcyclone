@@ -330,7 +330,8 @@ fn opened_root(rt: &Runtime<State>) -> std::path::PathBuf {
 fn r9_the_words_of_an_empty_window_fit_into_the_list() {
     let project = project();
     let mut rt = window(&project);
-    run(&mut rt, plugin::TOGGLE_WINDOW, &[]);
+    let windows = rt.state.project.as_ref().unwrap().host.tool_windows.clone();
+    windows.show(WINDOW.into(), true).unwrap();
     until_there(&mut rt, NOTHING);
     settle(&mut rt, 40);
     let [x, _, width, height] = rect(&rt, NOTHING);

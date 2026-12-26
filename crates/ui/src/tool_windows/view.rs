@@ -734,6 +734,8 @@ fn element_row(
     // The label keeps its width up to the whole row, the gray text gets what is left.
     let mut label = label_of(element, searched, look)
         .key(format!("{key}/label"))
+        // Under the pointer a text that is cut off is whole.
+        .help_when_truncated(element.label.to_string())
         .truncate()
         .max_w_full();
     if let Some(state) = state {
@@ -759,6 +761,7 @@ fn element_row(
         plate = plate.child(
             text(words.clone())
                 .key(format!("{key}/{KIND_ID}"))
+                .help_when_truncated(words.clone())
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
@@ -769,6 +772,7 @@ fn element_row(
         plate = plate.child(
             text(detail.to_string())
                 .key(format!("{key}/{DETAIL_ID}"))
+                .help_when_truncated(detail.to_string())
                 .color(look.muted())
                 .ml(8.)
                 .max_w(DETAIL_WIDTH)
