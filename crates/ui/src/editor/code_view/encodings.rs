@@ -181,7 +181,7 @@ fn likelihood(text: &str) -> i64 {
     let of_signs = text
         .chars()
         .filter(|it| !it.is_ascii() && !it.is_alphabetic());
-    let of_signs = of_signs.map(|it| if it.is_control() { 4 } else { 1 });
+    let of_signs = of_signs.map(|it| if it.is_control() { 4_i64 } else { 1 });
     of_words.sum::<i64>() - of_signs.sum::<i64>()
 }
 

@@ -117,10 +117,10 @@ pub(super) fn ask(s: &mut State, rows: Vec<String>, to: LineBreak) {
         // A row may be in another one.
         files.sort();
         files.dedup();
-        let changes = |file: &String| {
-            let file = paths.absolute(file).ok();
-            file.and_then(|path| other_bytes(&path, to, paths.encoding_of(file)))
-                .is_some()
+        let changes = |name: &String| {
+            let file = paths.absolute(name).ok();
+            let bytes = file.and_then(|file| other_bytes(&file, to, paths.encoding_of(name)));
+            bytes.is_some()
         };
         let wanted = Wanted {
             name,

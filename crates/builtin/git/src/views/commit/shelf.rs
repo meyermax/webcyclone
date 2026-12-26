@@ -542,9 +542,9 @@ pub(super) fn time_words(seconds: i64, now: Timestamp, zone: &TimeZone) -> Messa
     let Ok(when) = Timestamp::from_second(seconds) else {
         return Message::new("shelf.date").with("date", "").with("time", "");
     };
-    let when = when.to_zoned_datetime(zone.clone());
-    let today = now.to_zoned_datetime(zone.clone()).date();
-    let time = dates::time(when.datetime());
+    let when = zone.to_datetime(when);
+    let today = zone.to_datetime(now).date();
+    let time = dates::time(when);
     let date = when.date();
     if date == today {
         return Message::new("shelf.today").with("time", time);
@@ -553,7 +553,7 @@ pub(super) fn time_words(seconds: i64, now: Timestamp, zone: &TimeZone) -> Messa
         return Message::new("shelf.yesterday").with("time", time);
     }
     Message::new("shelf.date")
-        .with("date", dates::day(when.datetime()))
+        .with("date", dates::day(when))
         .with("time", time)
 }
 

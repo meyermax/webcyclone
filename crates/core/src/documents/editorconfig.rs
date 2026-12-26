@@ -603,7 +603,7 @@ mod tests {
             ("utf-8", Some(Encoding::Utf8)),
             ("utf-16le", Some(Encoding::Utf16Le)),
             ("utf-16be", Some(Encoding::Utf16Be)),
-            ("latin1", None),
+            ("latin1", Some(Encoding::OneByte(OneByte::Iso8859_1))),
             ("unset", None),
         ] {
             let charset = resolve(&format!("charset = {name}")).charset;
