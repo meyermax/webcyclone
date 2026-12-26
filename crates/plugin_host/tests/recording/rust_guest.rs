@@ -467,16 +467,16 @@ fn ag14_sec1_the_record_of_the_gate_chooses_the_module_and_any_difference_keeps_
         Module::of(garbage.clone()).sha256(),
     );
     std::fs::write(&record, &forged).unwrap();
+    // Not when the system tells of the files: under load that is later than the command.
+    let (port, is_module) = read_again(&world);
+    assert_eq!(
+        (stale_code(&port), is_module),
+        (Some("plugin.module-refused"), Some(false)),
+        "{port:?}"
+    );
     world
         .run("acme.todo.toggle")
         .expect("the TypeScript answers");
-    world.settle(ID);
-    let port = world.status(ID).expect("a status").port;
-    assert_eq!(stale_code(&port), Some("plugin.module-refused"), "{port:?}");
-    assert_eq!(
-        world.plugins.running(ID).map(|running| running.is_module()),
-        Some(false)
-    );
     std::fs::write(folder.join(MODULE), TODO).unwrap();
     std::fs::write(&record, &kept).unwrap();
     assert_eq!(read_again(&world), (PortState::Active, Some(true)));
