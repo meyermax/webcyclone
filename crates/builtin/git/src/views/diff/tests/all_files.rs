@@ -249,6 +249,9 @@ fn g49_gt144_a_press_is_about_its_file() {
 
     // The arrow alone brings the keys into the tab too.
     let (mut rt, _, _) = open_all(&source, &keys[0]);
+    rt.update(|_, tx| tx.blur());
+    settle(&mut rt, 2);
+    assert!(!element(&rt, all::ROOT).focused);
     click_in(&mut rt, (0, 1), &group_key(0));
     assert!(element(&rt, all::ROOT).focused);
 }

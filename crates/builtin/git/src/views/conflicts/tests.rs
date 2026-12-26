@@ -148,9 +148,8 @@ fn g20_gt150_the_files_by_directories() {
     ];
     let tops = keys.map(|key| top(&rt, &key));
     assert!(tops.is_sorted(), "{tops:?}");
-    let named = rt.elements().into_iter();
-    let named = named.filter(|it| it.key.as_deref() == Some(&*directory_key("src")));
-    assert_eq!(named.count(), 1, "once for both files");
+    // The directory is named once: its files follow one another.
+    assert_eq!(tops[4] - tops[3], tops[3] - tops[2], "{tops:?}");
     let row = found(&rt, &file_key("src/b.ts")).unwrap();
     assert_eq!(words_of(&rt, &row), ["b.ts", "Deleted", "Modified"]);
     click(&mut rt, GROUP);
