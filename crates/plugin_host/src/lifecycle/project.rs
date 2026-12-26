@@ -1526,7 +1526,9 @@ impl Project {
         let judged = match origin {
             Origin::Global => {
                 let data = self.process.data().cloned();
-                super::port::judge(&folder, data.as_deref(), id, snapshot.as_deref())
+                let judge =
+                    || super::port::judge(&folder, data.as_deref(), id, snapshot.as_deref());
+                super::port::unless_it_falls(|| self.process.falling(id), judge)
             }
             Origin::Project => super::port::Judged {
                 state: port,

@@ -144,6 +144,7 @@ impl Context {
                         move || memory.write(&data, &id),
                     );
                     let _ = futures_lite::future::block_on(written);
+                    process.has_fallen_back(&fell.plugin);
                     process.saw(&fell.folder.join(super::port::RUST));
                 }
                 fall_backs.tell(&fell);
@@ -457,6 +458,13 @@ impl Lazy {
     /// alone, and nothing it starts is answered by the one before (the probe of the guest, section 8).
     pub(crate) fn set_module(&self, module: Option<crate::Module>) {
         let mut state = lock(&self.state);
+        // The folder was read before the module failed.
+        let falling = self.context.process.falling(&self.id);
+        let is_falling = |module: &crate::Module| {
+            let falling = falling.as_ref().filter(|_| self.origin == Origin::Global);
+            falling.is_some_and(|fell_back| fell_back.module == module.sha256())
+        };
+        let module = module.filter(|module| !is_falling(module));
         let sha = |module: &Option<crate::Module>| {
             module.as_ref().map(|module| module.sha256().to_owned())
         };
@@ -1463,6 +1471,7 @@ impl Lazy {
     /// reload. The memory of the fall-back is written in the data of the application, the other projects read the
     /// folder again, and who listens hears of it once (the notification of the person).
     fn fall_back(&self, sha: &str, error: ApiError, in_work: bool) {
+        let reason = super::port::fell_back_reason(&self.id, error);
         {
             let mut state = lock(&self.state);
             if !state
@@ -1474,8 +1483,14 @@ impl Lazy {
             }
             state.module = None;
             state.dropped_module = Some(sha.to_owned());
+            if self.origin == Origin::Global {
+                let memory = super::port::FellBack {
+                    module: sha.to_owned(),
+                    reason: reason.clone(),
+                };
+                self.context.process.falls_back(&self.id, memory);
+            }
         }
-        let reason = super::port::fell_back_reason(&self.id, error);
         let (id, origin) = (self.id.as_str(), self.origin);
         let folder = self.folder();
         let port = webcyclone_core::api::plugins::PortState::FellBack(reason.clone());
