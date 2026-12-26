@@ -1187,6 +1187,11 @@ fn ui6_a_reset_removes_the_value_and_keeps_the_rest_of_the_file() {
     assert_eq!(f.store.origin("a.text").unwrap(), Some(Project));
     assert_eq!(f.store.origin("a.integer").unwrap(), Some(User));
     assert_eq!(f.store.origin("a.number").unwrap(), None);
+    // What a layer says itself is known under a stronger one too.
+    assert_eq!(f.store.value_in(User, "a.text"), Some("user".into()));
+    assert_eq!(f.store.value_in(Project, "a.integer"), None);
+    assert_eq!(f.store.value_in(User, "a.number"), None);
+    assert_eq!(f.store.value_in(User, "a.unknown"), None);
     f.events();
 
     f.reset(Project, "a.text").unwrap();

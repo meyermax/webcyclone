@@ -2277,10 +2277,14 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 3] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
+    },
+    ClosedSetting {
+        key: "data-files.schemas-from-the-network",
+        why: "lets the schemas that a file names come from the network",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",

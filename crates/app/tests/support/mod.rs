@@ -2,7 +2,7 @@
 //! build for the headless runtime of the window (`webcyclone_ui::testing`), and the program itself run without a window
 //! — Rune's `--snap`, `--script` and `--tree` after `--` — on a temporary configuration, never the person's.
 //!
-//! A test binary takes it with `#[path = "../support/mod.rs"] mod support;`.
+//! The tests of the window take it with `use crate::support;`, a program of its own with `#[path = "../support/mod.rs"] mod support;`.
 
 #![allow(dead_code)]
 
