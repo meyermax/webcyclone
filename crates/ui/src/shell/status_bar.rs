@@ -362,7 +362,7 @@ impl Item {
 }
 
 /// The bar: the items of plugins and of the editor on their sides by their orders, and the indicator of operations.
-pub fn view(s: &State) -> El {
+pub fn view(s: &State, cx: &Cx<State>) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
     let hidden = Hidden::of(s);
@@ -509,7 +509,7 @@ pub fn view(s: &State) -> El {
         .center_y()
         .children(crate::navigation_bar::view(s))
         .child(left_items)
-        .child(super::last_message::view(s, &hidden))
+        .child(super::last_message::view(s, cx, &hidden))
         .child(right_items)
 }
 

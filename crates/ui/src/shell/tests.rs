@@ -1111,6 +1111,25 @@ fn ru8_rel1_what_is_not_used_is_one_card_and_a_failed_command_another() {
     );
 }
 
+/// RU-8, REL-1: a path has no spaces to break at: it goes on in the next line, in the card and in the window Notifications.
+#[test]
+fn ru8_rel1_a_long_path_stays_inside_its_card() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let messages = rt.state.project.as_ref().unwrap().messages.clone();
+    let path = "/a-directory-of-the-project".repeat(12);
+    messages.not_used(vec![error(&path)]);
+    messages.command_failed(error(&path));
+    wait_until(&mut rt, "the cards", |s| {
+        s.shell.cards.not_used.len() + s.shell.cards.commands.len() == 2
+    });
+    command(&mut rt, super::history::TOGGLE);
+    settle(&mut rt, 40);
+    assert!(rt.find(super::history::LIST_KEY).is_some());
+    let past = rt.overflow_warnings().into_iter().map(|it| it.message);
+    assert_eq!(past.collect::<Vec<_>>(), Vec::<String>::new());
+}
+
 /// RU-8, UI-10: an operation the core shows is the indicator at the right of the status bar with its title and its
 /// bar — a segment that goes to and fro on the clock of the renderer, or the fraction done —, "+N" for the others; the
 /// list opens by the indicator or Show Background Operations and has a button Stop for what can be stopped; nothing is
