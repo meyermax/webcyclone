@@ -42,6 +42,14 @@
                   "name": "Set Custom Project Icon…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "title-menu-item-app.rename-project",
+                  "name": "Rename Project…"
+                },
+                {
                   "role": "splitter"
                 },
                 {

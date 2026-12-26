@@ -1,21 +1,16 @@
 //! How the navigation bar looks: the steps with an arrow between two, the list under a step, the menu of a step.
 
-use rune::{Align, El, PointerPress, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Cx, El, PointerPress, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::icons::Icon;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    BAR, LIST, List, MENU, NavigationBar, Row, STATUS_BAR, SUBMENU, Step, TOP, TYPED, WHOSE, Walk,
-    What, close_menu, key_of_the_bar, key_of_the_list, label, leave, lost_the_focus, open_menu,
-    place, press, row_key, step_key, steps,
+    BAR, LIST, List, NavigationBar, Row, STATUS_BAR, Step, TOP, TYPED, WHOSE, Walk, What,
+    close_menu, key_of_the_bar, key_of_the_list, label, leave, lost_the_focus, open_menu, place,
+    press, row_key, step_key, steps,
 };
-use crate::{
-    icons,
-    menus::view::{self as menu_view, Names},
-    scroll_bars,
-    window::State,
-};
+use crate::{icons, menus::view as menu_view, scroll_bars, window::State};
 
 /// How high the bar is under the title bar, and a step in it.
 const HEIGHT: f32 = 28.;
@@ -125,10 +120,10 @@ fn one(look: &Look, at: usize, step: Step, is_here: bool, is_last: bool) -> El {
 }
 
 /// The list and the menu, over the window.
-pub(crate) fn overlay(s: &State) -> Vec<El> {
+pub(crate) fn overlay(s: &State, cx: &Cx<State>) -> Vec<El> {
     let NavigationBar { walk, .. } = &s.navigation_bar;
     let list = walk.as_ref().and_then(|walk| list(s, walk));
-    list.into_iter().chain(menu(s)).collect()
+    list.into_iter().chain(menu(s, cx)).collect()
 }
 
 fn list(s: &State, walk: &Walk) -> Option<El> {
@@ -239,25 +234,20 @@ fn row_view(look: &Look, at: usize, of: &Row, is_on: bool) -> El {
     }
 }
 
-fn menu(s: &State) -> Option<El> {
+fn menu(s: &State, cx: &Cx<State>) -> Option<El> {
     let open = s.navigation_bar.menu.as_ref()?;
-    let names = Names {
-        menu: MENU.into(),
-        submenu: SUBMENU.into(),
-        item: super::item_key(""),
-        theme: format!("{MENU}-theme-"),
-    };
-    let (x, y) = open.at;
+    let height = cx.window_size().1;
     let placed = |menu: El| {
-        menu.label(label())
+        let menu = menu
+            .label(label())
             .focusable(true)
             .autofocus()
             .no_focus_ring()
             .modal_tx(true, close_menu)
-            .on_key(|s: &mut State, event, tx: &mut Tx| menu_view::key(s, event, WHOSE, tx))
-            .anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
+            .on_key(|s: &mut State, event, tx: &mut Tx| menu_view::key(s, event, WHOSE, tx));
+        menu_view::under_the_pointer(menu, &open.menu, open.at, height)
     };
-    let menus = menu_view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, placed);
+    let menus = menu_view::overlay(s, &open.menu, WHOSE, MENU_WIDTH, height, placed);
     let mut menus = menus.into_iter();
     // A press in a submenu is one in the menu, which takes every other one: the submenus are inside it.
     Some(menus.next()?.children(menus))

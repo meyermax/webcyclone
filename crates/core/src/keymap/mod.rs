@@ -1,7 +1,7 @@
 //! The keymap: which keys run which commands.
 //!
-//! Three layers, a later one has priority: the default keymap of the platform, the key bindings that
-//! plugins contribute, the keymap file of the user. Inside a layer the binding that comes later has
+//! Four layers, a later one has priority: the default keymap of the platform, the key bindings that
+//! plugins contribute, the ready keymap that the person chose ([`Scheme`]), the keymap file of the user. Inside a layer the binding that comes later has
 //! priority. [`KeymapStore`] resolves them into a [`Keymap`] whenever something changes.
 
 mod double_tap;
@@ -10,6 +10,7 @@ mod file;
 mod keys;
 mod reserved;
 mod resolve;
+mod scheme;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ pub use edit::NewBinding;
 pub use keys::{Keys, Keystroke, Modifiers};
 pub(crate) use reserved::types_text;
 pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};
+pub use scheme::{KEYMAP_SETTING, Scheme};
 pub use store::{KeymapChanges, KeymapStore, Reload};
 pub use trial::Trial;
 

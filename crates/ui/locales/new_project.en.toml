@@ -1,0 +1,52 @@
+# The window New Project (U53, UI-04, docs/decisions/0191) and the templates of the person (UI-05).
+[new_project]
+title = "New Project"
+list = "Templates"
+own = "My templates"
+name = "Name"
+browse_title = "The directory that the project goes into"
+git = "Create a Git repository"
+create = "Create"
+forget = "Delete Template"
+runs = "It will run in the new project: %{line}"
+no_name = "Type the name of the project"
+not_empty = "There are files in this directory already: choose another one, or open it as a project"
+not_made = "The files of the project are not made: %{reason}"
+# A project becomes a template of the person.
+saved_from = "Saved from the project %{project}: its files without what Git ignores"
+
+[new_project.templates.empty]
+title = "Empty Project"
+detail = "An empty directory"
+
+[new_project.templates.node]
+title = "Node.js"
+detail = "package.json, src/index.js and the scripts start, dev and test. No packages"
+
+[new_project.templates.typescript]
+title = "Node.js with TypeScript"
+detail = "package.json, tsconfig.json and src/index.ts, which Node.js runs as it is. The check of the types is the script check"
+
+[new_project.templates.vite]
+title = "Vite"
+detail = "Vite asks for the framework in the window Run. It is downloaded from npm"
+
+[new_project.templates.react]
+title = "React"
+detail = "React with TypeScript, by Vite. It is downloaded from npm"
+
+[new_project.templates.vue]
+title = "Vue.js"
+detail = "Vue.js with TypeScript, by Vite. It is downloaded from npm"
+
+[new_project.templates.next]
+title = "Next.js"
+detail = "create-next-app asks its questions in the window Run. It is downloaded from npm"
+
+[new_project.templates.nest]
+title = "NestJS"
+detail = "The Nest CLI asks for the package manager in the window Run. It is downloaded from npm"
+
+[new_project.templates.express]
+title = "Express"
+detail = "express-generator makes an application without views. It is downloaded from npm"
