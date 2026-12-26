@@ -113,6 +113,8 @@ pub enum Told {
     Clipboard(String),
     /// The text of the selection that [`Change::Copy`] asked for.
     Copied(String),
+    /// The text that [`Change::Explain`] asked for: it is for an agent, not for the clipboard.
+    Explained(String),
     /// The end of the output that [`Change::Keep`] asked for ([`kept::output_of`]).
     Output(String),
     /// The program rang the bell (BEL).
@@ -178,6 +180,9 @@ pub enum Change {
     CopyOutput(Which),
     /// The command itself, as [`Told::Copied`].
     CopyCommand(Which),
+    /// What somebody is asked to explain, as [`Told::Explained`]: the selection, else the output of a command, else the end of
+    /// what a program without a shell has written.
+    Explain(Which),
     /// Folds the output of a command into the line `title`, or puts it back ([`Blocks::fold`]).
     Fold {
         which: Which,
@@ -955,8 +960,12 @@ fn hear_the_shell(shared: &SessionShared, marks: &[RawMark]) {
 fn apply_queued(term: &mut Term<Listener>, shared: &Arc<SessionShared>) {
     let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
     for change in changes {
-        if let Some(copied) = apply(term, shared, change) {
-            shared.tell(Told::Copied(copied));
+        let is_explained = matches!(change, Change::Explain(_));
+        if let Some(text) = apply(term, shared, change) {
+            shared.tell(match is_explained {
+                true => Told::Explained(text),
+                false => Told::Copied(text),
+            });
         }
     }
     if let Some(search) = lock(&shared.search).as_mut() {
@@ -1127,12 +1136,34 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
         Change::SelectOutput(which) => lock(&shared.blocks).select(term, which),
         Change::CopyOutput(which) => return lock(&shared.blocks).output(term, which),
         Change::CopyCommand(which) => return lock(&shared.blocks).command(term, which),
+        Change::Explain(which) => {
+            let is_text = |text: &String| !text.trim().is_empty();
+            let selected = term.selection_to_string().filter(is_text);
+            let of_a_command = || lock(&shared.blocks).output(term, which).filter(is_text);
+            let last = || last_lines(term).filter(is_text);
+            return selected.or_else(of_a_command).or_else(last);
+        }
         Change::Fold { which, title } => {
             lock(&shared.blocks).fold(term, which, &title);
             look_again(shared);
         }
     }
     None
+}
+
+/// The end of what a program has written; `None`: it draws the whole screen itself.
+fn last_lines(term: &Term<Listener>) -> Option<String> {
+    const LAST: i32 = 200;
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return None;
+    }
+    let bottom = term.bottommost_line();
+    let top = term.topmost_line().max(bottom - LAST);
+    let (start, end) = (
+        Point::new(top, Column(0)),
+        Point::new(bottom, term.last_column()),
+    );
+    Some(term.bounds_to_string(start, end))
 }
 
 /// The lines went elsewhere: the task that parses looks through them again.
@@ -1511,6 +1542,21 @@ mod tests {
             session.take_told(),
             [Told::Title(Some("vim".into())), Told::Ended(Some(0))]
         );
+    }
+
+    /// LG-126: what is explained is the selection, else the end of what a program has written; a program that draws the whole
+    /// screen itself has written nothing. The output of a command is in the tests of `blocks`.
+    #[test]
+    fn l35_lg126_what_is_explained() {
+        let (session, _) = session(&[b"one two\r\nthree\r\n"]);
+        let explained = || session.change(Change::Explain(Which::Near));
+        assert_eq!(explained().unwrap().trim_end(), "one two\nthree");
+        let at = point_at(0, 0, 5);
+        session.change(Change::Select(SelectionType::Semantic, at, Side::Left));
+        assert_eq!(explained().as_deref(), Some("two"));
+
+        let (second, _) = self::session(&[b"\x1b[?1049h\x1b[Hvim"]);
+        assert_eq!(second.change(Change::Explain(Which::Near)), None);
     }
 
     /// RUN-1: a selection by words and the copy of its text; the scrollback.

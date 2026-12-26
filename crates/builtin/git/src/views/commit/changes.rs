@@ -44,7 +44,7 @@ use crate::{
         form::{REFORMAT, Remark, remarks},
         lists::{self, Lists},
         message::{EDIT_LAST, HISTORY, TOGGLE_HOOKS},
-        selected::{COPY_PATH, COPY_RELATIVE_PATH, DELETE, FOLLOW, PREVIEW},
+        selected::{COPY_PATH, COPY_RELATIVE_PATH, DELETE, FOLLOW, PREVIEW, SHOW_HISTORY},
     },
     diff::DiffKey,
     failure::Reason,
@@ -116,6 +116,8 @@ struct Can {
     /// The difference follows the selection, and the row is about files (G38).
     previews: bool,
     has_paths: bool,
+    /// The row is one file or one directory that the last commit has.
+    has_a_history: bool,
     /// The row of a changelist, and whether it has files that can go into another one (G37).
     of_a_list: Option<OfAList>,
     can_move: bool,
@@ -180,6 +182,7 @@ impl Can {
             ignored: state.show_ignored,
             previews: state.previews,
             has_paths: !state.paths_at_cursor().is_empty(),
+            has_a_history: state.path_with_a_history().is_some(),
             has_changes: !at_cursor.is_empty(),
             can_move: at_cursor.iter().any(is_tracked),
             of_a_list: state.cursor.as_deref().and_then(|cursor| {
@@ -487,6 +490,11 @@ impl Core {
         let mut lines = vec![
             item(SHOW_COMMIT_DIFF, "commit.buttons.show-diff", can.diff),
             item(JUMP_TO_SOURCE, "commit.buttons.jump-to-source", can.source),
+            item(
+                SHOW_HISTORY,
+                "commit.buttons.show-history",
+                can.has_a_history,
+            ),
             MenuLine::Separator,
         ];
         if can.add {
@@ -1330,7 +1338,8 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
     }
 }
 
-/// What the checks before a commit found, a line for each; a press brings its file into sight in the list (G40).
+/// What the checks before a commit found, a line for each; a press brings its file into sight in the list, and opens it at the
+/// line if it has one (G40).
 fn found_by_checks(core: &Rc<Core>, given: &Given, found: &[Finding], look: &Look) -> El {
     let lines = found.iter().enumerate().map(|(index, finding)| {
         let (place, words) = (finding.place(), given.message(&finding.message()));
@@ -1356,9 +1365,13 @@ fn found_by_checks(core: &Rc<Core>, given: &Given, found: &[Finding], look: &Loo
         if finding.path.is_empty() {
             return line.role("note");
         }
-        let (core, path) = (core.clone(), finding.path.clone());
-        let press = TxHandler::any(move |_tx: &mut Tx| {
-            core.commit.reveal(&path);
+        let (core, finding) = (core.clone(), finding.clone());
+        let press = TxHandler::any(move |tx: &mut Tx| {
+            let is_there = core.commit.reveal(&finding.path);
+            if is_there && let Some(line) = finding.line {
+                core.commit.go_to_a_line(&finding.path, line);
+                core.run(JUMP_TO_SOURCE, tx);
+            }
         });
         line.role("button")
             .focusable(true)

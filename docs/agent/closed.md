@@ -64,6 +64,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
 | `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.explain-output` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `terminal.explain-with-ai` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.tell` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `git.send-notes-to-the-agent` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.edit-here` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
