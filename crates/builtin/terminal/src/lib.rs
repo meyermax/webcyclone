@@ -147,6 +147,11 @@ pub const ANALYZE: &str = "terminal.analyze-stack-trace";
 const NOTHING_TO_ANALYZE: &str = "terminal.nothing-to-analyze";
 pub const SELECT_OUTPUT: &str = "terminal.select-output";
 pub const COPY_OUTPUT: &str = "terminal.copy-output";
+/// Gives what is selected, or the output of the command, to the agent of the person (LG-126, docs/decisions/0212): to the
+/// command of the plugin `agent`. That plugin is there when its setting is.
+pub const EXPLAIN: &str = "terminal.explain-with-ai";
+const EXPLAIN_OUTPUT: &str = "agent.explain-output";
+const AGENT: &str = "agent.claude-path";
 pub const COPY_COMMAND: &str = "terminal.copy-command";
 pub const FOLD_OUTPUT: &str = "terminal.fold-output";
 /// The list of what may stand at the cursor of the shell (UI-150).
@@ -505,8 +510,10 @@ impl CommandHandler for Handler {
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
                 | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
-                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END | RERUN
-                | STOP_PROGRAM | PIN | CLOSE_OTHERS => self.main_thread.run(command, args).await,
+                | EXPLAIN | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END
+                | RERUN | STOP_PROGRAM | PIN | CLOSE_OTHERS => {
+                    self.main_thread.run(command, args).await
+                }
                 ANALYZE => {
                     let text = self.host.clipboard.read_text().await?.unwrap_or_default();
                     if text.trim().is_empty() {
@@ -865,6 +872,7 @@ fn contributions() -> Vec<Contribution> {
         (NEXT_COMMAND, "commands.next_command"),
         (SELECT_OUTPUT, "commands.select_output"),
         (COPY_OUTPUT, "commands.copy_output"),
+        (EXPLAIN, "commands.explain"),
         (COPY_COMMAND, "commands.copy_command"),
         (FOLD_OUTPUT, "commands.fold_output"),
         (COMPLETE, "commands.complete"),

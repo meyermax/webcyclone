@@ -43,6 +43,7 @@ use crate::{
         model::{Added, Press, Theme, arranged},
         view::{self, Names, Whose},
     },
+    own_menus,
     plugin::{HIDE_ACTIVE_TOOL_WINDOW, SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW},
     shell::moving::MAXIMIZE,
     window::State,
@@ -511,16 +512,15 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
     let files = files.unwrap_or_default();
     let row = run::of_a_row(&files, context.element());
     let is_of_the_services = *menu == Menu::ToolWindow(services::WINDOW.into());
-    let entries = catalog
-        .menu(menu, context, &rust_i18n::locale())
-        .into_iter()
-        .filter(|entry| {
-            open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
-                && marks::is_shown(&entry.command, entry.is_available)
-                && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
-                && run::is_shown(&entry.command, row.as_ref())
-                && (!is_of_the_services || services::is_shown(&entry.command, context.element()))
-        });
+    let entries = catalog.menu(menu, context, &rust_i18n::locale());
+    let entries = own_menus::of_the_person(project, menu, context, entries);
+    let entries = entries.into_iter().filter(|entry| {
+        open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
+            && marks::is_shown(&entry.command, entry.is_available)
+            && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
+            && run::is_shown(&entry.command, row.as_ref())
+            && (!is_of_the_services || services::is_shown(&entry.command, context.element()))
+    });
     let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
         if let Some((title, does)) = marks::item(&s.tool_windows.marks, &entry.command, &selected) {

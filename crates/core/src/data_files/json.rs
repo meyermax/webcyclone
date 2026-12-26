@@ -765,4 +765,65 @@ mod tests {
         assert_eq!(parse(&long, false).problems, []);
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
+
+    /// Whether a value of the tree is the one that `serde_json` has read.
+    fn is_the_same(tree: &Tree, id: Id, other: &serde_json::Value) -> bool {
+        use serde_json::Value as Json;
+
+        match (&tree.nodes[id].value, other) {
+            (Value::Object(own), Json::Object(others)) => {
+                own.len() == others.len()
+                    && own.iter().all(|property| {
+                        let other = others.get(&property.key);
+                        other.is_some_and(|other| is_the_same(tree, property.value, other))
+                    })
+            }
+            (Value::Array(own), Json::Array(others)) => {
+                let mut both = own.iter().zip(others);
+                own.len() == others.len() && both.all(|(id, other)| is_the_same(tree, *id, other))
+            }
+            (Value::Text(own), Json::String(other)) => own == other,
+            (Value::Number(own), Json::Number(other)) => Some(*own) == other.as_f64(),
+            (Value::Boolean(own), Json::Bool(other)) => own == other,
+            (Value::Null, Json::Null) => true,
+            _ => false,
+        }
+    }
+
+    /// LG-061: the files of JSON of this repository, written by many hands and programs, are read as `serde_json` reads
+    /// them.
+    #[test]
+    fn l3_lg061_the_files_of_this_repository() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let places = [
+            "scripts/benchmark",
+            "docs/plans/stage-0",
+            "crates/app/tests",
+        ];
+        let mut waiting = places.map(|place| root.join(place)).to_vec();
+        let mut read = 0;
+        while let Some(directory) = waiting.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    waiting.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|extension| extension != "json") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                // One that is wrong on purpose is of another test.
+                let Ok(other) = serde_json::from_str(&text) else {
+                    continue;
+                };
+                let own = parse(&text, false);
+                assert_eq!(own.problems, [], "{}", path.display());
+                let is_right = is_the_same(&own.tree, own.tree.root().unwrap(), &other);
+                assert!(is_right, "{}", path.display());
+                read += 1;
+            }
+        }
+        assert!(read > 50, "{read}");
+    }
 }

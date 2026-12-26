@@ -2,7 +2,7 @@
 //! command by its id: its title is the one the command is registered with, its keys the ones of the keymap. A command
 //! nobody registered has no item, so a plugin that is turned off takes its items along.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 
@@ -28,9 +28,11 @@ pub enum Entry {
     ToolWindows,
     /// An item for each of the last projects.
     RecentProjects,
+    /// An item for each quick list of the person.
+    QuickLists,
 }
 
-use Entry::{Do, Line, Named, OfWindow, RecentProjects, ToolWindows, Under};
+use Entry::{Do, Line, Named, OfWindow, QuickLists, RecentProjects, ToolWindows, Under};
 
 /// The menus in the order of the bar. Rune puts Undo, Redo, Cut, Copy, Paste and Select All into Edit, Minimize and Zoom
 /// into Window, and the search over all the menus into Help.
@@ -57,10 +59,13 @@ const APPLICATION: &[Entry] = &[
 const FILE: &[Entry] = &[
     Do("editor.new-in-project"),
     Do("scratches.new"),
+    Do("app.new-project"),
     Do("app.open"),
     Do("app.open-project"),
     Do("app.clone-repository"),
     Under(|| t!("commands.recent_projects"), RECENT),
+    Do("app.rename-project"),
+    Do("app.save-as-template"),
     Do("app.close-project"),
     Do("app.close-all-projects"),
     Do("app.close-other-projects"),
@@ -73,6 +78,8 @@ const FILE: &[Entry] = &[
     Under(|| t!("menu.file_properties"), FILE_PROPERTIES),
     Under(|| t!("menu.manage_settings"), MANAGE_SETTINGS),
     Do("app.trust-project"),
+    Line,
+    Do("ui.toggle-power-save"),
 ];
 
 const RECENT: &[Entry] = &[
@@ -117,6 +124,7 @@ const MANAGE_SETTINGS: &[Entry] = &[
     Line,
     Do("ui.restore-default-settings"),
     Line,
+    Do("ui.show-changed-settings"),
     Do("ui.open-settings-file"),
     Do("ui.open-keymap-file"),
 ];
@@ -201,6 +209,10 @@ const APPEARANCE: &[Entry] = &[
     Line,
     Named("ui.toggle-status-bar", || t!("menu.status_bar")),
     Do("ui.status-bar-widgets"),
+    Named("ui.toggle-toolbar", || t!("menu.toolbar")),
+    Under(|| t!("menu.menus_and_toolbars"), MENUS_AND_TOOLBARS),
+    Do("ui.set-background-picture"),
+    Do("ui.remove-background-picture"),
     Under(|| t!("menu.navigation_bar"), NAVIGATION_BAR),
     Named("ui.toggle-presentation-assistant", || {
         t!("menu.presentation_assistant")
@@ -209,6 +221,19 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.zoom-in"),
     Do("ui.zoom-out"),
     Do("ui.zoom-reset"),
+];
+
+const MENUS_AND_TOOLBARS: &[Entry] = &[
+    Do("own-menus.add-to-toolbar"),
+    Do("own-menus.add-to-menu"),
+    Do("own-menus.hide-item"),
+];
+
+const QUICK_LISTS: &[Entry] = &[
+    QuickLists,
+    Line,
+    Do("own-menus.new-list"),
+    Do("own-menus.add-to-list"),
 ];
 
 const NAVIGATION_BAR: &[Entry] = &[
@@ -427,6 +452,7 @@ const TOOLS: &[Entry] = &[
     Do("lsp.restart"),
     Line,
     Do("editor.open-in-external-editor"),
+    Under(|| t!("menu.quick_lists"), QUICK_LISTS),
 ];
 
 const GIT: &[Entry] = &[
@@ -551,10 +577,18 @@ const EDITOR_TABS: &[Entry] = &[
 
 const HELP: &[Entry] = &[
     Do("ui.find-action"),
+    Do("ui.keymap-sheet"),
     Line,
     Do("app.show-log"),
     Do("app.collect-logs"),
 ];
+
+/// The names of the menus of the bar, without the one of the application: `File`.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    let places = MENUS.iter().map(|(place, _)| *place);
+    let places = places.filter(|place| *place != Place::Application);
+    places.map(native::id_of)
+}
 
 /// Every command the menus have, once for each item.
 pub fn commands() -> Vec<&'static str> {
@@ -563,13 +597,50 @@ pub fn commands() -> Vec<&'static str> {
             match entry {
                 Do(id) | Named(id, _) => all.push(*id),
                 Under(_, entries) => add(entries, all),
-                Line | OfWindow(_) | ToolWindows | RecentProjects => {}
+                Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => {}
             }
         }
     }
     let mut all = Vec::new();
     for (_, entries) in MENUS {
         add(entries, &mut all);
+    }
+    all
+}
+
+/// Where every command of the menus is, as [`place_of`] says it, with its number in the order of the menus; the ones right in
+/// the menu of the application are not here.
+pub(crate) fn places() -> HashMap<&'static str, (usize, String)> {
+    fn add(
+        way: &str,
+        entries: &[Entry],
+        number: &mut usize,
+        all: &mut HashMap<&'static str, (usize, String)>,
+    ) {
+        for entry in entries {
+            match entry {
+                Do(id) | Named(id, _) if !way.is_empty() => {
+                    *number += 1;
+                    all.entry(id).or_insert_with(|| (*number, way.to_owned()));
+                }
+                Under(title, entries) => {
+                    let way = match way {
+                        "" => title().into_owned(),
+                        way => format!("{way} > {}", title()),
+                    };
+                    add(&way, entries, number, all);
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut all, mut number) = (HashMap::new(), 0);
+    for (place, entries) in MENUS {
+        let menu = match place {
+            Place::Application => "",
+            place => native::id_of(*place),
+        };
+        add(menu, entries, &mut number, &mut all);
     }
     all
 }
@@ -594,6 +665,6 @@ fn way(entries: &[Entry], command: &str) -> Option<Vec<String>> {
             inside.insert(0, title().into_owned());
             Some(inside)
         }
-        Line | OfWindow(_) | ToolWindows | RecentProjects => None,
+        Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => None,
     })
 }

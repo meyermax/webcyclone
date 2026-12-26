@@ -42,6 +42,14 @@
                   "name": "Set Custom Project Icon…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "title-menu-item-app.rename-project",
+                  "name": "Rename Project…"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -54,6 +62,36 @@
                   "key": "title-menu-item-gradient",
                   "name": "Show Project Gradient",
                   "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "checked"
+                  ],
+                  "key": "title-menu-item-ui.toggle-toolbar",
+                  "name": "Toolbar",
+                  "role": "menu-item"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "title-menu-item-own-menus.add-to-toolbar",
+                  "name": "Add Action to Toolbar…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "title-menu-item-customize",
+                  "name": "Customize Toolbar…"
                 }
               ],
               "key": "title-menu",

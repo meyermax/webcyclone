@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod abbreviations;
 pub mod assign_keys;
 pub mod bell;
 pub mod code_preview;
@@ -22,6 +23,7 @@ pub mod fonts;
 pub mod icons;
 pub mod jobs;
 pub mod key_contexts;
+mod keymap;
 pub mod leaving;
 pub mod local_history;
 pub mod look;
@@ -29,6 +31,7 @@ pub mod menus;
 pub mod messages;
 pub mod navigation;
 pub mod navigation_bar;
+pub mod own_menus;
 pub mod palettes;
 pub mod plugin;
 pub mod program;

@@ -1,11 +1,24 @@
 //! How files are named (`documents.wit`).
 
 use std::{
+    fmt,
     path::{self, Component, Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock, PoisonError, RwLock},
 };
 
-use crate::{api::errors::ApiError, error::ErrorCode};
+use crate::{api::errors::ApiError, documents::text_file::Wanted, error::ErrorCode};
+
+/// Says what the person said about the encoding of a file, by its name (U57, docs/decisions/0192).
+pub type EncodingOf = Arc<dyn Fn(&str) -> Wanted + Send + Sync>;
+
+#[derive(Default)]
+struct Encodings(RwLock<Option<EncodingOf>>);
+
+impl fmt::Debug for Encodings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Encodings")
+    }
+}
 
 /// The names of files of one project and outside of it. Does not look at the disk, except for
 /// [`ProjectPaths::find_real_root`].
@@ -13,6 +26,7 @@ use crate::{api::errors::ApiError, error::ErrorCode};
 pub struct ProjectPaths {
     root: PathBuf,
     real_root: OnceLock<PathBuf>,
+    encodings: Encodings,
 }
 
 impl ProjectPaths {
@@ -30,7 +44,28 @@ impl ProjectPaths {
             // Without a slash at the end.
             root: absolute.components().collect(),
             real_root: OnceLock::new(),
+            encodings: Encodings::default(),
         })
+    }
+
+    /// Who is asked about the encoding of a file from now on.
+    pub fn set_encodings(&self, of: EncodingOf) {
+        let mut encodings = self
+            .encodings
+            .0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        *encodings = Some(of);
+    }
+
+    /// What the person said about the encoding of the file with this name.
+    pub fn encoding_of(&self, name: &str) -> Wanted {
+        let encodings = self
+            .encodings
+            .0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        encodings.as_ref().map(|of| of(name)).unwrap_or_default()
     }
 
     /// The one the project was opened with.

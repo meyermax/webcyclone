@@ -8,6 +8,7 @@ pub mod fixes;
 pub mod json;
 pub mod known;
 pub mod names;
+pub mod pipelines;
 pub mod schema;
 pub mod store;
 pub mod typing;

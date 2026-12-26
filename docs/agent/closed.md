@@ -64,6 +64,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
 | `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.explain-output` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `terminal.explain-with-ai` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.tell` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `git.send-notes-to-the-agent` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.edit-here` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
@@ -356,12 +358,27 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `app.new-project` | opens a field where a person types | make the files yourself, then ask the person to open the directory |
+| `app.save-as-template` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.save-as-template-called` | makes a template of the project in the settings of the person | ask the person to do it in WebCyclone |
+| `app.rename-project` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.rename-project-to` | changes what the person calls the project | ask the person to do it in WebCyclone |
 | `app.clone-repository` | opens a field where a person types | run `git clone` yourself, then ask the person to open the directory |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
+| `ui.set-background-picture` | opens a list where a person chooses | settings.set of `ui.background-picture` |
+| `own-menus.new-list` | opens a field where a person types | settings.set of `ui.quick-lists` |
+| `own-menus.make-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.add-to-list` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.choose-action` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.put` | opens a list where a person chooses | settings.set of `ui.quick-lists` |
+| `own-menus.add-to-toolbar` | opens a list where a person chooses | settings.set of `ui.toolbar-items` |
+| `own-menus.add-to-menu` | opens a list where a person chooses | settings.set of `ui.added-menu-items` |
+| `own-menus.hide-item` | opens a list where a person chooses | settings.set of `ui.hidden-menu-items` |
+| `own-menus.toggle-item` | opens a list where a person chooses | settings.set of `ui.hidden-menu-items` |
 | `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
 | `ui.export-settings` | asks the person where the file with their settings goes | settings.list |
@@ -369,6 +386,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.import-vscode-settings` | asks the person which settings of VS Code they want here | settings.set |
 | `ui.restore-default-settings` | asks the person before their settings go back to the standard | settings.reset |
 | `ui.open-settings-file` | opens the settings file of the user in the editor for a person, making it if there is none | settings.set, or edit the file yourself and call changes.commit |
+| `ui.show-changed-settings` | opens the settings window for a person | settings.list says which layer a value comes from |
+| `ui.keymap-sheet` | opens the browser of the person | commands.list says the keys of every command |
 | `ui.open-keymap-file` | opens the keymap file of the user in the editor for a person, making it if there is none | keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit |
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
@@ -448,7 +467,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
 | `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
 | `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
-| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-push-up-to-here` | shows the person the window where a part of the branch is pushed | ask the person to do it in WebCyclone |
 | `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
 | `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
 | `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
@@ -672,6 +691,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.save-layout-as` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.rename-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.delete-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+
+And every command `quick-lists.open-…`, which opens a quick list of the person: run the command itself: the setting `ui.quick-lists` has the lists.
 
 ### While a document is not saved: `dialogs.not-asked`
 

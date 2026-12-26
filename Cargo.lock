@@ -3432,6 +3432,7 @@ dependencies = [
  "rune-headless",
  "rune-highlights",
  "rune-markdown",
+ "rune-mermaid",
  "rune-motion",
  "rune-unicode",
 ]
@@ -3481,6 +3482,19 @@ dependencies = [
  "rune-staging",
  "rune-wgsl-gpu",
  "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "rune-mermaid"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3ed4d2b45efce6b40c8e495059f2f972b6cf31e1#3ed4d2b45efce6b40c8e495059f2f972b6cf31e1"
+dependencies = [
+ "js-sys",
+ "procwatch",
+ "rune",
+ "rune-core",
  "wasm-bindgen",
  "web-sys",
 ]

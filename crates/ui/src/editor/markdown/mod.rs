@@ -1,6 +1,6 @@
 //! The preview of a Markdown text (L5, LG-077, ED-143, docs/decisions/0208): beside the text, under it or instead of it, as
 //! the buttons in the corner say. It is drawn by the view of rune-kit from the text of the tab, so it follows every key;
-//! nothing of it runs, and nothing is loaded from the network ([`pictures`]).
+//! nothing of it runs, and nothing is loaded from the network ([`pictures`], [`diagrams`]).
 //!
 //! The text and its preview are scrolled together ([`Scrolls`]): [`pieces`] says where the blocks of the preview begin in the
 //! text, and the last frame says where they were drawn. A box of a list of tasks is a press in the text.
@@ -42,6 +42,7 @@ use super::{
 use crate::{bell::Bell, key_contexts, window::State};
 
 pub mod addresses;
+pub mod diagrams;
 pub mod edit;
 pub mod html;
 pub mod pictures;
@@ -161,6 +162,7 @@ pub struct Preview {
     /// Since when the text is newer than what is shown.
     waits: Option<f64>,
     scrolls: Rc<Scrolls>,
+    diagrams: diagrams::Diagrams,
 }
 
 /// The text the preview is made of.

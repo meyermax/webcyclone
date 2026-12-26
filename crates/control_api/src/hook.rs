@@ -14,7 +14,7 @@
 //! [`REVIEW_EDITS`]; without an answer, a window or a file that it understands, the question of the terminal stays.
 //!
 //! The other hooks ([`HOOKS`]) only tell the plugin `agent` how the session is (L38, LG-138): it began, asks whether it may do
-//! something, is done with the message, is over.
+//! something, goes on after the answer, is done with the message, is over.
 
 use std::{
     io::{IsTerminal as _, Read as _},
@@ -49,9 +49,16 @@ pub const HOOKS: &[(&str, Option<&str>, &str)] = &[
         "asks",
     ),
     ("PermissionRequest", Some("Edit|Write"), EDIT),
+    ("PostToolBatch", None, GOES_ON),
+    // A message ends in one of three ways: with the answer, with an error of the server, by Esc of the person.
     ("Stop", None, "stop"),
+    ("StopFailure", None, "stop"),
+    // Since 2.1.335; the versions before it leave out an event that they do not know.
+    ("Interrupt", None, "stop"),
     ("SessionEnd", None, "session-end"),
 ];
+/// What the agent did is done, and with it the question whether it may do it is answered. Once for all that it did at once.
+pub const GOES_ON: &str = "goes-on";
 /// Claude Code is about to ask whether it may change a file.
 pub const EDIT: &str = "edit";
 /// Whether the window asks about the edits (`agent.review-edits` of the plugin `agent`).
@@ -68,6 +75,10 @@ pub const fn timeout_of(event: &str) -> u64 {
         b"edit" => 600,
         _ => PATIENCE.as_secs(),
     }
+}
+/// Whether Claude Code goes on without waiting for the hook: it comes many times in the work on one message.
+pub fn is_in_the_background(event: &str) -> bool {
+    event == GOES_ON
 }
 /// The command of the plugin `agent` that hears of them, and the variable with the number of the tab of the session, which the
 /// plugin gave it.
@@ -98,6 +109,8 @@ pub fn run(data_dir: &Path, target: &Target, event: &str) {
     let said = input();
     let answer = match event {
         EDIT => edit(data_dir, target, &said),
+        // While a helper of the agent goes on, another one may still ask.
+        GOES_ON if is_of_a_helper(&said) => None,
         _ => asked(data_dir, target, event, &read(&said)),
     };
     if let Some(answer) = answer {
@@ -127,12 +140,25 @@ fn read(input: &[u8]) -> Input {
     let said: Option<Value> = serde_json::from_slice(input).ok();
     let of = |key: &str| {
         let text = said.as_ref().and_then(|said| said.get(key)?.as_str());
-        text.unwrap_or_default().trim_start()
+        text.unwrap_or_default()
     };
+    // What the person pasted stands between two lines of Claude Code, which are not their words.
+    let is_a_mark = |line: &&str| {
+        let mark = line.strip_prefix("</").or(line.strip_prefix('<'));
+        mark.is_some_and(|mark| mark.starts_with("pasted_content "))
+    };
+    let lines = of("prompt").split_inclusive('\n');
+    let message: String = lines.filter(|line| !is_a_mark(line)).collect();
     Input {
-        session: of("session_id").to_owned(),
-        message: of("prompt").chars().take(WORDS).collect(),
+        session: of("session_id").trim_start().to_owned(),
+        message: message.trim_start().chars().take(WORDS).collect(),
     }
+}
+
+/// Whether the hook is about a subagent, not about the agent that the person talks to.
+fn is_of_a_helper(input: &[u8]) -> bool {
+    let said: Option<Value> = serde_json::from_slice(input).ok();
+    said.is_some_and(|said| said["agent_id"].is_string())
 }
 
 /// A file as an edit leaves it.
@@ -491,6 +517,34 @@ mod tests {
         }
         let long = json!({ "prompt": "д".repeat(WORDS + 5) }).to_string();
         assert_eq!(of(&long).message.chars().count(), WORDS);
+        let pasted =
+            "<pasted_content id=\"7f\">\n\n<b>one</b>\n</pasted_content id=\"7f\">\nWhat is it?";
+        let pasted = json!({ "prompt": pasted }).to_string();
+        assert_eq!(of(&pasted).message, "<b>one</b>\nWhat is it?");
+    }
+
+    #[test]
+    fn l38_lg138_a_helper_says_nothing_of_the_session() {
+        assert!(is_of_a_helper(br#"{"session_id":"11-aa","agent_id":"a1"}"#));
+        for of_the_agent in ["{\"session_id\":\"11-aa\"}", "", "no json"] {
+            assert!(!is_of_a_helper(of_the_agent.as_bytes()), "{of_the_agent}");
+        }
+        let waited: Vec<&str> = HOOKS.iter().map(|(_, _, event)| *event).collect();
+        let waited: Vec<&str> = waited
+            .into_iter()
+            .filter(|event| !is_in_the_background(event))
+            .collect();
+        let expected = [
+            "session-start",
+            USER_PROMPT,
+            "asks",
+            EDIT,
+            "stop",
+            "stop",
+            "stop",
+            "session-end",
+        ];
+        assert_eq!(waited, expected);
     }
 
     #[test]

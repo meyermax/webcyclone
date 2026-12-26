@@ -1,0 +1,33 @@
+# What a person puts together themselves: the buttons of the title bar, the items of the menus, quick lists (U57,
+# docs/decisions/0192).
+[own_menus]
+title = "Menus and Toolbars"
+which_action = "Choose an action"
+which_list = "Choose a quick list"
+which_menu = "Choose a menu"
+which_item = "Choose an item to hide it or to show it again"
+name = "Name of the quick list"
+hidden = "Hidden"
+new_list = "New Quick List…"
+add_an_action = "Add Action…"
+of_the_text = "Menu of the Text"
+of_the_project = "Menu of the Window Project"
+
+[own_menus.commands]
+new_list = "New Quick List…"
+add_to_list = "Add Action to Quick List…"
+add_to_toolbar = "Add Action to Toolbar…"
+add_to_menu = "Add Action to Menu…"
+hide_item = "Hide or Show Menu Items…"
+
+[own_menus.wrong]
+no_name = "Write a name"
+colon = "A name has no colon"
+taken = "There is a quick list with this name"
+
+# The right button on a button of the title bar.
+[own_menus.button]
+remove = "Remove from Toolbar"
+left = "Move Left"
+right = "Move Right"
+customize = "Customize Toolbar…"

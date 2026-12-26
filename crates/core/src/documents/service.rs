@@ -160,7 +160,8 @@ impl Documents for DocumentService {
                 return Ok(open.text.text());
             }
             let file = shared.paths.absolute(&name)?;
-            Ok(disk::read(&file, &name)?.file.text)
+            let wanted = shared.paths.encoding_of(&name);
+            Ok(disk::read(&file, &name, wanted)?.file.text)
         };
         // The disk is read in a task of the runtime, not where the plugin waits.
         self.in_task(reading)
@@ -263,8 +264,8 @@ impl Shared {
     fn on_disk(&self, name: String, edits: Vec<TextEdit>) -> Result<DiskChange, ApiError> {
         let file = self.paths.absolute(&name)?;
         let (before, _) = disk::read_bytes(&file, &name)?;
-        let read = text_file::decode_as_is(&before).map_err(|why| disk::not_text(&name, why))?;
-        let (text, encoding) = read;
+        let read = text_file::decode_as_is(&before, self.paths.encoding_of(&name));
+        let (text, encoding) = read.map_err(|why| disk::not_text(&name, why))?;
         // The rest of the file stays as it is, mixed line breaks too.
         let line_break = positions::line_break(&text);
         let edits = edits.into_iter().map(|edit| TextEdit {
@@ -274,7 +275,8 @@ impl Shared {
         let edits: Vec<_> = edits.collect();
         let text = positions::apply(&text, &edits)
             .map_err(|overlap| overlapping(&name, &overlap.to_string()))?;
-        let after = text_file::encode_as_is(&text, encoding);
+        let after = text_file::encode_as_is(&text, encoding)
+            .map_err(|missing| disk::no_letter(&name, encoding, &text, missing))?;
         Ok(DiskChange {
             path: name,
             file,

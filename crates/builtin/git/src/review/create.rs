@@ -229,6 +229,7 @@ impl Git {
             repository: None,
             branch: source.to_owned(),
             target,
+            up_to: None,
         };
         let told = self.send(operation, &order, None).await;
         match &told {

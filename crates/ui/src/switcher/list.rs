@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use webcyclone_core::fuzzy_score;
 
-use crate::projects::{OpenProject, titles::name_of};
+use crate::projects::{
+    OpenProject,
+    titles::{Names, name_of},
+};
 
 /// What the disk says about the directory of a project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,6 +116,20 @@ pub(crate) struct List {
 }
 
 impl List {
+    /// The projects are called as the person says (UI-10). A window that is open has its title already.
+    pub(crate) fn call_as(&mut self, names: &Names) {
+        for row in &mut self.rows {
+            if let Some((_, name)) = names.iter().find(|(root, _)| *root == row.root) {
+                row.name.clone_from(name);
+                if row.window.is_none() {
+                    row.title.clone_from(name);
+                }
+            }
+        }
+        let query = std::mem::take(&mut self.query);
+        self.find(&query);
+    }
+
     /// The list over the window `here`: the open projects in their order, then the recent ones that are not open.
     pub(crate) fn new(
         here: &str,

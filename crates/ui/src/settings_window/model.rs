@@ -1,11 +1,12 @@
 //! What the settings window shows, read from the stores of the project: when it opens and when they change.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 use webcyclone_core::{
     Change, ExtensionPoint, SettingsLayer, SettingsSeverity,
     api::{
+        commands::Command,
         errors::ApiError,
         settings::{Setting, Settings as _},
         values::{Value, ValueKind},
@@ -54,13 +55,18 @@ pub(super) struct SettingRow {
     pub(super) is_of_a_program: bool,
 }
 
+/// The word of the search that leaves what is not as it came: the settings of the files, the keys of the person.
+pub(crate) const CHANGED: &str = "@changed";
+
 impl SettingRow {
-    /// Whether the query names it: every word of the query, in any order.
+    /// Whether the query names it: every word of the query, in any order. The word [`CHANGED`] is of the ones that a file of
+    /// the person or of the project says (UI-129).
     pub(super) fn matches(&self, query: &str) -> bool {
         let words = query.to_lowercase();
-        words
-            .split_whitespace()
-            .all(|word| self.words.contains(word))
+        words.split_whitespace().all(|word| match word == CHANGED {
+            true => self.origin.is_some(),
+            false => self.words.contains(word),
+        })
     }
 
     /// Whether a person may set it for the project (UI-125): the file of a project comes with its repository, so it names
@@ -112,7 +118,7 @@ pub(super) struct Model {
 
 impl Model {
     /// `families` and `schemes`: what the font and the colors of the code are chosen from.
-    pub(super) fn read(project: &Project, families: &[String], schemes: &[String]) -> Self {
+    pub(super) fn read(project: &Project, families: &fonts::Families, schemes: &[String]) -> Self {
         let (registry, settings) = (&project.registry, &project.settings);
         let locale = rust_i18n::locale();
         let locale: &str = &locale;
@@ -166,7 +172,10 @@ impl Model {
                     is_of_a_program: setting.program,
                 };
                 if row.key == fonts::FONT_FAMILY_SETTING {
-                    choose_the_font(&mut row, families);
+                    choose_the_font(&mut row, &families.code, fonts::FAMILIES.1);
+                }
+                if row.key == fonts::UI_FONT_SETTING {
+                    choose_the_font(&mut row, &families.interface, fonts::FAMILIES.0);
                 }
                 if row.key == color_schemes::SETTING {
                     choose_the_scheme(&mut row, schemes);
@@ -184,10 +193,16 @@ impl Model {
             .filter(|found| found.severity == SettingsSeverity::Error)
             .map(|found| found.error);
         let keymap = project.keymap.keymap();
+        let catalog = project.runner.catalog();
+        let commands = registry.all::<Command>().into_iter();
+        let plugins: HashMap<String, String> = commands
+            .map(|entry| (entry.value.id.clone(), entry.plugin.to_string()))
+            .collect();
+        let plugin_of = |command: &str| plugins.get(command).cloned();
         Self {
             pages,
             rows,
-            keymap: keymap_page::rows(&keymap, project.runner.catalog(), name, locale),
+            keymap: keymap_page::rows(&keymap, catalog, plugin_of, name, locale),
             conflicts: keymap.conflicts().len(),
             problems: problems.collect(),
             keymap_problems: keymap.problems().to_vec(),
@@ -215,14 +230,14 @@ fn tree(rows: &[SettingRow], title: &dyn Fn(&Page) -> String) -> Vec<PageRow> {
     pages.into_iter().map(row).collect()
 }
 
-/// RS-3: the family of the font of the code is chosen from a list. The empty value is the standard family; a family of the
-/// computer that is not in the list — a proportional one — was written into the file by the person and stays in the list
+/// RS-3: the family of a font is chosen from a list. The empty value is the standard family; a family of the computer that
+/// is not in the list — a proportional one for the code — was written into the file by the person and stays in the list
 /// while it is the value.
-fn choose_the_font(row: &mut SettingRow, families: &[String]) {
-    row.default = fonts::CODE_FAMILY.to_owned();
+fn choose_the_font(row: &mut SettingRow, families: &[String], standard: &str) {
+    row.default = standard.to_owned();
     let current = match &row.value {
         Value::Text(family) if !family.trim().is_empty() => family.trim().to_owned(),
-        _ => fonts::CODE_FAMILY.to_owned(),
+        _ => standard.to_owned(),
     };
     // The file may have the name as the person writes it, `menlo`.
     let same = |family: &&String| family.eq_ignore_ascii_case(&current);

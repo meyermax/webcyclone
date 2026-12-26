@@ -860,6 +860,14 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
 const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
+        "ui.abbreviations",
+        "the short words of actions and the actions they find (U59)",
+    ),
+    (
+        "app.projects-directory",
+        "the directory where the dialogs of the projects begin (U53)",
+    ),
+    (
         "agent.requests",
         "what a person asks an agent about the code (L35)",
     ),
@@ -880,6 +888,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the name of a scheme of colors (U43)",
     ),
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
+    (
+        "editor.file-encodings",
+        "masks of files with the names of encodings (U57)",
+    ),
     (
         "git.commit-message-request",
         "what an agent is asked for besides the message of a commit (L36)",
@@ -989,9 +1001,28 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "ui.hidden-status-widgets",
         "the items that the status bar does not show (U57)",
     ),
+    ("ui.toolbar-items", "the buttons of the title bar (U57)"),
+    (
+        "ui.status-widgets-order",
+        "the order of the items of the status bar (U57)",
+    ),
+    (
+        "ui.added-menu-items",
+        "the commands that the person added to the menus (U57)",
+    ),
+    (
+        "ui.hidden-menu-items",
+        "the commands that the menus do not show (U57)",
+    ),
+    ("ui.quick-lists", "lists of commands (U57)"),
     (
         "ui.quiet-notifications",
         "the kinds of notifications that have no card (U40)",
+    ),
+    ("ui.font-family", "the font of the interface (U58)"),
+    (
+        "ui.background-picture",
+        "a picture that is only drawn (U58)",
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (

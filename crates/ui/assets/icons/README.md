@@ -21,6 +21,7 @@ or file format is used.
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |
 | `bell.svg`, `bell@20x20.svg` | The window Notifications (stage U, `docs/decisions/0188`): the contract has no such picture; masks |
 | `agent.svg`, `agent@20x20.svg` | The window Agent Sessions on the stripe (stage E, `docs/decisions/0212`): what somebody says, with the prompt of a terminal in it; the contract has no such picture; masks |
+| `merge-requests.svg`, `merge-requests@20x20.svg` | The window Merge Requests on the stripe (stage E, `docs/decisions/0200`): two lines of commits, the arrow of one goes to the other; the contract has no such picture, and the nearest one is the branch of the window Git; masks |
 | `layout-text.svg`, `layout-both.svg`, `layout-preview.svg` | In the corner of a Markdown text (stage E, `docs/decisions/0208`): only the text, the text with its preview, only the preview; masks |
 | `markdown-heading.svg`, `markdown-bold.svg`, `markdown-italic.svg`, `markdown-strikethrough.svg`, `markdown-code.svg`, `markdown-link.svg`, `markdown-bullets.svg`, `markdown-numbers.svg`, `markdown-tasks.svg` | The buttons over what is chosen in a Markdown text (stage E, `docs/decisions/0208`): a heading, bold, italic, struck out, code, a link, the three kinds of lists; masks |
 | `eye.svg` | In the corner of an editor: the text is not analyzed yet (stage E, `docs/decisions/0180`); a mask |

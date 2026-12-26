@@ -63,6 +63,11 @@ remove_byte_order_mark = "Remove BOM"
 [editor.code_view.encoding]
 convert = "Convert to %{encoding}"
 now = "current"
+convert_to_another = "Convert to Another Encoding"
+reload = "Reload in %{encoding}"
+reload_in_another = "Reload in Another Encoding"
+has_changes = "Save the file or undo your changes first: it is read from the disk again"
+no_letter = "%{encoding} has no letter %{letter}: the file stays in %{now}"
 
 # The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
 [editor.code_view.sticky]
@@ -101,6 +106,17 @@ most_severe = "The Most Severe Problems"
 all_of_them = "All Problems"
 
 [editor.code_view.choices]
+ask_for_the_encoding = "Ask when such a file opens"
+windows_1251 = "windows-1251"
+windows_1252 = "windows-1252"
+windows_1250 = "windows-1250"
+koi8_r = "KOI8-R"
+koi8_u = "KOI8-U"
+ibm866 = "IBM866"
+iso_8859_1 = "ISO-8859-1"
+iso_8859_2 = "ISO-8859-2"
+iso_8859_5 = "ISO-8859-5"
+iso_8859_15 = "ISO-8859-15"
 normal = "Normal"
 small = "Small"
 large = "Large"
@@ -126,6 +142,8 @@ while_held = "While Control and Option are held down"
 never = "Never"
 
 [editor.code_view.settings]
+file_encodings = "The encodings of the files whose bytes do not say it, one in a line: `*.txt: windows-1251`, `docs/old/*: KOI8-R`. The last line that fits a file counts; a file in UTF-8 is read as one whatever is here"
+other_encoding = "The encoding of the other files that are not in UTF-8 or UTF-16"
 color_scheme = "The colors of the code: a color scheme of your own, or the colors of the theme"
 code_vision = "Code vision: how often a function or a class is used, after the end of its line. The language server is asked for each one in sight"
 code_vision_usages = "Code vision counts the usages"

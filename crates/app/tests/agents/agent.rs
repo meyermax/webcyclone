@@ -1395,6 +1395,10 @@ fn l38_lg138_the_window_of_the_sessions() {
     running.until("it asks", |running| {
         rows(running) == ["Fix the sum · asks you"]
     });
+    hears("goes-on", "");
+    running.until("it works again", |running| {
+        rows(running) == ["Fix the sum · works"]
+    });
     hears("stop", "");
     running.until("it waits", |running| {
         rows(running) == ["Fix the sum · waits for a message"]
@@ -1468,6 +1472,41 @@ fn l35_lg125_a_request_about_the_code() {
     let labels = running.palette_labels();
     assert_eq!(labels[0], "Explain Code");
     assert_eq!(labels[6..], ["Count", "Ask…"]);
+}
+
+/// L35, LG-126: Explain with AI gives the output of the terminal to the Claude Code that runs. Without one it is started, and
+/// the person asks again: an output may have a password in it, and other programs see the arguments of a program.
+#[test]
+fn l35_lg126_an_output_of_the_terminal_is_explained() {
+    use webcyclone_builtin_agent::ASK_AGAIN;
+    const EXPLAIN: &str = "terminal.explain-with-ai";
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    running.execute_by_person("terminal.toggle", Vec::new());
+    running.until("the shell", |running| tabs(running).len() == 1);
+    played().say("\r\nFAIL sum.test.ts\r\n  expected 2");
+    settle_a_while(&running);
+    running.execute_by_person(EXPLAIN, Vec::new());
+    assert!(card(&running, ASK_AGAIN).contains("Explain with AI again"));
+    running.until("Claude Code starts", |running| {
+        tabs(running).contains(&"Claude Code".to_owned())
+    });
+    let (command, _) = played().running().pop().unwrap();
+    assert!(
+        !format!("{command:?}").contains("expected 2"),
+        "{command:?}"
+    );
+    assert_eq!(played().typed(), "");
+
+    running.execute_by_person("terminal.previous-tab", Vec::new());
+    settle_a_while(&running);
+    running.execute_by_person(EXPLAIN, Vec::new());
+    running.until("the request", |_| {
+        let typed = played().typed();
+        typed.starts_with("Explain this output")
+            && typed.ends_with("FAIL sum.test.ts ⏎   expected 2")
+    });
 }
 
 /// L39, LG-137, LG-148: Codex starts in a tab with the server of MCP of this process for this session and this project only;

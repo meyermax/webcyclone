@@ -28,7 +28,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Git, Wanted,
+    Git, Wanted, dates,
     failure::Reason,
     log::commands::WINDOW,
     operations::Told,
@@ -161,7 +161,7 @@ impl Git {
     pub(crate) fn last_answer(&self) -> Option<String> {
         let answered = jiff::Timestamp::try_from(self.incoming().answered?).ok()?;
         let answered = jiff::tz::TimeZone::system().to_datetime(answered);
-        Some(answered.strftime("%Y-%m-%d %H:%M").to_string())
+        Some(dates::whole(answered))
     }
 
     /// The option of `git fetch` for the tags.

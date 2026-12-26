@@ -338,6 +338,8 @@ pub struct State {
     pub shows_steps: bool,
     /// What the core was asked last, and how many times it was.
     waiting: Option<checks::Waiting>,
+    /// The file and the line that a press on what the checks found goes to.
+    line_of_a_finding: Option<(String, usize)>,
     requests: u64,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,

@@ -25,7 +25,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "description": "Git branch main, without an upstream. Click to see the branches",
@@ -33,6 +34,9 @@
               "name": "main"
             },
             {
+              "actions": [
+                "context-menu"
+              ],
               "role": "group",
               "children": [
                 {
@@ -74,7 +78,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -82,7 +87,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -947,6 +953,10 @@
             },
             {
               "role": "group",
+              "key": "status-middle"
+            },
+            {
+              "role": "group",
               "children": [
                 {
                   "actions": [
@@ -1008,6 +1018,14 @@
                   "description": "F4",
                   "key": "tool-window-menu-item-git.commit-window-git.jump-to-change-source",
                   "name": "Jump to Source"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-git.commit-window-git.show-history-of-selected",
+                  "name": "Show History",
+                  "role": "menu-item"
                 },
                 {
                   "role": "splitter"

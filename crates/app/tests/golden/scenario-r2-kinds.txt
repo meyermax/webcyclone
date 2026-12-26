@@ -24,6 +24,9 @@
               "role": "button"
             },
             {
+              "actions": [
+                "context-menu"
+              ],
               "role": "group",
               "children": [
                 {
@@ -65,7 +68,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-search",
@@ -73,7 +77,8 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "context-menu"
               ],
               "role": "button",
               "key": "title-bar-settings",
@@ -2076,6 +2081,10 @@
             {
               "role": "group",
               "key": "status-left"
+            },
+            {
+              "role": "group",
+              "key": "status-middle"
             },
             {
               "role": "group",

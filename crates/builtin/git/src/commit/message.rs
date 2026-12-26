@@ -24,7 +24,7 @@ use super::{
     commands::{IN_THE_COMMIT_TAB, text},
     form::REFORMAT,
 };
-use crate::Git;
+use crate::{Git, repository::Opened};
 
 /// `git.show-commit` is of the log: it selects a commit there.
 pub const SHOW: &str = "git.show-commit-window";
@@ -107,9 +107,28 @@ fn with(message: &str, mut messages: Vec<String>) -> Vec<String> {
     messages
 }
 
-/// The message of `MERGE_MSG` without what git says there to the person: its comments.
-fn without_comments(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().filter(|line| !line.starts_with('#')).collect();
+/// What the comments of git begin with.
+const COMMENT: &str = "#";
+
+/// What the comments of a repository begin with: `core.commentString`, or the older `core.commentChar`. With `auto` git
+/// chooses another sign only for the text it opens itself.
+fn sign_of_comments(opened: &Opened) -> String {
+    let repository = opened.repository.to_thread_local();
+    let config = repository.config_snapshot();
+    let mut signs = ["core.commentString", "core.commentChar"]
+        .into_iter()
+        .filter_map(|key| config.string(key))
+        .map(|sign| sign.to_string());
+    let sign = signs.find(|sign| !sign.is_empty() && sign != "auto");
+    sign.unwrap_or_else(|| COMMENT.to_owned())
+}
+
+/// The message of `MERGE_MSG` without what git says there to the person: its comments, which begin with `sign`.
+fn without_comments(text: &str, sign: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with(sign))
+        .collect();
     lines.join("\n").trim().to_owned()
 }
 
@@ -297,6 +316,16 @@ impl Git {
         Some(items.collect())
     }
 
+    /// What the comments of the repository begin with ([`sign_of_comments`]).
+    async fn sign_of_comments(&self) -> String {
+        let opened = self.state().repository.clone();
+        let read = match opened {
+            Some(opened) => self.read.run(move |_| sign_of_comments(&opened)).await.ok(),
+            None => None,
+        };
+        read.unwrap_or_else(|| COMMENT.to_owned())
+    }
+
     /// The message git wrote for what waits in the repository; without an operation the field has its own again.
     pub(crate) async fn read_message_of_git(&self) {
         let waits = self.commit.lock().operation.is_some();
@@ -307,7 +336,7 @@ impl Git {
         let file = file.to_string_lossy().into_owned();
         // An operation without one, such as a rebase that stopped to edit, leaves the field as it is.
         if let Ok(text) = self.host.documents.read(file).await {
-            let message = without_comments(&text);
+            let message = without_comments(&text, &self.sign_of_comments().await);
             if !message.is_empty() {
                 self.commit.set_message_of_git(Some(message));
             }
@@ -358,8 +387,10 @@ mod tests {
     #[test]
     fn g7_the_comments_of_git_are_left_out() {
         let text = "Merge branch 'a'\n\nWhy\n\n# Conflicts:\n#\ta.txt\n";
-        assert_eq!(without_comments(text), "Merge branch 'a'\n\nWhy");
-        assert_eq!(without_comments("# nothing\n"), "");
+        assert_eq!(without_comments(text, "#"), "Merge branch 'a'\n\nWhy");
+        assert_eq!(without_comments("# nothing\n", "#"), "");
+        // Of a repository with another sign.
+        assert_eq!(without_comments("#7: a\n; b\n", ";"), "#7: a");
     }
 
     /// G7, GT-41: the latest message is the first, each is there once, and the oldest go.

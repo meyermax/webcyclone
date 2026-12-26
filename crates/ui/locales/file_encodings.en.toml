@@ -1,0 +1,5 @@
+# The encodings of the files that are not in UTF-8 (U57, docs/decisions/0192).
+[file_encodings]
+title = "File Encodings"
+which = "The file is not in UTF-8. Choose the encoding in which its line reads well"
+open_as = "Open in Encoding"

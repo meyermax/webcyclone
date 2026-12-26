@@ -71,13 +71,13 @@ pub use panes::{divider_key, in_slot};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_OTHERS, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, FIND,
-    FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB,
-    NEXT_COMMAND, NEXT_FRAME, NEXT_PANE, NEXT_TAB, OF_THE_TERMINAL, OPEN_AS_EDITOR_TAB, PASTE,
-    PAUSE, PIN, PREVIOUS_COMMAND, PREVIOUS_FRAME, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER,
-    RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW, RUN_WINDOW, Request,
-    SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, STOP_PROGRAM, Shared, Signal,
-    UNSPLIT, WINDOW,
+    CLEAR, CLOSE_OTHERS, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, EXPLAIN,
+    EXPLAIN_OUTPUT, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN,
+    MOVE_RIGHT, NEW_TAB, NEXT_COMMAND, NEXT_FRAME, NEXT_PANE, NEXT_TAB, OF_THE_TERMINAL,
+    OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, PREVIOUS_COMMAND, PREVIOUS_FRAME, PREVIOUS_PANE,
+    PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW,
+    RUN_WINDOW, Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT,
+    STOP_PROGRAM, Shared, Signal, UNSPLIT, WINDOW,
     blocks::Which,
     frames, integration,
     kept::{self, Kept},
@@ -705,6 +705,7 @@ impl NativeView for TerminalView {
             NEXT_COMMAND,
             SELECT_OUTPUT,
             COPY_OUTPUT,
+            EXPLAIN,
             COPY_COMMAND,
             FOLD_OUTPUT,
             COMPLETE,
@@ -763,6 +764,7 @@ impl NativeView for TerminalView {
                 NEXT_TAB => terminal.step(1),
                 PREVIOUS_TAB => terminal.step(-1),
                 COPY => terminal.copy(),
+                EXPLAIN => terminal.explain(),
                 PASTE => terminal.paste(),
                 FIND => terminal.open_find(&mut query),
                 FIND_NEXT => terminal.find_next(true, &mut query),
@@ -1184,6 +1186,22 @@ impl Terminal {
         });
     }
 
+    /// What is selected, or the output of the command at hand, goes to the agent of the person (LG-126).
+    fn explain(&mut self) {
+        let pointed = self.pointed_command.take();
+        let which = pointed.map_or(Which::Near, Which::Number);
+        let tab = self.tabs.get(self.active);
+        if let Some(text) = tab.and_then(|tab| tab.session.change(Change::Explain(which))) {
+            self.tell_the_agent(text);
+        }
+    }
+
+    fn tell_the_agent(&self, text: String) {
+        let arguments = vec![Argument::new(crate::TEXT, text)];
+        // The item is there with the plugin of the agents only.
+        let _ = self.host.commands.execute(EXPLAIN_OUTPUT.into(), arguments);
+    }
+
     /// Puts a text on the clipboard of the system, through the core (the window writes it).
     fn write_clipboard(&self, text: String) {
         let clipboard = self.host.clipboard.clone();
@@ -1575,6 +1593,7 @@ impl Terminal {
                     }
                 }
                 Told::Copied(text) => self.write_clipboard(text),
+                Told::Explained(text) => self.tell_the_agent(text),
                 Told::Bell => self.tabs[index].rang |= settings.bell,
                 Told::Frame(link) => self.open_link(link),
                 Told::Completions(found) => self.completed(id, found),

@@ -1,0 +1,348 @@
+# The keys of Sublime Text for those who come from it (U59, UI-134, docs/decisions/0191), over the default keymap, as
+# vscode.toml.
+
+# Files and search
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-t"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-p"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.go-to-file"
+keys = "ctrl-p"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "cmd-shift-p"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "ctrl-shift-p"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.file-structure"
+keys = "cmd-r"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.file-structure"
+keys = "ctrl-r"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "cmd-shift-r"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "ctrl-shift-r"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.go-to-line"
+keys = "ctrl-g"
+
+[[bindings]]
+command = "ui.find-in-files"
+keys = "cmd-shift-f"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.find-in-files"
+keys = "ctrl-shift-f"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.replace"
+keys = "alt-cmd-f"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.replace"
+keys = "ctrl-h"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.reopen-closed-tab"
+keys = "cmd-shift-t"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.reopen-closed-tab"
+keys = "ctrl-shift-t"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.back"
+keys = "ctrl--"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.back"
+keys = "alt--"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.forward"
+keys = "ctrl-_"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.forward"
+keys = "alt-_"
+platforms = ["windows", "linux"]
+
+
+# Windows
+[[bindings]]
+command = "project-tree.toggle"
+keys = "cmd-k cmd-b"
+platforms = ["macos"]
+
+[[bindings]]
+command = "project-tree.toggle"
+keys = "ctrl-k ctrl-b"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.toggle-distraction-free-mode"
+keys = "ctrl-shift-cmd-f"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.toggle-distraction-free-mode"
+keys = "shift-f11"
+platforms = ["windows", "linux"]
+
+
+# The text
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "cmd-d"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "ctrl-d"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "ctrl-cmd-g"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "alt-f3"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "cmd-shift-l"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "ctrl-shift-l"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.move-line-up"
+keys = "ctrl-cmd-up"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.move-line-up"
+keys = "ctrl-shift-up"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.move-line-down"
+keys = "ctrl-cmd-down"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.move-line-down"
+keys = "ctrl-shift-down"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.duplicate-line"
+keys = "cmd-shift-d"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.duplicate-line"
+keys = "ctrl-shift-d"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.delete-line"
+keys = "ctrl-shift-k"
+context = "editor"
+
+[[bindings]]
+command = "editor.join-lines"
+keys = "cmd-shift-j"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.join-lines"
+keys = "ctrl-shift-j"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.start-new-line"
+keys = "cmd-enter"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.start-new-line"
+keys = "ctrl-enter"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "cmd-shift-enter"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "ctrl-shift-enter"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.comment-block"
+keys = "alt-cmd-/"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.comment-block"
+keys = "ctrl-?"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.match-brace"
+keys = "ctrl-m"
+context = "editor"
+
+[[bindings]]
+command = "editor.extend-selection"
+keys = "cmd-shift-space"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.extend-selection"
+keys = "ctrl-shift-space"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.fold"
+keys = "alt-cmd-["
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.fold"
+keys = "ctrl-{"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.unfold"
+keys = "alt-cmd-]"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.unfold"
+keys = "ctrl-}"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.unfold-all"
+keys = "cmd-k cmd-j"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.unfold-all"
+keys = "ctrl-k ctrl-j"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.sort-lines"
+keys = "f5"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.sort-lines"
+keys = "f9"
+context = "editor"
+platforms = ["windows", "linux"]
+
+
+# The code
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.show-usages"
+keys = "shift-f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.next-error"
+keys = "f4"
+context = "editor"
+
+[[bindings]]
+command = "editor.previous-error"
+keys = "shift-f4"
+context = "editor"
+
+[[bindings]]
+command = "runs.run"
+keys = "cmd-b"
+platforms = ["macos"]
+
+[[bindings]]
+command = "runs.run"
+keys = "ctrl-b"
+platforms = ["windows", "linux"]

@@ -16,9 +16,11 @@ use crate::{
         status::indents,
         tabs::preview,
     },
-    navigation_bar, palettes,
+    navigation_bar,
+    own_menus::{self, Own},
+    palettes,
     projects::{Program, WindowKind},
-    shell::status_widgets,
+    shell::{power, status_widgets, title_menu},
     view_modes::{self, Mode, assistant},
     window::State,
 };
@@ -45,6 +47,7 @@ struct MadeOf {
     is_full_screen: bool,
     has_others: bool,
     recent: Vec<PathBuf>,
+    names: Vec<(PathBuf, String)>,
     now: [bool; 5],
 }
 
@@ -56,6 +59,7 @@ impl MadeOf {
             && (self.is_full_screen, self.has_others) == (other.is_full_screen, other.has_others)
             && self.now == other.now
             && self.recent == other.recent
+            && self.names == other.names
     }
 }
 
@@ -80,13 +84,15 @@ fn now(s: &State) -> [bool; 5] {
 }
 
 /// The commands that turn a setting which is on or off.
-const SWITCHES: [(&str, &str); 7] = [
+const SWITCHES: [(&str, &str); 9] = [
     (whitespaces::TOGGLE, whitespaces::WHITESPACES),
     (margin::TOGGLE_INDENT_GUIDES, margin::INDENT_GUIDES),
     (sticky::TOGGLE, sticky::STICKY_LINES),
     (vision::TOGGLE, vision::VISION),
     (preview::TOGGLE, preview::SETTING),
     (status_widgets::TOGGLE, status_widgets::SHOWN_SETTING),
+    (title_menu::TOGGLE_TOOLBAR, own_menus::TOOLBAR_SHOWN),
+    (power::TOGGLE, power::SETTING),
     (assistant::TOGGLE, assistant::SETTING),
 ];
 
@@ -163,6 +169,12 @@ pub(in crate::projects) fn follow(s: &mut State, program: &Program, tx: &Tx) {
         context: &made_of.context,
         marks: &marks(s, made_of.now),
         recent: &made_of.recent,
+        names: &made_of.names,
+        own: &s
+            .project
+            .as_ref()
+            .map(|project| Own::of(&project.settings))
+            .unwrap_or_default(),
     });
     if s.projects.menu.items.as_ref() != Some(&items) {
         program.0.windows.set_menu(&s.projects.key, items.clone());
@@ -213,6 +225,7 @@ fn look(s: &State, program: &Program, tx: &Tx) -> MadeOf {
         is_full_screen: program.0.windows.is_full_screen(key),
         has_others: open.iter().any(|open| open.key != *key),
         recent,
+        names: program.names(),
         now: now(s),
     }
 }

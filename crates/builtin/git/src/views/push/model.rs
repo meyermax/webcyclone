@@ -58,10 +58,10 @@ pub(super) struct Model {
 
 impl Model {
     /// Reads the plan again; the one there is stays until the new one comes.
-    pub(super) fn read(&mut self, source: &dyn PushSource, branch: &str) {
-        self.reading = Some(source.plan(branch, self.to.clone()));
-        // A branch that the person chose is one of this repository.
-        if branch.is_empty() {
+    pub(super) fn read(&mut self, source: &dyn PushSource, key: &str) {
+        self.reading = Some(source.plan(key, self.to.clone()));
+        // A branch that the person chose, or a part of one, is of this repository.
+        if key.is_empty() {
             self.reading_beside = Some(source.beside());
         }
     }
@@ -333,6 +333,7 @@ impl Model {
                 repository: plan.repository.clone(),
                 branch: plan.branch.clone(),
                 target: plan.goes.as_ref()?.target.clone(),
+                up_to: plan.up_to(),
             })
         });
         own.into_iter().chain(others).collect()
@@ -347,6 +348,7 @@ impl Model {
             repository: plan.repository.clone(),
             branch: plan.branch.clone(),
             target,
+            up_to: plan.up_to(),
         })
     }
 }

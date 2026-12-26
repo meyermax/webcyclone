@@ -73,6 +73,8 @@ pub struct State {
     pub(crate) theme: Option<ThemeChanges>,
     /// The font of the code (UI-15): the one of the settings of the project.
     pub code_font: fonts::CodeFont,
+    /// The family of the font of the interface (U58).
+    pub interface_family: String,
     font: Option<fonts::FontChanges>,
     /// What the window does once its documents are saved ([`crate::leaving`]).
     pub(crate) leaving: Option<leaving::Leaving>,
@@ -173,6 +175,7 @@ impl Default for State {
             inboxes: None,
             theme: None,
             code_font: fonts::CodeFont::default(),
+            interface_family: fonts::FAMILIES.0.to_owned(),
             font: None,
             leaving: None,
             has_focus: true,
@@ -272,6 +275,8 @@ impl State {
         let font = fonts::FontChanges::follow(&project.settings, &*runtime, &bell);
         self.font = Some(font);
         self.code_font = fonts::CodeFont::read(&project.settings);
+        self.interface_family = fonts::interface_family(&project.settings);
+        fonts::choose_dates(&project.settings);
         self.font_to_put = true;
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
@@ -385,6 +390,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= follow_font(s, tx);
     changed |= view_modes::poll(s, now, tx);
     changed |= schemes::poll(s);
+    changed |= editor::background::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();
@@ -495,17 +501,19 @@ fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The font of the code follows its settings, in every place that has it (UI-15).
+/// The fonts of the code and of the interface follow their settings, in every place that has them (UI-15, U58).
 fn follow_font(s: &mut State, tx: &mut Tx) -> bool {
     let heard = s.font.as_ref().is_some_and(fonts::FontChanges::changed);
-    if heard && let Some(project) = &s.project {
-        let font = fonts::CodeFont::read(&project.settings);
-        s.font_to_put |= font != s.code_font;
-        s.code_font = font;
-    }
     let mut changed = false;
+    if heard && let Some(project) = &s.project {
+        changed |= fonts::choose_dates(&project.settings);
+        let font = fonts::CodeFont::read(&project.settings);
+        let family = fonts::interface_family(&project.settings);
+        s.font_to_put |= font != s.code_font || family != s.interface_family;
+        (s.code_font, s.interface_family) = (font, family);
+    }
     if std::mem::take(&mut s.font_to_put) {
-        s.code_font.put(tx);
+        fonts::put(&s.interface_family, &s.code_font, tx);
         changed = true;
     }
     // The views of plugins draw with it too: it comes to them with the look of the window, whatever theme gave it.

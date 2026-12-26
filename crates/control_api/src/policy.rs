@@ -21,7 +21,7 @@
 //!    name or any property of the answer of a method that reads, speaks of those things.
 
 use serde_json::Value;
-use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, api::errors::ApiError};
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, QUICK_LIST, api::errors::ApiError};
 
 use crate::{
     handler::Input,
@@ -213,6 +213,12 @@ const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it wit
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
+/// The menus, the title bar and the quick lists of the person (U57).
+const THE_TOOLBAR: &str = "settings.set of `ui.toolbar-items`";
+const THE_MENUS: &str = "settings.set of `ui.added-menu-items`";
+const THE_HIDDEN_ITEMS: &str = "settings.set of `ui.hidden-menu-items`";
+const THE_QUICK_LISTS: &str = "settings.set of `ui.quick-lists`";
+
 /// What the commands of the runs do.
 const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
 
@@ -393,6 +399,16 @@ pub const CLOSED: &[Closed] = &[
     ),
     person(
         "agent.fix-problem",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.explain-output",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "terminal.explain-with-ai",
         "asks an agent something in the name of the person",
         DO_IT_YOURSELF,
     ),
@@ -1057,6 +1073,23 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("app.recent-projects", CHOOSE, ASK),
     asks(
+        "app.new-project",
+        TYPE,
+        "make the files yourself, then ask the person to open the directory",
+    ),
+    asks("app.save-as-template", TYPE, ASK),
+    asks(
+        "app.save-as-template-called",
+        "makes a template of the project in the settings of the person",
+        ASK,
+    ),
+    asks("app.rename-project", TYPE, ASK),
+    asks(
+        "app.rename-project-to",
+        "changes what the person calls the project",
+        ASK,
+    ),
+    asks(
         "app.clone-repository",
         TYPE,
         "run `git clone` yourself, then ask the person to open the directory",
@@ -1086,6 +1119,20 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "settings.set of `ui.hidden-status-widgets`",
     ),
+    asks(
+        "ui.set-background-picture",
+        CHOOSE,
+        "settings.set of `ui.background-picture`",
+    ),
+    asks("own-menus.new-list", TYPE, THE_QUICK_LISTS),
+    asks("own-menus.make-list", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.add-to-list", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.choose-action", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.put", CHOOSE, THE_QUICK_LISTS),
+    asks("own-menus.add-to-toolbar", CHOOSE, THE_TOOLBAR),
+    asks("own-menus.add-to-menu", CHOOSE, THE_MENUS),
+    asks("own-menus.hide-item", CHOOSE, THE_HIDDEN_ITEMS),
+    asks("own-menus.toggle-item", CHOOSE, THE_HIDDEN_ITEMS),
     asks(
         "ui.quick-switch-scheme",
         CHOOSE,
@@ -1120,6 +1167,16 @@ pub const CLOSED: &[Closed] = &[
         "ui.open-settings-file",
         "opens the settings file of the user in the editor for a person, making it if there is none",
         "settings.set, or edit the file yourself and call changes.commit",
+    ),
+    asks(
+        "ui.show-changed-settings",
+        "opens the settings window for a person",
+        "settings.list says which layer a value comes from",
+    ),
+    asks(
+        "ui.keymap-sheet",
+        "opens the browser of the person",
+        "commands.list says the keys of every command",
     ),
     asks(
         "ui.open-keymap-file",
@@ -1461,7 +1518,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.log-push-up-to-here",
-        "asks the person to confirm that a part of the branch is pushed",
+        "shows the person the window where a part of the branch is pushed",
         ASK,
     ),
     asks(
@@ -2246,6 +2303,9 @@ pub struct Facts {
 
 /// What a command of External Tools does (R32, docs/decisions/0202): they have no rows, a person names them.
 const TOOL: &str = "starts a program that the person wrote into the file of their external tools";
+/// The words `closed.md` says of the commands of the quick lists (U57): they have no rows either.
+pub const RUN_ONE_OF_THEM: &str =
+    "run the command itself: the setting `ui.quick-lists` has the lists";
 
 /// The code `commands.execute` refuses `command` with, and why; `None`: an agent may run it.
 pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &'static str)> {
@@ -2258,6 +2318,9 @@ pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &
             TOOL,
             "run the program yourself",
         ));
+    }
+    if command.starts_with(QUICK_LIST) {
+        return Some((ErrorCode::DialogsNotAsked, CHOOSE, RUN_ONE_OF_THEM));
     }
     if facts.confirmation_answer {
         return Some((

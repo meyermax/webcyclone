@@ -15,6 +15,7 @@ use webcyclone_core::{
         store::{Change, Moment, Record, Was, What},
     },
 };
+use webcyclone_view_api::dates::{self, DateFormat};
 
 /// What a row stands for; its id is the same after every refresh.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,17 +78,14 @@ pub fn time_of(at: Moment, now: Moment) -> Label {
         let other = local(other);
         (then.year, then.month, then.day) == (other.year, other.month, other.day)
     };
-    let time = format!("{:02}:{:02}", then.hour, then.minute);
+    let (day, time) = words_of(then);
     let message = |key: &str| Label::Message(Message::new(key).with("time", time.clone()));
     if is_day_of(now) {
         message("local_history.today")
     } else if is_day_of(now.saturating_sub(DAY)) {
         message("local_history.yesterday")
     } else {
-        Label::Data(format!(
-            "{}-{:02}-{:02} {time}",
-            then.year, then.month, then.day
-        ))
+        Label::Data(format!("{day} {time}"))
     }
 }
 
@@ -97,11 +95,15 @@ pub fn title_of(path: &str, at: Option<Moment>) -> String {
     let Some(at) = at else {
         return t!("local_history.title_at_first", name = name).into_owned();
     };
-    let then = rune::LocalTime::at(at as i64);
-    format!(
-        "{name} ({}-{:02}-{:02} {:02}:{:02})",
-        then.year, then.month, then.day, then.hour, then.minute
-    )
+    let (day, time) = words_of(rune::LocalTime::at(at as i64));
+    format!("{name} ({day} {time})")
+}
+
+/// The day and the time as the person wants them, `2026-12-26` and `14:05` without a word of theirs (UI-115).
+fn words_of(at: rune::LocalTime) -> (String, String) {
+    let format = dates::chosen().unwrap_or(DateFormat::YearFirst);
+    let day = format.day((at.year, at.month, at.day));
+    (day, format.time(at.hour, at.minute))
 }
 
 /// What a record did to a file.

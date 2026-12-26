@@ -28,6 +28,7 @@ use super::{
 use crate::{
     Git,
     base::{self, commit_of},
+    dates,
     repository::{Opened, Read, ReadError},
     review::{Place, ReviewState, detail::Say, lines::Talk, said, server::Trouble},
     worker,
@@ -729,13 +730,11 @@ fn about(repository: &gix::Repository, revision: &Revision) -> Option<Message> {
     let commit = repository.find_commit(id).ok()?;
     let decoded = commit.decode().ok()?;
     let author = repository.open_mailmap().resolve(decoded.author().ok()?);
-    let time = jiff::Timestamp::from_second(author.time.seconds).ok()?;
-    let time = jiff::tz::TimeZone::system().to_datetime(time);
     let message = decoded.message.to_str_lossy().trim().to_owned();
     let message = Message::new("diff.side.about")
         .with("revision", id.to_string())
         .with("author", author.name.to_str_lossy().trim())
-        .with("date", time.strftime("%Y-%m-%d %H:%M").to_string())
+        .with("date", dates::of_a_commit(author.time.seconds))
         .with("message", message);
     Some(message)
 }
