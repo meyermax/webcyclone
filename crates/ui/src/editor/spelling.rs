@@ -832,7 +832,8 @@ function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd
         };
         wait_until(&mut rt, "the flaw", |s| !flaws(s).is_empty());
         let at = text.find("the the").unwrap();
-        assert_eq!(flaws(&rt.state), [at..at + 7]);
+        let flaws = flaws(&rt.state);
+        assert_eq!((flaws.len(), &flaws[0]), (1, &(at..at + 7)));
     }
 
     /// L47, LG-108: what is wrong in a sentence has a wave and a row that puts it right; a code has none, and the switch
