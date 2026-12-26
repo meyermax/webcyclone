@@ -122,7 +122,7 @@ pub struct Entry {
     /// It waits for the person: nobody has pressed its buttons.
     pub is_suggestion: bool,
     pub is_read: bool,
-    at: SystemTime,
+    pub(super) at: SystemTime,
 }
 
 /// A message of the window, kept.
@@ -146,6 +146,8 @@ pub struct History {
     kinds: Vec<Kind>,
     /// Grows with every change.
     version: u64,
+    /// How old the latest one is, as the status bar says it.
+    age: Option<Age>,
 }
 
 impl History {
@@ -163,6 +165,12 @@ impl History {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// The latest one, and how long ago it was.
+    pub(super) fn latest(&self) -> Option<(&Entry, String)> {
+        let latest = self.entries.first()?;
+        Some((latest, ago(latest.at, SystemTime::now())))
     }
 
     /// The most severe of what was not read.
@@ -341,9 +349,18 @@ pub(super) fn poll(s: &mut State, is_news: bool, tx: &mut Tx) -> bool {
     let Some(project) = &s.project else {
         return false;
     };
+    let is_in_the_bar = super::last_message::is_seen(s);
     let mut history = s.shell.history.borrow_mut();
     let mut changed = is_news && history.refresh(project);
+    let now = SystemTime::now();
+    let latest = history.entries.first().filter(|_| is_in_the_bar);
+    let latest = latest.map(|latest| latest.at);
+    let age = latest.map(|at| Age::of(at, now));
+    changed |= std::mem::replace(&mut history.age, age) != age;
     if !s.shell.shown.iter().any(|shown| shown == WINDOW) {
+        if let Some(at) = latest {
+            tx.wake_after_key(WAKE, Age::lasts(at, now));
+        }
         return changed;
     }
     if history.unread().is_some() {
@@ -351,7 +368,6 @@ pub(super) fn poll(s: &mut State, is_news: bool, tx: &mut Tx) -> bool {
         history.read_messages(|_| true);
         changed |= history.refresh(project);
     }
-    let now = SystemTime::now();
     let next = history.entries.iter().map(|it| Age::lasts(it.at, now));
     if let Some(next) = next.min() {
         tx.wake_after_key(WAKE, next);

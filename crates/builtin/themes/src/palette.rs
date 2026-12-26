@@ -13,6 +13,9 @@
 //!
 //! The palette of high contrast is our own (U58, docs/decisions/0192): white and light colors on black, 7 to 1 for every
 //! text and 4.5 to 1 for the borders, the caret and what else is seen but not read (WCAG 2.2, AAA).
+//!
+//! Two more are our own (U58, UI-109): the gray one is a dark theme that is not almost black, the paper one is a light
+//! theme without a shade of color, white where the code is. Both pass the rules of the first two.
 
 use webcyclone_plugin_api::themes::{Color, ColorRole, ThemeColor};
 
@@ -361,6 +364,112 @@ pub(crate) const HIGH_CONTRAST: Palette = Palette {
         ansi: [
             0x000000, 0xff9a9a, 0x7ee787, 0xffe066, 0x8ab8ff, 0xe3b0ff, 0x76e8e0, 0xe6e6e6,
             0xa6a6a6, 0xffb8b8, 0xa6f5ae, 0xfff099, 0xb0d0ff, 0xf0ccff, 0xa4f5f0, 0xffffff,
+        ],
+    },
+};
+
+pub(crate) const GRAY: Palette = Palette {
+    background: 0x2b2b2b,
+    foreground: 0xd6dce4,
+    muted_foreground: 0xb2b6bb,
+    border: 0x3f4244,
+    accent: 0x3b77c6,
+    accent_foreground: 0xffffff,
+    focus_border: 0x5796d8,
+    selection: 0x214283,
+    caret: 0xd0d0d0,
+    link: 0x7ab0f0,
+    panel_background: 0x292b2d,
+    panel_foreground: 0xd2d4d6,
+    title_bar_background: 0x242628,
+    status_bar_background: 0x242628,
+    tab_bar_background: 0x292b2d,
+    tab_active_background: 0x2c4660,
+    tab_active_foreground: 0xe2e4e6,
+    row_hover_background: 0x3b3e41,
+    row_selected_background: 0x2c435c,
+    popup_background: 0x2b2d2f,
+    popup_foreground: 0xd2d4d6,
+    input_border: 0x5c6063,
+    scrollbar: 0x5e6265,
+    error: 0xff9a94,
+    warning: 0xe5b45a,
+    success: 0x86c48a,
+    info: 0x8ab8f0,
+    muted_background: 0x343638,
+    vcs: Vcs {
+        added: 0x8cc98a,
+        modified: 0x8bbcf5,
+        deleted: 0xb8bcc0,
+        renamed: 0x74c6c2,
+        untracked: 0xf0a58e,
+        ignored: 0xd0bc64,
+        conflicted: 0xffa09a,
+    },
+    graph: [
+        0x7ab0f0, 0x86c48a, 0xe59a6c, 0xb9a0ec, 0x70bdb6, 0xf08aa8, 0xd8b04a, 0xaeb2b7,
+    ],
+    terminal: Terminal {
+        foreground: 0xc4c8cc,
+        background: 0x2b2b2b,
+        cursor: 0xd0d0d0,
+        selection: 0x214283,
+        ansi: [
+            0x000000, 0xff8078, 0x86c46c, 0xd6b24a, 0x7aa8f0, 0xc89ae0, 0x5cc0c0, 0xc4c8cc,
+            0x85898d, 0xffa09a, 0xa2dc8a, 0xf0d060, 0x9cc2ff, 0xdcb4f2, 0x7cdcdc, 0xffffff,
+        ],
+    },
+};
+
+pub(crate) const PAPER: Palette = Palette {
+    background: 0xffffff,
+    foreground: 0x1c1d20,
+    muted_foreground: 0x55585f,
+    border: 0xdcdee3,
+    accent: 0x2f62c8,
+    accent_foreground: 0xffffff,
+    focus_border: 0x4a7de0,
+    selection: 0xb9d3fb,
+    caret: 0x1c1d20,
+    link: 0x2257b8,
+    panel_background: 0xf5f6f8,
+    panel_foreground: 0x26282c,
+    title_bar_background: 0xf0f1f4,
+    status_bar_background: 0xf0f1f4,
+    tab_bar_background: 0xf5f6f8,
+    tab_active_background: 0xffffff,
+    tab_active_foreground: 0x141518,
+    row_hover_background: 0xe8eaee,
+    row_selected_background: 0xd3e0f8,
+    popup_background: 0xffffff,
+    popup_foreground: 0x26282c,
+    input_border: 0xb4b8c0,
+    scrollbar: 0x8a8e96,
+    error: 0xb3261e,
+    warning: 0x84540a,
+    success: 0x22692f,
+    info: 0x2257b8,
+    muted_background: 0xeceef1,
+    vcs: Vcs {
+        added: 0x1f6b2d,
+        modified: 0x2355ae,
+        deleted: 0x545860,
+        renamed: 0x146468,
+        untracked: 0x94391a,
+        ignored: 0x5e5714,
+        conflicted: 0xa82420,
+    },
+    graph: [
+        0x2f66c8, 0x2a8240, 0xb35418, 0x7f4fc0, 0x127a7a, 0xb83a6a, 0x7a6812, 0x5c616a,
+    ],
+    terminal: Terminal {
+        foreground: 0x1c1d20,
+        background: 0xffffff,
+        cursor: 0x1c1d20,
+        selection: 0xb9d3fb,
+        ansi: [
+            0x1c1d20, 0xb3261e, 0x22692f, 0x7c5a06, 0x2257b8, 0x8a36a0, 0x0c6a70, 0xd6d8dd,
+            0x666a72, 0xc8382e, 0x2a7a3a, 0x8c6208, 0x2f68cc, 0x9c46b2, 0x10767c, 0xffffff,
         ],
     },
 };

@@ -125,6 +125,8 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "agent.actions",
     "agent.ask",
     "agent.fix-problem",
+    "agent.explain-output",
+    "terminal.explain-with-ai",
     // The notes of the person about its changes (L37).
     "agent.tell",
     "git.send-notes-to-the-agent",
@@ -230,6 +232,10 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
 /// wrote into a file of theirs, so there is no list of them.
 pub const EXTERNAL_TOOL: &str = "external-tools.run-";
+
+/// How the ids of the commands of the quick lists begin (U57, docs/decisions/0192): each opens a list that the person put
+/// together, so there is no list of them.
+pub const QUICK_LIST: &str = "quick-lists.open-";
 
 /// Whether only a person runs the command: one of [`PERSON_ONLY_COMMANDS`], or a tool of the person.
 pub fn is_for_a_person(command: &str) -> bool {

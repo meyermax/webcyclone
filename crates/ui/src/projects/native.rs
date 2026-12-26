@@ -345,6 +345,7 @@ fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>
         marks: &HashMap::new(),
         recent,
         names: &program.names(),
+        own: &crate::own_menus::Own::default(),
     });
     let run = |chosen: Chosen| {
         move |s: &mut Host, tx: &mut Tx| match &chosen {

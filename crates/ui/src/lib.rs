@@ -31,6 +31,7 @@ pub mod menus;
 pub mod messages;
 pub mod navigation;
 pub mod navigation_bar;
+pub mod own_menus;
 pub mod palettes;
 pub mod plugin;
 pub mod program;

@@ -15,10 +15,10 @@ use webcyclone_core::{
         values::{Value, ValueKind},
     },
 };
-use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE, dates};
 
 use crate::{
-    color_schemes, icons, scroll_bars,
+    color_schemes, fonts, icons, scroll_bars,
     surface::{self, LIST_PADDING, ROW_PADDING},
     theme::{self, THEME_SETTING},
     view_modes::{self, Mode},
@@ -56,6 +56,15 @@ const ZOOMS: [(i64, &str); 9] = [
     (200, "settings.zoom_200"),
 ];
 
+/// The names of the formats of a date, in their order.
+const DATE_TITLES: [&str; 5] = [
+    "settings.date_year_first",
+    "settings.date_dots",
+    "settings.date_day_first",
+    "settings.date_month_first",
+    "settings.date_words",
+];
+
 /// The size of the window that is the nearest to so many percent.
 pub(crate) fn nearest_zoom(percent: f64) -> i64 {
     let far = |zoom: i64| (zoom as f64 - percent).abs();
@@ -82,7 +91,8 @@ const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 /// The lines that a digit chooses.
 const NUMBERED: usize = 9;
 
-/// The setting and the commands, for the plugin `ui`.
+/// The settings, with the font of the interface beside its size and the format of the dates, and the commands, for the
+/// plugin `ui`.
 pub fn contributions() -> impl Iterator<Item = Contribution> {
     let zoom = |key: &str, default, description: &str| {
         let choices = ZOOMS.iter().map(|(percent, title)| SettingChoice {
@@ -99,6 +109,31 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
         }
         .into()
     };
+    let font = Setting {
+        key: fonts::UI_FONT_SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(String::new()),
+        description_key: "settings.font_family".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let formats = dates::FORMATS.iter().zip(DATE_TITLES);
+    let formats = formats.map(|((format, _), title)| SettingChoice {
+        value: Value::Text((*format).into()),
+        title_key: title.into(),
+    });
+    let standard = SettingChoice {
+        value: Value::Text(String::new()),
+        title_key: "settings.date_format_standard".into(),
+    };
+    let of_the_dates = Setting {
+        key: dates::SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(String::new()),
+        description_key: "settings.date_format".into(),
+        choices: [standard].into_iter().chain(formats).collect(),
+        program: false,
+    };
     let zooms = [
         zoom(ZOOM_SETTING, NO_ZOOM, "settings.zoom"),
         zoom(
@@ -106,6 +141,8 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
             PRESENTATION_ZOOM,
             "settings.presentation_zoom",
         ),
+        font.into(),
+        of_the_dates.into(),
     ];
     let commands = [
         (QUICK_SWITCH, "commands.quick_switch_scheme"),

@@ -60,6 +60,7 @@ fn told(plan: &Plan) -> (Vec<&str>, String) {
 fn send(running: &Running, plan: Plan) -> String {
     let source = push::source(&running.git);
     source.push(Order {
+        up_to: plan.up_to(),
         repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.expect("a remote").target,
@@ -291,6 +292,7 @@ fn force(running: &Running) {
         repository: None,
         branch: "topic".into(),
         target: plan(running, "", None).goes.unwrap().target,
+        up_to: None,
     };
     push::source(&running.git).push_by_force(order, "");
     running.operated();

@@ -172,7 +172,7 @@ fn search_field(
         .placeholder(placeholder, look.muted())
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
-        .on_edit_opt(move |s: &mut State| s.settings_window.open.as_mut().map(query))
+        .on_edit_opt(move |s: &mut State| s.settings_window.open.as_deref_mut().map(query))
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
             let is_escape = matches!(event.key, rune::Key::Escape);
             if is_escape {

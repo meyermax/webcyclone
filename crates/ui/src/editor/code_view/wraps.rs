@@ -277,6 +277,16 @@ pub(in crate::editor) fn is_among(masks: &[String], path: &str) -> bool {
     })
 }
 
+/// Whether a mask is the one of a file: of its name, and with a slash of its whole path.
+pub(in crate::editor) fn is_of_a_file(mask: &str, path: &str) -> bool {
+    let of = match mask.contains('/') {
+        true => path,
+        false => path.rsplit('/').next().unwrap_or(path),
+    };
+    let letters = |text: &str| text.to_lowercase().chars().collect::<Vec<char>>();
+    fits(&letters(mask), &letters(of))
+}
+
 /// Whether a name is the one of a mask, where `*` is any letters and `?` one.
 fn fits(mask: &[char], name: &[char]) -> bool {
     let (mut at, mut of) = (0, 0);

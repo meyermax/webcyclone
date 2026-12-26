@@ -595,6 +595,7 @@ fn g51_gt179_a_push_is_for_the_repository_it_was_shown_for() {
         repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.unwrap().target,
+        up_to: None,
     };
     work_with(&running, "library");
     source.push(order.clone());

@@ -207,7 +207,7 @@ impl Operation {
             | Self::Remote(crate::remotes::Step::Unshallow)
             | Self::Review(_)
             | Self::CreateReview(_) => true,
-            Self::History(step) => step.is_of_the_network(),
+            Self::History(_) => false,
             Self::Join(step) => step.is_of_the_network(),
             Self::Tag(step) => step.is_of_the_network(),
             _ => false,
@@ -230,7 +230,7 @@ impl Operation {
             | Self::CreateReview(_)
             | Self::Pull(_)
             | Self::Remote(crate::remotes::Step::Unshallow) => false,
-            Self::History(step) => !step.is_of_the_network(),
+            Self::History(_) => true,
             Self::Join(step) => !step.is_of_the_network(),
             _ => true,
         }
@@ -357,17 +357,18 @@ impl Operation {
 
 /// The arguments of the push of an order; with a lease it replaces what the server has, if that is this commit still.
 pub(crate) fn push_arguments(order: &Order, lease: Option<ObjectId>) -> Vec<String> {
-    let Order { branch, target, .. } = order;
+    let Order { target, up_to, .. } = order;
     let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
     if let Some(there) = lease {
         arguments.push(format!("--force-with-lease={}:{there}", target.branch));
     }
     if !target.as_configured {
-        if target.set_upstream {
+        // `-u` is for a branch only: the upstream of a part of it is set after the push ([`Git::send`]).
+        if target.set_upstream && up_to.is_none() {
             arguments.push("-u".into());
         }
         arguments.push(target.remote.clone());
-        arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
+        arguments.push(format!("{}:{}", order.source(), target.branch));
     }
     arguments
 }
@@ -1314,6 +1315,7 @@ impl Git {
             repository: None,
             branch,
             target,
+            up_to: None,
         };
         self.send(operation, &order, None).await
     }
@@ -1335,6 +1337,12 @@ impl Git {
             Err(failure) => return self.refused(operation, order, &failure),
         };
         let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
+        if order.up_to.is_some() && target.set_upstream {
+            // The push is done: without the upstream it stays so.
+            let upstream = format!("--set-upstream-to={}", target.shown);
+            let arguments = ["branch", &upstream, &branch].map(str::to_owned).to_vec();
+            let _ = self.run_git(operation, Access::Write, arguments).await;
+        }
         let mut target = target;
         if target.as_configured {
             // Where git pushed: the first reference it names, as the user reads it.
@@ -1345,7 +1353,7 @@ impl Git {
             }
         }
         if let Some(here) = self.target() {
-            self.push_the_tags_too(operation, &here, &branch, &target)
+            self.push_the_tags_too(operation, &here, order, &target)
                 .await;
         }
         let pushed = pushed
@@ -1356,6 +1364,21 @@ impl Git {
                 .with("branch", branch.clone())
                 .with("upstream", target.shown.clone())
         };
+        if let Some(commit) = order.up_to {
+            let said =
+                |id: &'static str| told(id).with("commit", commit.to_hex_with_len(8).to_string());
+            return Some(match pushed.map(|(_, pushed)| pushed) {
+                Some(Pushed::Created) => said("git.pushed-up-to-new"),
+                Some(Pushed::UpToDate) => said("git.pushed-up-to-already"),
+                Some(Pushed::FastForward { old, new }) => {
+                    let count = self.count_commits(old, new).await;
+                    let count = count.map_or_else(|| "?".into(), |count| count.to_string());
+                    said("git.pushed-up-to").with("count", count)
+                }
+                Some(Pushed::Forced) => said("git.force-pushed"),
+                _ => said("git.pushed-up-to").with("count", "?"),
+            });
+        }
         // The notification names where it went, and whether that is the upstream now (review A, finding 1).
         let upstream_now = target.set_upstream;
         Some(match pushed.map(|(_, pushed)| pushed) {

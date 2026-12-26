@@ -343,8 +343,14 @@ fn u5_ui146_the_menus() {
         "terminal.scroll-to-end",
         "-",
     ];
+    // LG-126: with the plugin of the agents.
+    let of_the_agent: &[&str] = match cfg!(feature = "builtin-agent") {
+        true => &["terminal.explain-with-ai", "-"],
+        false => &[],
+    };
     let menu = press_right(&mut rt, SCREEN);
-    assert_eq!(given(&menu), [&of_the_screen[..], &split_of_one].concat());
+    let expected = [&of_the_screen[..], of_the_agent, &split_of_one];
+    assert_eq!(given(&menu), expected.concat());
     let menu = press_right(&mut rt, &tab_key(0));
     let of_the_tab = [
         "terminal.new-tab",

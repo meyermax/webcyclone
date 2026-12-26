@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     branch_tree::HEAD,
+    dates,
     diff::DiffKey,
     history::{
         file, part,
@@ -823,7 +824,7 @@ fn count_of_files(given: &Given, count: usize) -> String {
     given.message(&Message::new(key).with("count", count.to_string()))
 }
 
-/// The date as the resources of the plugin write it, in the time zone of the person. In the list (`today` given) the
+/// The date as the person wants it ([`dates`]), in their time zone. In the list (`today` given) the
 /// dates of today and of yesterday are words, "Today 14:30" (UI-26); in the panel the whole date.
 pub(super) fn write_date(
     seconds: i64,
@@ -835,21 +836,13 @@ pub(super) fn write_date(
         return String::new();
     };
     let at = zone.to_datetime(at);
-    let two = |value: i8| format!("{value:02}");
     let date = at.date();
     let key = match today {
         Some(today) if date == today => "log.date-today",
         Some(today) if today.yesterday().is_ok_and(|yesterday| yesterday == date) => {
             "log.date-yesterday"
         }
-        Some(_) => "log.date",
-        None => "log.date-long",
+        _ => return dates::whole(at),
     };
-    let words = Message::new(key)
-        .with("year", at.year().to_string())
-        .with("month", two(at.month()))
-        .with("day", two(at.day()))
-        .with("hour", two(at.hour()))
-        .with("minute", two(at.minute()));
-    given.message(&words)
+    given.message(&Message::new(key).with("time", dates::time(at)))
 }

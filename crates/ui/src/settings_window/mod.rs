@@ -129,7 +129,8 @@ pub type OpenFile = Arc<dyn Fn(&Path, Option<&Path>) + Send + Sync>;
 
 /// The settings window of the window of a project, open or not.
 pub struct SettingsWindow {
-    open: Option<Open>,
+    /// In a box: the states of the windows are in one value, which the tests keep on the stack.
+    open: Option<Box<Open>>,
     /// The page and the tree as they were when the window closed: it opens so again (UI-121).
     kept: Option<Pages>,
     /// The lists that choose a value, by the key of the setting: Rune reaches the state of a list also when the window has
@@ -137,8 +138,8 @@ pub struct SettingsWindow {
     pickers: HashMap<String, SelectState>,
     changes: Option<Changes>,
     news: (Sender<News>, Receiver<News>),
-    /// The families the font of the code is chosen from, once the system named them.
-    families: Vec<String>,
+    /// The families the fonts are chosen from, once the system named them.
+    families: fonts::Families,
     /// The page Backup (U59).
     exchange: exchange::Exchange,
     /// The one of the project ([`crate::project::Startup::open_file`]): without a project there is no file to open.
@@ -153,7 +154,7 @@ impl Default for SettingsWindow {
             pickers: HashMap::new(),
             changes: None,
             news: async_channel::unbounded(),
-            families: fonts::CARRIED.map(str::to_owned).to_vec(),
+            families: fonts::Families::carried(),
             exchange: exchange::Exchange::default(),
             open_file: Arc::new(|_, _| {}),
         }
@@ -174,7 +175,7 @@ enum News {
     NotWritten(String, ApiError),
     /// A file of the person is there.
     Made(Result<PathBuf, ApiError>),
-    Families(Vec<String>),
+    Families(fonts::Families),
 }
 
 /// The page that is shown and the way to it.
@@ -317,7 +318,7 @@ impl SettingsWindow {
 
     /// The names of the pages the tree shows now, with their depths.
     pub fn tree(&self) -> Vec<(usize, String)> {
-        let pages = self.open.iter().flat_map(Open::tree);
+        let pages = self.open.as_deref().into_iter().flat_map(Open::tree);
         pages.map(|row| (row.depth, row.name.clone())).collect()
     }
 
@@ -328,13 +329,13 @@ impl SettingsWindow {
 
     /// The keys of the settings of the page, in order.
     pub fn shown(&self) -> Vec<String> {
-        let rows = self.open.iter().flat_map(Open::settings);
+        let rows = self.open.as_deref().into_iter().flat_map(Open::settings);
         rows.map(|row| row.key.clone()).collect()
     }
 
     /// The keys of the settings the search found on all the pages.
     pub fn found(&self) -> Vec<String> {
-        let rows = self.open.iter().flat_map(Open::found);
+        let rows = self.open.as_deref().into_iter().flat_map(Open::found);
         rows.map(|row| row.key.clone()).collect()
     }
 
@@ -582,7 +583,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     let (news, bell) = (s.settings_window.news.0.clone(), s.bell.clone());
     projects::aside(move || {
         if news
-            .try_send(News::Families(fonts::code_families()))
+            .try_send(News::Families(fonts::Families::of_the_computer()))
             .is_ok()
         {
             bell.ring();
@@ -616,7 +617,7 @@ fn show(s: &mut State) {
         tests: tested::Tests::default(),
     };
     open.follow(model);
-    s.settings_window.open = Some(open);
+    s.settings_window.open = Some(Box::new(open));
 }
 
 /// Opens the window at a page: a menu of another place leads to its settings.

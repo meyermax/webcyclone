@@ -13,12 +13,13 @@ use std::{collections::HashMap, path::PathBuf};
 
 use rust_i18n::t;
 use webcyclone_core::{
-    ContextKeys, Keymap, Keys, Registry,
+    ContextKeys, Keymap, Keys, QUICK_LIST, Registry,
     api::{commands::Command, tool_windows::ToolWindow},
 };
 
 use self::table::Entry;
 use super::{plugin, titles};
+use crate::own_menus::Own;
 
 pub mod follow;
 pub mod table;
@@ -136,6 +137,8 @@ pub struct Facts<'a> {
     pub recent: &'a [PathBuf],
     /// The names that the person gave to projects.
     pub names: &'a titles::Names,
+    /// What the person added to the menus and took out of them (U57).
+    pub own: &'a Own,
 }
 
 /// The items of the menu, menu by menu.
@@ -144,7 +147,12 @@ pub fn items(facts: &Facts) -> Vec<Item> {
     for (place, entries) in table::MENUS {
         // The menu Window begins with the items of the system: the line under them stays.
         let is_after_others = matches!(place, Place::Edit | Place::Window);
-        let items = lines_between(facts.of_entries(entries), is_after_others);
+        let mut items = facts.of_entries(entries);
+        items.push(What::Line);
+        let name = super::native::id_of(*place).to_lowercase();
+        let added = facts.own.added_to(&name);
+        items.extend(added.filter_map(|command| facts.command(command, None)));
+        let items = lines_between(items, is_after_others);
         all.extend(items.into_iter().map(|what| Item {
             place: *place,
             what,
@@ -252,6 +260,7 @@ impl Facts<'_> {
                 }
                 Entry::ToolWindows => items.extend(self.tool_windows()),
                 Entry::RecentProjects => items.extend(self.recent_projects()),
+                Entry::QuickLists => items.extend(self.quick_lists()),
             }
         }
         items
@@ -260,7 +269,7 @@ impl Facts<'_> {
     /// The item of a command; `None`: it is not there, or needs more than a click.
     fn command(&self, id: &str, title: Option<String>) -> Option<What> {
         let entry = self.registry.find::<Command>(id)?;
-        if !webcyclone_core::is_action(&entry.value) {
+        if !webcyclone_core::is_action(&entry.value) || self.own.is_hidden(id) {
             return None;
         }
         let title = title.unwrap_or_else(|| {
@@ -327,6 +336,15 @@ impl Facts<'_> {
             self.command(&entry.value.toggle_command, Some(title))
         });
         items.collect()
+    }
+
+    /// The quick lists in the order of the setting.
+    fn quick_lists(&self) -> Vec<What> {
+        let commands = self.registry.all::<Command>().into_iter();
+        let lists = commands.filter(|entry| entry.value.id.starts_with(QUICK_LIST));
+        lists
+            .filter_map(|entry| self.command(&entry.value.id, None))
+            .collect()
     }
 
     fn recent_projects(&self) -> Vec<What> {

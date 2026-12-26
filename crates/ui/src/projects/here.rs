@@ -254,8 +254,8 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     s.projects.restoring = Some(read_tabs(s, &project, left.tabs, false));
 }
 
-/// Reads the files of tabs in a task of the project (AR-4). They open when the files of the person are read: a plugin that
-/// hears of a document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
+/// Reads the files of tabs in a task of the project (AR-4), once the files of the person are read: a plugin that hears of a
+/// document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
 fn read_tabs(
     s: &State,
     project: &Project,
@@ -272,14 +272,14 @@ fn read_tabs(
             splits,
         } = places;
         let active = active.and_then(|active| tabs.iter().position(|tab| tab.path == active));
+        // Closed when they are read; nothing is ever sent. They say the encodings of the files too (U57).
+        let _ = configuration.recv().await;
         let restored = Restored {
             tabs: session::read_tabs(&paths, tabs),
             active,
             splits,
             is_of_a_branch,
         };
-        // Closed when they are read; nothing is ever sent.
-        let _ = configuration.recv().await;
         let _ = sent.send(restored).await;
     }));
     forward(&*project.runtime, &s.bell, read, |read| {

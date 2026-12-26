@@ -79,6 +79,7 @@ pub mod commit;
 pub mod confirm;
 pub mod conflicts;
 pub mod console;
+mod dates;
 // Deleting a branch and the way back (G3, docs/decisions/0195).
 pub mod delete;
 pub mod diff;

@@ -19,9 +19,10 @@ use super::{
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_OTHERS, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN,
-    MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, RENAME_TAB, RETURN_TO_WINDOW,
-    SCROLL_TO_END, SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, kept, settings::RUN_SOFT_WRAP,
+    AGENT, CLEAR, CLOSE_OTHERS, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, EXPLAIN, FIND,
+    FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, RENAME_TAB,
+    RETURN_TO_WINDOW, SCROLL_TO_END, SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, kept,
+    settings::RUN_SOFT_WRAP,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -476,6 +477,12 @@ impl Terminal {
             Some(_) => &of_the_command[..],
             None => &[],
         };
+        // With the plugin of the agents only.
+        let of_the_agent = [Some((EXPLAIN, "commands.explain", true)), None];
+        let of_the_agent = match self.host.settings.get(AGENT.into()) {
+            Ok(_) => &of_the_agent[..],
+            Err(_) => &[],
+        };
         let front = self.front().and_then(|front| self.groups.get(front));
         let pin = match front.is_some_and(|group| group.is_pinned) {
             true => "window.unpin",
@@ -530,7 +537,9 @@ impl Terminal {
             // Before the line under what is about the text.
             lines.insert(lines.len().saturating_sub(1), wrap);
         }
-        let others = of_the_command.iter().chain(&of_the_split).chain(last);
+        let of_the_agent = of_the_agent.iter().filter(|_| !is_of_a_tab);
+        let others = of_the_command.iter().chain(of_the_agent);
+        let others = others.chain(&of_the_split).chain(last);
         lines.extend(others.map(item));
         window.open_menu(at, lines);
     }

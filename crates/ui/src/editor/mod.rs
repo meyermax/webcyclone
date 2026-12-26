@@ -26,7 +26,7 @@ use webcyclone_core::{
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
     for_agent, is_for_agent, with_command_order,
-    writes::Patience,
+    writes::{Failure, Patience},
 };
 
 use crate::{
@@ -40,6 +40,7 @@ use crate::{
 };
 
 mod autosave;
+pub mod background;
 pub(crate) mod beside;
 pub mod blame;
 pub mod carets;
@@ -681,6 +682,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             select(editor, id, place);
             let _ = answer.try_send(Ok(()));
         }
+        Request::InWhichEncoding { name, answer } => {
+            let _ = answer.try_send(code_view::encodings::ask(s, &name));
+        }
         Request::Picture { opened, to, answer } => {
             kinds::viewer::open(s, *opened, to);
             let _ = answer.try_send(Ok(()));
@@ -932,23 +936,33 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     let text = tab.snapshot.clone();
     let bytes = tab.bytes();
     tab.format.goes_to_the_disk();
-    let hash = disk::hash(&bytes);
+    let hash = disk::hash(bytes.as_deref().unwrap_or_default());
     tab.writing = Some(hash);
     let known = tab.on_disk.known();
     let (file, name) = (tab.file.clone(), tab.name.clone());
+    let wanted = tab.wanted(&link.paths);
     let still = {
         let name = name.clone();
-        move |target: &Path| match disk::now(target, &name, known) {
+        move |target: &Path| match disk::now(target, &name, known, wanted) {
             Now::Same | Now::SameBytes(_) => Ok(()),
             // A file the tab knows is gone is written again.
             Now::Missing if known.is_none() => Ok(()),
             now => Err(Box::new(now)),
         }
     };
-    let written = disk::write_again(&file, bytes, &name, Patience::Again, None, still);
+    // A letter that the encoding has no byte for is not written as another one (U57).
+    let written = bytes
+        .map(|bytes| disk::write_again(&file, bytes, &name, Patience::Again, None, still))
+        .map_err(|missing| disk::Unwritten {
+            error: disk::no_letter(&name, tab.format.encoding, &text, missing),
+            failure: Failure::Other,
+        });
     let send = link.send.clone();
     link.runtime.spawn(Box::pin(async move {
-        let written = written.await;
+        let written = match written {
+            Ok(written) => written.await,
+            Err(unwritten) => Some(Err(Box::new(unwritten))),
+        };
         let _ = send
             .send(News::Written {
                 tab: id,
@@ -1238,9 +1252,10 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
 fn look_at_the_file(link: &Link, tab: &Tab) {
     let (id, known) = (tab.id, tab.on_disk.known());
     let (file, name) = (tab.file.clone(), tab.name.clone());
+    let wanted = tab.wanted(&link.paths);
     let send = link.send.clone();
     link.runtime.spawn(Box::pin(async move {
-        let now = Box::new(on_disk::look(&file, &name, known));
+        let now = Box::new(on_disk::look(&file, &name, known, wanted));
         let _ = send
             .send(News::Disk {
                 tab: id,
@@ -1438,6 +1453,7 @@ fn reload(editor: &mut Editor, id: u64) {
         return;
     };
     let (store, told) = (link.store.clone(), link.told.clone());
+    let paths = link.paths.clone();
     let Some(tab) = editor.tab_mut(id) else {
         return;
     };
@@ -1445,7 +1461,7 @@ fn reload(editor: &mut Editor, id: u64) {
         Some(Conflict::Changed(read)) => read,
         other => {
             tab.conflict = other;
-            match disk::read(&tab.file, &tab.name) {
+            match disk::read(&tab.file, &tab.name, tab.wanted(&paths)) {
                 Ok(read) => read,
                 Err(_) => return,
             }

@@ -10,7 +10,7 @@ use std::{
     time::SystemTime,
 };
 
-use super::text_file::{self, NotText, TextFile};
+use super::text_file::{self, Encoding, NoSuchLetter, NotText, TextFile, Wanted};
 use crate::{
     api::errors::ApiError,
     error::ErrorCode,
@@ -70,10 +70,11 @@ pub fn hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// Reads a text file. `name` is how the documents call it, for the errors.
-pub fn read(path: &Path, name: &str) -> Result<ReadFile, ApiError> {
+/// Reads a text file. `name` is how the documents call it, for the errors; `wanted` is what the person says about its
+/// encoding ([`ProjectPaths::encoding_of`](crate::ProjectPaths::encoding_of)).
+pub fn read(path: &Path, name: &str, wanted: Wanted) -> Result<ReadFile, ApiError> {
     let (bytes, stamp) = read_bytes(path, name)?;
-    let file = text_file::decode(&bytes).map_err(|why| not_text(name, why))?;
+    let file = text_file::decode_wanted(&bytes, wanted).map_err(|why| not_text(name, why))?;
     Ok(ReadFile {
         file,
         stamp,
@@ -301,7 +302,7 @@ pub struct Unreadable {
 
 /// Looks at a file. `known` is its stamp and the hash of its bytes as the one who asks knows them, `None`
 /// when that one knows that the file is gone. The bytes are read only when the stamp is another one.
-pub fn now(path: &Path, name: &str, known: Option<(Stamp, u64)>) -> Now {
+pub fn now(path: &Path, name: &str, known: Option<(Stamp, u64)>, wanted: Wanted) -> Now {
     let stamp = match stamp(path) {
         Ok(stamp) => stamp,
         Err(error) if is_missing(&error) => return Now::Missing,
@@ -335,7 +336,7 @@ pub fn now(path: &Path, name: &str, known: Option<(Stamp, u64)>) -> Now {
     if known.is_some_and(|(_, known)| known == hash) {
         return Now::SameBytes(stamp);
     }
-    match text_file::decode(&bytes) {
+    match text_file::decode_wanted(&bytes, wanted) {
         Ok(file) => Now::Changed(ReadFile { file, stamp, hash }),
         Err(why) => Now::NotText(Unreadable {
             stamp: Some(stamp),
@@ -432,8 +433,21 @@ pub(super) fn not_text(name: &str, why: NotText) -> ApiError {
     ErrorCode::DocumentsNotText.error(
         place(name),
         message,
-        "a text in UTF-8, or in UTF-16 with a byte order mark",
-        "convert the file to UTF-8 with another program",
+        "a text in UTF-8, in UTF-16 with a byte order mark, or in the encoding that `editor.file-encodings` names",
+        "say the encoding of the file in the setting `editor.file-encodings`, or convert it to UTF-8",
+    )
+}
+
+/// The text has a letter that the encoding of the file has no byte for, so nothing was written.
+pub fn no_letter(name: &str, encoding: Encoding, text: &str, missing: NoSuchLetter) -> ApiError {
+    let NoSuchLetter { letter, at } = missing;
+    let line = text[..at].matches('\n').count() + 1;
+    let encoding = encoding.name();
+    ErrorCode::DocumentsNoLetter.error(
+        place(name),
+        format!("{encoding} has no letter `{letter}`, which is in the line {line}: the file was not written"),
+        format!("a text of the letters of {encoding}"),
+        "convert the file to UTF-8 by its encoding in the status bar, or take the letter out",
     )
 }
 
@@ -542,7 +556,7 @@ mod tests {
     #[test]
     fn ed5_what_is_not_a_text_file_is_refused_by_its_kind() {
         let dir = directory();
-        let code = |path: &Path| read(path, "x").unwrap_err().code;
+        let code = |path: &Path| read(path, "x", Wanted::default()).unwrap_err().code;
         assert_eq!(code(&dir.path().join("missing")), "documents.not-found");
         assert_eq!(code(dir.path()), "documents.not-text");
         let binary = dir.path().join("image.png");
@@ -555,7 +569,7 @@ mod tests {
 
         let text = dir.path().join("text.ts");
         fs::write(&text, "a\r\nb").unwrap();
-        let read = read(&text, "text.ts").unwrap();
+        let read = read(&text, "text.ts", Wanted::default()).unwrap();
         assert_eq!(read.file.text, "a\nb");
         assert_eq!(read.hash, hash(b"a\r\nb"));
         assert_eq!(read.stamp, stamp(&text).unwrap());
@@ -566,33 +580,42 @@ mod tests {
         let dir = directory();
         let path = dir.path().join("a.ts");
         fs::write(&path, "let a;").unwrap();
-        let read = read(&path, "a.ts").unwrap();
+        let read = read(&path, "a.ts", Wanted::default()).unwrap();
         let known = Some((read.stamp, read.hash));
-        assert!(matches!(now(&path, "a.ts", known), Now::Same));
+        assert!(matches!(
+            now(&path, "a.ts", known, Wanted::default()),
+            Now::Same
+        ));
         // The same bytes in another file.
         fs::remove_file(&path).unwrap();
         fs::write(&path, "let a;").unwrap();
         assert!(
-            matches!(now(&path, "a.ts", known), Now::SameBytes(stamp) if stamp == self::stamp(&path).unwrap())
+            matches!(now(&path, "a.ts", known, Wanted::default()), Now::SameBytes(stamp) if stamp == self::stamp(&path).unwrap())
         );
         fs::write(&path, "let b;").unwrap();
-        let Now::Changed(changed) = now(&path, "a.ts", known) else {
+        let Now::Changed(changed) = now(&path, "a.ts", known, Wanted::default()) else {
             panic!("another text");
         };
         assert_eq!(changed.file.text, "let b;");
         assert_eq!(changed.stamp, stamp(&path).unwrap());
         fs::write(&path, b"let caf\xe9;").unwrap();
-        let Now::NotText(unreadable) = now(&path, "a.ts", known) else {
+        let Now::NotText(unreadable) = now(&path, "a.ts", known, Wanted::default()) else {
             panic!("not a text");
         };
         assert_eq!(unreadable.error.code, "documents.not-text");
         assert_eq!(unreadable.stamp, Some(stamp(&path).unwrap()));
         assert_eq!(unreadable.hash, Some(hash(b"let caf\xe9;")));
         fs::remove_file(&path).unwrap();
-        assert!(matches!(now(&path, "a.ts", known), Now::Missing));
+        assert!(matches!(
+            now(&path, "a.ts", known, Wanted::default()),
+            Now::Missing
+        ));
         // Known to be gone, and there again.
         fs::write(&path, "let a;").unwrap();
-        assert!(matches!(now(&path, "a.ts", None), Now::Changed(_)));
+        assert!(matches!(
+            now(&path, "a.ts", None, Wanted::default()),
+            Now::Changed(_)
+        ));
     }
 
     #[test]

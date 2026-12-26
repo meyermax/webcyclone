@@ -8,6 +8,7 @@ use webcyclone_view_api::Look;
 
 use super::{Core, Inner, draw::command};
 use crate::{
+    dates,
     merge::{Side, SideCommit, commands::SHOW_DETAILS},
     views::parts::{Given, small},
 };
@@ -111,9 +112,7 @@ pub(super) fn view(core: &Rc<Core>, inner: &Inner, look: &Look) -> Option<El> {
 }
 
 fn of_commit(core: &Rc<Core>, given: &Given, side: Side, commit: &SideCommit, look: &Look) -> El {
-    let time = jiff::Timestamp::from_second(commit.time).unwrap_or_default();
-    let time = jiff::tz::TimeZone::system().to_datetime(time);
-    let time = time.strftime("%Y-%m-%d %H:%M");
+    let time = dates::of_a_commit(commit.time);
     let short: String = commit.revision.chars().take(8).collect();
     let about = format!("{short}  {}, {time}", commit.author);
     let (core, revision) = (core.clone(), commit.revision.clone());

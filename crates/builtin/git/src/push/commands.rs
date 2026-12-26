@@ -24,7 +24,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{Order, force::FORCE, source::current};
+use super::{About, Order, force::FORCE, source::current};
 use crate::{
     Git,
     branches::{self, Branches, LOCAL},
@@ -33,7 +33,7 @@ use crate::{
     repository::{Opened, Read},
 };
 
-/// The tab of the window: the `editor-view` and its factory. The key of a tab is the branch, empty for the current one.
+/// The tab of the window: the `editor-view` and its factory. The key of a tab is what it is about ([`About`]).
 pub const WINDOW: &str = "git.push-window";
 /// Sends the current branch without the window.
 pub const PUSH_NOW: &str = "git.push-now";
@@ -197,8 +197,16 @@ impl Git {
         if branch.is_none() && self.current_branch().is_none() {
             return self.say("git.detached");
         }
-        let key = branch.unwrap_or_default().to_owned();
-        self.host.native_views.open(WINDOW.into(), key, true)
+        let branch = branch.unwrap_or_default().to_owned();
+        self.show_push_of(&About {
+            branch,
+            up_to: None,
+        })
+    }
+
+    pub(crate) fn show_push_of(&self, about: &About) -> Result<(), ApiError> {
+        let views = &self.host.native_views;
+        views.open(WINDOW.into(), about.key(), true)
     }
 
     /// Whether Commit and Push shows the window before it sends the current branch, as the settings say (GT-168).
@@ -245,6 +253,7 @@ impl Git {
             repository: Some(opened.location.workdir.clone()),
             branch,
             target,
+            up_to: None,
         })
     }
 

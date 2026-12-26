@@ -128,11 +128,16 @@ impl Files<'_> {
                 plan.made.push((step.path, bytes));
                 continue;
             };
+            let encoding = self.paths.encoding_of(&step.path);
+            let decoded = |bytes: &[u8]| {
+                let read = text_file::decode_wanted(bytes, encoding);
+                read.ok().map(|file| file.text)
+            };
             let current = match &open {
                 Some(open) => Some(open.text.text()),
-                None => text_file::decode(&on_disk).ok().map(|file| file.text),
+                None => decoded(&on_disk),
             };
-            let wanted = text_file::decode(&bytes).ok().map(|file| file.text);
+            let wanted = decoded(&bytes);
             let (Some(current), Some(wanted)) = (current, wanted) else {
                 // Not a text on one side: the file of now goes to the Trash, and the old one is made.
                 plan.trashed.push(found(step.path.clone()));

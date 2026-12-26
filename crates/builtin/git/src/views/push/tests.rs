@@ -37,6 +37,7 @@ fn plan() -> Plan {
         repository: Some("/project".into()),
         branch: "main".into(),
         tip: id(2),
+        stays: None,
         goes: Some(goes("origin", "main")),
         commits: vec![commit(2, "Second"), commit(1, "First")],
         more: false,
@@ -283,12 +284,52 @@ fn g24_gt164_push_sends_what_is_shown() {
         repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
+        up_to: None,
     };
     assert_eq!(window.pushed(), [order]);
     assert_eq!(*window.source.closed.lock().unwrap(), ["topic"]);
     run(&mut window.rt, CANCEL);
     assert_eq!(window.pushed(), []);
     assert_eq!(*window.source.closed.lock().unwrap(), ["topic", "topic"]);
+}
+
+/// G8, GT-96: a part of a branch: the line says up to which commit, the bottom how many commits stay here, and the push
+/// has the commit. Where only the configuration of git says the place, the person names a branch of the remote first.
+#[test]
+fn g8_gt96_a_part_of_a_branch() {
+    let part = |stays| Plan {
+        stays: Some(stays),
+        ..plan()
+    };
+    let key = format!("main..{}", id(2));
+    let mut window = opened(Ok(part(3)), &key);
+    let line = element(&window.rt, TARGET);
+    let line = words_of(&window.rt, &line).join(" ");
+    assert_eq!(line, "main up to 02020202 → origin : main");
+    let said = "Commits to push: 2. Later commits of the branch, which stay here: 3";
+    assert_eq!(window.status(), said);
+    run(&mut window.rt, PUSH_COMMITS);
+    let pushed = window.pushed();
+    assert_eq!((pushed.len(), pushed[0].up_to), (1, Some(id(2))));
+    assert_eq!(*window.source.closed.lock().unwrap(), [key]);
+    assert_eq!(opened(Ok(part(0)), "").status(), "Commits to push: 2");
+
+    let mut there = part(3);
+    (there.commits, there.oldest) = (Vec::new(), None);
+    let window = opened(Ok(there), "");
+    let said = "Nothing to push: origin/main has 02020202 already";
+    assert_eq!(window.status(), said);
+    assert!(is_off(&window.rt, PUSH_BUTTON));
+
+    let mut configured = part(3);
+    configured.goes.as_mut().unwrap().target.as_configured = true;
+    let window = opened(Ok(configured), "");
+    assert!(
+        window
+            .status()
+            .starts_with("Git sends the whole branch to origin")
+    );
+    assert!(is_off(&window.rt, PUSH_BUTTON));
 }
 
 /// GT-164: the target is changed in place: the commits are looked for again, the branch is marked as new, and it becomes
@@ -331,7 +372,8 @@ fn g24_gt164_the_target_is_changed_in_place() {
         [Order {
             repository: Some("/project".into()),
             branch,
-            target
+            target,
+            up_to: None,
         }]
     );
 }
@@ -514,6 +556,7 @@ fn g25_gt165_force_push_is_behind_the_arrow() {
         repository: Some("/project".into()),
         branch: "main".into(),
         target: goes("origin", "main").target,
+        up_to: None,
     };
     let forced = std::mem::take(&mut *window.source.forced.lock().unwrap());
     assert_eq!(forced, [(order, "topic".to_owned())]);
@@ -525,6 +568,7 @@ fn library() -> Plan {
         repository: Some("/project/library".into()),
         branch: "topic".into(),
         tip: id(3),
+        stays: None,
         goes: Some(goes("origin", "topic")),
         commits: vec![Outgoing {
             id: id(3),
@@ -541,6 +585,7 @@ fn order_of(plan: &Plan) -> Order {
         repository: plan.repository.clone(),
         branch: plan.branch.clone(),
         target: plan.goes.clone().unwrap().target,
+        up_to: plan.up_to(),
     }
 }
 

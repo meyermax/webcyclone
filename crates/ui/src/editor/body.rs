@@ -41,6 +41,7 @@ pub fn view(s: &State, tab: &Tab) -> El {
         .grow(1.)
         .min_h(0.)
         .clip_y()
+        .children(super::background::view(s))
         .child(code(s, tab, &rows))
         .children(
             changes_view::Marks::of(s.editor.link.as_ref().map(|link| &link.settings))
