@@ -89,7 +89,7 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
             parse::<notifications::NotificationsListInput>(method, params).map(drop)
         }
         // The place of a name: its line is required.
-        "code.symbol" | "code.usages" | "code.calls" => {
+        "code.symbol" | "code.usages" | "code.calls" | "code.rename" => {
             let mut params = params;
             params["path"] = Value::from("a.ts");
             if params.get("line").is_none() {
@@ -98,6 +98,10 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
             match method {
                 "code.symbol" => parse::<code::CodeSymbolInput>(method, params).map(drop),
                 "code.usages" => parse::<code::CodeUsagesInput>(method, params).map(drop),
+                "code.rename" => {
+                    params["to"] = Value::from("b");
+                    parse::<code::CodeRenameInput>(method, params).map(drop)
+                }
                 _ => parse::<code::CodeCallsInput>(method, params).map(drop),
             }
         }
@@ -163,7 +167,7 @@ fn ag6_ag1_rel1_review_a_a_number_written_any_way_is_refused_or_read_as_written(
         }
     }
     assert_eq!(
-        ranges, 18,
+        ranges, 20,
         "the ranges of the table now: read each in `read`"
     );
 }

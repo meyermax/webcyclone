@@ -526,6 +526,28 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         about_the_code("code.symbol"),
         about_the_code("code.usages"),
         about_the_code("code.calls"),
+        // A file without a tab is shown to the servers before the person is asked, and every plugin hears of it (L13).
+        (
+            "code.rename",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                running.app.trust.set(true);
+                let _ = call(
+                    running,
+                    "code.rename",
+                    json!({"path": crate::agents::support::OTHER_FILE, "line": 0, "name": "o", "to": "p"}),
+                );
+                running.app.trust.set(false);
+            }),
+        ),
+        // Refused: the files come after the consent of the person (`asking.rs`).
+        (
+            "code.format",
+            Runs::Nothing,
+            Box::new(|running, _| {
+                let _ = call(running, "code.format", json!({"paths": []}));
+            }),
+        ),
         reads("notifications.list", json!({})),
         reads("status-bar.items", json!({})),
         reads("window.elements", json!({})),
