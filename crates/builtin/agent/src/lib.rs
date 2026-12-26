@@ -1018,7 +1018,7 @@ fn button(asks: bool) -> Status {
 fn row_of(session: Session) -> ListItem {
     let (words, icon) = match session.state {
         Event::Started => ("sessions.started", ActionIcon::Terminal),
-        Event::Works => ("sessions.works", ActionIcon::Run),
+        Event::Works | Event::GoesOn => ("sessions.works", ActionIcon::Run),
         Event::Asks => ("sessions.asks", ActionIcon::Locked),
         Event::Waits => ("sessions.waits", ActionIcon::Terminal),
         Event::Ended => ("sessions.ended", ActionIcon::History),
