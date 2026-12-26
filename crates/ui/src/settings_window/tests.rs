@@ -1628,6 +1628,14 @@ fn u45_ui117_a_list_has_an_item_on_each_line() {
             "{seen:?}"
         );
     }
+
+    // The name of a setting is whole beside a long value.
+    window.search("nesting rules");
+    settle(&mut window.rt, 30);
+    let mut elements = window.rt.elements().into_iter();
+    let name = elements.find(|it| it.text.as_deref() == Some("project-tree.nesting-rules"));
+    let width = name.expect("the name of the setting").rect[2];
+    assert!(width > 120., "{width}");
 }
 
 /// U45, UI-121: a page comes back to the place it was scrolled to, in the open window and in the one that opens again.
