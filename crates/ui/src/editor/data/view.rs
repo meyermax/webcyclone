@@ -228,7 +228,7 @@ pub fn choose(s: &mut State) -> bool {
     ];
     let known = known::names().map(|(title, address)| {
         let is_now = now.as_deref() == Some(address.as_str());
-        row(format!("{SCHEMA}{address}"), title.to_owned(), is_now)
+        row(format!("{SCHEMA}{address}"), title, is_now)
     });
     rows.extend(known);
     let others = t!("editor.data.mapping.others").into_owned();

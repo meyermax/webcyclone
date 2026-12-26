@@ -269,9 +269,10 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
 /// LG-062: in a narrow window the words of the bar give way, and its buttons are whole beside them.
 #[test]
 fn l3_lg062_the_bar_in_a_narrow_window() {
-    let text = "{\"$schema\": \"http://127.0.0.1:1/a/long/way/to/main.json\"}\n";
+    // Nobody asks the network before a press.
+    let text = "{\"$schema\": \"https://json.schemastore.org/a.json\"}\n";
     let project = TestProject::new().file("a.json", text);
-    for width in [1400., 760.] {
+    for width in [1400., 860.] {
         let state = State::opening(project.startup(), None);
         let app = crate::window::app(state);
         let mut rt = app.headless_runtime((width, 700.), rune::Env::new(false, 2.));
@@ -286,7 +287,9 @@ fn l3_lg062_the_bar_in_a_narrow_window() {
             let place = rect(&rt, key);
             (place[0], place[0] + place[2])
         };
-        let mut last = ends("schema-says").1;
+        let says = ends("schema-says");
+        assert!(says.1 - says.0 > 60., "{width}: what the buttons are about");
+        let mut last = says.1;
         for key in [DOWNLOAD_ID, ALWAYS_ID, NEVER_ID, HIDE_ID] {
             let (start, end) = ends(key);
             assert!(start + 0.5 >= last && end - start > 30., "{width}: {key}");

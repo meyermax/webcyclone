@@ -320,6 +320,14 @@ impl Model {
         self.ordered()
     }
 
+    /// How many commits go, in how many repositories, and whether there are more of them than are listed.
+    pub(super) fn total(&self) -> (usize, usize, bool) {
+        let going = (0..=self.beside.len()).filter(|at| self.sends(*at));
+        let plans: Vec<&Plan> = going.filter_map(|at| self.of(at)).collect();
+        let commits = plans.iter().map(|plan| plan.commits.len()).sum();
+        (commits, plans.len(), plans.iter().any(|plan| plan.more))
+    }
+
     /// What Push sends now in every repository that has its flag.
     pub(super) fn orders(&self) -> Vec<Order> {
         if self.is_reading() {

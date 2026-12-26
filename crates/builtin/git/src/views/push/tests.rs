@@ -575,8 +575,13 @@ fn g51_gt179_the_repositories_with_something_to_push() {
         ]
     );
     assert_eq!(window.rows(FILES), ["first.ts src"]);
-    assert_eq!(window.status(), "Commits to push: 1");
+    let both = "Commits to push: 3, repositories: 2";
+    assert_eq!(window.status(), both, "of both, whichever is shown");
+    let line = element(&window.rt, TARGET);
+    let line = words_of(&window.rt, &line).join(" ");
+    assert_eq!(line, "topic → origin/topic", "of the one that is shown");
     click(&mut window.rt, &repository_flag_key(0));
+    assert_eq!(window.status(), "Commits to push: 1, repositories: 1");
     assert_eq!(is_on(&window, 0).as_deref(), Some("unchecked"));
     assert!(
         is_selected(&window.rt, &repository_key(1)),
@@ -590,6 +595,7 @@ fn g51_gt179_the_repositories_with_something_to_push() {
     assert_eq!(is_on(&window, 1).as_deref(), Some("unchecked"));
     run(&mut window.rt, PUSH_COMMITS);
     assert_eq!(each(&window), Vec::<Vec<Order>>::new(), "nothing is chosen");
+    assert_eq!(window.status(), "Nothing is chosen to push");
     press(&mut window.rt, Key::Up);
     press(&mut window.rt, Key::Text(" ".into()));
     run(&mut window.rt, PUSH_COMMITS);
@@ -618,4 +624,14 @@ fn g51_gt179_what_has_no_list_of_repositories() {
     let of_a_branch = opened_beside(Ok(plan()), "topic", vec![library()]);
     assert!(found(&of_a_branch.rt, REPOSITORIES).is_none());
     assert!(found(&opened(Ok(plan()), "").rt, REPOSITORIES).is_none());
+}
+
+/// GT-179: the target is changed for the repository of the window: its line comes back for it.
+#[test]
+fn g51_gt179_the_target_is_of_the_repository_of_the_window() {
+    let mut window = opened_beside(Ok(plan()), "", vec![library()]);
+    click(&mut window.rt, &repository_key(1));
+    window.name_the_target("other");
+    assert!(is_selected(&window.rt, &repository_key(0)));
+    assert_eq!(label(&window.rt, NAME).as_deref(), Some("other"));
 }

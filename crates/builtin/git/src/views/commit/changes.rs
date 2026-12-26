@@ -287,7 +287,8 @@ pub(super) fn label_of(
             };
             (name.clone(), detail)
         }
-        RowKind::Elsewhere { change } => label_of_change(given, change, false),
+        // Its section says the repository: the directory is the one in it.
+        RowKind::Elsewhere { change } => label_of_path(given, change, &change.path, false),
         RowKind::Ignored { path } => {
             let (name, directory) = name_and_directory(path);
             (name, (!directory.is_empty()).then(|| directory.to_owned()))
@@ -299,7 +300,16 @@ pub(super) fn label_of(
 
 /// The name of a changed file, and muted after it its directory and where it came from.
 fn label_of_change(given: &Given, change: &Change, grouped: bool) -> (String, Option<String>) {
-    let (name, directory) = name_and_directory(&change.in_project);
+    label_of_path(given, change, &change.in_project, grouped)
+}
+
+fn label_of_path(
+    given: &Given,
+    change: &Change,
+    path: &str,
+    grouped: bool,
+) -> (String, Option<String>) {
+    let (name, directory) = name_and_directory(path);
     let renamed = match &change.kind {
         Kind::Renamed { from } => {
             let from = Message::new("commit.renamed-from").with("path", from.as_str());

@@ -141,7 +141,7 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
         .gap(6.)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border());
-    let Some(plan) = model.plan() else {
+    let Some(plan) = model.shown_plan() else {
         return line;
     };
     let branch = Icon::Action(ActionIcon::Branch);
@@ -157,6 +157,14 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
         let sign = text(sign.to_owned()).color(look.muted());
         sign.shrink_by(0.).a11y_hidden()
     };
+    // The target of another repository is where Push goes by itself.
+    if model.shown > 0 {
+        let there = text(goes.target.shown.clone())
+            .truncate()
+            .min_w(0.)
+            .shrink();
+        return line.child(sign("→")).child(there);
+    }
     let remote = goes.target.remote.clone();
     let remote = link(core, given, look, (REMOTE, remote), CHOOSE_TARGET);
     line = line.child(sign("→")).child(remote);
@@ -586,7 +594,19 @@ fn key_in_the_files(core: &Core, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// What goes or why it does not, Cancel and Push.
 fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     let model = core.model.borrow();
-    let (role, words, is_wrong) = status(&model, given);
+    let (role, mut words, is_wrong) = status(&model, given);
+    // Of several repositories: what goes from all of them.
+    if !model.beside.is_empty() && !is_wrong {
+        words = given.message(&match model.total() {
+            (_, 0, _) => Message::new("push.none-chosen"),
+            (commits, repositories, more) => {
+                let more = if more { "+" } else { "" };
+                Message::new("push.count-of-several")
+                    .with("count", format!("{commits}{more}"))
+                    .with("repositories", repositories.to_string())
+            }
+        });
+    }
     let color = match is_wrong {
         true => look.color(ColorRole::Error),
         false => look.muted(),
