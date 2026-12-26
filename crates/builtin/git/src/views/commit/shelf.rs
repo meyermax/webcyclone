@@ -608,7 +608,7 @@ fn toolbar(core: &Rc<Core>, look: &Look) -> El {
     let mut deleted = action(
         SHOW_DELETED,
         "shelf.buttons.show-deleted",
-        icon(ActionIcon::History),
+        Picture::Glyph(Glyph::Recent),
         true,
     );
     deleted.on = Some(shows_deleted);
