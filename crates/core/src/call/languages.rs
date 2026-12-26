@@ -811,10 +811,10 @@ fn no_provider(document: &Document, feature: Feature) -> ApiError {
     ErrorCode::LanguagesNoProvider.error(
         format!("document {}", document.path),
         format!(
-            "no plugin has the feature {feature:?} for the language `{}`",
+            "no plugin does this for files of the language `{}`",
             document.language
         ),
-        "a language provider with the feature",
+        format!("a language provider with the feature {feature:?}"),
         "enable the plugin for the language",
     )
 }

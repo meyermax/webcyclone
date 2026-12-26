@@ -17,6 +17,7 @@ or file format is used.
 | `tests.svg`, `tests@20x20.svg` | The window Tests on the stripe, a flask (stage E, `docs/decisions/0204`): the contract has no such picture, and the triangle is of the window Run; masks |
 | `auto-test.svg`, `passed.svg`, `ignored.svg`, `sort-by-name.svg`, `sort-by-time.svg` | The buttons of the window Tests that turn something on (stage E, `docs/decisions/0204`): the tests that run again by themselves, the passed and the ignored ones, the order of the tree; masks |
 | `todo.svg`, `todo@20x20.svg`, `clock@20x20.svg` | The windows TODO and Local History on the stripe (stage U, `docs/decisions/0188`): the contract has no such pictures; masks |
+| `debug@20x20.svg`, `endpoints.svg`, `endpoints@20x20.svg`, `requests.svg`, `requests@20x20.svg` | The windows Debug, Endpoints and HTTP Client on the stripe (stage E, `docs/decisions/0203`, `0205`): the beetle of Debug, a server, a request with its answer; the contract has no such pictures; masks |
 | `clock.svg`, `funnel.svg` | In Find in Files (stage E, `docs/decisions/0182`): the list of what a field had before, and what of a text counts; masks |
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |
 | `bell.svg`, `bell@20x20.svg` | The window Notifications (stage U, `docs/decisions/0188`): the contract has no such picture; masks |

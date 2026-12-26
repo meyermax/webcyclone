@@ -99,6 +99,10 @@ impl PushWindow {
 
     /// The name goes into the field, selected: typing replaces it.
     fn edit(&self) {
+        // The target that can be changed is the one of the repository of the window.
+        if self.core.model.borrow().shown > 0 {
+            self.core.show_repository(0);
+        }
         if let Some(name) = self.core.model.borrow_mut().edit() {
             let end = name.len();
             let mut field = TextEdit::new(name);
@@ -268,6 +272,7 @@ impl NativeView for PushWindow {
             PUSH_TO => {
                 if let Some((remote, branch)) = text(TO_REMOTE).zip(text(TO_BRANCH)) {
                     let to = Destination { remote, branch };
+                    core.show_repository(0);
                     core.model.borrow_mut().goes_to(to);
                     core.focus.set(Some(COMMITS));
                     core.read();

@@ -15,6 +15,8 @@
 //!   back (`git stash store`, review A, finding 6). Apply and Drop is an apply by the id and that drop.
 //! - SEC-2: in a project that is not trusted both actions say so with the button to trust it.
 
+use std::collections::HashSet;
+
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
@@ -34,10 +36,11 @@ use crate::{
     failure::{Failure, Reason},
     operations::{Operation, Told},
     repository::{Read, ReadError},
-    run::Access,
+    run::{Access, GitRun, Output},
     shelf::{
         commands::{BRANCH, WITH_INDEX},
         kept::now,
+        making::nul_separated,
     },
     worker,
 };
@@ -321,6 +324,20 @@ fn item(label: Label, command: CommandTarget) -> PickItem {
     }
 }
 
+/// A run with these files: paths of the repository, from the root of its working tree, where git runs. Literal: a name with
+/// `*` is the file. Through the input: thousands of paths are no arguments.
+fn with_the_files(
+    arguments: impl IntoIterator<Item = impl Into<String>>,
+    paths: &[String],
+) -> GitRun {
+    let mut run = GitRun::new(Access::Write, arguments).with_input(nul_separated(paths));
+    let from_the_input = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+    run.arguments.extend(from_the_input.map(str::to_owned));
+    let literal = ("GIT_LITERAL_PATHSPECS".into(), "1".into());
+    run.environment.push(literal);
+    run
+}
+
 impl Git {
     /// Runs a command of the stash; `None` when it is not one.
     pub(crate) async fn stash_command(
@@ -538,6 +555,39 @@ impl Git {
         }))
     }
 
+    /// `git stash push` of some files. Git takes no name that its index does not have, and with new files among them it
+    /// stops half-way, with the entry made and the changes still there. So the files whose deletion is staged come back
+    /// into the index first: the entry has them deleted all the same.
+    async fn push_the_files(
+        &self,
+        operation: &Operation,
+        push: Vec<String>,
+        paths: &[String],
+    ) -> Result<Output, Failure> {
+        let deleted = "diff --cached --name-only --no-renames --diff-filter=D -z HEAD";
+        let deleted = deleted.split(' ').map(str::to_owned).collect();
+        // In a branch without a commit git says itself that there is nothing to put the changes away from.
+        let deleted = self.run_git(operation, Access::Read, deleted).await;
+        let deleted = deleted.map(|output| output.stdout).unwrap_or_default();
+        let deleted = String::from_utf8_lossy(&deleted).into_owned();
+        let deleted: HashSet<&str> = deleted.split_terminator('\0').collect();
+        let deleted = paths.iter().filter(|path| deleted.contains(path.as_str()));
+        let deleted: Vec<String> = deleted.cloned().collect();
+        if !deleted.is_empty() {
+            let back = with_the_files(["reset", "-q"], &deleted);
+            self.run_git_as(operation, back).await?;
+        }
+        let pushed = self.run_git_as(operation, with_the_files(push, paths));
+        let pushed = pushed.await;
+        if pushed.is_err() && !deleted.is_empty() {
+            let again = ["rm", "-q", "--cached", "--ignore-unmatch"];
+            let again = self.run_git_as(operation, with_the_files(again, &deleted));
+            // What the person is told is why nothing was put away.
+            let _ = again.await;
+        }
+        pushed
+    }
+
     /// Runs an operation of the stash.
     pub(crate) async fn stash_operate(
         &self,
@@ -564,25 +614,11 @@ impl Git {
                 if !message.is_empty() {
                     arguments.extend(strings(&["-m", message]));
                 }
-                let run = match paths.is_empty() {
-                    true => crate::run::GitRun::new(Access::Write, arguments),
-                    // Paths of the repository, from the root of its working tree, where git runs. Literal: a name
-                    // with `*` is the file. Through the input: thousands of paths are no arguments.
-                    false => {
-                        arguments
-                            .extend(strings(&["--pathspec-from-file=-", "--pathspec-file-nul"]));
-                        let mut input = Vec::new();
-                        for path in paths {
-                            input.extend_from_slice(path.as_bytes());
-                            input.push(0);
-                        }
-                        crate::run::GitRun {
-                            environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
-                            ..crate::run::GitRun::new(Access::Write, arguments).with_input(input)
-                        }
-                    }
+                let pushed = match paths.is_empty() {
+                    true => self.run_git(operation, Access::Write, arguments).await,
+                    false => self.push_the_files(operation, arguments, paths).await,
                 };
-                return Some(match self.run_git_as(operation, run).await {
+                return Some(match pushed {
                     Ok(output)
                         if String::from_utf8_lossy(&output.stdout).contains("No local changes") =>
                     {

@@ -3,7 +3,9 @@
 
 use std::{collections::HashSet, rc::Rc, sync::Arc};
 
-use webcyclone_core::test_runs::{Counts, Failure, Order, Results, Row, Shows, State as Went};
+use webcyclone_core::test_runs::{
+    Attachment, Counts, Failure, Order, Results, Row, Shows, State as Went,
+};
 
 use super::runs::{List, Phase, Run};
 
@@ -27,6 +29,8 @@ pub enum Line {
     Difference(usize, usize),
     /// Makes the snapshots of a test anew.
     Snapshot(usize),
+    /// Shows a file that a test left behind (R24).
+    Attached(Attachment),
     Empty,
 }
 
@@ -191,6 +195,12 @@ fn lines(run: &Run, selected: Option<usize>) -> Vec<Line> {
         if is_about_a_snapshot(test.snapshots, &test.failures) {
             lines.push(Line::Snapshot(*of));
         }
+    }
+    if !node.attachments.is_empty() {
+        if !lines.is_empty() {
+            lines.push(Line::Empty);
+        }
+        lines.extend(node.attachments.iter().cloned().map(Line::Attached));
     }
     if !node.output.is_empty() {
         if !lines.is_empty() {

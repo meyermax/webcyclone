@@ -23,10 +23,13 @@ use std::{path::Path, process::Command as Process};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::{
     ExtensionPoint,
-    api::tool_windows::{ContentKind, Dock, ToolWindow},
+    api::{
+        icons::{ActionIcon, Icon},
+        tool_windows::{ContentKind, Dock, ToolWindow},
+    },
 };
 use webcyclone_ui::{
-    State, icons,
+    State, editor, icons,
     menus::Line,
     testing::{TestProject, click, element_text, headless, settle, wait_until},
     tool_windows::{content_key, menu_item_key, row_key, submenu_key},
@@ -98,6 +101,27 @@ fn u1_every_tool_window_has_a_picture_of_its_own() {
         }
     }
     assert!(seen.len() > 20, "{seen:?}");
+    // The windows that come once somebody asks for them.
+    let action = |icon| Icon::Action(icon);
+    let later = [
+        (editor::debugger::plugin::WINDOW, action(ActionIcon::Run)),
+        (editor::docker::plugin::WINDOW, action(ActionIcon::Package)),
+        (
+            editor::endpoints::plugin::WINDOW,
+            action(ActionIcon::Branch),
+        ),
+        (editor::http::window::WINDOW, action(ActionIcon::Run)),
+        (editor::runs::WINDOW, action(ActionIcon::Run)),
+    ];
+    for (id, icon) in later {
+        let picture = icons::of_window(id, Some(&icon)).expect("it has an icon");
+        for dark in [false, true] {
+            let path = (dark, picture.path_for(dark, 20.));
+            let other = seen.insert(path, id.to_owned());
+            let is_free = other.as_ref().is_none_or(|other| other == id);
+            assert!(is_free, "{id} and {other:?} have {}", path.1);
+        }
+    }
 }
 
 /// RU-4, AR-5: the window Project is data of the plugin `project-tree`: a tree at the left, with its title and the

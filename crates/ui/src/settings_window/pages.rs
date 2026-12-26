@@ -110,6 +110,8 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("file-encodings", Some("editor")),
     ("file-types", Some("editor")),
     ("inlay-hints", Some("editor")),
+    ("natural-languages", Some("editor")),
+    ("language-injections", Some("editor")),
     ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
@@ -177,6 +179,8 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "file-encodings" => t!("file_encodings.title"),
         "file-types" => t!("settings_pages.file_types"),
         "inlay-hints" => t!("settings_pages.inlay_hints"),
+        "natural-languages" => t!("settings_pages.natural_languages"),
+        "language-injections" => t!("settings_pages.language_injections"),
         "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
@@ -384,6 +388,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.indent-guides",
                     "editor.show-visual-guides",
                     "editor.code-lens",
+                    "editor.colors-by-meaning",
+                    "editor.color-of-each-variable",
+                    "editor.intention-bulb",
+                    "editor.intention-preview",
                 ],
             ),
             (
@@ -675,6 +683,25 @@ const PLACES: &[(&str, &[Group])] = &[
                 ],
             ),
         ],
+    ),
+    (
+        "natural-languages",
+        &[
+            (
+                "",
+                &[
+                    "editor.spelling",
+                    "editor.spelling-words",
+                    "editor.spelling-project-words",
+                    "editor.spelling-dictionaries",
+                ],
+            ),
+            ("grammar", &["editor.grammar"]),
+        ],
+    ),
+    (
+        "language-injections",
+        &[("", &["editor.language-injections"])],
     ),
     (
         "todo",
@@ -999,6 +1026,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "imports" => t!("settings_groups.imports"),
         "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
+        "grammar" => t!("settings_groups.grammar"),
         "inline-blame" => t!("settings_groups.inline_blame"),
         "changed-lines" => t!("settings_groups.changed_lines"),
         "differences" => t!("settings_groups.differences"),
@@ -1108,6 +1136,11 @@ mod tests {
         assert!(arrows.order < imports.order);
         assert!(of("ui.theme").order < arrows.order);
         assert_eq!(place_of("acme.wrap"), None);
+        // L31: what looks for typos is together.
+        let (typos, style) = (of("editor.spelling"), of("editor.grammar"));
+        assert_eq!(typos.page, Page::Own("natural-languages"));
+        assert_eq!((typos.page, typos.group), (style.page, None));
+        assert_eq!(style.group.as_deref(), Some("Grammar and Style"));
         let parents = arrows.page.parents();
         assert_eq!(parents, [Page::Own("editor"), Page::Own("general")]);
         let acme = Page::Plugin("acme".into());

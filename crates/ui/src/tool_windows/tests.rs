@@ -1188,6 +1188,42 @@ fn rs12_the_mark_of_a_check_box_can_be_seen_on_the_accent() {
     }
 }
 
+/// An empty check box has the border of a field, which a theme makes stronger than the line between two parts of a window.
+#[test]
+fn rs12_an_empty_check_box_can_be_seen() {
+    use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme, ThemeColor};
+    for (dark, appearance) in [(false, Appearance::Light), (true, Appearance::Dark)] {
+        let color = Color {
+            red: 10,
+            green: 120,
+            blue: 200,
+            alpha: 255,
+        };
+        let look = crate::theme::Look::of(&Theme {
+            id: "themes.of-the-test".into(),
+            name_key: String::new(),
+            appearance,
+            colors: vec![ThemeColor {
+                role: ColorRole::InputBorder,
+                color,
+            }],
+        });
+        assert_ne!(look.field_border(), look.border(), "dark: {dark}");
+        let expected = look.field_border();
+        let view = |look: &crate::theme::Look, _: &mut rune::Cx<crate::theme::Look>| {
+            rune::row().child(super::view::check_box(false, look).key("check"))
+        };
+        let mut rt = Runtime::new(look, view, (100., 100.), rune::Env::new(dark, 1.0));
+        rt.frame(0.);
+        let elements = rt.elements();
+        let check = elements
+            .iter()
+            .find(|it| it.key.as_deref() == Some("check"));
+        let border = check.expect("the box").border_color;
+        assert_eq!(border, Some(expected), "dark: {dark}");
+    }
+}
+
 /// RS-12, A5 of the comparison: the press of a screen reader on a row of a tree selects it.
 #[test]
 fn rs12_a_screen_reader_selects_a_row_of_a_tree() {

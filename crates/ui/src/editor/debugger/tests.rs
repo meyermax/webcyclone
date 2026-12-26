@@ -15,7 +15,7 @@ use webcyclone_core::{
 use super::{
     complete,
     evaluate::FIELD,
-    frames::{NOTHING, button_key, frame_key, tab_key},
+    frames::{CALLS, NOTHING, button_key, frame_key, tab_key},
     inline, list,
     margin::{inside_key, mark_key},
     model::{Breakpoint, Turned},
@@ -323,6 +323,21 @@ fn program(rt: &mut Runtime<State>, root: &Path) -> Inspector {
 
 fn opened_root(rt: &Runtime<State>) -> std::path::PathBuf {
     rt.state.project.as_ref().unwrap().debugger.root()
+}
+
+/// R9: what the list says when nothing is debugged goes on in the next line: nothing of it is cut off.
+#[test]
+fn r9_the_words_of_an_empty_window_fit_into_the_list() {
+    let project = project();
+    let mut rt = window(&project);
+    let windows = rt.state.project.as_ref().unwrap().host.tool_windows.clone();
+    windows.show(WINDOW.into(), true).unwrap();
+    until_there(&mut rt, NOTHING);
+    settle(&mut rt, 40);
+    let [x, _, width, height] = rect(&rt, NOTHING);
+    let list = rect(&rt, CALLS);
+    assert!(x + width <= list[0] + list[2], "{x} {width} {list:?}");
+    assert!(height > 30., "two lines: {height}");
 }
 
 /// The program stops in the script at a line, from one, in a function that was called from the line 5 of `a.js`.
