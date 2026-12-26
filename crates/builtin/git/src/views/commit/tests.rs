@@ -24,7 +24,9 @@ use crate::{
         GROUP_BY_DIRECTORY, JUMP_TO_SOURCE, Kind, LastCommit, REFRESH, ROLLBACK,
         SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
         ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        amended::CHOOSE,
         commands::{CHANGES_KEY, SHELF_KEY},
+        message::HISTORY,
         selected::SHOW_HISTORY,
     },
     failure::{Failure, Reason},
@@ -144,9 +146,13 @@ fn open_with(commit: &Arc<Commit>, shelf: Arc<TestShelf>) -> Opened {
 
 /// The same in a light or in a dark theme.
 fn open_in(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool) -> Opened {
+    open_of(commit, shelf, dark, SIZE)
+}
+
+fn open_of(commit: &Arc<Commit>, shelf: Arc<TestShelf>, dark: bool, size: (f32, f32)) -> Opened {
     let window = CommitWindow::new(commit.clone(), shelf);
     let core = window.core.clone();
-    let (mut rt, host) = stage_of(Rc::new(window), SIZE, dark);
+    let (mut rt, host) = stage_of(Rc::new(window), size, dark);
     // The words of when do not depend on the machine.
     core.shelf.borrow_mut().zone = Some(TimeZone::UTC);
     core.touch();
@@ -669,6 +675,44 @@ fn rs2_ui27_the_flag_amend_and_the_names_of_the_buttons() {
     // The message of the last commit came into the field with the flag.
     let field = element(&window.rt, MESSAGE).text;
     assert_eq!(field.as_deref(), Some("Fix"));
+}
+
+/// UI-27, G7: in a window as wide as it is at first, and in a narrower one, every flag and button under the list is seen
+/// whole, with Amend too.
+#[test]
+fn g7_ui27_what_is_under_the_list_has_room_in_a_narrow_window() {
+    for width in [274., 200.] {
+        let commit = Commit::new();
+        commit.set_changes(changes());
+        commit.set_amend(true);
+        let shelf = Arc::new(TestShelf::default());
+        let mut window = open_of(&commit, shelf, false, (width, 700.));
+        window.settle();
+        for key in [
+            AMEND,
+            CHOOSE,
+            HOOKS,
+            WRITE,
+            crate::commit::checks::SHOW,
+            HISTORY,
+            COMMIT_BUTTON,
+            AND_PUSH,
+        ] {
+            let [x, y, wide, high] = element(&window.rt, key).rect;
+            assert!(
+                x >= 8. && x + wide <= width - 7. && y + high <= 700.,
+                "{key} in {width}: {x} {y} {wide} {high}"
+            );
+        }
+        let middle = |key: &str| {
+            let [_, y, _, high] = element(&window.rt, key).rect;
+            y + high / 2.
+        };
+        // The flags are one line at first, the two buttons are one under the other.
+        let is_one_line = (middle(AMEND) - middle(HISTORY)).abs() < 1.;
+        assert_eq!(is_one_line, width > 250., "{width}");
+        assert!(middle(AND_PUSH) > middle(COMMIT_BUTTON) + 20., "{width}");
+    }
 }
 
 /// UI-27 (decision 60): the window has the tabs Commit and Shelf, Commit in front; a tab selected is told to the

@@ -1007,7 +1007,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         key: HISTORY,
         command: HISTORY,
         title: &title,
-        picture: Picture::Icon(Icon::Action(ActionIcon::History)),
+        picture: Picture::Glyph(Glyph::Recent),
         enabled: true,
         on: None,
     };
@@ -1046,11 +1046,12 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
     });
     let flags = row()
         .w_full()
+        .flex_wrap()
         .gap(8.)
         .center_y()
         .child(
             row()
-                .gap(4.)
+                .gap(2.)
                 .center_y()
                 .child(amend.draw(core, given, look))
                 .child(earlier),
@@ -1059,7 +1060,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         .child(el().grow(1.))
         .child(
             row()
-                .gap(4.)
+                .gap(2.)
                 .center_y()
                 .child(write)
                 .child(checks.in_low_bar(given, look, core.command(checks::SHOW)))
@@ -1260,6 +1261,8 @@ fn buttons(
     row()
         .key("commit-buttons")
         .w_full()
+        // With Amend the words are longer than the window is wide at first.
+        .flex_wrap()
         .padding(8.)
         .gap(8.)
         .child(button(

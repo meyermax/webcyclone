@@ -500,9 +500,10 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         name = name.strike(0, found.label.len(), None);
     }
     let is_list = palette.kind == Kind::PickList;
-    // The detail gives its room up before the name does.
+    // The detail gives its room up before the name does. A name without one has the whole row.
     line = line.child(match is_list {
-        true => name.max_w(LABEL_WIDTH).shrink(),
+        true if found.detail.is_some() => name.max_w(LABEL_WIDTH).shrink(),
+        true => name.shrink(),
         false => name.shrink_by(0.01),
     });
     if is_list {
