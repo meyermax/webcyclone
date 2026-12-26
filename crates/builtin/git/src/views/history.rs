@@ -22,7 +22,7 @@ use webcyclone_view_api::{
 use super::{
     diff::DiffView,
     log::Log,
-    parts::{Given, Picture, Tool, small},
+    parts::{Given, Picture, Tool, bar_height, small},
 };
 use crate::{
     diff::{Changes, DiffKey, DiffSource, Problem, Revert, Sides},
@@ -241,7 +241,7 @@ impl FileTab {
             .role("toolbar")
             .label(given.text("history.file.bar"))
             .w_full()
-            .h(BAR)
+            .h(bar_height(look, BAR))
             .shrink_by(0.)
             .px(8.)
             .gap(8.)

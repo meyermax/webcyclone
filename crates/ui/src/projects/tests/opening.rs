@@ -136,6 +136,28 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     assert_eq!(desk.windows.len(), 1);
 }
 
+/// G26: the command that a plugin gives a directory: it opens as a project, once.
+#[test]
+fn g26_a_directory_opens_by_its_path() {
+    let person = Person::new();
+    let (a, b) = (Directory::new("a"), Directory::new("b"));
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let path = b.root().to_str().expect("the path is a text").to_owned();
+    for back in [false, true] {
+        if back {
+            let in_a = desk.key_of(a.root());
+            desk.focus(&in_a);
+        }
+        let path = vec![webcyclone_core::api::commands::Argument::new(
+            "path",
+            path.as_str(),
+        )];
+        desk.run_with(OPEN_DIRECTORY, path);
+        desk.wait("the other project", |desk| desk.front_title() == "b");
+    }
+    assert_eq!(desk.windows.len(), 2);
+}
+
 /// Opens a path from outside the windows, as the command of a terminal does.
 fn from_outside(desk: &mut Desk, path: PathBuf, place: Option<Position>) {
     let front = &mut desk.front().rt;

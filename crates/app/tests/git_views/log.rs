@@ -207,6 +207,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
     let expected = [
         "Checkout",
         "New Branch from 'topic'…",
+        "New Worktree…",
         "Checkout and Rebase onto 'main'",
         "Checkout and Update",
         "—",
@@ -234,6 +235,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
     right_click(&mut rt, &branch_key(MAIN));
     let expected = [
         "New Branch from 'main'…",
+        "New Worktree…",
         "—",
         "Show Diff with Working Tree",
         "—",
@@ -254,6 +256,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
     let expected = [
         "Checkout",
         "New Branch from 'origin/main'…",
+        "New Worktree…",
         "—",
         "Compare with 'main' ⌘D",
         "Show Files Diff with 'main'",
