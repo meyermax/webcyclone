@@ -1,0 +1,556 @@
+# The keys of Visual Studio Code for those who come from it (U59, UI-134, docs/decisions/0191), over the default keymap: a
+# binding here takes its keys away from every command below that works in the same place. What is not here stays as it is
+# there.
+
+# Files and search
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-p"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.go-to-file"
+keys = "ctrl-p"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "cmd-shift-p"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "f1"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "ctrl-shift-p"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.find-action"
+keys = "f1"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "cmd-t"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "ctrl-t"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.file-structure"
+keys = "cmd-shift-o"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.file-structure"
+keys = "ctrl-shift-o"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.go-to-line"
+keys = "ctrl-g"
+
+[[bindings]]
+command = "ui.find-in-files"
+keys = "cmd-shift-f"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.find-in-files"
+keys = "ctrl-shift-f"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.replace-in-files"
+keys = "cmd-shift-h"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.replace-in-files"
+keys = "ctrl-shift-h"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.replace"
+keys = "alt-cmd-f"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.replace"
+keys = "ctrl-h"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.new-in-project"
+keys = "cmd-n"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.new-in-project"
+keys = "ctrl-n"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.reopen-closed-tab"
+keys = "cmd-shift-t"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.reopen-closed-tab"
+keys = "ctrl-shift-t"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.split-right"
+keys = "cmd-\\"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.split-right"
+keys = "ctrl-\\"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.back"
+keys = "ctrl--"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.back"
+keys = "alt-left"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "navigation.forward"
+keys = "ctrl-_"
+platforms = ["macos"]
+
+[[bindings]]
+command = "navigation.forward"
+keys = "alt-right"
+platforms = ["windows", "linux"]
+
+
+# Windows
+[[bindings]]
+command = "project-tree.toggle"
+keys = "cmd-b"
+platforms = ["macos"]
+
+[[bindings]]
+command = "project-tree.toggle"
+keys = "cmd-shift-e"
+platforms = ["macos"]
+
+[[bindings]]
+command = "project-tree.toggle"
+keys = "ctrl-b"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "project-tree.toggle"
+keys = "ctrl-shift-e"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "git.toggle-commit-window"
+keys = "ctrl-shift-g"
+
+[[bindings]]
+command = "editor.toggle-problems"
+keys = "cmd-shift-m"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.toggle-problems"
+keys = "ctrl-shift-m"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "terminal.toggle"
+keys = "ctrl-`"
+platforms = ["macos"]
+
+[[bindings]]
+command = "terminal.toggle"
+keys = "cmd-j"
+platforms = ["macos"]
+
+[[bindings]]
+command = "terminal.toggle"
+keys = "ctrl-`"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "terminal.toggle"
+keys = "ctrl-j"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "debugger.toggle-window"
+keys = "cmd-shift-d"
+platforms = ["macos"]
+
+[[bindings]]
+command = "debugger.toggle-window"
+keys = "ctrl-shift-d"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "ui.toggle-zen-mode"
+keys = "cmd-k z"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.toggle-zen-mode"
+keys = "ctrl-k z"
+platforms = ["windows", "linux"]
+
+
+# The text
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "cmd-d"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "ctrl-d"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "cmd-shift-l"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "cmd-f2"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "ctrl-shift-l"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "ctrl-f2"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.move-line-up"
+keys = "alt-up"
+context = "editor"
+
+[[bindings]]
+command = "editor.move-line-down"
+keys = "alt-down"
+context = "editor"
+
+[[bindings]]
+command = "editor.duplicate-line"
+keys = "alt-shift-down"
+context = "editor"
+
+[[bindings]]
+command = "editor.delete-line"
+keys = "cmd-shift-k"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.delete-line"
+keys = "ctrl-shift-k"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.start-new-line"
+keys = "cmd-enter"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.start-new-line"
+keys = "ctrl-enter"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "cmd-shift-enter"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "ctrl-shift-enter"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.comment-block"
+keys = "alt-shift-a"
+context = "editor"
+
+[[bindings]]
+command = "editor.match-brace"
+keys = "cmd-|"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.match-brace"
+keys = "ctrl-|"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.extend-selection"
+keys = "ctrl-shift-cmd-right"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.extend-selection"
+keys = "alt-shift-right"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.shrink-selection"
+keys = "ctrl-shift-cmd-left"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.shrink-selection"
+keys = "alt-shift-left"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.join-lines"
+keys = "ctrl-j"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.fold"
+keys = "alt-cmd-["
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.fold"
+keys = "ctrl-{"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.unfold"
+keys = "alt-cmd-]"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.unfold"
+keys = "ctrl-}"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.fold-all"
+keys = "cmd-k cmd-0"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.fold-all"
+keys = "ctrl-k ctrl-0"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.unfold-all"
+keys = "cmd-k cmd-j"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.unfold-all"
+keys = "ctrl-k ctrl-j"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.toggle-soft-wrap"
+keys = "alt-z"
+context = "editor"
+
+
+# The code
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-definition"
+keys = "alt-f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "cmd-f12"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "ctrl-f12"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.show-usages"
+keys = "shift-f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-usages"
+keys = "alt-shift-f12"
+context = "editor"
+
+[[bindings]]
+command = "editor.rename"
+keys = "f2"
+context = "editor"
+
+[[bindings]]
+command = "editor.show-intentions"
+keys = "cmd-."
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.show-intentions"
+keys = "ctrl-."
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.refactor-this"
+keys = "ctrl-shift-r"
+context = "editor"
+
+[[bindings]]
+command = "editor.reformat"
+keys = "alt-shift-f"
+context = "editor"
+
+[[bindings]]
+command = "editor.optimize-imports"
+keys = "alt-shift-o"
+context = "editor"
+
+[[bindings]]
+command = "editor.parameter-info"
+keys = "cmd-shift-space"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.parameter-info"
+keys = "ctrl-shift-space"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "cmd-k cmd-i"
+context = "editor"
+platforms = ["macos"]
+
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-k ctrl-i"
+context = "editor"
+platforms = ["windows", "linux"]
+
+[[bindings]]
+command = "editor.next-error"
+keys = "f8"
+context = "editor"
+
+[[bindings]]
+command = "editor.previous-error"
+keys = "shift-f8"
+context = "editor"
+
+[[bindings]]
+command = "editor.next-change"
+keys = "alt-f5"
+context = "editor"
+
+[[bindings]]
+command = "editor.previous-change"
+keys = "alt-shift-f5"
+context = "editor"
+
+
+# Runs and the debugger
+[[bindings]]
+command = "debugger.toggle-breakpoint"
+keys = "f9"
+context = "editor"
+
+[[bindings]]
+command = "runs.debug"
+keys = "f5"
+
+[[bindings]]
+command = "runs.run"
+keys = "ctrl-f5"
+
+[[bindings]]
+command = "runs.stop"
+keys = "shift-f5"
+
+[[bindings]]
+command = "debugger.step-over"
+keys = "f10"
+
+[[bindings]]
+command = "debugger.step-into"
+keys = "f11"
+
+[[bindings]]
+command = "debugger.step-out"
+keys = "shift-f11"
+
+
+# The program
+[[bindings]]
+command = "ui.open-keymap-file"
+keys = "cmd-k cmd-s"
+platforms = ["macos"]
+
+[[bindings]]
+command = "ui.open-keymap-file"
+keys = "ctrl-k ctrl-s"
+platforms = ["windows", "linux"]

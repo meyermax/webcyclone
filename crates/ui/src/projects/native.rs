@@ -23,6 +23,7 @@ use super::{
     menu::{self, Act, Item, Of, Place, What},
     plugin,
     session::file::{Rect, WindowPlace},
+    where_to,
 };
 use crate::{look, window::State};
 
@@ -146,11 +147,7 @@ impl Windows for Native {
             let run = |chosen: Chosen| {
                 move |s: &mut State, tx: &mut Tx| match &chosen {
                     Chosen::Command(command) => here::run_from_the_menu(s, command, tx),
-                    Chosen::Project(root) => {
-                        if let Some(program) = &s.projects.program {
-                            program.open_directory(root.clone());
-                        }
-                    }
+                    Chosen::Project(root) => where_to::open(s, root.clone()),
                 }
             };
             // Where the system has no such menu nothing shows it.
@@ -347,6 +344,7 @@ fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>
         context: &webcyclone_core::ContextKeys::default(),
         marks: &HashMap::new(),
         recent,
+        names: &program.names(),
         own: &crate::own_menus::Own::default(),
     });
     let run = |chosen: Chosen| {
@@ -355,7 +353,7 @@ fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>
                 super::single::ask(Some(s.program.clone()), tx);
             }
             Chosen::Command(command) if command == plugin::OPEN_PROJECT => {
-                here::ask_for_directory(Some(s.program.clone()), tx);
+                here::ask_for_directory(Some(s.program.clone()), None, tx);
             }
             Chosen::Command(command) => s.program.run_without_window(command),
             Chosen::Project(root) => s.program.open_directory(root.clone()),

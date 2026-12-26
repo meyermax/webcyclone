@@ -296,3 +296,44 @@ fn rs3_ed5_ui8_quitting_asks_what_the_plugins_of_every_project_would_lose() {
     desk.goes_on_quitting();
     desk.ends();
 }
+
+/// UI-128: with several projects the person is asked once, and again after Cancel.
+#[test]
+fn u59_ui128_the_question_comes_once() {
+    let person = Person::new().settings("[app]\nconfirm-quit = true\n");
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    let asking = |desk: &mut Desk| {
+        let windows = desk.windows.iter();
+        windows
+            .filter(|window| {
+                window
+                    .rt
+                    .find(crate::leaving::questions::CONFIRM_ID)
+                    .is_some()
+            })
+            .map(|window| window.key.clone())
+            .collect::<Vec<_>>()
+    };
+    let answer = |desk: &mut Desk, key: &str| {
+        let [asks] = &asking(desk)[..] else {
+            panic!("{:?}", asking(desk));
+        };
+        let asks = asks.clone();
+        click(&mut desk.window(&asks).rt, key);
+    };
+    assert!(!desk.ask_to_quit(QuitReason::User));
+    desk.settle(5);
+    answer(&mut desk, crate::leaving::questions::KEEP_WORKING_ID);
+    desk.settle(5);
+    assert!(asking(&mut desk).is_empty());
+    assert!(!desk.ask_to_quit(QuitReason::User), "it is asked again");
+    desk.settle(5);
+    answer(&mut desk, crate::leaving::questions::QUIT_ID);
+    desk.wait("the program quits", |desk| {
+        let quits = desk.quits_again();
+        assert!(asking(desk).is_empty(), "nobody asks again");
+        quits
+    });
+}
