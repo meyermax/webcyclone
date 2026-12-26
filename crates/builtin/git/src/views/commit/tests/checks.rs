@@ -88,6 +88,12 @@ fn g40_what_the_checks_found() {
     click(&mut window.rt, &format!("{FOUND}-1"));
     window.settle();
     assert_eq!(commit.lock().cursor.as_deref(), Some("file:src/core/b.ts"));
+    // The file opens at the line; what has no line only stands in the list.
+    assert_eq!(window.host.take_ran(), [JUMP_TO_SOURCE]);
+    click(&mut window.rt, &format!("{FOUND}-2"));
+    window.settle();
+    assert_eq!(commit.lock().cursor.as_deref(), Some("file:notes.txt"));
+    assert!(window.host.take_ran().is_empty());
     click(&mut window.rt, ANYWAY);
     assert_eq!(window.host.take_ran(), [ANYWAY]);
 
