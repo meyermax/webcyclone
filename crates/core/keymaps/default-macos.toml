@@ -588,7 +588,7 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file || find-in-files"
+context = "(find-in-file || find-in-files) && !terminal-find"
 
 [[bindings]]
 command = "editor.find-whole-words"
@@ -1096,7 +1096,7 @@ keys = "alt-cmd-shift-e"
 [[bindings]]
 command = "ui.search-match-case"
 keys = "alt-c"
-context = "search-text && !find-in-file && !find-in-files"
+context = "search-text && !find-in-file && !find-in-files && !terminal-find"
 
 [[bindings]]
 command = "ui.search-words"
