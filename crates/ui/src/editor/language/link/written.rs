@@ -46,7 +46,14 @@ pub fn written_at(
     }
     if structure.language_at(at) == "markdown" {
         let range = target_at(text, at)?;
-        let target = text[range.clone()].split(['#', '?']).next()?;
+        // The language knows the line of a heading (L27).
+        let (path, part) = text[range.clone()]
+            .split_once('#')
+            .unwrap_or((&text[range.clone()], ""));
+        if !part.is_empty() {
+            return None;
+        }
+        let target = path.split('?').next()?;
         return (!target.is_empty()).then(|| (range.clone(), Written::Path(target.to_owned())));
     }
     let node = structure.around(&(at..at))?;
@@ -271,9 +278,10 @@ mod tests {
         ] {
             assert_eq!(path("typescript", sample), None, "{sample}");
         }
-        let target = Some(("b.md#part".to_owned(), "b.md".to_owned()));
-        assert_eq!(path("markdown", "See [b](b.m|d#part) and (c.md)"), target);
+        let target = same("b.md");
+        assert_eq!(path("markdown", "See [b](b.m|d) and (c.md)"), target);
         for sample in [
+            "See [b](b.m|d#part)",
             "See [b|](b.md)",
             "See [b](b.md) |and",
             "(c.|md)",
