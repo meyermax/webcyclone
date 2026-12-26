@@ -26,11 +26,8 @@ use webcyclone_ui::{
 };
 
 use crate::agents::{
-    agents::{
-        control_calls::{Answered, Api, Face, Windows, api},
-        support::{Clock, Profile, Running},
-    },
-    tool_windows::problems::ESLINT,
+    control_calls::{Answered, Api, Face, Windows, api},
+    support::{Clock, Profile, Running},
 };
 
 const TOTAL: &str = "src/total.ts";
@@ -598,6 +595,16 @@ fn l13_lg147_tests_run_when_the_person_agrees() {
         );
     }
 }
+
+/// ESLint of the test, a script of the shell: it says what is in the file `answer` and keeps what it was asked about.
+const ESLINT: &str = r#"here="$(dirname "$0")"
+root="${0%/node_modules/*}"
+while [ "$1" != "--" ]; do shift; done
+shift
+echo "$*" >> "$here/runs"
+sed "s|{root}|$root|g" "$here/answer"
+exit 1
+"#;
 
 /// LG-146: the linter of the project looks through files after the person agreed, and only then; the command of the person that
 /// does the same is closed, or no question would be needed.

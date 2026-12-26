@@ -409,7 +409,7 @@ fn n42_a_promise_that_nobody_waits_for() {
 }
 
 /// ESLint of the tests, a script of the shell: it says what is in the file `answer` and keeps what it was asked about.
-pub const ESLINT: &str = r#"here="$(dirname "$0")"
+const ESLINT: &str = r#"here="$(dirname "$0")"
 root="${0%/node_modules/*}"
 while [ "$1" != "--" ]; do shift; done
 shift
