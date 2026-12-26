@@ -187,13 +187,10 @@ fn ag2_ag5_commands_list_names_the_keys_the_availability_and_what_is_closed() {
         "control.person-only"
     );
     assert_eq!(command(&list, "editor.copy")["closed"], "control.clipboard");
-    let duplicate = command(&list, "editor.undo");
-    assert!(duplicate.get("closed").is_none(), "{duplicate}");
-    assert_eq!(
-        duplicate["condition"],
-        "editor || tool-window == project-tree.project"
-    );
-    assert_eq!(duplicate["available"], false, "no editor has the focus");
+    let select_all = command(&list, "editor.select-all");
+    assert!(select_all.get("closed").is_none(), "{select_all}");
+    assert_eq!(select_all["condition"], "editor");
+    assert_eq!(select_all["available"], false, "no editor has the focus");
     let open_file = command(&list, "editor.open-file");
     assert_eq!(open_file["action"], false);
     assert_eq!(
@@ -215,7 +212,7 @@ fn ag2_ag5_commands_list_names_the_keys_the_availability_and_what_is_closed() {
     running.open_file(FILE);
     let focus_before = running.context();
     let list = call(&running, "commands.list", json!({"plugin": "editor"})).unwrap();
-    assert_eq!(command(&list, "editor.undo")["available"], true);
+    assert_eq!(command(&list, "editor.select-all")["available"], true);
     assert!(
         list["commands"]
             .as_array()
@@ -227,7 +224,7 @@ fn ag2_ag5_commands_list_names_the_keys_the_availability_and_what_is_closed() {
     assert_eq!(running.context(), focus_before, "the focus did not move");
 }
 
-/// AG-3, AG-6: a command runs in the window of the project and the answer comes when it ends: an editing command acts
+/// AG-3, AG-6: a command runs in the window of the project and the answer comes when it ends: a command of the editor acts
 /// where the person is and changes nothing of the configuration (no `change`); unknown, not available here, wrong
 /// arguments — each refused with its code before it runs.
 #[test]
@@ -237,7 +234,7 @@ fn ag3_ag6_a_command_runs_where_the_person_is_and_its_refusals_say_why() {
     let refused = call(
         &running,
         "commands.execute",
-        json!({"command": "editor.undo"}),
+        json!({"command": "editor.select-all"}),
     )
     .unwrap_err();
     assert_eq!(refused.code, "commands.unavailable", "{refused}");
@@ -246,14 +243,15 @@ fn ag3_ag6_a_command_runs_where_the_person_is_and_its_refusals_say_why() {
     let done = call(
         &running,
         "commands.execute",
-        json!({"command": "editor.undo"}),
+        json!({"command": "editor.select-all"}),
     )
     .unwrap();
-    assert_eq!(done["command"], "editor.undo");
+    assert_eq!(done["command"], "editor.select-all");
     assert!(done.get("change").is_none(), "{done}");
     running.settle();
+    running.type_text("y");
     let text = running.text(FILE).unwrap();
-    assert_eq!(text, "let a;\n", "what was typed is undone");
+    assert_eq!(text, "y", "what the person types takes the place of all");
     let unknown = call(&running, "commands.execute", json!({"command": "no.such"})).unwrap_err();
     assert_eq!(unknown.code, "commands.unknown", "{unknown}");
     let wrong = call(
@@ -952,7 +950,7 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
     let bound = call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d", "context": "editor"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d", "context": "editor"}),
     )
     .unwrap();
     let change = bound["change"].as_str().unwrap().to_owned();
@@ -964,18 +962,19 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
     assert_eq!(bound["notes"], json!([]), "{bound}");
     assert_eq!(
         std::fs::read_to_string(profile.keymap()).unwrap(),
-        "# mine\n\n[[bindings]]\ncommand = \"editor.undo\"\nkeys = \"ctrl-alt-shift-d\"\n\
+        "# mine\n\n[[bindings]]\ncommand = \"editor.select-all\"\nkeys = \"ctrl-alt-shift-d\"\n\
          context = \"editor\"\n"
     );
     running.type_text("x");
     assert_eq!(text_of_file(&running), "xlet a;\n");
     running.press("ctrl-alt-shift-d");
-    assert_eq!(text_of_file(&running), "let a;\n", "the keys work at once");
+    running.type_text("y");
+    assert_eq!(text_of_file(&running), "y", "the keys work at once");
 
     let taken = call(
         &running,
         "keymap.unbind",
-        json!({"command": "editor.undo", "keys": "cmd-z"}),
+        json!({"command": "editor.select-all", "keys": "cmd-a"}),
     )
     .unwrap();
     let keys: Vec<&str> = taken["keys"]
@@ -988,14 +987,14 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
     assert!(
         std::fs::read_to_string(profile.keymap())
             .unwrap()
-            .ends_with("[[unbind]]\ncommand = \"editor.undo\"\nkeys = \"cmd-z\"\n")
+            .ends_with("[[unbind]]\ncommand = \"editor.select-all\"\nkeys = \"cmd-a\"\n")
     );
     let listed = history(&running);
     assert_eq!(
         &listed[..2],
         [
-            "agent test-agent took cmd-z from editor.undo",
-            "agent test-agent bound ctrl-alt-shift-d to editor.undo"
+            "agent test-agent took cmd-a from editor.select-all",
+            "agent test-agent bound ctrl-alt-shift-d to editor.select-all"
         ],
         "{listed:?}"
     );
@@ -1017,17 +1016,13 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
         .app
         .keymap
         .keymap()
-        .shortcuts("editor.undo")
+        .shortcuts("editor.select-all")
         .to_vec();
     let shortcuts: Vec<String> = shortcuts.iter().map(ToString::to_string).collect();
-    assert_eq!(shortcuts, ["cmd-z"], "as before");
-    running.type_text("y");
+    assert_eq!(shortcuts, ["cmd-a"], "as before");
     running.press("ctrl-alt-shift-d");
-    assert_eq!(
-        text_of_file(&running),
-        "ylet a;\n",
-        "the keys do nothing now"
-    );
+    running.type_text("z");
+    assert_eq!(text_of_file(&running), "yz", "the keys do nothing now");
 }
 
 /// AG-3, AG-6: what the keymap says about new keys is in `notes` — another command the keys run, a shortcut of the
@@ -1038,7 +1033,7 @@ fn ag3_ag6_notes_name_conflicts_and_refusals_say_why() {
     let conflict = call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "cmd-shift-a"}),
+        json!({"command": "editor.select-all", "keys": "cmd-shift-a"}),
     )
     .unwrap();
     let notes = conflict["notes"].as_array().unwrap();
@@ -1051,7 +1046,7 @@ fn ag3_ag6_notes_name_conflicts_and_refusals_say_why() {
     let system = call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "cmd-h"}),
+        json!({"command": "editor.select-all", "keys": "cmd-h"}),
     )
     .unwrap();
     assert!(
@@ -1077,17 +1072,17 @@ fn ag3_ag6_notes_name_conflicts_and_refusals_say_why() {
         ),
         (
             "keymap.bind",
-            json!({"command": "editor.undo", "keys": "cmd-"}),
+            json!({"command": "editor.select-all", "keys": "cmd-"}),
             "keymap.invalid-keys",
         ),
         (
             "keymap.bind",
-            json!({"command": "editor.undo", "keys": "f5", "context": "editor &&"}),
+            json!({"command": "editor.select-all", "keys": "f5", "context": "editor &&"}),
             "conditions.syntax",
         ),
         (
             "keymap.unbind",
-            json!({"command": "editor.undo", "keys": "f12"}),
+            json!({"command": "editor.select-all", "keys": "f12"}),
             "keymap.invalid-keys",
         ),
         (
@@ -1107,7 +1102,7 @@ fn ag3_ag6_notes_name_conflicts_and_refusals_say_why() {
     let refused = call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "f5"}),
+        json!({"command": "editor.select-all", "keys": "f5"}),
     )
     .unwrap_err();
     assert_eq!(refused.code, "keymap.invalid-file", "{refused}");
@@ -1540,7 +1535,7 @@ fn ag4_ui1_a_series_of_changes_is_one_notification_and_undo_takes_all_back() {
     call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     )
     .unwrap();
     call(&running, "plugins.create", json!({"id": "acme.series"})).unwrap();
@@ -1593,7 +1588,7 @@ fn ar4_ag4_after_a_series_of_changes_nothing_wakes() {
     call(
         &running,
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     )
     .unwrap();
     call(&running, "plugins.create", json!({"id": "acme.rest"})).unwrap();
@@ -1643,11 +1638,11 @@ fn ar4_a_call_past_its_deadline_writes_nothing_in_any_method() {
         ("settings.reset", json!({"key": "editor.autosave"})),
         (
             "keymap.bind",
-            json!({"command": "editor.undo", "keys": "f5"}),
+            json!({"command": "editor.select-all", "keys": "f5"}),
         ),
         (
             "keymap.unbind",
-            json!({"command": "editor.undo", "keys": "cmd-z"}),
+            json!({"command": "editor.select-all", "keys": "cmd-a"}),
         ),
         ("plugins.create", json!({"id": "acme.never"})),
         ("plugins.freeze", json!({"plugin": "acme.late"})),

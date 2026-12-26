@@ -99,6 +99,7 @@ const UNASKED: [&str; 5] = [
 pub struct SampleLanguage {
     answers: Mutex<Answers>,
     asked: Mutex<Vec<String>>,
+    versions: Mutex<Vec<u32>>,
     held: Mutex<Option<(Sender<()>, Receiver<()>)>>,
 }
 
@@ -236,7 +237,13 @@ impl SampleLanguage {
         asked
     }
 
+    /// The versions of the documents of the questions `locate`, in order; zero: the file is not open.
+    pub fn versions(&self) -> Vec<u32> {
+        lock(&self.versions).clone()
+    }
+
     pub fn forget_the_questions(&self) {
+        lock(&self.versions).clear();
         lock(&self.asked).clear();
     }
 
@@ -362,6 +369,7 @@ impl LanguageHandler for SampleLanguage {
         place: Place,
         target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        lock(&self.versions).push(place.document.version);
         self.answer(format!("locate {} {target:?}", at(&place)), |answers| {
             let places = answers.places.iter().find(|(of, _)| *of == target);
             places.map_or_else(Vec::new, |(_, places)| places.clone())

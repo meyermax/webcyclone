@@ -219,3 +219,27 @@
 Ограничение: имя агента в вопросе он называет сам, проверить его нельзя (`0092`). Верить надо тому, что написано о самой правке.
 
 Проверки — `l13_…`: очередь вопросов (`crates/ui/src/agent_questions.rs`), карточка (`crates/ui/src/shell/tests/questions.rs`), показ изменений (`crates/ui/src/editor/source/by_an_agent.rs`), весь путь тремя лицами порта с отказом, молчанием, недоверенным проектом и подменой файла и команды (`crates/app/tests/agents/asking.rs`).
+
+## 11. Команды в обход вопроса закрыты
+
+Решение владельца, 2026-12-26: агент правит код только с согласия, каждый раз. `commands.execute` ничего не спрашивает, поэтому список открытых агенту команд пройден целиком: 717 из 1402. Закрыто 160 (`crates/control_api/src/policy.rs`, `dialogs.not-asked`). Это меняет раздел 4 решения `0097`, где правка в редакторе и git с аргументами были открыты.
+
+| Что закрыто | Примеры | Что агенту вместо |
+| --- | --- | --- |
+| Правка открытого текста: строки, комментарии, Undo и Redo, импорты, исправления, Markdown, концы строк | `editor.reformat`, `editor.optimize-imports`, `editor.undo`, `editor.apply-first-fix`, `editor.markdown-*` | `code.format`; править файл самому |
+| Ответ за человека о файле, который изменился и на диске | `editor.reload-from-disk`, `editor.keep-changes` | Попросить человека |
+| Новые файлы и папки, копии | `editor.create-file`, `editor.copy-file`, `project-tree.create` | Создать самому |
+| Настройки проекта, общие для всех | `editor.take-code-style`, `editor.mark-directory-as-*`, `lsp.eslint-code-style` | Попросить человека |
+| Программы: запуск заново, остановка, проверка всего проекта, скачивание | `terminal.rerun`, `terminal.stop-program`, `lsp.check-project`, `lsp.download` | `runs.start`, `code.check`; попросить человека |
+| Git, который меняет файлы, ветку или коммиты | `git.pull`, `git.checkout`, `git.merge`, `git.rebase`, `git.stash-*`, `git.reset-to`, `git.merge-apply`, `git.commit` (запускает хуки) | `git` в папке репозитория |
+| Удаление веток | `git.delete-branch`, `git.branch-delete` | Попросить человека |
+
+| Решение | Почему | Отвергнуто |
+| --- | --- | --- |
+| Сохранение (`editor.save`, `editor.save-all`) открыто | Пишется то, что набрал сам человек, как при автосохранении; без него агент не увидит на диске текст из редактора | Закрыть: совет «сохраните сначала» стал бы невыполним |
+| Открыты `git.fetch`, метки (`git.create-tag`), имя ветки, списки изменений, окна Push и Commit | Файлов не меняют и наружу ничего не отправляют: отправляет человек в окне | |
+| Закрытое закрыто и для плагина, который вызвал агент | Правило одно на обоих (`0097`, раздел 3) | |
+
+Граница: файлы агент пишет и сам, мимо порта, и `git` запускает в своём терминале; спрашивает о них его собственная программа (`0089`).
+
+Проверки: `l13_ag5_no_command_changes_the_project_without_a_question`, `ag6_the_advice_of_a_closed_command_can_be_followed` (`crates/control_api/tests/policy.rs`), `l13_ag5_no_command_goes_round_the_question` (`crates/app/tests/agents/asking.rs`).

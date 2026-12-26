@@ -283,6 +283,39 @@ fn l13_ag5_nothing_is_changed_without_an_answer() {
     assert!(started.is_untouched());
 }
 
+/// L13: no command goes round the question: what would change the text, the files or the branch, or start a program, is
+/// refused before it runs, and says what asks.
+#[test]
+fn l13_ag5_no_command_goes_round_the_question() {
+    let started = start(Answers::default());
+    let running = &started.running;
+    running.open_file(CART);
+    running.type_text("// mine\n");
+    let typed = running.text(CART);
+    let never = person(&started, |_| panic!("nobody is asked"));
+    let api = channel(&started).seen_by(&never);
+    for (command, arguments) in [
+        ("editor.reformat", json!({})),
+        ("editor.optimize-imports", json!({})),
+        ("editor.undo", json!({})),
+        ("editor.duplicate-line", json!({})),
+        ("editor.create-file", json!({"path": "src/new.ts"})),
+        ("git.checkout", json!({"branch": "main"})),
+        ("git.commit", json!({})),
+        ("terminal.rerun", json!({})),
+    ] {
+        let input = json!({"command": command, "arguments": arguments});
+        for face in Face::ALL {
+            let refused = api.by(face, "commands.execute", input.clone());
+            assert_eq!(code_of(refused), "dialogs.not-asked", "{command}, {face:?}");
+        }
+    }
+    running.settle();
+    assert_eq!(running.text(CART), typed);
+    assert_eq!(started.on_the_disk(TOTAL), TOTAL_TEXT);
+    assert!(!started.profile.project().join("src/new.ts").exists());
+}
+
 /// L13: the person agrees to what they read. A file that somebody changes meanwhile stops all of it.
 #[test]
 fn l13_what_changed_after_the_question_is_not_done() {

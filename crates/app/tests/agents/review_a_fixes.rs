@@ -460,7 +460,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     // The focus back in the editor, where the commands of the scenarios run.
     running.open_file(crate::agents::support::FILE);
-    // What the scenario of `commands.execute` undoes.
+    // What the scenario of `commands.execute` saves.
     running.type_text("x");
     let mut commit = String::new();
     let main = folder.join("src/main.ts");
@@ -614,12 +614,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             Runs::Code(&["document", "command"]),
             Box::new(|running, _| {
                 running.open_file(crate::agents::support::FILE);
-                call(
-                    running,
-                    "commands.execute",
-                    json!({"command": "editor.undo"}),
-                )
-                .unwrap();
+                let close = json!({"command": "editor.close-tab", "arguments": {"path": crate::agents::support::OTHER_FILE}});
+                for command in [json!({"command": "editor.save"}), close] {
+                    call(running, "commands.execute", command).unwrap();
+                }
                 call(
                     running,
                     "commands.execute",
@@ -635,7 +633,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 call(
                     running,
                     "keymap.bind",
-                    json!({"command": "editor.undo", "keys": "ctrl-alt-shift-y"}),
+                    json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-y"}),
                 )
                 .unwrap();
             }),
@@ -647,7 +645,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 call(
                     running,
                     "keymap.unbind",
-                    json!({"command": "editor.undo", "keys": "ctrl-alt-shift-y"}),
+                    json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-y"}),
                 )
                 .unwrap();
             }),
