@@ -286,6 +286,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "open the project with the newer version",
     },
     OtherCode {
+        code: "service-tree.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the built-in window Services was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "terminal.not-one-line",
         from: From::BuiltIn,
         meaning: "the text for the program of a tab has a line break or another control character, which would do more than write",

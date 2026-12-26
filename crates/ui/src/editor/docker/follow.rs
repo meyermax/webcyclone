@@ -12,12 +12,16 @@ use webcyclone_core::{
     api::{
         Host,
         processes::{ProcessCommand, ProcessOutput},
+        tool_windows::TreeNode,
     },
     docker::{containers, images, named},
 };
 
-use super::{cli, things::Things};
-use crate::bell::Bell;
+use super::{
+    cli,
+    things::{self, NOTE, Things},
+};
+use crate::{bell::Bell, editor::services::plugin as services};
 
 /// What changes the lists. A check of the health of a container is an event too, every few seconds, and changes nothing.
 const EVENTS: [&str; 14] = [
@@ -74,9 +78,24 @@ impl Parts {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The rows under one of them, or the first ones: a person looks from then on.
+    pub fn nodes(&self, parent: Option<&str>) -> Vec<TreeNode> {
+        if parent.is_none() {
+            self.look();
+        }
+        let known = self.lock();
+        match (&known.error, known.is_read) {
+            (Some(reason), _) => things::why(reason),
+            (None, false) => vec![TreeNode::new(NOTE, t!("editor.docker.asking").into_owned())],
+            (None, true) => known.things.nodes(parent),
+        }
+    }
+
     pub fn refresh(&self) {
-        let window = super::plugin::WINDOW;
-        let _ = self.host.tool_windows.refresh(window.into(), None);
+        // The window Services has them too (R20). One that is not there has nothing to refresh.
+        for window in [super::plugin::WINDOW, services::WINDOW] {
+            let _ = self.host.tool_windows.refresh(window.into(), None);
+        }
         self.lock().bell.ring();
     }
 

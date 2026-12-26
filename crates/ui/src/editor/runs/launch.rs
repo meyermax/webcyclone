@@ -19,7 +19,7 @@ use webcyclone_core::{
     run_configurations::{Around, Configuration, Kind, List, PROMPT, Step, Wrong, program_of},
 };
 
-use webcyclone_view_api::OF_A_RUN;
+use webcyclone_view_api::{BEHIND, OF_A_RUN};
 
 use super::plugin::{MANAGER, NODE, Parts};
 use crate::{
@@ -176,6 +176,8 @@ pub struct Desk {
     pub messages: Messages,
     /// What the person typed for `$Prompt$` (RN-19).
     pub prompt: String,
+    /// The windows Run and Tests stay where they are: the person looks at the runs in Services (R20).
+    pub is_behind: bool,
 }
 
 /// Why a run did not start, for the person.
@@ -365,9 +367,10 @@ impl Desk {
         };
         let mut command = program_of(run, &around).map_err(|wrong| told(&run.name, &wrong))?;
         // It has a tab in the window Run (R5).
+        let place = if self.is_behind { BEHIND } else { "1" };
         command
             .environment
-            .push(EnvironmentVariable::set(OF_A_RUN, "1"));
+            .push(EnvironmentVariable::set(OF_A_RUN, place));
         Ok(command)
     }
 

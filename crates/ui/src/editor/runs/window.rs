@@ -107,6 +107,8 @@ pub struct Window {
     fields: Vec<Field>,
     /// The scripts of the `package.json` of the chosen run.
     scripts: Vec<String>,
+    /// The focus was in a tool window, such as Services, when the person opened it.
+    is_from_a_tool_window: bool,
 }
 
 /// The names of the fields of a run.
@@ -269,6 +271,7 @@ impl Window {
             chosen: None,
             fields: Vec::new(),
             scripts: Vec::new(),
+            is_from_a_tool_window: false,
         };
         let mut all = window.draft.all.iter();
         let at = all.position(|run| Some(&run.name) == selected.as_ref());
@@ -436,11 +439,17 @@ pub fn open(s: &mut State, new: Option<Configuration>) {
     };
     let mut window = Window::new(project.runs.runs.lock().list.clone());
     if let Some(new) = new {
-        // The run that does the same already, else a new one.
-        let name = window.draft.of_the_code(new);
-        let at = window.draft.all.iter().position(|run| run.name == name);
+        // The run itself, else one that does the same already, else a new one.
+        let known = window.draft.all.iter().position(|run| *run == new);
+        let at = known.or_else(|| {
+            let name = window.draft.of_the_code(new);
+            let mut all = window.draft.all.iter();
+            all.position(|run| run.name == name)
+        });
         window.choose(at);
     }
+    let places = &s.shell.places;
+    window.is_from_a_tool_window = places.last().is_some_and(|id| places.has_focus(id));
     s.editor.parts.runs.window = Some(Box::new(window));
     look_for_scripts(s);
     if let Some(tab) = s.editor.front_mut() {
@@ -449,7 +458,11 @@ pub fn open(s: &mut State, new: Option<Configuration>) {
 }
 
 pub fn close(s: &mut State) {
-    if s.editor.parts.runs.window.take().is_some() {
+    let Some(window) = s.editor.parts.runs.window.take() else {
+        return;
+    };
+    // To a tool window Rune gives the focus back itself (`El::modal`).
+    if !window.is_from_a_tool_window {
         editor::take_focus(&mut s.editor);
     }
 }

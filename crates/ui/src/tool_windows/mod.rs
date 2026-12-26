@@ -398,6 +398,43 @@ fn follow_the_marks(tool_windows: &mut ToolWindows, project: &Project) -> bool {
     true
 }
 
+/// The window asks for its content, and a native one makes its view. Returns whether anything changed.
+fn display(
+    tool_windows: &mut ToolWindows,
+    project: &Project,
+    id: &str,
+    requester: &Requester,
+) -> bool {
+    if panel_of(tool_windows, project, id).is_none() {
+        return false;
+    }
+    let ToolWindows {
+        panels,
+        native_views,
+        bell,
+        host,
+        ..
+    } = tool_windows;
+    let (Some(panel), Some(host)) = (panels.get_mut(id), host) else {
+        return false;
+    };
+    let maker = ViewMaker {
+        views: native_views,
+        host: host.clone(),
+        bell,
+        registry: &project.registry,
+    };
+    let plugin = panel.entry.plugin.to_string();
+    panel.display(true, requester, |id| maker.make(id, "", &plugin))
+}
+
+/// Makes the view of a window that stays hidden: what its plugin passes to it does not wait until someone looks at it.
+pub fn make_behind(s: &mut State, id: &str) {
+    if let (Some(project), Some(requester)) = (&s.project, s.tool_windows.requester.clone()) {
+        display(&mut s.tool_windows, project, id, &requester);
+    }
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
@@ -411,26 +448,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     // The windows in front of their places ask for their content; the others stop asking.
     for id in &shown {
-        if panel_of(tool_windows, &project, id).is_none() {
-            continue;
-        }
-        let ToolWindows {
-            panels,
-            native_views,
-            bell,
-            host,
-            ..
-        } = &mut *tool_windows;
-        if let (Some(panel), Some(host)) = (panels.get_mut(id), host) {
-            let maker = ViewMaker {
-                views: native_views,
-                host: host.clone(),
-                bell,
-                registry: &project.registry,
-            };
-            let plugin = panel.entry.plugin.to_string();
-            changed |= panel.display(true, &requester, |id| maker.make(id, "", &plugin));
-        }
+        changed |= display(tool_windows, &project, id, &requester);
     }
     for (id, panel) in &mut tool_windows.panels {
         if !shown.contains(id) {

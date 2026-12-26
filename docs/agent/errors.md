@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `service-tree`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -472,6 +472,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `secrets.timeout`: the keychain did not answer within 120 s, often because the system waits for the person in its own window. Fix: ask the person to answer the window of the system or unlock the keychain, then try again.
 - `secrets.too-big`: the secret is bigger than 16 KiB. Fix: keep big data elsewhere, such as in `storage`, and only its key in `secrets`.
 - `secrets.unsupported`: this build of WebCyclone keeps no secrets: there is no keychain it can use. Fix: ask the person for the secret each time it is needed, for example with `dialogs.askText`.
+
+## `service-tree` — Other
+
+- `service-tree.unexpected-call`: the built-in window Services was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `settings` — Settings
 

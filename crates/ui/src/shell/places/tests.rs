@@ -105,6 +105,27 @@ fn ru3_ui11_toggle_hides_a_window_with_the_focus_and_shows_one_without() {
     assert_eq!(places.shown(Slot::first(Dock::Left)), Some("structure"));
 }
 
+/// R20: a menu over a window takes the focus, and the person still works in the window; not in the editors, nor in a palette
+/// that came over them.
+#[test]
+fn r20_a_window_is_used_under_its_menu() {
+    let mut places = synced();
+    let window = || Focus::ToolWindow("project".into());
+    assert!(!places.is_used("project"));
+    for (focus, is_used) in [
+        (window(), true),
+        (Focus::Elsewhere, true),
+        (Focus::Elsewhere, true),
+        (window(), true),
+        (Focus::Editors, false),
+        (Focus::Elsewhere, false),
+    ] {
+        places.focus_moved(focus.clone());
+        assert_eq!(places.is_used("project"), is_used, "{focus:?}");
+        assert!(!places.is_used("structure"));
+    }
+}
+
 /// RU-3, UI-2: Hide Active Tool Window hides the window with the focus, else the one that had it last; the focus goes
 /// to the editors only from the window that had it. Nothing is hidden when that window is hidden already.
 #[test]

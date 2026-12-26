@@ -44,7 +44,7 @@ use webcyclone_core::{
 
 use self::{
     kept::{Files, Kept},
-    launch::Desk,
+    launch::{Desk, Launch},
     margin::Does,
     plugin::Parts,
 };
@@ -53,12 +53,13 @@ use super::{
     code_view::settings,
     follow_the_front,
     plugin::SAVE_ALL,
+    services,
     test_runs::{self, runs::How},
 };
 use crate::{
     bell::{Bell, Inbox, answer_of, forward},
     project::Project,
-    shell,
+    shell, tool_windows,
     window::State,
 };
 
@@ -119,6 +120,7 @@ pub fn desk(s: &State) -> Option<Desk> {
         bell: s.bell.clone(),
         messages: project.messages.clone(),
         prompt: String::new(),
+        is_behind: false,
     })
 }
 
@@ -228,7 +230,13 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     let Some(desk) = desk(s) else {
         return;
     };
-    let desk = Desk { prompt, ..desk };
+    // Services says itself how each goes: the output comes when the person asks for it.
+    let is_behind = s.shell.places.is_used(services::plugin::WINDOW);
+    let desk = Desk {
+        prompt,
+        is_behind,
+        ..desk
+    };
     let fills = match &wanted {
         Wanted::Named(name) => Fills::of(&desk.parts.runs.lock().list, name),
         Wanted::Own(run) => {
@@ -237,10 +245,16 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
         }
     };
     if fills.tests {
-        test_runs::show_the_window(s);
+        match is_behind {
+            true => drop(test_runs::add_window(s)),
+            false => test_runs::show_the_window(s),
+        }
     }
     if fills.run {
         has_the_window(s);
+        if is_behind {
+            tool_windows::make_behind(s, WINDOW);
+        }
     }
     let Some(project) = &s.project else {
         return;
@@ -267,6 +281,19 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
         }
         desk.bell.ring();
     }));
+}
+
+/// Starts again what was started once: as it is in the list now, else as it was.
+pub fn again(s: &mut State, before: &Launch, how: How) {
+    let is_there = parts(s).is_some_and(|parts| {
+        let runs = parts.runs.lock();
+        runs.list.get(&before.name).is_some()
+    });
+    if is_there {
+        return start(s, &before.name, how);
+    }
+    let run = Box::new((*before.run).clone());
+    begin(s, Wanted::Own(run), how, String::new());
 }
 
 /// Runs a line of the program itself, such as the report of Playwright, in a tab of the window Run with this name. It comes into
@@ -378,13 +405,7 @@ pub fn run(
             let number = text_of(args, plugin::TERMINAL).and_then(|number| number.parse().ok());
             let before = parts.launches.lock().in_the_terminal(number).cloned();
             if let Some(before) = before {
-                // As it is in the list now, else as it was.
-                let is_there = parts.runs.lock().list.get(&before.name).is_some();
-                let wanted = match is_there {
-                    true => Wanted::Named(before.name.clone()),
-                    false => Wanted::Own(Box::new((*before.run).clone())),
-                };
-                begin(s, wanted, before.how, String::new());
+                again(s, &before, before.how);
             }
         }
         plugin::START => {
