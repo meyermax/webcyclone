@@ -37,7 +37,7 @@ use crate::{
     key_contexts::{self, ProjectElement},
     menus::{
         model::{Line, Place as At},
-        view::{self as menu_view, Whose},
+        view::{self as menu_view, Names, Whose},
     },
     palettes::open,
     tool_windows,
@@ -620,6 +620,12 @@ const WHOSE: Whose = Whose {
         }
     },
     close: close_menu,
+    names: |_| Names {
+        menu: MENU.into(),
+        submenu: SUBMENU.into(),
+        item: item_key(""),
+        theme: format!("{MENU}-theme-"),
+    },
     is_modal: true,
 };
 
