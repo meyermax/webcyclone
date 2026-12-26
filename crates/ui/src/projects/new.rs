@@ -13,7 +13,7 @@ use std::{
 
 use rune::{
     El, FileDialogOptions, FileDialogResult, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col,
-    row, text, text_input,
+    el, row, text, text_input,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -59,7 +59,7 @@ pub fn own_key(name: &str) -> String {
 }
 
 const LIST: f32 = 200.;
-const LIST_HEIGHT: f32 = 300.;
+const LIST_HEIGHT: f32 = 264.;
 const FORM: f32 = 488.;
 
 const BODY: TextStyle = TextStyle::new(13., 400.);
@@ -439,6 +439,8 @@ pub(super) fn overlay(s: &Window) -> Option<El> {
         ))
         .child(repository(open, look))
         .children(status(open, look))
+        // The buttons are at the bottom, whatever the template says of itself.
+        .child(el().grow(1.))
         .child(buttons(open, look));
     let both = row().w_full().gap(16.);
     let both = both.child(list(open, look)).child(form);

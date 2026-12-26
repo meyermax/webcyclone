@@ -794,6 +794,7 @@ fn keymap_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     let toolbar = row()
         .gap(8.)
         .center_y()
+        .pt(if settings.is_empty() { 0. } else { 12. })
         .pb(8.)
         .child(search_field(
             KEYMAP_SEARCH_ID,
