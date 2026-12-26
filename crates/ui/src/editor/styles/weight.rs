@@ -60,7 +60,7 @@ fn weight(selector: &str, of_the_parent: Weight, depth: u32) -> Weight {
             from + length.unwrap_or(rest.len())
         };
         at = match sign {
-            '#' if !selector[next..].starts_with('{') => {
+            '#' => {
                 weight[0] += 1;
                 name(next)
             }
@@ -126,24 +126,25 @@ fn closing(text: &str, at: usize) -> Range<usize> {
     at + 1..text.len()
 }
 
-/// What the selectors of the blocks around a block weigh together.
-fn around(text: &str, sheet: &Sheet, block: usize) -> Weight {
+/// `#{…}` of SCSS: what it writes is not known here, and so is what the selector weighs.
+const PUT_IN: &str = "#{";
+
+/// What the selectors of the blocks around a block weigh together, when that is known.
+fn around(text: &str, sheet: &Sheet, block: usize) -> Option<Weight> {
     let mut chain = Vec::new();
     let mut next = sheet.blocks[block].parent;
     while let Some(parent) = next {
         chain.push(parent);
         next = sheet.blocks[parent].parent;
     }
-    chain.into_iter().rev().fold([0; 3], |outer, block| {
+    chain.into_iter().rev().try_fold([0; 3], |outer, block| {
         let head = &text[sheet.blocks[block].head.clone()];
-        match head.starts_with('@') {
-            true => outer,
-            false => {
-                let weights = parts(head).into_iter();
-                let weights = weights.map(|part| nested(&head[part], outer));
-                weights.max().unwrap_or(outer)
-            }
+        if head.starts_with('@') {
+            return Some(outer);
         }
+        let weights = parts(head).into_iter();
+        let weights = weights.map(|part| nested(&head[part], outer));
+        (!head.contains(PUT_IN)).then(|| weights.max().unwrap_or(outer))
     })
 }
 
@@ -173,8 +174,11 @@ pub fn at(text: &str, sheet: &Sheet, at: usize) -> Option<(Range<usize>, Weight)
         .into_iter()
         .find(|part| at - head.start <= part.end)?;
     let selector = &words[part.clone()];
+    if selector.contains(PUT_IN) {
+        return None;
+    }
     let start = head.start + part.start + selector.len() - selector.trim_start().len();
-    let weight = nested(selector, around(text, sheet, block));
+    let weight = nested(selector, around(text, sheet, block)?);
     Some((start..start + selector.trim().len(), weight))
 }
 
@@ -228,6 +232,19 @@ mod tests {
         assert_eq!(of("@media"), None);
         assert_eq!(of("from"), None);
         assert_eq!(of("x: y"), None);
+    }
+
+    /// L21: what `#{…}` writes is not known, so nothing is said of a selector with it or in a block with it.
+    #[test]
+    fn l21_the_weight_of_what_is_put_in_is_not_known() {
+        let text = ".a-#{$b}, .c {\n  .d { x: y }\n}\n@media #{$wide} { .e { x: y } }";
+        let sheet = read(text, true);
+        let of = |selector: &str| Some(at(text, &sheet, text.find(selector).unwrap())?.1);
+        assert_eq!(of(".a-"), None);
+        assert_eq!(of("$b"), None);
+        assert_eq!(of(".c"), Some([0, 1, 0]));
+        assert_eq!(of(".d"), None);
+        assert_eq!(of(".e"), Some([0, 1, 0]));
     }
 
     /// NFR-1: selectors in selectors without an end are read in one go.
