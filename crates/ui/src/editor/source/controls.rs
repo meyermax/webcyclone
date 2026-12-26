@@ -27,10 +27,10 @@ pub fn line(look: &Look, line: &Line<'_>) -> El {
         Sign::Radio => ("radio", 7.),
         Sign::Check => ("checkbox", 3.),
     };
-    let border = if line.is_on {
-        look.accent()
-    } else {
-        look.border()
+    // The border of a dark theme is the color of the windows these rows are in: an empty mark would not be seen.
+    let border = match line.is_on {
+        true => look.accent(),
+        false => look.field_border(),
     };
     let mut mark = row()
         .size(14., 14.)
@@ -85,5 +85,49 @@ pub fn option(
             .focusable(true)
             .on_press(move |s: &mut State, _tx: &mut Tx| choose(s)),
         false => line.disabled(true).opacity(0.5),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, Env, Runtime};
+
+    use super::*;
+
+    /// RS-12: an empty circle and an empty box have the border of a field in both appearances, as the boxes of the other
+    /// windows.
+    #[test]
+    fn n58_rs12_an_empty_mark_can_be_seen() {
+        for (dark, sign) in [
+            (true, Sign::Radio),
+            (true, Sign::Check),
+            (false, Sign::Radio),
+            (false, Sign::Check),
+        ] {
+            let look = Look::standard(dark);
+            let (expected, on) = (look.field_border(), look.accent());
+            assert_ne!(expected, look.border(), "dark: {dark}");
+            let view = move |look: &Look, _: &mut Cx<Look>| {
+                let row = |is_on: bool| {
+                    let of = Line {
+                        key: format!("row-{is_on}"),
+                        title: "Whole Project",
+                        detail: None,
+                        sign,
+                        is_on,
+                    };
+                    line(look, &of)
+                };
+                rune::col().child(row(false)).child(row(true))
+            };
+            let mut rt = Runtime::new(look, view, (300., 100.), Env::new(dark, 1.0));
+            rt.frame(0.);
+            let borders: Vec<_> = rt
+                .elements()
+                .iter()
+                .filter_map(|it| it.border_color)
+                .collect();
+            assert_eq!(borders, [expected, on], "dark: {dark}");
+        }
     }
 }

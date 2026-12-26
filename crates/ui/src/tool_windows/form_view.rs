@@ -205,7 +205,7 @@ fn text_field(
         .h(26.)
         .px(8.)
         .radius(5.)
-        .border(1., look.border())
+        .border(1., look.field_border())
         .fill(look.editor_card())
         .color(look.panel_text())
         .placeholder(placeholder.to_owned(), look.muted())
@@ -264,7 +264,7 @@ fn choice(
         .gap(6.)
         .center_y()
         .radius(5.)
-        .border(1., look.border())
+        .border(1., look.field_border())
         .child(text(shown).color(look.panel_text()))
         .child(text("▾").color(look.muted()))
         .on_press(move |s: &mut State, _tx: &mut Tx| {
@@ -290,7 +290,7 @@ fn choice(
         .padding(4.)
         .radius(6.)
         .fill(look.popup())
-        .border(1., look.border());
+        .border(1., look.line_on(look.popup()));
     for (index, (value, words)) in choices.iter().enumerate() {
         let (window, field) = (window.to_owned(), id.to_owned());
         let selected = chosen == Some(index);
