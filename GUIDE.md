@@ -68,7 +68,7 @@ Keymap; там же их можно поменять. Если вы привык
 - Файлы сохраняются сами, когда вы переходите на другую вкладку, в терминал или в другую программу. Сохранение после паузы
   в наборе включает настройка `editor.autosave-after`. Что форматировать при сохранении, выбирают в Settings → Tools →
   Actions on Save.
-- Формат берётся у Prettier проекта, а если его нет — у сервера TypeScript. `.editorconfig` учитывается.
+- Формат берётся у Biome или Prettier проекта, а если их нет — у сервера TypeScript. `.editorconfig` учитывается.
 - Опечатки в именах, комментариях, строках и сообщениях коммита подчёркнуты волной. Словари — в Settings → Editor →
   Natural Languages.
 - Черновик не из проекта: `⇧⌘N`<!-- scratches.new -->.
@@ -128,6 +128,7 @@ Problems, `⌘6`<!-- editor.toggle-problems -->: TypeScript, ESLint, Stylelint �
 | Debug | `⌘5`<!-- debugger.toggle-window --> |
 | Problems | `⌘6`<!-- editor.toggle-problems --> |
 | Structure | `⌘7`<!-- navigation.toggle-structure --> |
+| Services | `⌘8`<!-- service-tree.toggle-window --> |
 | Git | `⌘9`<!-- git.toggle-log --> |
 | Commit | `⌘0`<!-- git.toggle-commit-window --> |
 | Terminal | `⌥F12`<!-- terminal.toggle --> |
@@ -204,6 +205,8 @@ Problems, `⌘6`<!-- editor.toggle-problems -->: TypeScript, ESLint, Stylelint �
 
 - Запускаются Node.js, Bun, Deno, скрипты `package.json`, тесты и любые команды. Конфигурацию можно сохранить в
   `.webcyclone/runs` и держать в git; `.idea` и `.run` программа только читает.
+- Окно Services собирает запуски по папкам, Docker, агентов и остальные программы в одно дерево: их можно запускать и
+  останавливать по нескольку сразу.
 - Отладчик работает с Node.js: точки с условием и с записью в журнал, исключения, значения серым в конце строк, Watches,
   Debugger Console. Дочерние процессы Node.js отлаживаются вместе с главным.
 
@@ -235,7 +238,7 @@ Problems, `⌘6`<!-- editor.toggle-problems -->: TypeScript, ESLint, Stylelint �
 - **CSS, SCSS, HTML, Markdown, shell:** дополнение и структура. У Markdown рядом с текстом просмотр с диаграммами Mermaid.
 - **`.env`:** имена переменных видны в `process.env.` и `import.meta.env.`.
 - **SQL, GraphQL, Prisma, Vue, Svelte, Astro, TOML, XML, Less** и другие: цвета, комментарии, скобки и сворачивание.
-- **ESLint, Prettier, Stylelint** — те, что стоят в проекте.
+- **ESLint, Prettier, Stylelint, Biome и Oxlint** — те, что стоят в проекте.
 
 Чужое расширение привязывают к языку в Settings → Editor → File Types.
 
