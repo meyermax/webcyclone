@@ -42,6 +42,9 @@ const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 const SMALL: TextStyle = TextStyle::new(12., 400.);
 /// No label of a list of a plugin is wider: the rest of the row is for its detail.
 const LABEL_WIDTH: f32 = 300.;
+/// How much faster the detail of a row gives up its width than the name does. A part of a point is enough for a name to
+/// lose its last letters, so the name gives nothing while there is a detail to take from.
+const DETAIL_SHRINKS_FIRST: f32 = 1_000_000.;
 
 /// The width of a palette.
 fn width(palette: &Palette) -> f32 {
@@ -503,7 +506,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     // The detail gives its room up before the name does.
     line = line.child(match is_list {
         true => name.max_w(LABEL_WIDTH).shrink(),
-        false => name.shrink_by(0.01),
+        false => name.shrink(),
     });
     if is_list {
         line = line.child(el().grow(1.));
@@ -514,7 +517,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
             text(detail.as_str())
                 .key(format!("palette-row-{index}-detail"))
                 .truncate()
-                .shrink()
+                .shrink_by(DETAIL_SHRINKS_FIRST)
                 .font(style)
                 .color(look.muted()),
         );

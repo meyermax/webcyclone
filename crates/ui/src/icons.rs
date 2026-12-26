@@ -112,6 +112,17 @@ const OWN: &[(&str, &str)] = &[
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
+    (DEBUG_BIG, include_str!("../assets/icons/debug@20x20.svg")),
+    (ENDPOINTS, include_str!("../assets/icons/endpoints.svg")),
+    (
+        ENDPOINTS_BIG,
+        include_str!("../assets/icons/endpoints@20x20.svg"),
+    ),
+    (REQUESTS, include_str!("../assets/icons/requests.svg")),
+    (
+        REQUESTS_BIG,
+        include_str!("../assets/icons/requests@20x20.svg"),
+    ),
     (AUTO_TEST, include_str!("../assets/icons/auto-test.svg")),
     (PASSED, include_str!("../assets/icons/passed.svg")),
     (IGNORED, include_str!("../assets/icons/ignored.svg")),
@@ -196,6 +207,12 @@ const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
 const CLOCK_BIG: &str = "webcyclone/icons/clock@20x20.svg";
 const TODO: &str = "webcyclone/icons/todo.svg";
 const TODO_BIG: &str = "webcyclone/icons/todo@20x20.svg";
+// The same for the window Debug, the routes of the servers and what came for a request (docs/decisions/0203, 0205).
+const DEBUG_BIG: &str = "webcyclone/icons/debug@20x20.svg";
+const ENDPOINTS: &str = "webcyclone/icons/endpoints.svg";
+const ENDPOINTS_BIG: &str = "webcyclone/icons/endpoints@20x20.svg";
+const REQUESTS: &str = "webcyclone/icons/requests.svg";
+const REQUESTS_BIG: &str = "webcyclone/icons/requests@20x20.svg";
 // The same for the window with the sessions of Claude Code, of the plugin `agent` (docs/decisions/0212).
 const AGENT_SESSIONS: &str = "agent.sessions";
 const AGENT: &str = "webcyclone/icons/agent.svg";
@@ -964,6 +981,11 @@ pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
         crate::shell::history::WINDOW => Some(bell()),
         crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
         crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        crate::editor::debugger::plugin::WINDOW => Some(Picture::tool_window(DEBUG, DEBUG_BIG)),
+        crate::editor::endpoints::plugin::WINDOW => {
+            Some(Picture::tool_window(ENDPOINTS, ENDPOINTS_BIG))
+        }
+        crate::editor::http::window::WINDOW => Some(Picture::tool_window(REQUESTS, REQUESTS_BIG)),
         crate::editor::test_runs::plugin::WINDOW => Some(Picture::tool_window(TESTS, TESTS_BIG)),
         AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
         _ => icon.map(picture),

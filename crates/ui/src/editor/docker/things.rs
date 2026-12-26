@@ -40,6 +40,20 @@ const VOLUMES: &str = "volumes";
 const NETWORKS: &str = "networks";
 /// The row that says why there is nothing.
 pub const NOTE: &str = "note";
+/// The row under it with what the program wrote.
+const SAID: &str = "said";
+
+/// The rows that say why there is nothing. That nobody answers at the socket is said in words of ours: what the program
+/// writes of it is long and is about the socket.
+pub fn why(reason: &str) -> Vec<TreeNode> {
+    let said = reason.to_lowercase();
+    let silent = ["connect to the docker", "connect to podman"];
+    if !silent.iter().any(|words| said.contains(words)) {
+        return vec![TreeNode::new(NOTE, reason)];
+    }
+    let words = t!("editor.docker.not_running").into_owned();
+    vec![TreeNode::new(NOTE, words), TreeNode::new(SAID, reason)]
+}
 
 impl Thing {
     /// The id of its row; no name of Docker has a line break.
@@ -258,6 +272,28 @@ mod tests {
             format!("{label} | {}", node.detail.as_deref().unwrap_or_default())
         });
         nodes.collect()
+    }
+
+    /// R30, RN-107: that nobody answers at the socket is said in words of ours above the ones of the program; whatever
+    /// else it says stands alone.
+    #[test]
+    fn r30_rn107_docker_that_does_not_run_is_said_first() {
+        let new = "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct";
+        let old =
+            "Cannot connect to the Docker daemon at unix:///x.sock. Is the docker daemon running?";
+        for reason in [new, old, "Error: unable to connect to Podman socket"] {
+            let nodes = why(reason);
+            assert_eq!(
+                rows(&nodes),
+                [
+                    "Docker is not running | ".to_owned(),
+                    format!("{reason} | ")
+                ]
+            );
+            assert_ne!(nodes[0].id, nodes[1].id);
+            assert!(nodes.iter().all(|node| Thing::of(&node.id).is_none()));
+        }
+        assert_eq!(rows(&why("permission denied")), ["permission denied | "]);
     }
 
     /// R30, RN-107: the containers of Compose are under their project by their services, the others under Containers.

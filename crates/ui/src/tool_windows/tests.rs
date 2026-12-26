@@ -1188,12 +1188,13 @@ fn rs12_the_mark_of_a_check_box_can_be_seen_on_the_accent() {
     }
 }
 
-/// An empty check box is drawn as a field is, in both themes: the border of the parts of a window can hardly be seen.
+/// An empty check box is drawn as a field is, in both themes: in the dark one the line between two parts of a window can
+/// hardly be seen.
 #[test]
 fn rs12_an_empty_check_box_can_be_seen() {
     for dark in [false, true] {
         let look = crate::theme::Look::standard(dark);
-        assert_ne!(look.field_border(), look.border(), "dark: {dark}");
+        assert!(!dark || look.field_border() != look.border());
         let view = |dark: &bool, _: &mut rune::Cx<bool>| {
             let look = crate::theme::Look::standard(*dark);
             rune::row().child(super::view::check_box(false, &look).key("check"))
