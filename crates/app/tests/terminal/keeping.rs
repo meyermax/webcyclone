@@ -7,7 +7,7 @@ use webcyclone_core::SettingsLayer;
 use super::*;
 
 /// The project closes with its window; whoever opens it again finds what was kept.
-fn close(rt: Runtime<Host>) {
+pub fn close(rt: Runtime<Host>) {
     rt.state.close();
     drop(rt);
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -281,6 +281,41 @@ fn u27_ui147_a_closed_tab_does_not_come_back() {
     assert!(!kept.contains("of the second"), "{kept}");
     let rt = open(&project);
     assert_eq!(tabs(&rt), ["Local*"]);
+}
+
+/// UI-147, REL-3: a store that says of one terminal that it is in two places gives no tab with it, and the window has a shell.
+#[test]
+fn u27_rel3_a_terminal_is_in_one_place() {
+    let project = project();
+    let mut rt = open(&project);
+    focus(&mut rt);
+    rt.state.execute(SPLIT_DOWN, Vec::new());
+    wait(&mut rt, "two shells", |_| played().running().len() == 2);
+    close(rt);
+    let stores = project.paths().plugin_data().join("terminal/projects");
+    let files = std::fs::read_dir(stores).unwrap().flatten();
+    let mut files = files.map(|file| file.path());
+    let is_a_store = |file: &std::path::PathBuf| file.extension().is_some_and(|it| it == "toml");
+    let file = files.find(is_a_store).expect("the store of the project");
+    let kept = std::fs::read_to_string(&file).unwrap();
+    // `column 0.5 0 1`: the parts after the share are the terminals.
+    let place = &kept[kept
+        .find("column ")
+        .unwrap_or_else(|| panic!("a split: {kept}"))..];
+    let end = place.find(['"', '\\', '\n']).unwrap_or(place.len());
+    let place = &place[..end];
+    let words: Vec<&str> = place.split(' ').collect();
+    let [column, share, first, second] = words[..] else {
+        panic!("{place}");
+    };
+    assert_ne!(first, second);
+    let twice = format!("{column} {share} {first} {first}");
+    std::fs::write(&file, kept.replace(place, &twice)).unwrap();
+    let mut rt = open(&project);
+    wait(&mut rt, "a shell of its own", |rt| {
+        played().running().len() == 1 && tabs(rt).len() == 1
+    });
+    assert!(rt.find(&in_slot(SCREEN, 1)).is_none(), "no split");
 }
 
 /// UI-147: a tab that nobody came to in one run is in its directory in the next one too, and a program that runs in a shell
