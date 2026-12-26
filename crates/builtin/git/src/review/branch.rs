@@ -7,6 +7,7 @@ use webcyclone_plugin_api::hosting::Kind;
 use super::{Selected, model::Stage};
 use crate::{
     Git,
+    branches::LOCAL,
     hosting::remote_of,
     log::commands::WINDOW,
     operations::{Operation, Told},
@@ -79,6 +80,21 @@ impl ReviewBranch {
         };
         arguments.into_iter().map(str::to_owned).collect()
     }
+
+    /// The same as an operation that Smart Checkout can do again: what was fetched is there already.
+    fn checkout_again(&self, is_there: bool, kept: String) -> Operation {
+        let local = self.local();
+        let branch = format!("{LOCAL}{local}");
+        match (is_there, self.is_by_number) {
+            // With the commits that came since the last time.
+            (true, false) => Operation::CheckoutAndUpdate { branch },
+            (true, true) => Operation::Checkout { branch },
+            (false, _) => Operation::Create {
+                name: local,
+                from: Some(kept),
+            },
+        }
+    }
 }
 
 impl Git {
@@ -126,7 +142,9 @@ impl Git {
         let is_there = branches.local(&local).is_some();
         let switch = wanted.switch(is_there, &kept);
         if let Err(failure) = self.run_git(operation, Access::Write, switch).await {
-            return Some(self.failed(&failure, operation));
+            // Changes that are in the way can go along, as with any checkout (G2, `crate::smart`).
+            let again = wanted.checkout_again(is_there, kept);
+            return Some(self.failed(&failure, &again));
         }
         if is_there {
             // The commits that came since the last time. A branch with commits of its own stays as it is.
@@ -176,6 +194,20 @@ mod tests {
         assert_eq!(fork.fetched("up"), expected);
         let new = fork.switch(false, kept);
         assert_eq!(new, ["switch", "-c", "review/12", "--no-track", kept]);
+        // G2: the same again with the changes put away.
+        let again = fork.checkout_again(false, kept.to_owned());
+        let from = Some(kept.to_owned());
+        let name = "review/12".to_owned();
+        assert_eq!(again, Operation::Create { name, from });
+        let branch_of = |name: &str| format!("refs/heads/{name}");
+        let there = own.checkout_again(true, String::new());
+        let branch_there = branch_of("card/pay");
+        assert_eq!(
+            there,
+            Operation::CheckoutAndUpdate {
+                branch: branch_there
+            }
+        );
         let (what, _) = branch(Kind::GitHub, true).fetched("up");
         assert_eq!(what, "+refs/pull/12/head:refs/remotes/up/pull/12");
     }

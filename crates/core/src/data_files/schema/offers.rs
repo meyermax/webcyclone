@@ -141,8 +141,23 @@ impl<'a> Described<'a> {
 
     /// The keys that an object may have and has not, but the one that is typed at `typed`: the ones it needs first.
     pub fn keys(&self, object: Id, typed: Option<usize>) -> Vec<Key> {
-        let schemas = self.schemas_of(object);
-        let properties = self.tree.object(object).unwrap_or_default();
+        let schemas = match self.tree.object(object) {
+            Some(_) => self.schemas_of(object),
+            // A value that becomes an object with its first key: what stands there now says nothing.
+            None => self.schemas_around(object),
+        };
+        self.keys_of(schemas, object, typed)
+    }
+
+    /// The keys that the object of a file without a value may have.
+    pub fn keys_of_a_new_file(&self) -> Vec<Key> {
+        self.keys_of(self.whole(self.root, None), 0, None)
+    }
+
+    fn keys_of(&self, schemas: Vec<At<'a>>, object: Id, typed: Option<usize>) -> Vec<Key> {
+        let is_an_object = object < self.tree.nodes.len();
+        let properties = is_an_object.then(|| self.tree.object(object)).flatten();
+        let properties = properties.unwrap_or_default();
         let is_there = |name: &str| {
             let mut others = properties.iter().enumerate();
             others.any(|(at, property)| Some(at) != typed && property.key == name)
@@ -184,6 +199,20 @@ impl<'a> Described<'a> {
             by_rank.then_with(|| one.name.to_lowercase().cmp(&other.name.to_lowercase()))
         });
         keys
+    }
+
+    /// The schemas of the place of a value, whatever stands there.
+    fn schemas_around(&self, id: Id) -> Vec<At<'a>> {
+        let parent = self.tree.nodes[id].parent;
+        let around = match parent.zip(self.tree.path(id).pop()) {
+            Some((parent, step)) => {
+                let schemas = self.schemas_of(parent).into_iter();
+                schemas.flat_map(|at| self.of_step(at, &step)).collect()
+            }
+            None => vec![self.root],
+        };
+        let around = around.into_iter();
+        around.flat_map(|at| self.whole(at, None)).collect()
     }
 
     /// The values that may stand in the place of a value.

@@ -13,8 +13,16 @@ pub fn severity_of(wrong: &Wrong) -> Severity {
     }
 }
 
-pub fn of(wrong: &Wrong) -> String {
+/// `in_yaml`: the same mistake has other words in the two forms.
+pub fn of(wrong: &Wrong, in_yaml: bool) -> String {
     match wrong {
+        Wrong::NoColon if in_yaml => t!("editor.data.wrong.no_colon_in_yaml"),
+        Wrong::Unexpected(':') if in_yaml => t!("editor.data.wrong.second_colon"),
+        Wrong::Unexpected('-') if in_yaml => t!("editor.data.wrong.dash"),
+        Wrong::AfterTheEnd if in_yaml => t!("editor.data.wrong.behind_the_value"),
+        Wrong::Indent => t!("editor.data.wrong.indent"),
+        Wrong::Tab => t!("editor.data.wrong.tab"),
+        Wrong::UnknownAlias(name) => t!("editor.data.wrong.unknown_alias", name = name),
         Wrong::NoValue => t!("editor.data.wrong.no_value"),
         Wrong::NoKey => t!("editor.data.wrong.no_key"),
         Wrong::NoColon => t!("editor.data.wrong.no_colon"),

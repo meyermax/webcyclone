@@ -687,6 +687,11 @@ impl Git {
         let done = match step {
             Step::Checkout { commit } => {
                 let ran = self.git(operation, &["switch", "--detach", commit]).await;
+                if let Err(failure) = &ran {
+                    // Changes that are in the way can go along, as with any checkout (G2, `crate::smart`).
+                    let branch = commit.clone();
+                    return Some(self.failed(failure, &Operation::Checkout { branch }));
+                }
                 ran.map(|_| Told::new("git.checked-out-revision").with(COMMIT, shown(commit)))
             }
             Step::Tag { name, commit } => {

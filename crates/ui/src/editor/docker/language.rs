@@ -166,7 +166,7 @@ impl Rules for DockerfileRules {
         })
     }
 
-    fn symbols(&self, text: &str) -> Vec<DocumentSymbol> {
+    fn symbols(&self, _path: &str, text: &str) -> Vec<DocumentSymbol> {
         symbols(text, &docker::parse(text))
     }
 }

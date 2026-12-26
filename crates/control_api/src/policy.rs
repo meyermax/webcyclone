@@ -2080,6 +2080,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
     ),
     asks("editor.override-file-type", CHOOSE, ASK),
+    asks(
+        "editor.choose-json-schema",
+        CHOOSE,
+        "settings.set with `data-files.schemas`",
+    ),
     asks("editor.highlighting-level", CHOOSE, ASK),
     person(
         "editor.toggle-read-only",

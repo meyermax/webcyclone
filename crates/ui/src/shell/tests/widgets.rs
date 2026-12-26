@@ -78,12 +78,13 @@ fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
     assert!(all.iter().all(|(_, is_checked)| *is_checked), "{all:?}");
     let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
     assert_eq!(
-        titles[..8],
+        titles[..9],
         [
             "Line and Column",
             "Line Separator",
             "File Encoding",
             "Indentation",
+            "JSON Schema",
             "Read-Only Attribute",
             "Column Selection Mode",
             "Power Save Mode",

@@ -4,13 +4,24 @@
 use rune::{Cursor, El, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
-    api::{themes::ColorRole, values::Value},
-    data_files::store::{ALWAYS, NETWORK, NEVER, host_of},
+    SettingsLayer,
+    api::{commands::Command, manifest::Contribution, themes::ColorRole, values::Value},
+    data_files::{
+        known,
+        store::{ALWAYS, NETWORK, NEVER, SCHEMAS, host_of},
+    },
 };
 
 use super::words;
 use crate::{
-    editor::{Tab, code_view::settings},
+    editor::{
+        Tab,
+        code_view::settings,
+        menu::view::{List, open_list},
+    },
+    menus::{Item, Line},
+    settings_window::{self, Page},
+    shell::status_bar::SCHEMA_KEY,
     window::State,
 };
 
@@ -26,10 +37,15 @@ pub struct InWindow {
     is_connected: bool,
     /// What was known of the schemas when the window was drawn.
     version: u64,
+    /// The person wants to say something of the schemas that the list does not have.
+    opens_the_page: bool,
 }
 
 /// The start of a frame: whether something about the schemas is news.
-pub fn poll(s: &mut State) -> bool {
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    if std::mem::take(&mut s.editor.parts.data.opens_the_page) {
+        settings_window::open_at(s, Page::DATA_FILES, tx);
+    }
     let Some(project) = &s.project else {
         return false;
     };
@@ -129,4 +145,121 @@ fn download_it(s: &State, address: &str) {
     if let Some(schemas) = schemas(s) {
         schemas.download(address.to_owned());
     }
+}
+
+/// The list of the schemas for the file in front (L22, LG-063).
+pub const CHOOSE: &str = "editor.choose-json-schema";
+/// The rows of the list that are no addresses.
+const BY_THE_NAME: &str = "by-the-name";
+const NO_SCHEMA: &str = "no-schema";
+const OTHERS: &str = "others";
+const SCHEMA: &str = "schema-";
+
+pub fn command() -> Contribution {
+    Command {
+        id: CHOOSE.into(),
+        title_key: "editor.data.mapping.choose".into(),
+        condition: None,
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+/// What the status bar says of the schema of the file in front, and the words about it; `None`: it is no file of data.
+pub fn status(s: &State) -> Option<(String, String)> {
+    let tab = s.editor.front()?;
+    if !matches!(tab.language.as_str(), "json" | "jsonc" | "yaml") {
+        return None;
+    }
+    let schema = schemas(s)?.of_an_open_file(&tab.name);
+    let Some((address, is_here)) = schema else {
+        let none = t!("editor.data.mapping.none").into_owned();
+        return Some((none, t!("editor.data.mapping.tooltip").into_owned()));
+    };
+    let tooltip = match is_here {
+        true => t!("editor.data.mapping.tooltip"),
+        false => t!("editor.data.mapping.tooltip_not_here"),
+    };
+    Some((known::short(&address).to_owned(), tooltip.into_owned()))
+}
+
+/// Opens the list; `false`: there is no file of data in front.
+pub fn choose(s: &mut State) -> bool {
+    if status(s).is_none() {
+        return false;
+    }
+    let front = s.editor.front().map(|tab| tab.name.clone());
+    let Some(name) = front else {
+        return false;
+    };
+    let Some(schemas) = schemas(s) else {
+        return false;
+    };
+    let now = schemas.of_an_open_file(&name).map(|(address, _)| address);
+    let lines = schemas.of_the_person();
+    let is_of_the_person = known::mapped(&lines, &name);
+    let row = |id: String, title: String, is_now: bool| {
+        Line::Item(Item {
+            detail: is_now.then(|| t!("editor.kinds.lists.now").into_owned()),
+            ..Item::new(id, title)
+        })
+    };
+    let by_the_name = t!("editor.data.mapping.by_the_name").into_owned();
+    let none = t!("editor.data.mapping.none").into_owned();
+    let mut rows = vec![
+        row(BY_THE_NAME.into(), by_the_name, is_of_the_person.is_none()),
+        row(
+            NO_SCHEMA.into(),
+            none,
+            is_of_the_person == Some(known::NONE),
+        ),
+        Line::Separator,
+    ];
+    let known = known::names().map(|(title, address)| {
+        let is_now = now.as_deref() == Some(address.as_str());
+        row(format!("{SCHEMA}{address}"), title.to_owned(), is_now)
+    });
+    rows.extend(known);
+    let others = t!("editor.data.mapping.others").into_owned();
+    rows.extend([Line::Separator, row(OTHERS.into(), others, false)]);
+    open_list(
+        s,
+        List {
+            lines: rows,
+            line: 0,
+            over: Some(SCHEMA_KEY),
+            chosen: Some(chosen),
+        },
+    );
+    true
+}
+
+/// A row of the list: the schema is the one of this file from now on, for everybody who works on the project.
+fn chosen(s: &mut State, row: &str) -> bool {
+    let address = match row {
+        BY_THE_NAME => None,
+        NO_SCHEMA => Some(known::NONE),
+        OTHERS => {
+            s.editor.parts.data.opens_the_page = true;
+            return true;
+        }
+        row => match row.strip_prefix(SCHEMA) {
+            Some(address) => Some(address),
+            None => return false,
+        },
+    };
+    let front = s.editor.front().map(|tab| tab.name.clone());
+    let lines = schemas(s).map(|schemas| schemas.of_the_person());
+    let (Some(name), Some(lines), Some(project)) = (front, lines, &s.project) else {
+        return false;
+    };
+    let lines = known::mapped_with(&lines, &name, address);
+    let set = project
+        .settings
+        .set(SettingsLayer::Project, SCHEMAS, Value::Texts(lines));
+    match set {
+        Ok(call) => call.detach(),
+        Err(error) => project.messages.command_failed(error),
+    }
+    true
 }

@@ -26,6 +26,8 @@ impl Page {
     /// The page with the names of the files of each type (L14).
     pub const FILE_TYPES: Self = Self::Own("file-types");
     pub const MENUS_AND_TOOLBARS: Self = Self::Own("menus-and-toolbars");
+    /// The page about JSON, YAML and their schemas (L22).
+    pub const DATA_FILES: Self = Self::Own("data-files");
     /// The page of what the person trusts (U51): it has no settings.
     pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page that writes the settings into a file and takes them from one (U59): it has no settings.
@@ -753,7 +755,15 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     (
         "data-files",
-        &[("", &["data-files.schemas-from-the-network"])],
+        &[(
+            "",
+            &[
+                "data-files.schemas-from-the-network",
+                "data-files.schemas",
+                "data-files.smart-typing",
+                "data-files.expand-pasted-keys",
+            ],
+        )],
     ),
     (
         "markdown",

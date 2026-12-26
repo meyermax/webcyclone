@@ -21,8 +21,21 @@ makefile = "Makefile"
 diff = "Diff"
 # The plugin `data-files`.
 title = "JSON and YAML"
+add_missing = "Add missing properties: %{keys}"
+
+# The schema of the file in front: the item of the status bar and its list.
+[editor.data.mapping]
+choose = "JSON Schema…"
+none = "No JSON Schema"
+tooltip = "The JSON Schema of the file"
+tooltip_not_here = "The JSON Schema of the file is not on this computer"
+by_the_name = "Detect by the Name"
+others = "New Schema Mapping…"
 
 [editor.data.settings]
+smart_typing = "Commas, quotes and blanks of JSON come by themselves on Enter, on a colon and on paste; a line below a key of YAML stands deeper"
+schemas = "The schemas of files, a line for each: config/*.json = ./schemas/config.json; none instead of an address for a file without a schema"
+expand_keys = "Expand a path such as a.b.c that is pasted into YAML into keys in each other"
 network = "Whether the schemas of JSON and YAML that are not on this computer come from the network: they say which keys a file has"
 ask = "Ask for each file"
 always = "Download"
@@ -56,6 +69,13 @@ last_comma = "JSON has no comma after the last value"
 comment = "JSON has no comments"
 same_key = "The object has the property %{key} above"
 after_the_end = "A file of JSON has one value"
+no_colon_in_yaml = "A colon is expected after the key"
+second_colon = "A value with a colon and a blank needs quotes, or it is a key on a line of its own"
+dash = "An item of a list has to be on a line of its own"
+behind_the_value = "Nothing may stand behind the value on its line"
+indent = "The line stands neither in the column of the keys above nor under one of them"
+tab = "YAML has no tabs at the beginning of a line"
+unknown_alias = "There is no anchor &%{name} above"
 
 [editor.data.flaw]
 type = "The value has to be of the type: %{types}"

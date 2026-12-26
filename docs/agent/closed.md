@@ -642,6 +642,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.edit-fragment` | opens a field where a person types | edit the file yourself |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.choose-json-schema` | opens a list where a person chooses | settings.set with `data-files.schemas` |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
