@@ -1,10 +1,24 @@
 //! The files beside the code in the window (L1).
 
-use rune::Runtime;
+use std::{
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
 
+use rune::Runtime;
+use webcyclone_core::{
+    SettingsLayer,
+    api::{documents::Documents as _, settings::Settings as _, values::Value},
+    data_files::store::{ALWAYS, NETWORK, NEVER},
+};
+
+use super::view::{BAR, DOWNLOAD_ID, HIDE_ID, NEVER_ID};
 use crate::{
-    editor::tests::{front_text, open, run, typed, window},
-    testing::{TestProject, settle},
+    editor::tests::{documents, front_text, open, run, typed, window},
+    testing::{TestProject, click, press_keys, settle, wait_until},
     window::State,
 };
 
@@ -15,6 +29,26 @@ fn put_caret(rt: &mut Runtime<State>, at: usize) {
         s.editor.touched();
     });
     settle(rt, 2);
+}
+
+/// Waits for these lines of the list of completion.
+fn lists(rt: &mut Runtime<State>, expected: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        rt.frame(1. / 60.);
+        let there = rt.state.editor.language.completion_labels();
+        if there == expected {
+            return;
+        }
+        let tab = rt.state.editor.front().unwrap();
+        assert!(
+            Instant::now() < deadline,
+            "the list has {there:?} and not {expected:?} at {} of {:?}",
+            tab.edit.focus,
+            tab.snapshot
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn comment(rt: &mut Runtime<State>) {
@@ -61,4 +95,255 @@ fn l1_lg001_the_files_beside_the_code_are_typed_as_their_language() {
         "{}",
         front_text(&rt)
     );
+}
+
+/// Answers every request with a schema, and writes down what it is asked.
+fn server() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let writes = asked.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut bytes = [0; 4096];
+            let read = stream.read(&mut bytes).unwrap_or(0);
+            let first = String::from_utf8_lossy(&bytes[..read]).into_owned();
+            let first = first.lines().next().unwrap_or_default().to_owned();
+            let path = first.split(' ').nth(1).unwrap_or_default().to_owned();
+            let (status, body) = match path.as_str() {
+                "/main.json" => ("200 OK", MAIN),
+                "/ports.json" => ("200 OK", PORTS),
+                _ => ("404 Not Found", "{}"),
+            };
+            writes.lock().unwrap().push(path);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (site, asked)
+}
+
+const MAIN: &str = r#"{
+  "properties": {
+    "$schema": {"type": "string"},
+    "mode": {"enum": ["fast", "slow"], "description": "How it **works**"},
+    "port": {"$ref": "ports.json"}
+  },
+  "additionalProperties": false
+}"#;
+const PORTS: &str = r#"{"type": "integer", "maximum": 65535}"#;
+
+/// What is said of the document in front.
+fn problems(s: &State) -> Vec<String> {
+    let project = s.project.as_ref().unwrap();
+    let found = project
+        .services
+        .diagnostics
+        .of(&s.editor.front().unwrap().name);
+    let found = found
+        .iter()
+        .flat_map(|published| published.diagnostics.iter());
+    found.map(|problem| problem.message.clone()).collect()
+}
+
+fn network(rt: &Runtime<State>) -> String {
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    match settings.get(NETWORK.into()) {
+        Ok(Value::Text(how)) => how,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// LG-061: a mistake in JSON is said as it is typed, and comments are right only where they may be.
+#[test]
+fn l3_lg061_a_mistake_in_json_is_said() {
+    let project = TestProject::new()
+        .file("a.json", "{\n  \"a\": 1\n}\n")
+        .file("tsconfig.json", "{\n  // a\n  \"a\": [1,],\n}\n");
+    let mut rt = window(&project);
+    open(&mut rt, "tsconfig.json");
+    settle(&mut rt, 5);
+    assert_eq!(problems(&rt.state), [""; 0]);
+    open(&mut rt, "a.json");
+    put_caret(&mut rt, 10);
+    typed(&mut rt, ",");
+    wait_until(&mut rt, "the comma is said", |s| {
+        problems(s) == ["JSON has no comma after the last value"]
+    });
+    press_keys(&mut rt, "backspace");
+    wait_until(&mut rt, "nothing is wrong", |s| problems(s).is_empty());
+}
+
+/// LG-062, SEC-2: a schema comes from the network only when the person lets it; then the file has what is wrong by it, the
+/// list of its keys and values, and the words about them. The next window has it from the disk.
+#[test]
+fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
+    let (site, asked) = server();
+    let text = format!(
+        "{{\n  \"$schema\": \"{site}/main.json\",\n  \"mode\": \"quick\",\n  \"port\": 70000,\n  \"more\": 1\n}}\n"
+    );
+    let project = TestProject::new().file("a.json", &text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.json");
+    wait_until(&mut rt, "the question", |s| {
+        s.project
+            .as_ref()
+            .unwrap()
+            .data_files
+            .schemas
+            .wanted("a.json")
+            .is_some()
+    });
+    settle(&mut rt, 3);
+    assert!(rt.presented(BAR).is_some());
+    assert!(asked.lock().unwrap().is_empty() && problems(&rt.state).is_empty());
+
+    click(&mut rt, DOWNLOAD_ID);
+    wait_until(&mut rt, "what is wrong by the schema", |s| {
+        problems(s).len() == 3
+    });
+    assert_eq!(
+        problems(&rt.state),
+        [
+            "The value has to be one of: \"fast\", \"slow\"",
+            "The number has to be 65535 at most",
+            "There is no property more here",
+        ]
+    );
+    assert_eq!(*asked.lock().unwrap(), ["/main.json", "/ports.json"]);
+    settle(&mut rt, 3);
+    assert!(rt.presented(BAR).is_none());
+    let is_in_the_text = rt.state.editor.front().unwrap().edit.focused;
+    assert!(is_in_the_text, "the keys are of the text still");
+
+    // The list of the values, in the quotes that are there.
+    put_caret(&mut rt, text.find("quick").unwrap());
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["fast", "slow"]);
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the value is right", |s| problems(s).len() == 2);
+    assert!(
+        front_text(&rt).contains("\"mode\": \"fast\","),
+        "{}",
+        front_text(&rt)
+    );
+
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let document = documents(&rt).open_documents().remove(0);
+    let at = webcyclone_core::api::text::Position::new(2, 4);
+    let said = calls.hover(&document, at).expect("a provider");
+    let said = crate::editor::tests::answer_of(&mut rt, said)
+        .unwrap()
+        .expect("the words")
+        .value;
+    assert!(
+        said.contents.contains("How it **works**"),
+        "{}",
+        said.contents
+    );
+
+    let mut other = window(&project);
+    open(&mut other, "a.json");
+    wait_until(&mut other, "the schema of the disk", |s| {
+        !problems(s).is_empty()
+    });
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        2,
+        "nobody asked the network again"
+    );
+}
+
+/// SEC-2: "always" holds in a project that the person trusts only; "never" asks nothing, and a file may be left alone.
+#[test]
+fn l3_sec2_whom_the_network_hears() {
+    let (site, asked) = server();
+    let file = |name: &str| format!("{{\"$schema\": \"{site}/{name}.json\", \"mode\": 1}}\n");
+    let project = TestProject::new()
+        .file("a.json", &file("main"))
+        .file("b.json", &file("gone"));
+    let mut rt = window(&project);
+    let set = |rt: &Runtime<State>, how: &str| {
+        let settings = &rt.state.project.as_ref().unwrap().settings;
+        let set = settings.set(SettingsLayer::User, NETWORK, Value::Text(how.into()));
+        set.expect("the setting is known").detach();
+    };
+    // The settings of a project let nothing come, whatever they say.
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    let of_the_project = project.root().join(".webcyclone/settings.toml");
+    std::fs::create_dir_all(of_the_project.parent().unwrap()).unwrap();
+    let says = "[data-files]\nschemas-from-the-network = \"always\"\n";
+    std::fs::write(of_the_project, says).unwrap();
+    wait_until(&mut rt, "the setting of the project", |s| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        settings.get(NETWORK.into()) == Ok(Value::Text(ALWAYS.into()))
+    });
+    open(&mut rt, "b.json");
+    wait_until(&mut rt, "the question", |s| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas.wanted("b.json").is_some()
+    });
+    assert!(asked.lock().unwrap().is_empty());
+    rt.state.project.as_ref().unwrap().trust.set(false);
+
+    set(&rt, ALWAYS);
+    open(&mut rt, "a.json");
+    let asks = |s: &State, name: &str| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas.wanted(name).is_some()
+    };
+    wait_until(&mut rt, "the project is not trusted", |s| asks(s, "a.json"));
+    assert!(asked.lock().unwrap().is_empty());
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    wait_until(&mut rt, "the schema", |s| !problems(s).is_empty());
+    let asked_for = |path: &str| asked.lock().unwrap().iter().any(|own| own == path);
+    assert!(asked_for("/main.json"));
+
+    // One that does not come says why, and the person leaves the file alone.
+    open(&mut rt, "b.json");
+    wait_until(&mut rt, "why it did not come", |s| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas
+            .wanted("b.json")
+            .is_some_and(|(_, reason)| reason.is_some())
+    });
+    settle(&mut rt, 3);
+    click(&mut rt, HIDE_ID);
+    settle(&mut rt, 3);
+    assert!(rt.presented(BAR).is_none());
+
+    let other = TestProject::new().file("c.json", &file("other"));
+    let mut rt = window(&other);
+    open(&mut rt, "c.json");
+    wait_until(&mut rt, "the question", |s| asks(s, "c.json"));
+    settle(&mut rt, 3);
+    click(&mut rt, NEVER_ID);
+    settle(&mut rt, 3);
+    assert_eq!(network(&rt), NEVER);
+    assert!(rt.presented(BAR).is_none());
+}
+
+/// LG-062: a schema of the project is a file of it, and is read again when it changes.
+#[test]
+fn l3_lg062_a_schema_of_the_project() {
+    let project = TestProject::new()
+        .file(
+            "schemas/a.json",
+            MAIN.replace("ports.json", "#/properties/mode").as_str(),
+        )
+        .file(
+            "config/a.json",
+            "{\"$schema\": \"../schemas/a.json\", \"mode\": \"x\"}\n",
+        );
+    let mut rt = window(&project);
+    open(&mut rt, "config/a.json");
+    wait_until(&mut rt, "what is wrong", |s| problems(s).len() == 1);
+    settle(&mut rt, 3);
+    assert!(rt.presented(BAR).is_none(), "nothing has to come");
 }

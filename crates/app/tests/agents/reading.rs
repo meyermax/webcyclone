@@ -1006,6 +1006,10 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     for (method, answer) in crate::agents::visible::reads(&api, &running) {
         answers.insert(method, answer);
     }
+    // What the language servers know of the code (L12, docs/decisions/0212).
+    for (method, answer) in crate::agents::code::reads(&api, &running) {
+        answers.insert(method, answer);
+    }
     // What a person does in a tool window, told by the agent: the table `reads` opened (review B of stage 6).
     answers.insert(
         "tool-windows.event",

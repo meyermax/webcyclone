@@ -68,7 +68,7 @@ use webcyclone_plugin_api::{
     storage::Store,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
-    texts::Message,
+    texts::{Message, MessageArgument},
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
@@ -171,6 +171,16 @@ pub const NEW_SSH_SESSION: &str = "terminal.new-ssh-session";
 pub const SHELL_PATH: &str = "shell";
 pub const SESSIONS: &str = "terminal.sessions";
 pub const SERVER_PROMPT: &str = "terminal.ssh-server";
+
+/// For the plugin that ran a program in a tab (L10, docs/decisions/0212): shows the tab of the run, and puts a text where the
+/// program reads the keys, as a paste does. The text is one line without control characters, so it runs nothing.
+pub const SHOW_RUN: &str = "terminal.show-run";
+pub const TYPE_INTO_RUN: &str = "terminal.type-into-run";
+/// The program of a run asks for the person, as if it printed `BEL` ([`rang`]): for a plugin that hears of it another way, with
+/// the name of the tab as the text (L38).
+pub const RING_RUN: &str = "terminal.ring-run";
+pub const RUN: &str = "run";
+pub const TEXT: &str = "text";
 
 /// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
 pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
@@ -303,6 +313,12 @@ pub enum Request {
     },
     /// Ends the program of a run; the tab stays.
     Stop(u32),
+    /// The tab of a run comes to the front.
+    ShowRun(u32),
+    /// The program of a run rang.
+    Ring(u32),
+    /// A text for the program of a run, whose tab comes to the front.
+    TypeIntoRun(u32, String),
     /// The window is shown: a window without tabs opens a shell.
     Shown,
     /// A new tab with the shell in a directory of the project (`terminal.new-tab-in-directory`).
@@ -452,6 +468,34 @@ impl CommandHandler for Handler {
                     self.shared.ask(Request::Session(runs));
                     self.host.tool_windows.show(WINDOW.into(), true)
                 }
+                RING_RUN => {
+                    if let Some(run) = run_of(&args) {
+                        self.shared.ask(Request::Ring(run));
+                    }
+                    if self.shared.settings().bell {
+                        let tab = MessageArgument {
+                            name: "tab".into(),
+                            value: text_of(&args, TEXT),
+                        };
+                        let notifications = &self.host.notifications;
+                        return notifications.show(rang::RANG.into(), vec![tab]);
+                    }
+                    Ok(())
+                }
+                SHOW_RUN | TYPE_INTO_RUN => {
+                    let Some(run) = run_of(&args) else {
+                        return Ok(());
+                    };
+                    let text = text_of(&args, TEXT);
+                    if text.chars().any(char::is_control) {
+                        return Err(not_one_line());
+                    }
+                    self.shared.ask(match command == SHOW_RUN {
+                        true => Request::ShowRun(run),
+                        false => Request::TypeIntoRun(run, text),
+                    });
+                    self.host.tool_windows.show(WINDOW.into(), true)
+                }
                 // What the view does, when another plugin runs it: the window of the view does it.
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
                 | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
@@ -482,6 +526,26 @@ fn text_of(args: &[Argument], name: &str) -> String {
         _ => None,
     });
     text.unwrap_or_default()
+}
+
+/// The number of a run in the arguments of a command.
+fn run_of(args: &[Argument]) -> Option<u32> {
+    args.iter().find_map(|argument| match argument.value {
+        Value::Integer(run) if argument.name == RUN => u32::try_from(run).ok(),
+        _ => None,
+    })
+}
+
+/// A line break or an escape sequence would do more than write.
+fn not_one_line() -> ApiError {
+    ApiError {
+        code: "terminal.not-one-line".into(),
+        place: format!("command {TYPE_INTO_RUN}, the argument {TEXT}"),
+        message: "the text has a control character".into(),
+        expected: "one line of text".into(),
+        fix: "take the line breaks and the other control characters out".into(),
+        source: None,
+    }
 }
 
 /// The list of what a new tab may run (U55).
@@ -703,6 +767,53 @@ fn contributions() -> Vec<Contribution> {
             }],
         }
         .into(),
+        Command {
+            id: SHOW_RUN.into(),
+            title_key: "commands.show_run".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: RUN.into(),
+                kind: ValueKind::Integer,
+                required: true,
+            }],
+        }
+        .into(),
+        Command {
+            id: TYPE_INTO_RUN.into(),
+            title_key: "commands.type_into_run".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: RUN.into(),
+                    kind: ValueKind::Integer,
+                    required: true,
+                },
+                Parameter {
+                    name: TEXT.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+            ],
+        }
+        .into(),
+        Command {
+            id: RING_RUN.into(),
+            title_key: "commands.ring_run".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: RUN.into(),
+                    kind: ValueKind::Integer,
+                    required: true,
+                },
+                Parameter {
+                    name: TEXT.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+            ],
+        }
+        .into(),
         PickList {
             id: SESSIONS.into(),
             title_key: "sessions.title".into(),
@@ -885,6 +996,10 @@ mod tests {
                 START_SSH_SESSION,
                 NEW_SHELL_SESSION,
                 NEW_SSH_SESSION,
+                // Of the plugin that ran the program (L10).
+                SHOW_RUN,
+                TYPE_INTO_RUN,
+                RING_RUN,
                 ANALYZE,
             ];
             if let Contribution::Command(command) = contribution

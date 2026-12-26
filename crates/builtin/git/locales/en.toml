@@ -3,6 +3,7 @@
 name = "Git"
 
 [settings]
+commit-message-request = "What Claude Code is asked for besides the message of a commit, such as its language or its form. Empty: nothing"
 changes-open = "What Enter and a double click on a file of the window Commit open"
 changes-open-diff = "Its difference"
 changes-open-source = "The file"
@@ -112,6 +113,7 @@ other = "Git failed"
 
 # The branches and the network (step 7 of stage 3, docs/decisions/0057).
 [commands]
+write-commit-message = "Write the Commit Message with AI"
 reviews-toggle = "Merge Requests"
 reviews-refresh = "Refresh the Merge Requests"
 reviews-focus-search = "Search the Merge Requests"
@@ -186,6 +188,7 @@ review-comment-here = "Add a Review Comment…"
 review-next-comment = "Next Review Comment"
 review-previous-comment = "Previous Review Comment"
 review-comment-line = "Comment on the Difference…"
+send-notes-to-the-agent = "Send the Notes to Claude Code"
 review-send-drafts = "Send the Draft Comments"
 review-attach = "Attach a File…"
 review-attach-file = "Attach a File"
@@ -1063,6 +1066,13 @@ no-such-file = "There is no other file with this path"
 # What people say at the lines of a merge request (G29).
 conversation = "Conversation"
 comment-on-line = "Comment on line %{line}"
+note-on-line = "Note for the agent about line %{line}"
+note-for-the-agent = "Note for the agent"
+note-hint = "What is to be done about these lines"
+add-note = "Add Note"
+remove-note = "Remove"
+send-notes = "Send to Claude Code: %{count}"
+no-notes = "There are no notes for the agent. Press the number of a line in the difference of your changes to write one"
 talk-line = "Line %{line}"
 talk-lines = "Lines %{first}–%{last}"
 talk-one-line-more = "One line more"
@@ -1312,6 +1322,14 @@ drop = "Drop…"
 show-diff = "Show Diff"
 expand-all = "Expand All"
 collapse-all = "Collapse All"
+
+# The message by an agent (L36, docs/decisions/0212).
+[commit.agent]
+write = "Write with AI"
+stop = "Stop Writing the Message"
+not-written = "The message of the commit was not written: %{reason}"
+said-nothing = "Claude Code said nothing, so the message of the commit is as it was"
+untrusted = "The project is not trusted, so no agent gets its changes. Trust it first"
 
 # The buttons of the strip of the tab Commit and the items of the menu of a row (UI-27).
 [commit.buttons]

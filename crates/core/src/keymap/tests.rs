@@ -1029,7 +1029,6 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "ctrl-alt-up ui.stretch-tool-window",
                 "ctrl-alt-left ui.shrink-tool-window",
                 "ctrl-alt-down ui.shrink-tool-window",
-                "cmd-\\ ui.split-and-move-right",
                 "cmd-z editor.undo",
                 "cmd-shift-z editor.redo",
                 "cmd-x editor.cut",

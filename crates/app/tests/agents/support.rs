@@ -459,6 +459,11 @@ impl Running {
         rows.next()
     }
 
+    /// The rows of the palette that is open.
+    pub fn palette_labels(&self) -> Vec<String> {
+        palettes::labels(&self.rt.borrow().state)
+    }
+
     /// The titles of the tabs of the terminal the window draws: an agent does not read them.
     pub fn terminal_tabs(&self) -> Vec<String> {
         let rt = self.rt.borrow();
