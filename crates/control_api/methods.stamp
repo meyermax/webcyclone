@@ -1,11 +1,13 @@
 # The shapes of the methods of the control API (docs/decisions/0092): written by sh scripts/update-plugin-api.sh,
 # compared by a test. A changed shape needs a new API_VERSION.
-api 0.12.0
+api 0.13.0
 6d8d4c20fdf81856  app.info
 d7c164dff2a75b2b  changes.commit
 414770bd0c37e9a8  changes.list
 0d6b8fad483e67ae  changes.rollback
 4f358d9f2b5bfcf3  code.calls
+2cf2ad3c1b3fbcc5  code.format
+cf28a2c0c23dc80f  code.rename
 b974040e9741d18b  code.symbol
 3be4d804b7081da9  code.usages
 7379a2c20c74f20f  commands.execute

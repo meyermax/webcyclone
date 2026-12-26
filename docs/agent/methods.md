@@ -1,4 +1,4 @@
-# Methods of the control API 0.12.0
+# Methods of the control API 0.13.0
 
 <!-- Generated from the table of methods of WebCyclone; do not edit. -->
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.12.0",
+  "api_version": "0.13.0",
   "contract_version": "0.4.2",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.12.0"
+      "title": "Methods of the control API 0.13.0"
     }
   ]
 }
@@ -1970,6 +1970,241 @@ Answer:
     "truncated"
   ],
   "title": "CodeCallsAnswer",
+  "type": "object"
+}
+```
+
+### `code.rename`
+
+Renames something of the code in the whole project, after the person agrees in WebCyclone.
+
+As Rename of the editor: the name and all of its uses, through imports, and nothing else that is called the same. The place is given as in code.symbol. WebCyclone shows the person the files and the changes and waits for the answer up to four minutes, each time: tell the person before you call. Nothing is changed without it: `control.person-refused`, `control.person-silent`. The change is one step of undo for the person, and it is in what your last turn changed. Comments, strings and the name of the file stay. Files that are open in the editor are saved, except the ones in `unsaved`: read those with documents.text. `control.name-taken`: the new name means something else at one of the places. The project has to be trusted. Outside of the project nothing is renamed.
+
+- Kind: acts: changes the files of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 1 MiB, 300 s.
+- Since: 0.13.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `control.name-taken`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`.
+
+Example: `webcyclone ctl code.rename --json '{"path":"src/total.ts","line":2,"name":"total","to":"sum"}'` answers
+
+```json
+{
+  "files": [
+    {
+      "path": "src/cart.ts",
+      "places": 2
+    },
+    {
+      "path": "src/total.ts",
+      "places": 1
+    }
+  ],
+  "unsaved": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "character": {
+      "default": null,
+      "description": "A place in the name: UTF-16 code units from the start of the line.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "The line of the name, from zero, in the text of the editor when the file is open there.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": null,
+      "description": "The name as it stands in the line: its first place there that is a whole word. Or give `character`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, or absolute. The file does not have to be open.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "to": {
+      "description": "The new name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line",
+    "to"
+  ],
+  "title": "CodeRenameInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "files": {
+      "description": "By path.",
+      "items": {
+        "description": "A file that was changed.",
+        "properties": {
+          "path": {
+            "description": "Relative to the root of the project with `/`.",
+            "type": "string"
+          },
+          "places": {
+            "description": "How many places of it.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "places"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "unsaved": {
+      "description": "The ones of them whose change is in the editor only: the person had something there that is not saved.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "files",
+    "unsaved"
+  ],
+  "title": "CodeRenameAnswer",
+  "type": "object"
+}
+```
+
+### `code.format`
+
+Formats files with the formatter of the project, after the person agrees in WebCyclone.
+
+As Reformat Code of the editor: with Prettier or another formatter that the project has, else with the language server. WebCyclone shows the person the names of the files and waits for the answer up to four minutes, each time; the formatter runs after it. Nothing is changed without it: `control.person-refused`, `control.person-silent`. All of the files are one step of undo for the person. Files that are open in the editor are saved, except the ones in `unsaved`. The project has to be trusted.
+
+- Kind: acts: changes the files of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 1 MiB, 300 s.
+- Since: 0.13.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `control.name-taken`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`.
+
+Example: `webcyclone ctl code.format --json '{"paths":["src/cart.ts","src/total.ts"]}'` answers
+
+```json
+{
+  "changed": [
+    "src/cart.ts"
+  ],
+  "failed": [],
+  "unsaved": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "paths": {
+      "description": "Files of the project, relative to its root with `/`, or absolute; 100 at most.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "type": "array"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "CodeFormatInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "changed": {
+      "description": "The files that look different now.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "failed": {
+      "description": "The files that stay as they were, with the reason. The rest was formatted already.",
+      "items": {
+        "description": "A file that nobody formatted.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "unsaved": {
+      "description": "The ones of them whose change is in the editor only: the person had something there that is not saved.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "changed",
+    "unsaved",
+    "failed"
+  ],
+  "title": "CodeFormatAnswer",
   "type": "object"
 }
 ```
