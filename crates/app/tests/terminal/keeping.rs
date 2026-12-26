@@ -293,10 +293,15 @@ fn u27_rel3_a_terminal_is_in_one_place() {
     wait(&mut rt, "two shells", |_| played().running().len() == 2);
     close(rt);
     let stores = project.paths().plugin_data().join("terminal/projects");
-    let file = std::fs::read_dir(stores).unwrap().flatten().next().unwrap();
-    let kept = std::fs::read_to_string(file.path()).unwrap();
+    let files = std::fs::read_dir(stores).unwrap().flatten();
+    let mut files = files.map(|file| file.path());
+    let is_a_store = |file: &std::path::PathBuf| file.extension().is_some_and(|it| it == "toml");
+    let file = files.find(is_a_store).expect("the store of the project");
+    let kept = std::fs::read_to_string(&file).unwrap();
     // `column 0.5 0 1`: the parts after the share are the terminals.
-    let place = &kept[kept.find("column ").expect("a split")..];
+    let place = &kept[kept
+        .find("column ")
+        .unwrap_or_else(|| panic!("a split: {kept}"))..];
     let end = place.find(['"', '\\', '\n']).unwrap_or(place.len());
     let place = &place[..end];
     let words: Vec<&str> = place.split(' ').collect();
@@ -305,7 +310,7 @@ fn u27_rel3_a_terminal_is_in_one_place() {
     };
     assert_ne!(first, second);
     let twice = format!("{column} {share} {first} {first}");
-    std::fs::write(file.path(), kept.replace(place, &twice)).unwrap();
+    std::fs::write(&file, kept.replace(place, &twice)).unwrap();
     let mut rt = open(&project);
     wait(&mut rt, "a shell of its own", |rt| {
         played().running().len() == 1 && tabs(rt).len() == 1
