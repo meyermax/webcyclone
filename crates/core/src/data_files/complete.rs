@@ -5,7 +5,7 @@ use std::ops::Range;
 use serde_json::Value as Json;
 
 use super::{
-    Id, Slot, Tree, Value, Written, json, names,
+    Id, Slot, Step, Tree, Value, Written, json, names,
     schema::{About, Described, Key},
     yaml::{self, Document},
 };
@@ -87,12 +87,44 @@ pub fn in_json(text: &str, tree: &Tree, at: usize, schema: &Described<'_>) -> Op
     }
 }
 
-/// The parts of the file itself that may be named at a byte of a text of YAML: they need no schema.
-pub fn names_in_yaml(path: &str, text: &str, document: &Document, at: usize) -> Option<Choices> {
+/// What a byte of a text of YAML names that may stand in a file which this one takes in.
+pub fn asked_in_yaml(
+    path: &str,
+    text: &str,
+    document: &Document,
+    at: usize,
+) -> Option<names::Asked> {
     let place = yaml::place(text, document, at)?;
+    if let Some(list) = place.list {
+        return names::asked_for_an_item(path, &document.tree, list);
+    }
     let own = place.values.or(place.keys.map(|(id, _)| id))?;
-    let parts = names::parts_for(path, &document.tree, own).into_iter();
-    let choices = parts.map(|part| Choice {
+    names::asked(path, &document.tree, own)
+}
+
+/// The parts of the file itself that may be named at a byte of a text of YAML, and the ones of the files that it takes in:
+/// they need no schema.
+pub fn names_in_yaml(
+    path: &str,
+    text: &str,
+    document: &Document,
+    at: usize,
+    others: Vec<names::Part>,
+) -> Option<Choices> {
+    let place = yaml::place(text, document, at)?;
+    let mut parts = match place.list {
+        Some(list) => names::parts_for_an_item(path, &document.tree, list),
+        None => {
+            let own = place.values.or(place.keys.map(|(id, _)| id))?;
+            names::parts_for(path, &document.tree, own)
+        }
+    };
+    for other in others {
+        if !parts.iter().any(|part| part.name == other.name) {
+            parts.push(other);
+        }
+    }
+    let choices = parts.into_iter().map(|part| Choice {
         text: match place.quote {
             Some(_) => part.name.clone(),
             None => written_in_yaml(&part.name),
@@ -121,12 +153,18 @@ pub fn in_yaml(
     let rest = text[place.written.end..].lines().next().unwrap_or_default();
     let has_colon = rest.trim_start_matches(['"', '\'']).starts_with(':');
     let mut choices = Vec::new();
-    if let Some(id) = place.values {
-        let parent = tree.nodes[id].parent.zip(tree.path(id).pop());
-        let values = match parent {
-            Some((parent, step)) => schema.values_in(parent, &step),
-            None => Vec::new(),
-        };
+    let parent = match (place.values, place.list) {
+        (Some(id), _) => tree.nodes[id].parent.zip(tree.path(id).pop()),
+        (None, Some(list)) => {
+            let Value::Array(items) = &tree.nodes[list].value else {
+                return None;
+            };
+            Some((list, Step::Item(items.len())))
+        }
+        (None, None) => None,
+    };
+    if let Some((parent, step)) = parent {
+        let values = schema.values_in(parent, &step);
         choices.extend(values.into_iter().map(|one| {
             let label = one
                 .value
@@ -149,7 +187,7 @@ pub fn in_yaml(
     let keys = match place.keys {
         Some((object, typed)) => schema.keys(object, typed),
         // The first key of a file.
-        None if place.values.is_none() => schema.keys_of_a_new_file(),
+        None if place.values.is_none() && place.list.is_none() => schema.keys_of_a_new_file(),
         None => Vec::new(),
     };
     choices.extend(keys.into_iter().map(|key| {
@@ -370,6 +408,13 @@ mod tests {
             ]
         );
         assert_eq!(after_in_yaml("steps:\n  -|"), [""; 0]);
+        for steps in ["steps: [|]", "steps: [go, |]", "steps: [g|]"] {
+            let made = after_in_yaml(steps);
+            assert!(
+                made.iter().any(|made| made.ends_with("go]")),
+                "{steps} {made:?}"
+            );
+        }
         assert_eq!(after_in_yaml("on:\n  |\n"), ["on:\n  push: \n"]);
         assert_eq!(after_in_yaml("on:\n  p|\n"), ["on:\n  push: \n"]);
         assert_eq!(

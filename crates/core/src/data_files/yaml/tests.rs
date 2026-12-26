@@ -285,6 +285,9 @@ fn l4_lg064_what_may_be_written_at_a_place() {
         ("a: b|c\n", Some("value of <a> \"bc\" 0")),
         ("a: \"b|\"\n", Some("value of <a> \"b\" 0")),
         ("a: b |\n", None),
+        ("a: [b|, c]\n", Some("value of <a.0> \"b\" 5")),
+        ("a: [b, |]\n", Some("\"\" 7")),
+        ("a: [b |]\n", None),
         ("a|: b\n", Some("keys of <>Some(0) \"a\" 0")),
         (
             "a:\n  - |\n",

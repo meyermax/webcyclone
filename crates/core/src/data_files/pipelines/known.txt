@@ -1,0 +1,176 @@
+gitlab CI "true" in every job of GitLab
+gitlab CI_API_V4_URL The address of the API of GitLab, version 4
+gitlab CI_BUILDS_DIR The directory where the builds run
+gitlab CI_COMMIT_AUTHOR The author of the commit: Name <email>
+gitlab CI_COMMIT_BEFORE_SHA The commit that the branch was at before the push
+gitlab CI_COMMIT_BRANCH The branch of the commit; not there for a merge request and for a tag
+gitlab CI_COMMIT_DESCRIPTION The message of the commit without its first line
+gitlab CI_COMMIT_MESSAGE The whole message of the commit
+gitlab CI_COMMIT_REF_NAME The branch or the tag that the project is built for
+gitlab CI_COMMIT_REF_PROTECTED "true" when the branch or the tag is protected
+gitlab CI_COMMIT_REF_SLUG CI_COMMIT_REF_NAME in small letters, for addresses and names of hosts
+gitlab CI_COMMIT_SHA The id of the commit
+gitlab CI_COMMIT_SHORT_SHA The first eight signs of the id of the commit
+gitlab CI_COMMIT_TAG The tag of the commit; there in the pipelines of tags only
+gitlab CI_COMMIT_TAG_MESSAGE The message of the tag
+gitlab CI_COMMIT_TIMESTAMP The time of the commit
+gitlab CI_COMMIT_TITLE The first line of the message of the commit
+gitlab CI_CONFIG_PATH The path of the file of the pipeline
+gitlab CI_DEBUG_TRACE "true" when the log has every command
+gitlab CI_DEFAULT_BRANCH The default branch of the project
+gitlab CI_DEPLOY_PASSWORD The password of the deploy token, when the project has one
+gitlab CI_DEPLOY_USER The name of the deploy token, when the project has one
+gitlab CI_ENVIRONMENT_ACTION What the job does with its environment: start, prepare, stop
+gitlab CI_ENVIRONMENT_NAME The environment of the job
+gitlab CI_ENVIRONMENT_SLUG CI_ENVIRONMENT_NAME for addresses and names of hosts
+gitlab CI_ENVIRONMENT_TIER The tier of the environment: production, staging
+gitlab CI_ENVIRONMENT_URL The address of the environment
+gitlab CI_JOB_ID The number of the job
+gitlab CI_JOB_IMAGE The image of the job
+gitlab CI_JOB_MANUAL "true" when a person started the job
+gitlab CI_JOB_NAME The name of the job
+gitlab CI_JOB_NAME_SLUG CI_JOB_NAME in small letters, for paths
+gitlab CI_JOB_STAGE The stage of the job
+gitlab CI_JOB_STARTED_AT When the job started
+gitlab CI_JOB_STATUS What the job ended with, for after_script: success, failed, canceled
+gitlab CI_JOB_TOKEN The token of the job for the API of GitLab
+gitlab CI_JOB_URL The page of the job
+gitlab CI_MERGE_REQUEST_ASSIGNEES The people the merge request is assigned to
+gitlab CI_MERGE_REQUEST_DIFF_BASE_SHA The commit that the changes of the merge request are compared with
+gitlab CI_MERGE_REQUEST_DIFF_ID The version of the changes of the merge request
+gitlab CI_MERGE_REQUEST_EVENT_TYPE detached, merged_result or merge_train
+gitlab CI_MERGE_REQUEST_ID The number of the merge request in all of GitLab
+gitlab CI_MERGE_REQUEST_IID The number of the merge request in the project
+gitlab CI_MERGE_REQUEST_LABELS The labels of the merge request
+gitlab CI_MERGE_REQUEST_MILESTONE The milestone of the merge request
+gitlab CI_MERGE_REQUEST_PROJECT_ID The number of the project of the merge request
+gitlab CI_MERGE_REQUEST_PROJECT_PATH The path of the project of the merge request
+gitlab CI_MERGE_REQUEST_PROJECT_URL The page of the project of the merge request
+gitlab CI_MERGE_REQUEST_REF_PATH The reference of the merge request
+gitlab CI_MERGE_REQUEST_SOURCE_BRANCH_NAME The branch that is merged
+gitlab CI_MERGE_REQUEST_SOURCE_BRANCH_SHA The commit of the branch that is merged
+gitlab CI_MERGE_REQUEST_TARGET_BRANCH_NAME The branch that it is merged into
+gitlab CI_MERGE_REQUEST_TARGET_BRANCH_SHA The commit of the branch that it is merged into
+gitlab CI_MERGE_REQUEST_TITLE The title of the merge request
+gitlab CI_NODE_INDEX The number of the job among its parallel ones, from 1
+gitlab CI_NODE_TOTAL How many jobs run in parallel
+gitlab CI_OPEN_MERGE_REQUESTS The open merge requests of the branch
+gitlab CI_PAGES_DOMAIN The domain of GitLab Pages
+gitlab CI_PAGES_URL The address of the Pages of the project
+gitlab CI_PIPELINE_CREATED_AT When the pipeline was made
+gitlab CI_PIPELINE_ID The number of the pipeline in all of GitLab
+gitlab CI_PIPELINE_IID The number of the pipeline in the project
+gitlab CI_PIPELINE_NAME The name of the pipeline, from workflow:name
+gitlab CI_PIPELINE_SOURCE What started the pipeline: push, web, schedule, merge_request_event, trigger, api, pipeline
+gitlab CI_PIPELINE_TRIGGERED "true" when a trigger started the pipeline
+gitlab CI_PIPELINE_URL The page of the pipeline
+gitlab CI_PROJECT_DIR The directory where the project is and the job runs
+gitlab CI_PROJECT_ID The number of the project
+gitlab CI_PROJECT_NAME The directory of the project in its address
+gitlab CI_PROJECT_NAMESPACE The group or the person that has the project
+gitlab CI_PROJECT_PATH The group and the name of the project
+gitlab CI_PROJECT_PATH_SLUG CI_PROJECT_PATH for addresses and names of hosts
+gitlab CI_PROJECT_ROOT_NAMESPACE The first group of the path of the project
+gitlab CI_PROJECT_TITLE The name of the project as people read it
+gitlab CI_PROJECT_URL The page of the project
+gitlab CI_PROJECT_VISIBILITY internal, private or public
+gitlab CI_REGISTRY The address of the registry of containers
+gitlab CI_REGISTRY_IMAGE The address of the registry of the project
+gitlab CI_REGISTRY_PASSWORD The password for the registry of the project
+gitlab CI_REGISTRY_USER The name for the registry of the project
+gitlab CI_REPOSITORY_URL The address to clone the repository with the token of the job
+gitlab CI_RUNNER_DESCRIPTION The description of the runner
+gitlab CI_RUNNER_ID The number of the runner
+gitlab CI_RUNNER_TAGS The tags of the runner
+gitlab CI_RUNNER_VERSION The version of the runner
+gitlab CI_SERVER "yes" in every job of a server of CI
+gitlab CI_SERVER_HOST The host of GitLab
+gitlab CI_SERVER_NAME The name of the server of CI
+gitlab CI_SERVER_PORT The port of GitLab
+gitlab CI_SERVER_PROTOCOL http or https
+gitlab CI_SERVER_URL The address of GitLab
+gitlab CI_SERVER_VERSION The version of GitLab
+gitlab GITLAB_CI "true" in every job of GitLab
+gitlab GITLAB_FEATURES The licensed features of the server and of the project
+gitlab GITLAB_USER_EMAIL The address of the person that started the pipeline
+gitlab GITLAB_USER_ID The number of the person that started the pipeline
+gitlab GITLAB_USER_LOGIN The login of the person that started the pipeline
+gitlab GITLAB_USER_NAME The name of the person that started the pipeline
+gitlab TRIGGER_PAYLOAD The file with the request of the trigger
+context env The variables that the workflow, the job or the step has under env
+context github The run: the event, the commit, the repository
+context inputs The inputs of workflow_dispatch, of workflow_call or of the action
+context job The job that runs: its status, its container and services
+context matrix The values of the matrix of the job
+context needs The jobs that this one needs: their outputs and results
+context runner The runner of the job: its system and directories
+context secrets The secrets of the repository
+context steps The steps of the job that have an id
+context strategy The place of the job in its matrix
+context vars The variables of the repository, of the organization and of the environment
+function always true, also when the run was cancelled
+function cancelled true when the run was cancelled
+function contains contains(search, item): whether a text or a list has the item
+function endsWith endsWith(text, end)
+function failure true when a step or a needed job failed
+function format format('Hello {0}', name): the text with the values in it
+function fromJSON fromJSON(text): the value that a text of JSON has
+function hashFiles hashFiles('**/package-lock.json'): one hash of the files, for the key of a cache
+function join join(list, ', ')
+function startsWith startsWith(text, start)
+function success true when nothing before it failed
+function toJSON toJSON(value): the value as a text of JSON
+github action The name of the action that runs, or the id of the step
+github action_path The directory of the composite action
+github action_ref The branch or the tag of the action
+github action_repository The repository of the action
+github actor The person that started the run
+github actor_id The number of the person that started the run
+github api_url The address of the API
+github base_ref The branch that the pull request is merged into
+github event What came with the event, whole
+github event_name The event: push, pull_request, workflow_dispatch
+github event_path The file with the event
+github graphql_url The address of the GraphQL API
+github head_ref The branch of the pull request
+github job The id of the job
+github ref The branch or the tag, whole: refs/heads/main
+github ref_name The branch or the tag: main
+github ref_protected Whether the branch or the tag is protected
+github ref_type branch or tag
+github repository The owner and the name: octocat/hello
+github repository_id The number of the repository
+github repository_owner The owner of the repository
+github repositoryUrl The address of the repository for git
+github retention_days How many days the logs and the artifacts are kept
+github run_attempt The number of the attempt, from 1
+github run_id The number of the run in the repository
+github run_number The number of the run of this workflow
+github server_url The address of GitHub
+github sha The commit that started the run
+github token The token of the run, the same as secrets.GITHUB_TOKEN
+github triggering_actor The person that started this attempt
+github workflow The name of the workflow
+github workflow_ref The path of the workflow with its reference
+github workflow_sha The commit of the file of the workflow
+github workspace The directory where the repository is
+job container The container of the job
+job services The services of the job
+job status success, failure or cancelled
+runner arch X86, X64, ARM or ARM64
+runner debug 1 when the log has more words
+runner environment github-hosted or self-hosted
+runner name The name of the runner
+runner os Linux, Windows or macOS
+runner temp A directory that is emptied before and after each job
+runner tool_cache The directory with the tools that are there already
+strategy fail-fast Whether one failure cancels the other jobs of the matrix
+strategy job-index The number of the job in the matrix, from 0
+strategy job-total How many jobs the matrix has
+strategy max-parallel How many jobs of the matrix run at once
+step conclusion What the step ended with after continue-on-error: success, failure, cancelled, skipped
+step outcome What the step ended with before continue-on-error: success, failure, cancelled, skipped
+step outputs What the step wrote into GITHUB_OUTPUT
+need outputs What the job gives as outputs
+need result success, failure, cancelled or skipped
+secrets GITHUB_TOKEN The token of the run
