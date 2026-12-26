@@ -44,7 +44,7 @@ use webcyclone_core::{
 
 use self::{
     kept::{Files, Kept},
-    launch::Desk,
+    launch::{Desk, Launch},
     margin::Does,
     plugin::Parts,
 };
@@ -269,6 +269,19 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     }));
 }
 
+/// Starts again what was started once: as it is in the list now, else as it was.
+pub fn again(s: &mut State, before: &Launch, how: How) {
+    let is_there = parts(s).is_some_and(|parts| {
+        let runs = parts.runs.lock();
+        runs.list.get(&before.name).is_some()
+    });
+    if is_there {
+        return start(s, &before.name, how);
+    }
+    let run = Box::new((*before.run).clone());
+    begin(s, Wanted::Own(run), how, String::new());
+}
+
 /// Starts the run of the code: it is one of the list from now on, and the selected one.
 pub fn start_the_code(s: &mut State, run: Configuration, how: How) {
     let name = parts(s).map(|parts| parts.runs.change(|list| list.of_the_code(run)));
@@ -371,13 +384,7 @@ pub fn run(
             let number = text_of(args, plugin::TERMINAL).and_then(|number| number.parse().ok());
             let before = parts.launches.lock().in_the_terminal(number).cloned();
             if let Some(before) = before {
-                // As it is in the list now, else as it was.
-                let is_there = parts.runs.lock().list.get(&before.name).is_some();
-                let wanted = match is_there {
-                    true => Wanted::Named(before.name.clone()),
-                    false => Wanted::Own(Box::new((*before.run).clone())),
-                };
-                begin(s, wanted, before.how, String::new());
+                again(s, &before, before.how);
             }
         }
         plugin::START => {

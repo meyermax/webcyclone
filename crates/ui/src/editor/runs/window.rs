@@ -436,9 +436,13 @@ pub fn open(s: &mut State, new: Option<Configuration>) {
     };
     let mut window = Window::new(project.runs.runs.lock().list.clone());
     if let Some(new) = new {
-        // The run that does the same already, else a new one.
-        let name = window.draft.of_the_code(new);
-        let at = window.draft.all.iter().position(|run| run.name == name);
+        // The run itself, else one that does the same already, else a new one.
+        let known = window.draft.all.iter().position(|run| *run == new);
+        let at = known.or_else(|| {
+            let name = window.draft.of_the_code(new);
+            let mut all = window.draft.all.iter();
+            all.position(|run| run.name == name)
+        });
         window.choose(at);
     }
     s.editor.parts.runs.window = Some(Box::new(window));

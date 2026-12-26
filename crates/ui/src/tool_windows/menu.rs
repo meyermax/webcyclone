@@ -34,6 +34,7 @@ use crate::{
     editor::{
         code_view::settings,
         menu::{git, marks, open_in, run},
+        services::plugin as services,
         views,
     },
     file_templates,
@@ -509,6 +510,7 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
     };
     let files = files.unwrap_or_default();
     let row = run::of_a_row(&files, context.element());
+    let is_of_the_services = *menu == Menu::ToolWindow(services::WINDOW.into());
     let entries = catalog
         .menu(menu, context, &rust_i18n::locale())
         .into_iter()
@@ -517,6 +519,7 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
                 && marks::is_shown(&entry.command, entry.is_available)
                 && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
                 && run::is_shown(&entry.command, row.as_ref())
+                && (!is_of_the_services || services::is_shown(&entry.command, context.element()))
         });
     let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();

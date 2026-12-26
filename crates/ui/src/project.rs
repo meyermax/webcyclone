@@ -213,6 +213,8 @@ pub struct Project {
     pub tests: editor::test_runs::plugin::Parts,
     /// What the person runs, and what goes on: the plugin `runs` and the window share them (R1).
     pub runs: editor::runs::plugin::Parts,
+    /// What the window Services shows (R20).
+    pub everything: editor::services::plugin::Parts,
     /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
     pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
@@ -430,6 +432,7 @@ pub fn open(
         &*runtime,
     )
     .with_user_path(user_path);
+    let programs = terminals.clone();
     let own = Arc::new(OwnServices {
         storage: StorageService::new(data.clone(), project_paths.clone()),
         secrets,
@@ -576,6 +579,17 @@ pub fn open(
         project_paths.clone(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, everything) = editor::services::plugin::plugin(
+        editor::services::plugin::Parts {
+            host: registry.host_of(&host, editor::services::plugin::PLUGIN),
+            runs: runs.clone(),
+            docker: docker.clone(),
+            programs,
+        },
+        registry.clone(),
+        window.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::scratches::plugin(crate::scratches::Parts {
         host: registry.host_of(&host, crate::scratches::PLUGIN),
         calls: calls.clone(),
@@ -689,6 +703,7 @@ pub fn open(
         bookmarks,
         tests,
         runs,
+        everything,
         debugger,
         todo,
         docker,

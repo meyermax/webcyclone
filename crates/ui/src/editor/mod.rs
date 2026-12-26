@@ -146,6 +146,7 @@ pub mod injected;
 // --- The part `runs`.
 
 pub mod runs;
+pub mod services;
 
 // --- The part `tabs`.
 

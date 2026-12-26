@@ -38,6 +38,8 @@ const CONTAINERS: &str = "containers";
 const IMAGES: &str = "images";
 const VOLUMES: &str = "volumes";
 const NETWORKS: &str = "networks";
+/// What the rows of Docker begin with in the window Services (R20).
+pub const IN_SERVICES: &str = "docker\n";
 /// The row that says why there is nothing.
 pub const NOTE: &str = "note";
 
@@ -53,7 +55,9 @@ impl Thing {
         }
     }
 
+    /// `id`: of a row of the window Docker, or of the one of the window Services ([`IN_SERVICES`]).
     pub fn of(id: &str) -> Option<Self> {
+        let id = id.strip_prefix(IN_SERVICES).unwrap_or(id);
         let (kind, own) = id.split_once('\n')?;
         let own = own.to_owned();
         Some(match kind {

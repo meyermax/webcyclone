@@ -91,6 +91,9 @@ pub const STOP_PROGRAM: &str = "terminal.stop-program";
 /// The tab in front keeps its place: another run does not take it, and Close Other Tabs leaves it.
 pub const PIN: &str = "terminal.pin-tab";
 pub const CLOSE_OTHERS: &str = "terminal.close-other-tabs";
+/// Brings the tab of a program that a plugin runs to the front, by the number of its run: [`RUN`] (R20).
+pub const SHOW_RUN: &str = "terminal.show-run";
+pub const RUN: &str = "run";
 /// What the core starts a run again with: the number of the run in the terminal.
 const RERUN_OF_THE_CORE: &str = "runs.rerun";
 const OF_THE_TERMINAL: &str = "terminal";
@@ -459,7 +462,9 @@ impl CommandHandler for Handler {
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
                 | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
                 | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END | RERUN
-                | STOP_PROGRAM | PIN | CLOSE_OTHERS => self.main_thread.run(command, args).await,
+                | STOP_PROGRAM | PIN | CLOSE_OTHERS | SHOW_RUN => {
+                    self.main_thread.run(command, args).await
+                }
                 ANALYZE => {
                     let text = self.host.clipboard.read_text().await?.unwrap_or_default();
                     if text.trim().is_empty() {
@@ -634,6 +639,17 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         command(TOGGLE, "commands.toggle", None),
         command(TOGGLE_RUN, "tool_windows.run", None),
+        Command {
+            id: SHOW_RUN.into(),
+            title_key: "commands.show_run".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: RUN.into(),
+                kind: ValueKind::Integer,
+                required: true,
+            }],
+        }
+        .into(),
         Command {
             id: NEW_TAB_IN_DIRECTORY.into(),
             title_key: "commands.new_tab_in_directory".into(),
@@ -879,6 +895,7 @@ mod tests {
             let from_outside = [
                 TOGGLE,
                 TOGGLE_RUN,
+                SHOW_RUN,
                 NEW_TAB_IN_DIRECTORY,
                 RENAME_TAB_TO,
                 NEW_SESSION,
