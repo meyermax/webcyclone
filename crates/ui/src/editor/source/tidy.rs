@@ -317,29 +317,35 @@ pub(super) fn acted(services: &tools::Services, record: &Record, step: &Step) ->
 
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
-/// What each linter corrects in this document: a project may have two of them (L46). All of them say it of one text, so an
-/// edit that touches one of another linter is left for the next save.
+/// What each linter corrects in this document: a project may have two of them (L46).
 async fn corrected(
     services: &tools::Services,
     record: &Record,
     actions: Vec<Answered<CodeAction>>,
 ) -> Result<Vec<Edit>, ApiError> {
-    let mut all: Vec<Edit> = Vec::new();
+    let mut of_each = Vec::new();
     for action in actions {
-        let edits = organized(services, record, Ok(vec![action])).await?;
+        of_each.push(organized(services, record, Ok(vec![action])).await?);
+    }
+    Ok(together(of_each))
+}
+
+/// The corrections of several linters, which all are of one text. The ones of a linter belong together, so if one of them
+/// touches what another linter corrects, they wait for the next save.
+fn together(of_each: Vec<Vec<Edit>>) -> Vec<Edit> {
+    let mut all: Vec<Edit> = Vec::new();
+    for edits in of_each {
         let touches = |edit: &Edit| {
-            let mut others = all.iter();
-            others.any(|other| {
+            all.iter().any(|other| {
                 edit.range.start <= other.range.end && other.range.start <= edit.range.end
             })
         };
-        // The corrections of one linter belong together.
         if !edits.iter().any(touches) {
             all.extend(edits);
         }
     }
     all.sort_by_key(|edit| edit.range.start);
-    Ok(all)
+    all
 }
 
 /// The edits of the first action in this document.
@@ -569,6 +575,27 @@ mod tests {
             }
             assert_eq!(text, after);
         }
+    }
+
+    /// L46: what two linters correct in one text goes in together, in its order; the one whose corrections touch the ones of the
+    /// other waits, with all of its own.
+    #[test]
+    fn l46_the_corrections_of_two_linters() {
+        let edit = |line: u32, new: &str| {
+            let place = Place::new(Position::new(line, 0), Position::new(line, 3));
+            Edit::new(place, new.into())
+        };
+        let lines = |of_each: Vec<Vec<Edit>>| -> Vec<(u32, String)> {
+            let all = together(of_each).into_iter();
+            all.map(|edit| (edit.range.start.line, edit.new_text))
+                .collect()
+        };
+        let line = |line: u32, new: &str| (line, new.to_owned());
+        let apart = vec![vec![edit(4, "a"), edit(9, "a")], vec![edit(1, "b")]];
+        assert_eq!(lines(apart), [line(1, "b"), line(4, "a"), line(9, "a")]);
+        let touching = vec![vec![edit(4, "a")], vec![edit(1, "b"), edit(4, "b")]];
+        assert_eq!(lines(touching), [line(4, "a")]);
+        assert!(lines(vec![Vec::new(), Vec::new()]).is_empty());
     }
 
     /// N22: the changed lines go to the provider in a few parts: the nearest ones are joined, the deleted ones are none.
