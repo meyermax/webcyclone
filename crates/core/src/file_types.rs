@@ -159,6 +159,10 @@ mod tests {
             ("a?.log", "log"),
             ("access*", "access"),
             ("*.X", "scss"),
+            ("notes", "whole"),
+            ("notes*", "pattern"),
+            ("todo*", "pattern"),
+            ("todo", "whole"),
         ]);
         for (path, language) in [
             ("src/a.foo", Some("typescript")),
@@ -169,6 +173,9 @@ mod tests {
             ("a1.log", Some("log")),
             ("access", Some("access")),
             ("access-2026.log", Some("access")),
+            ("notes", Some("whole")),
+            ("todo", Some("whole")),
+            ("todos", Some("pattern")),
             ("a.foot", None),
             ("foo", None),
             (".foo", None),
@@ -178,7 +185,7 @@ mod tests {
         ] {
             assert_eq!(own.language_of(path), language, "{path}");
         }
-        assert_eq!(own.pairs().count(), 6, "one pattern once");
+        assert_eq!(own.pairs().count(), 10, "one pattern once");
     }
 
     #[test]

@@ -829,6 +829,67 @@ mod tests {
         );
     }
 
+    /// R27, SEC-2: another site, another port and another protocol do not learn who the person is; the same site does.
+    #[test]
+    fn r27_sec2_another_site_gets_no_secrets() {
+        let names = [
+            "Authorization",
+            "Cookie",
+            "Host",
+            "Proxy-Authorization",
+            "X-Own",
+        ];
+        let request = Outgoing {
+            method: "GET".into(),
+            address: "https://a.com/one".into(),
+            headers: names.map(|name| (name.to_owned(), "1".to_owned())).into(),
+            way: Way {
+                digest: Some(("anna".into(), "word".into())),
+                certificate: Some("/own.pem".into()),
+                key: Some("/own.key".into()),
+                ..Way::default()
+            },
+            ..Outgoing::default()
+        };
+        let same = redirected(request.clone(), 307, "https://A.com/two".into());
+        assert_eq!((&same.headers, &same.way), (&request.headers, &request.way));
+        for address in [
+            "https://b.com/two",
+            "http://a.com/two",
+            "https://a.com:8443/two",
+        ] {
+            let other = redirected(request.clone(), 307, address.into());
+            let left = other.headers.iter().map(|(name, _)| name.as_str());
+            assert_eq!(left.collect::<Vec<_>>(), ["X-Own"], "{address}");
+            assert_eq!(other.way, Way::default(), "{address}");
+        }
+    }
+
+    /// R27: what the person tells curl for its own use is not in a request.
+    #[cfg(unix)]
+    #[test]
+    fn r27_rn97_the_settings_of_curl_are_not_read() {
+        let server = Server::new(|_| says("200 OK", ""));
+        let home = tempfile::tempdir().unwrap();
+        let settings = "header = \"X-Of-The-Person: 1\"\n";
+        fs::write(home.path().join(".curlrc"), settings).unwrap();
+        let program = home.path().join("curl");
+        let script = format!(
+            "#!/bin/sh\nCURL_HOME='{}' exec '{}' \"$@\"\n",
+            home.path().display(),
+            curl().display()
+        );
+        fs::write(&program, script).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&program, mode).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let request = ready(&format!("GET {}\n", server.site), directory.path()).unwrap();
+        let answer = send(&program, &request, directory.path(), &|| false).unwrap();
+        assert_eq!(answer.status, 200);
+        let asked = server.asked().remove(0);
+        assert!(!asked.contains("X-Of-The-Person"), "{asked}");
+    }
+
     /// R27: a file goes as it is, also between texts; the lines between the parts end as the protocol wants them.
     #[test]
     fn r27_rn97_the_files_of_a_body() {
@@ -880,6 +941,19 @@ mod tests {
         assert_eq!(why("GET a.com\nX A: 1\n"), Refusal::Header("X A".into()));
         let of_a_host = ready("GET /path\nHost: b.com\n", Path::new("/")).unwrap();
         assert_eq!(of_a_host.address, "http://b.com/path");
+
+        // A line of its own in a value would be a header that nobody wrote.
+        let file = parse("GET a.com\nX-A: {{a}}\n");
+        for value in ["1\nX-B: 2", "1\rX-B: 2", "1\0"] {
+            let environment = BTreeMap::from([("a".to_owned(), value.to_owned())]);
+            let mut fill = Fill {
+                file: &file.variables,
+                environment: &environment,
+                chance: Default::default(),
+            };
+            let refused = outgoing(&file.requests[0], &mut fill, Path::new("/")).unwrap_err();
+            assert_eq!(refused, Refusal::Header("X-A".into()), "{value:?}");
+        }
     }
 
     /// R27: a server that is not there is told in its words, a cancelled request ends at once, and what the person says to

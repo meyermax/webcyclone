@@ -240,6 +240,8 @@ fn g31_g51_the_page_of_a_line_in_a_repository_inside() {
     fixture.git(&library, &["commit", "-q", "--allow-empty", "-m", "See #7"]);
     let inner = fixture.git(&library, &["rev-parse", "HEAD"]);
     pushed(&fixture, &library);
+    // The one around has the commit as well: the file says whose it is.
+    fixture.git(&root, &["fetch", "-q", library.to_str().unwrap(), "HEAD"]);
     let running = start_in(&fixture, &root, Start::default());
     let links = vec![r"#(\d+) ;; https://github.com/owner/ui/issues/$1".to_owned()];
     running.host.settings.set("git.issue-links", links);
