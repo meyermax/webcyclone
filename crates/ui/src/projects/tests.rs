@@ -28,6 +28,7 @@ mod restoring;
 mod together;
 mod trust;
 mod waiting;
+mod where_to;
 
 /// Three projects, each with `f.ts` of three lines.
 fn three() -> [Directory; 3] {

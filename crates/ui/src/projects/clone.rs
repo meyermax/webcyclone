@@ -226,6 +226,11 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         .map(|program| program.recent().0);
     let last = recent.and_then(|recent| recent.into_iter().next());
     let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
+    // The person may have a place for all of their projects (UI-06).
+    let settings = s.projects.of_the_person().map(|(_, settings)| settings);
+    let beside = settings
+        .and_then(super::where_to::directory_of_projects)
+        .or(beside);
     let (sender, heard) = async_channel::unbounded();
     let bell = s.bell.clone();
     let say: SayOwn = Box::new(move |what| {

@@ -454,7 +454,7 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
             window: Some(window),
             ..
         }) => program.go_to(&window),
-        Some(row) => program.open_directory(row.root),
+        Some(row) => projects::where_to::open(s, row.root),
     }
 }
 

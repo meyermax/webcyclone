@@ -845,6 +845,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
 const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
+        "app.projects-directory",
+        "the directory where the dialogs of the projects begin (U53)",
+    ),
+    (
         "runs.before-commit",
         "the name of a run that the person or the project has (G40)",
     ),

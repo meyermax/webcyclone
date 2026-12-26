@@ -48,6 +48,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "todo.continued-lines" => t!("settings_names.todo_continued_lines"),
         "todo.filters" => t!("settings_names.todo_filters"),
         "app.control-api" => t!("settings_names.app_control_api"),
+        "app.open-projects-in" => t!("settings_names.app_open_projects_in"),
+        "app.projects-directory" => t!("settings_names.app_projects_directory"),
         "app.reopen-projects" => t!("settings_names.app_reopen_projects"),
         "app.tabs-of-branches" => t!("settings_names.app_tabs_of_branches"),
         "plugins.port-threshold" => t!("settings_names.plugins_port_threshold"),

@@ -145,6 +145,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             program: false,
         })
     }));
+    contributions.extend(super::where_to::contributions());
     let manifest = Manifest {
         id: "app".into(),
         name_key: "plugin.application".into(),

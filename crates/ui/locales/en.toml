@@ -193,6 +193,8 @@ text_in_search_everywhere = "Look for the text in the files too when Search Ever
 git_in_search_everywhere = "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes"
 search_everywhere_preview = "Show the code of the highlighted file, symbol or line under the list of Search Everywhere"
 tabs_of_branches = "Each branch has open tabs of its own: they come back with the branch. A branch you were not on before leaves the tabs as they are, and a file with changes that are not saved stays open"
+open_projects_in = "Where a project opens that is chosen in the window of another one"
+projects_directory = "The directory of your projects: the dialogs begin there, and new projects are made there; empty: beside the last project"
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
@@ -482,6 +484,15 @@ in_status_bar = "In Status Bar"
 top = "Top"
 hidden = "Don't Show"
 nothing = "Nothing here"
+
+# Where a project opens (U53, UI-06).
+[where_to_open]
+question = "Where should “%{name}” open?"
+detail = "Settings | Project | Open projects in keeps the answer."
+new_window = "New Window"
+this_window = "This Window"
+ask = "Ask each time"
+cancel = "Cancel"
 
 [rename_project]
 placeholder = "The name of the directory"

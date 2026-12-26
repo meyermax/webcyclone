@@ -18,7 +18,7 @@ use super::{
     },
     single, trust,
     waiting::{self, Waiting},
-    welcome,
+    welcome, where_to,
 };
 use crate::{
     bell::{Inbox, forward},
@@ -59,6 +59,8 @@ pub struct Here {
     pub(crate) trust: trust::State,
     /// The window Clone Repository (G50).
     pub(crate) clone: clone::State,
+    /// The question where a project opens (UI-06).
+    pub(crate) where_to: where_to::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
@@ -96,6 +98,7 @@ impl Default for Here {
             waits: None,
             trust: trust::State::default(),
             clone: clone::State::default(),
+            where_to: where_to::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,
@@ -502,6 +505,7 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
         }
         Mail::Open(outside) => s.projects.files.push(outside),
         Mail::Visit(visit) => s.projects.visits.push(visit),
+        Mail::Chosen(path) => where_to::open(s, path),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -706,6 +710,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let layers = [
         trust::overlay(s),
         clone::overlay(s),
+        where_to::overlay(s),
         switcher::overlay(s, cx),
     ];
     layers.into_iter().flatten().collect()
@@ -778,13 +783,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     match command {
         plugin::QUIT => tx.request_quit(),
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
-        plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
+        plugin::OPEN_PROJECT => {
+            let key = Some(s.projects.key.clone()).filter(|_| s.project.is_some());
+            ask_for_directory(s.projects.program.clone(), key, tx);
+        }
         plugin::OPEN_DIRECTORY => {
             let path = args.iter().find(|argument| argument.name == plugin::PATH);
-            if let (Some(program), Some(Value::Text(path))) =
-                (&s.projects.program, path.map(|path| &path.value))
-            {
-                program.open_directory(path.into());
+            if let Some(Value::Text(path)) = path.map(|path| &path.value) {
+                where_to::open(s, path.into());
             }
         }
         plugin::RENAME => ask_for_a_name(s),
@@ -844,13 +850,20 @@ const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
 
 /// Asks the system for a directory and opens it as a project; one dialog at a time (UI-8). For a window of any state: the
 /// one that keeps the program without windows too.
-pub(super) fn ask_for_directory(program: Option<Program>, tx: &mut Tx) {
+///
+/// `key`: of the window with a project that it is asked in, which knows where the other one opens.
+pub(super) fn ask_for_directory(program: Option<Program>, key: Option<String>, tx: &mut Tx) {
     let Some(program) = program else {
         return;
     };
     if program.begins_choosing() {
-        tx.open_folder_erased(FileDialogOptions::default(), move |_, result, _tx| {
-            program.chosen(result);
+        let options = FileDialogOptions {
+            directory: where_to::directory_of_projects(&program.process().settings),
+            ..FileDialogOptions::default()
+        };
+        tx.open_folder_erased(options, move |_, result, _tx| match &key {
+            Some(key) => program.chosen_in(key, result),
+            None => program.chosen(result),
         });
     }
 }

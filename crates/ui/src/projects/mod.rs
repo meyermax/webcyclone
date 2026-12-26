@@ -64,6 +64,7 @@ pub mod titles;
 pub(crate) mod trust;
 mod waiting;
 pub(crate) mod welcome;
+pub(crate) mod where_to;
 
 #[cfg(test)]
 mod tests;
@@ -276,6 +277,8 @@ enum News {
         found: Result<(Directory, Vec<PathBuf>), ApiError>,
         /// Who waits until the project closes (U49).
         visit: Option<Visit>,
+        /// The window whose project closes for this one (UI-06).
+        instead: Option<String>,
     },
     /// A file to open, as it came from outside the windows (U20), and the directory of the terminal.
     File {
@@ -326,6 +329,8 @@ pub(crate) enum Mail {
     Visit(Visit),
     /// The person chose this in the menu while no window was in front.
     Run(String),
+    /// The person chose this directory in the dialog of the system for a project.
+    Chosen(PathBuf),
     /// The program does not quit after all: somebody answered Cancel.
     Stay,
 }
@@ -867,6 +872,16 @@ impl Program {
     /// Opens a directory as a project, in a window of its own; the window of the project comes to the front when the
     /// directory is open already (UI-8). The directory is looked at aside (AR-4).
     pub fn open_directory(&self, path: PathBuf) {
+        self.open_for(path, None);
+    }
+
+    /// The same, and the project of the window `key` closes once the other one is there (UI-06): it asks about its documents
+    /// first, and stays when the person does not let them go.
+    pub(crate) fn open_instead(&self, path: PathBuf, key: &str) {
+        self.open_for(path, Some(key.to_owned()));
+    }
+
+    fn open_for(&self, path: PathBuf, instead: Option<String>) {
         let roots = self.built_roots();
         self.find_out(move || {
             let found = directory::look(&path).map(|found| (found, gone_of(&roots)));
@@ -874,6 +889,7 @@ impl Program {
                 path,
                 found,
                 visit: None,
+                instead,
             }
         });
     }
@@ -914,6 +930,7 @@ impl Program {
                     path: outside.path,
                     found,
                     visit: outside.visit,
+                    instead: None,
                 }
             });
             News::Many(found.collect())
@@ -993,11 +1010,12 @@ impl Program {
         self.post(&key, Mail::Open(Outside { path, ..outside }));
     }
 
-    fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) {
+    /// Whether a window opened: the project was not open yet.
+    fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) -> bool {
         let known = {
             let set = self.0.set.borrow();
             if set.is_quitting {
-                return;
+                return false;
             }
             let known = set.of_directory(&directory, None);
             known.map(|open| (open.key.clone(), open.root.clone()))
@@ -1008,12 +1026,12 @@ impl Program {
                 self.post(&key, Mail::Refused(said::renamed(&directory.real, &root)));
             }
             self.go_to(&key);
-            return;
+            return false;
         }
         let real = directory.real.clone();
         let Some(window) = self.add(path, directory, true) else {
             self.tell_untold();
-            return;
+            return false;
         };
         self.remember(real);
         self.0.set.borrow_mut().front = Some(window.key.clone());
@@ -1021,6 +1039,7 @@ impl Program {
         self.0.windows.open(window);
         self.close_welcome();
         self.0.rings.ring_all();
+        true
     }
 
     /// The window without a project goes: a project is open.
@@ -1084,6 +1103,17 @@ impl Program {
     /// The dialog of the system may open: one at a time.
     fn begins_choosing(&self) -> bool {
         !std::mem::replace(&mut self.0.set.borrow_mut().is_choosing, true)
+    }
+
+    /// The person chose a directory for a project in the dialog of the window `key`, which knows where it opens (UI-06).
+    fn chosen_in(&self, key: &str, chosen: rune::FileDialogResult) {
+        match chosen {
+            Ok(Some(path)) if self.0.set.borrow().get(key).is_some() => {
+                self.0.set.borrow_mut().is_choosing = false;
+                self.post(key, Mail::Chosen(path));
+            }
+            chosen => self.chosen(chosen),
+        }
     }
 
     /// What the person chose in it: nothing when they closed it; why, when it could not be shown.
@@ -1576,9 +1606,17 @@ impl Program {
 
     fn hears(&self, news: News) {
         match news {
-            News::Looked { path, found, visit } => match found {
+            News::Looked {
+                path,
+                found,
+                visit,
+                instead,
+            } => match found {
                 Ok((directory, gone)) => {
-                    self.open_looked(path, directory, &gone);
+                    let is_new = self.open_looked(path, directory, &gone);
+                    if let Some(key) = instead.filter(|_| is_new) {
+                        self.post(&key, Mail::Run(plugin::CLOSE_PROJECT.to_owned()));
+                    }
                     if let (Some(visit), Some(key)) = (visit, self.front()) {
                         self.post(&key, Mail::Visit(visit));
                     }
