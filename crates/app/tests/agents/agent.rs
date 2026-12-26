@@ -1395,6 +1395,10 @@ fn l38_lg138_the_window_of_the_sessions() {
     running.until("it asks", |running| {
         rows(running) == ["Fix the sum · asks you"]
     });
+    hears("goes-on", "");
+    running.until("it works again", |running| {
+        rows(running) == ["Fix the sum · works"]
+    });
     hears("stop", "");
     running.until("it waits", |running| {
         rows(running) == ["Fix the sum · waits for a message"]

@@ -27,6 +27,8 @@ pub enum Event {
     Works,
     /// It asks whether it may do something.
     Asks,
+    /// It did something: a question before that is answered. No session is in this state, it works then.
+    GoesOn,
     /// It is done with the message.
     Waits,
     Ended,
@@ -38,6 +40,7 @@ impl Event {
             "session-start" => Self::Started,
             "user-prompt" => Self::Works,
             "asks" => Self::Asks,
+            "goes-on" => Self::GoesOn,
             "stop" => Self::Waits,
             "session-end" => Self::Ended,
             _ => return None,
@@ -176,6 +179,14 @@ impl Sessions {
             return Vec::new();
         }
         let mut inner = self.lock();
+        if event == Event::GoesOn {
+            // It comes many times in the work on a message, and mostly says nothing new.
+            let asks = |one: &&mut Session| one.id == id && one.state == Event::Asks;
+            if let Some(session) = inner.all.iter_mut().find(asks) {
+                session.state = Event::Works;
+            }
+            return Vec::new();
+        }
         let at = inner.next();
         let tab = tab.filter(|tab| event != Event::Ended && inner.tabs.contains_key(tab));
         let found = inner.all.iter().position(|one| one.id == id);
@@ -305,6 +316,28 @@ mod tests {
         assert_eq!(sessions.forget(TWO), [], "it is still there");
         assert_eq!(sessions.forget(ONE), [(format!("{KEPT}{ONE}"), None)]);
         assert_eq!(sessions.get(ONE), None);
+    }
+
+    /// LG-138: a session that has got its answer works again; what it does on its own changes nothing.
+    #[test]
+    fn l38_lg138_an_answered_question() {
+        let sessions = Sessions::default();
+        let tab = sessions.new_tab();
+        let state = || sessions.get(ONE).map(|one| (one.state, one.at));
+        assert_eq!(sessions.heard(Event::GoesOn, ONE, Some(tab), ""), []);
+        assert_eq!(state(), None, "nobody has heard of it");
+        sessions.heard(Event::Works, ONE, Some(tab), "Fix the sum");
+        sessions.heard(Event::Asks, TWO, None, "Write tests");
+        sessions.heard(Event::Asks, ONE, Some(tab), "");
+        let (_, at) = state().unwrap();
+        assert_eq!(sessions.heard(Event::GoesOn, ONE, Some(tab), ""), []);
+        assert_eq!(state(), Some((Event::Works, at)));
+        assert_eq!(sessions.get(TWO).unwrap().state, Event::Asks);
+        for (event, stays) in [(Event::Waits, Event::Waits), (Event::Ended, Event::Ended)] {
+            sessions.heard(event, ONE, Some(tab), "");
+            sessions.heard(Event::GoesOn, ONE, Some(tab), "");
+            assert_eq!(state().unwrap().0, stays);
+        }
     }
 
     /// A session without a message leaves no trace; the command `/clear` ends one session and begins another in the same tab.

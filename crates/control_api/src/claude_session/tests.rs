@@ -175,11 +175,17 @@ fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
         ("SessionStart", "session-start"),
         ("Notification", "asks"),
         ("PermissionRequest", "edit"),
+        ("PostToolBatch", "goes-on"),
         ("Stop", "stop"),
+        ("StopFailure", "stop"),
+        ("Interrupt", "stop"),
         ("SessionEnd", "session-end"),
     ] {
-        let command = &hooks["hooks"][hook][0]["hooks"][0]["command"];
-        let command = command.as_str().unwrap_or_default();
+        let of_the_event = &hooks["hooks"][hook][0]["hooks"][0];
+        let command = of_the_event["command"].as_str().unwrap_or_default();
+        // Claude Code waits for all of them but the one that comes with everything it does.
+        let is_waited_for = of_the_event.get("async").is_none();
+        assert_eq!(is_waited_for, hook != "PostToolBatch", "{hook}");
         assert!(
             command.ends_with(&format!(" hook {event}")),
             "{hook}: {command}"
