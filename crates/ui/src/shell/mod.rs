@@ -17,6 +17,7 @@
 //!   recent projects;
 //! - [`title_menu`]: the menus of that row (U24), [`title_branch`]: the branch in it (G36);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
+//! - [`power`]: Power Save Mode (U57);
 //! - [`status_widgets`]: which of them the person sees, [`status_order`]: and in which order (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
@@ -38,6 +39,7 @@ pub mod layouts;
 pub mod moving;
 pub mod options;
 pub mod places;
+pub mod power;
 pub mod recent;
 pub mod signals;
 pub mod status_bar;
@@ -474,6 +476,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if options::is_command(command) => options::run(s, command),
         _ if status_widgets::run(s, command, tx) || title_menu::run(s, command) => None,
+        _ if power::run(s, command) => None,
         _ if crate::editor::background::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
             return Done::Did(Ok(()));

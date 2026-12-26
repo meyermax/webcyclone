@@ -44,7 +44,7 @@ use crate::{
 };
 
 use super::{
-    status_order,
+    power, status_order,
     status_widgets::{self, Hidden},
 };
 
@@ -102,6 +102,7 @@ pub const ENCODING_ORDER: i32 = 10;
 pub const LINE_BREAKS_ORDER: i32 = 20;
 pub const CARET_ORDER: i32 = 30;
 pub const COLUMNS_ORDER: i32 = 35;
+pub const POWER_ORDER: i32 = 36;
 
 /// The keys of the items of the editor.
 pub const CARET_KEY: &str = "status-caret";
@@ -110,6 +111,8 @@ pub const ENCODING_KEY: &str = "status-encoding";
 pub const LOCK_KEY: &str = "status-lock";
 /// Only while the tab selects rectangles (UI-85).
 pub const COLUMNS_KEY: &str = "status-columns";
+/// Only in Power Save Mode.
+pub const POWER_KEY: &str = "status-power-save";
 pub const INDENTATION_KEY: &str = "status-indentation";
 
 /// The key of the indicator of operations, of its bar, of the number of the others, of the moving segment.
@@ -360,6 +363,19 @@ pub fn view(s: &State) -> El {
     let bar = &s.shell.status;
     let hidden = Hidden::of(s);
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
+    let project = s.project.as_ref();
+    if project.is_some_and(|project| power::is_saved(&project.settings)) {
+        items.push(Item {
+            command: Some(power::TOGGLE.to_owned()),
+            role: "button",
+            ..Item::of_editor(
+                POWER_KEY,
+                POWER_ORDER,
+                t!("status_bar.power").into_owned(),
+                t!("status_bar.power_tooltip").into_owned(),
+            )
+        });
+    }
     if let Some(document) = &bar.document {
         items.extend([
             Item {

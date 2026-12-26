@@ -20,7 +20,7 @@ use crate::{
     own_menus::{self, Own},
     palettes,
     projects::{Program, WindowKind},
-    shell::{status_widgets, title_menu},
+    shell::{power, status_widgets, title_menu},
     view_modes::{self, Mode, assistant},
     window::State,
 };
@@ -82,7 +82,7 @@ fn now(s: &State) -> [bool; 5] {
 }
 
 /// The commands that turn a setting which is on or off.
-const SWITCHES: [(&str, &str); 8] = [
+const SWITCHES: [(&str, &str); 9] = [
     (whitespaces::TOGGLE, whitespaces::WHITESPACES),
     (margin::TOGGLE_INDENT_GUIDES, margin::INDENT_GUIDES),
     (sticky::TOGGLE, sticky::STICKY_LINES),
@@ -90,6 +90,7 @@ const SWITCHES: [(&str, &str); 8] = [
     (preview::TOGGLE, preview::SETTING),
     (status_widgets::TOGGLE, status_widgets::SHOWN_SETTING),
     (title_menu::TOGGLE_TOOLBAR, own_menus::TOOLBAR_SHOWN),
+    (power::TOGGLE, power::SETTING),
     (assistant::TOGGLE, assistant::SETTING),
 ];
 

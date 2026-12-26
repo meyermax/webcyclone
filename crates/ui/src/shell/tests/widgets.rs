@@ -15,7 +15,8 @@ use crate::{
     shell::{
         history::{WINDOW, remove_key},
         last_message::{AGE_KEY, KEY},
-        status_bar::{CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, item_key},
+        power,
+        status_bar::{CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, POWER_KEY, item_key},
         status_order::{GAP_KEY, SETTING as ORDER},
         status_widgets::{BAR, HIDDEN_SETTING, SHOWN_SETTING, TOGGLE, WIDGETS},
     },
@@ -77,7 +78,7 @@ fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
     assert!(all.iter().all(|(_, is_checked)| *is_checked), "{all:?}");
     let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
     assert_eq!(
-        titles[..7],
+        titles[..8],
         [
             "Line and Column",
             "Line Separator",
@@ -85,6 +86,7 @@ fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
             "Indentation",
             "Read-Only Attribute",
             "Column Selection Mode",
+            "Power Save Mode",
             "Last Message"
         ]
     );
@@ -296,4 +298,29 @@ fn u57_ui85_the_bar_says_that_rectangles_are_selected() {
     });
     settle(&mut rt, 2);
     assert!(rt.find(COLUMNS_KEY).is_none());
+}
+
+/// UI-85: the bar says that power is saved, and a press ends the mode; what works by itself waits meanwhile, and comes back
+/// as the person has it.
+#[test]
+fn u57_ui85_power_save_mode() {
+    let (_project, mut rt) = started();
+    let may = |rt: &Runtime<State>| {
+        let settings = &rt.state.project.as_ref().unwrap().settings;
+        let settings_of = [
+            crate::editor::spelling::SPELLING,
+            crate::editor::code_view::vision::VISION,
+        ];
+        settings_of.map(|setting| power::may(settings, setting))
+    };
+    let before = may(&rt);
+    assert!(rt.find(POWER_KEY).is_none());
+    command(&mut rt, power::TOGGLE);
+    has(&mut rt, power::SETTING, Value::Boolean(true));
+    assert_eq!(may(&rt), [false, false]);
+    assert!(width(&rt, POWER_KEY) > 20.);
+    click(&mut rt, POWER_KEY);
+    has(&mut rt, power::SETTING, Value::Boolean(false));
+    assert_eq!(may(&rt), before);
+    assert!(rt.find(POWER_KEY).is_none());
 }

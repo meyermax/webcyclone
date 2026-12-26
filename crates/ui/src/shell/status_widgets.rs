@@ -22,7 +22,8 @@ use webcyclone_core::{
 use super::{
     last_message,
     status_bar::{
-        CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY, item_key,
+        CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY,
+        POWER_KEY, item_key,
     },
     status_order,
 };
@@ -150,6 +151,7 @@ fn items(project: &Project) -> Vec<(String, String)> {
         (INDENTATION_KEY, t!("status_widgets.indentation")),
         (LOCK_KEY, t!("status_widgets.lock")),
         (COLUMNS_KEY, t!("status_widgets.columns")),
+        (POWER_KEY, t!("status_widgets.power")),
         (last_message::KEY, t!("status_widgets.message")),
     ];
     let of_the_editor = of_the_editor.map(|(key, title)| (key.to_owned(), title.into_owned()));

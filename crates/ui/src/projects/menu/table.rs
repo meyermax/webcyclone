@@ -75,6 +75,8 @@ const FILE: &[Entry] = &[
     Under(|| t!("menu.file_properties"), FILE_PROPERTIES),
     Under(|| t!("menu.manage_settings"), MANAGE_SETTINGS),
     Do("app.trust-project"),
+    Line,
+    Do("ui.toggle-power-save"),
 ];
 
 const RECENT: &[Entry] = &[

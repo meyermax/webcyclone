@@ -59,7 +59,7 @@ use super::{
     },
     sight, source, templates, text,
 };
-use crate::{bell::Bell, window::State};
+use crate::{bell::Bell, shell::power, window::State};
 
 /// The setting: whether the list comes by itself while a name or a trigger character is typed.
 pub const COMPLETE_WHILE_TYPING: &str = "editor.complete-while-typing";
@@ -575,7 +575,7 @@ pub(super) fn caret_moved(editor: &mut Editor) {
 }
 
 fn completes_while_typing(editor: &Editor) -> bool {
-    is_on(editor, COMPLETE_WHILE_TYPING)
+    is_on(editor, COMPLETE_WHILE_TYPING) && !is_on(editor, power::SETTING)
 }
 
 /// Whether a setting of the editor that is yes or no is on.

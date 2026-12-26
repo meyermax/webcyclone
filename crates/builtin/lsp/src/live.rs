@@ -48,6 +48,8 @@ pub const OLD_LINTERS: &str = "lsp.old-linters";
 pub const OF_THE_RULE: &str = "rule";
 pub const ALWAYS_WARNING: &str = "warning";
 
+/// The setting of the window: what works by itself while a person types waits (U57).
+const POWER_SAVE: &str = "ui.power-save";
 /// How long nothing is typed before ESLint is asked, in milliseconds.
 const PAUSE: u32 = 350;
 /// The files whose change is another configuration.
@@ -145,11 +147,18 @@ impl Lsp {
             return false;
         }
         match event {
-            DocumentEvent::Opened(_) | DocumentEvent::Changed(_) => self.check_soon([path.clone()]),
+            DocumentEvent::Opened(_) => self.check_soon([path.clone()]),
+            DocumentEvent::Changed(_) if !self.saves_power() => self.check_soon([path.clone()]),
+            DocumentEvent::Saved(_) if self.saves_power() => self.check_soon([path.clone()]),
             DocumentEvent::Closed(path) => self.forget_the_check(path),
             _ => {}
         }
         true
+    }
+
+    /// Whether the person wants the linters to wait for a save: Power Save Mode of the window (U57).
+    pub(crate) fn saves_power(&self) -> bool {
+        self.host.settings.get(POWER_SAVE.into()) == Ok(SettingValue::Boolean(true))
     }
 
     /// A document was opened or changed: its checker looks at it after a pause.
