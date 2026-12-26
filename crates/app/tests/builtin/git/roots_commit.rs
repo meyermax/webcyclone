@@ -158,6 +158,50 @@ fn g51_gt179_a_merge_elsewhere_is_not_committed() {
     assert_eq!(head(&fixture, &library), before);
 }
 
+/// GT-179: conflicts without a merge, as after a stash that did not fit, are of the repository they are in too.
+#[test]
+fn g51_gt179_conflicts_elsewhere_are_not_committed() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&library.join("a.txt"), "stashed\n");
+    fixture.git(&library, &["stash", "-q"]);
+    fixture.commit(&library, "a.txt", "another\n", "another");
+    let popped = fixture.git_output(&library, &["stash", "pop", "-q"]);
+    assert!(!popped.status.success(), "it does not fit");
+    write(&root.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    elsewhere_becomes(&running, &[("ui", &[])]);
+    assert!(running.git.commit().lock().elsewhere()[0].waits);
+}
+
+/// GT-179, G40: what is known before git is asked is said of every repository, and nothing is committed: here the one
+/// around is on no branch, and the one inside, which is the first, has no commit either.
+#[test]
+fn g51_gt179_the_checks_are_said_before_the_first_commit() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    fixture.git(&root, &["switch", "-q", "--detach"]);
+    write(&root.join("a.txt"), "changed\n");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    elsewhere_becomes(&running, &[("ui", &["ui/a.txt"])]);
+    running.git.commit().toggle("file:ui/a.txt");
+    let before = [head(&fixture, &root), head(&fixture, &library)];
+    let failure = refused(commit(&running, "Both", "git.commit"));
+    assert!(
+        matches!(failure.reason, Reason::Checks { .. }),
+        "{failure:?}"
+    );
+    assert_eq!([head(&fixture, &root), head(&fixture, &library)], before);
+    running.command("git.commit-anyway", Vec::new()).unwrap();
+    let subjects = [&root, &library].map(|root| last(&fixture, root).0);
+    assert_eq!(subjects, ["Both", "Both"]);
+}
+
 /// GT-179: Commit and Push sends the new commit of each repository, the ones inside of another first; one that has
 /// nowhere to push is named. The window Push Commits reads the commits of the others and their files.
 #[test]
