@@ -788,9 +788,11 @@ fn l36_lg127_an_agent_that_does_not_write() {
     });
     until_it_is_over(&mut rt, &agent);
     assert_eq!(element(&rt, MESSAGE).text.unwrap_or_default(), "");
-    // The person has stopped it: that is no failure.
+    // The person has stopped it: that is no failure, and that it said nothing is no news.
     let shown = webcyclone_ui::testing::tree_text(&rt);
-    assert!(!shown.contains("was not written"), "{shown}");
+    for words in ["was not written", "said nothing"] {
+        assert!(!shown.contains(words), "{words}: {shown}");
+    }
 }
 
 /// G7, GT-40, GT-41: the keys of Commit… bring the person from the editor into the message, and commit from there; so do
