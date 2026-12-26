@@ -595,7 +595,9 @@ mod refusal {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let to = directory.join(format!("{number}-{name}"));
-        Some(std::fs::rename(path, to).map(|()| lock(&TRASHED).push(path.to_owned())))
+        // Whoever sees that the file is gone and asks what was trashed waits until it is written down.
+        let mut trashed = lock(&TRASHED);
+        Some(std::fs::rename(path, to).map(|()| trashed.push(path.to_owned())))
     }
 
     pub(super) fn check(path: &Path) -> io::Result<()> {
