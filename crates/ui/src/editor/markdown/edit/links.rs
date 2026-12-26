@@ -443,6 +443,8 @@ mod tests {
             "./guide.md#two-words",
             "guide.md#Two-Words",
             "guide.md#own",
+            // A line of it, not a heading.
+            "guide.md#L4",
             "../README.md",
             "/README.md#read-me",
             "x-y.png",

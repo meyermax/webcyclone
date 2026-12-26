@@ -103,5 +103,12 @@ mod tests {
             made("# a‸").as_deref(),
             Some("<!-- TOC -->\n* [a](#a)\n<!-- TOC -->‸\n\n# a")
         );
+        // The marks that a code shows are no table of contents.
+        let shown = "```\n<!-- TOC -->\n<!-- TOC -->\n```\n\n# a\n";
+        assert_eq!(renewed(shown), None);
+        assert_eq!(
+            made(&format!("‸\n{shown}")),
+            Some(format!("<!-- TOC -->\n* [a](#a)\n<!-- TOC -->‸\n{shown}"))
+        );
     }
 }
