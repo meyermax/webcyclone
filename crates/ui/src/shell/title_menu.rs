@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{Align, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, Side, Tx};
+use rune::{Align, Cx, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, Side, Tx};
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Command,
@@ -103,6 +103,12 @@ const WHOSE: Whose = Whose {
     open: |s| s.shell.title_menu.as_mut().map(|open| &mut open.menu),
     choose,
     close,
+    names: |_| Names {
+        menu: MENU.into(),
+        submenu: SUBMENU.into(),
+        item: item_key(""),
+        theme: submenu_key(""),
+    },
     is_modal: true,
 };
 
@@ -424,14 +430,9 @@ fn chose(s: &mut State, file: &Path) {
 }
 
 /// The open menu, over the window.
-pub(super) fn overlay(s: &State) -> Option<El> {
+pub(super) fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     let open = s.shell.title_menu.as_ref()?;
-    let names = Names {
-        menu: MENU.into(),
-        submenu: SUBMENU.into(),
-        item: item_key(""),
-        theme: submenu_key(""),
-    };
+    let height = cx.window_size().1;
     let label = match open.spot {
         Spot::At(..) if open.button.is_some() => t!("menu.toolbar"),
         Spot::At(..) => t!("title_menu.project"),
@@ -447,12 +448,12 @@ pub(super) fn overlay(s: &State) -> Option<El> {
             .modal_tx(true, close)
             .on_key(key);
         match open.spot {
-            Spot::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
+            Spot::At(x, y) => view::under_the_pointer(menu, &open.menu, (x, y), height),
             Spot::UnderTheGear => menu.anchored(GEAR_ID, Side::Bottom, Align::End, 4.),
             Spot::Under(button) => menu.anchored(button, Side::Bottom, Align::Start, 4.),
         }
     };
-    let mut menus = view::overlay(&open.menu, &names, WIDTH, WHOSE, &s.look, placed).into_iter();
+    let mut menus = view::overlay(s, &open.menu, WHOSE, WIDTH, height, placed).into_iter();
     // A press in a submenu is one in the menu, which takes every other one: the submenus are inside it.
     Some(menus.next()?.children(menus))
 }

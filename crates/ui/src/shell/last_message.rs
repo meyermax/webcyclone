@@ -1,7 +1,7 @@
 //! The last message at the left of the status bar (U57, UI-92, docs/decisions/0192): what the latest card said and how long
 //! ago, for a card that is gone. A press opens the window Notifications, which has all of them.
 
-use rune::{El, TextStyle, Tx, row, text};
+use rune::{Cx, El, TextStyle, Tx, row, text};
 use webcyclone_core::api::{diagnostics::Severity, icons::Icon};
 use webcyclone_view_api::Look;
 
@@ -15,6 +15,10 @@ use crate::{icons, window::State};
 pub const KEY: &str = "status-message";
 /// Of its time, beside it.
 pub const AGE_KEY: &str = "status-message-age";
+/// Of the room between the two sides of the bar.
+pub const ROOM_KEY: &str = "status-middle";
+/// The least room for the message: its icon, its time and a few words. In a narrower one only Notifications has it.
+pub const LEAST: f32 = 180.;
 const TEXT: TextStyle = TextStyle::new(12., 400.);
 const ICON: f32 = 14.;
 
@@ -33,10 +37,15 @@ pub(super) fn is_seen(s: &State) -> bool {
 }
 
 /// The room between the two sides of the bar, with the message at its left.
-pub(super) fn view(s: &State, hidden: &Hidden) -> El {
-    let room = row().key("status-middle").grow(1.).min_w(0.).h_full();
+pub(super) fn view(s: &State, cx: &Cx<State>, hidden: &Hidden) -> El {
+    let room = row().key(ROOM_KEY).grow(1.).min_w(0.).h_full();
     if hidden.has(KEY) {
         return room.child(status_widgets::place_of(KEY.to_owned()));
+    }
+    // The room is what the two sides leave, whatever stands in it, so the message does not come and go by itself.
+    let is_narrow = |[_, _, width, _]: [f32; 4]| width < LEAST;
+    if cx.layout_with(ROOM_KEY, is_narrow) == Some(true) {
+        return room;
     }
     let history = s.shell.history.borrow();
     room.children(

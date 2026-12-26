@@ -50,6 +50,9 @@ pub fn plan_key(row: usize) -> String {
 }
 
 const MESSAGE: f32 = 140.;
+/// Two lines of it, and two rows of the commits: what a low window leaves them.
+const MESSAGE_LEAST: f32 = 54.;
+const LIST_LEAST: f32 = 48.;
 const MESSAGE_LINE: f32 = 18.;
 const FRAMES_TO_FOCUS: u8 = 5;
 
@@ -260,9 +263,14 @@ impl RewriteTab {
             let words = Message::new("history.rewrite.pushed");
             let words = words.with("count", plan.pushed.to_string());
             let words = text(given.message(&words)).key(PLAN_PUSHED).role("status");
-            words.color(look.color(ColorRole::Warning)).w_full().wrap()
+            let words = words.color(look.color(ColorRole::Warning));
+            words.w_full().shrink_by(0.).wrap()
         });
         let has_message = self.message().is_some();
+        let list = self.has_a_list().then(|| {
+            let list = col().w_full().grow(1.).min_h(LIST_LEAST);
+            list.child(self.commits(&given, look))
+        });
         let commands = self.shows_commands.get().then(|| {
             let commands = text(shown_commands(&plan)).key(PLAN_COMMANDS);
             let commands = commands.font(TextStyle::new(UI_TEXT_SIZE, 400.).mono());
@@ -274,6 +282,20 @@ impl RewriteTab {
                 .scroll(ScrollSpec::default())
                 .child(commands)
         });
+        // What a low window has no room for scrolls; the buttons are always there.
+        let parts = col()
+            .key("git-rewrite-parts")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .gap(8.)
+            .scroll(ScrollSpec::default())
+            .child(text(given.message(&title)).w_full().shrink_by(0.).wrap())
+            .children(pushed)
+            .children(self.has_a_list().then(|| self.acts(&given, look)))
+            .children(list)
+            .children(has_message.then(|| self.field(&given, message, look)))
+            .children(commands);
         col()
             .key("git-rewrite")
             .key_context(KEY)
@@ -285,12 +307,7 @@ impl RewriteTab {
             .fill(look.editor_card())
             .font(TextStyle::new(UI_TEXT_SIZE, 400.))
             .color(look.text())
-            .child(text(given.message(&title)).w_full().wrap())
-            .children(pushed)
-            .children(self.has_a_list().then(|| self.acts(&given, look)))
-            .children(self.has_a_list().then(|| self.commits(&given, look)))
-            .children(has_message.then(|| self.field(&given, message, look)))
-            .children(commands)
+            .child(given.scroll_bar(parts, false, look))
             .child(self.buttons(&given, look))
     }
 
@@ -376,7 +393,8 @@ impl RewriteTab {
             .placeholder(given.text("commit.message-placeholder"), look.muted())
             .return_inserts_newline(true)
             .w_full()
-            .min_h(MESSAGE - 2.)
+            .shrink_by(0.)
+            .min_h_frac(1.)
             .px(10.)
             .py(8.)
             .color(look.text());
@@ -387,7 +405,8 @@ impl RewriteTab {
         let place = col()
             .w_full()
             .h(MESSAGE)
-            .shrink_by(0.)
+            .shrink()
+            .min_h(MESSAGE_LEAST)
             .radius(controls::RADIUS)
             .clip_rounded(controls::RADIUS)
             .fill(look.field())

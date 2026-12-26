@@ -2,8 +2,8 @@
 //! everything: no menu of the system, so that a test without a screen sees it and a reader of the screen reads a menu.
 
 use rune::{
-    Align, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, Side, TextStyle, Tx, col,
-    el, row, text,
+    Align, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, ScrollSpec, Side,
+    TextStyle, Tx, col, el, row, text,
 };
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
@@ -11,6 +11,7 @@ use super::model::{self, Does, Item, Line, Place, Press, within};
 use crate::{
     icons,
     look::{PLATE_RADIUS, ROW_HEIGHT},
+    scroll_bars,
     theme::TEXT_SIZE,
     window::State,
 };
@@ -66,6 +67,8 @@ pub struct Whose {
     pub choose: fn(&mut State, &str, &mut Tx),
     /// Nothing was chosen.
     pub close: fn(&mut State, &mut Tx),
+    /// The keys of its elements.
+    pub names: fn(&State) -> Names,
     /// The element of the menu is a modal one with the submenus inside it: it closes by itself on a press elsewhere.
     pub is_modal: bool,
 }
@@ -100,7 +103,7 @@ pub fn key(s: &mut State, event: &KeyEvent, whose: Whose, tx: &mut Tx) -> bool {
         Key::Enter => Press::Enter,
         Key::Escape => Press::Escape,
         Key::Text(ref text) if !event.mods.cmd && !event.mods.ctrl && !event.mods.alt => {
-            return typed(s, text, whose);
+            return typed(s, text, whose, tx);
         }
         _ => return false,
     };
@@ -109,7 +112,7 @@ pub fn key(s: &mut State, event: &KeyEvent, whose: Whose, tx: &mut Tx) -> bool {
 
 /// What is typed goes to the line that has it. When none has it together with what was typed before, a person began
 /// anew.
-fn typed(s: &mut State, text: &str, whose: Whose) -> bool {
+fn typed(s: &mut State, text: &str, whose: Whose, tx: &mut Tx) -> bool {
     let Some(open) = (whose.open)(s) else {
         return false;
     };
@@ -121,6 +124,7 @@ fn typed(s: &mut State, text: &str, whose: Whose) -> bool {
     if let Some((place, typed)) = found {
         open.place = place;
         open.typed = typed;
+        reveal(s, whose, tx);
     }
     true
 }
@@ -132,11 +136,30 @@ pub fn press(s: &mut State, press: Press, whose: Whose, tx: &mut Tx) -> bool {
     };
     open.typed.clear();
     match model::press(&open.lines, &open.place, press) {
-        Does::Goes(place) => open.place = place,
+        Does::Goes(place) => {
+            open.place = place;
+            reveal(s, whose, tx);
+        }
         Does::Chooses(command) => (whose.choose)(s, &command, tx),
         Does::Closes => (whose.close)(s, tx),
     }
     true
+}
+
+/// In a menu that is higher than the window the line that is chosen comes into sight.
+fn reveal(s: &mut State, whose: Whose, tx: &mut Tx) {
+    let names = (whose.names)(s);
+    let Some(Open { lines, place, .. }) = (whose.open)(s) else {
+        return;
+    };
+    let lines = within(lines, &place.open);
+    match place.at.and_then(|at| lines.get(at)) {
+        Some(Line::Item(item)) => tx.scroll_into_view(format!("{}{}", names.item, item.command)),
+        Some(Line::Submenu { name, .. }) => {
+            tx.scroll_into_view(format!("{}{name}", names.theme));
+        }
+        Some(Line::Separator) | None => {}
+    }
 }
 
 /// How high a menu with these lines is when nothing of it is cut.
@@ -148,27 +171,39 @@ pub fn height_of(lines: &[Line]) -> f32 {
     lines.sum::<f32>() + 2. * (PADDING + BORDER)
 }
 
+/// The menu under the pointer. When it does not fit there in a window `height` high, it goes up as far as it has to: the
+/// menu of a commit is longer than the room under a tool window at the bottom (G8).
+pub fn under_the_pointer(menu: El, open: &Open, (x, y): (f32, f32), height: f32) -> El {
+    let lowest = height - MARGIN - height_of(&open.lines);
+    let y = y.min(lowest).max(MARGIN);
+    menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
+}
+
 /// The menu and the submenus that are open, the menu first. `placed` puts the menu where it hangs; a submenu stands at
-/// the right of its line.
+/// the right of its line. The lines that do not fit in a window `height` high scroll.
 pub fn overlay(
+    s: &State,
     open: &Open,
-    names: &Names,
-    width: f32,
     whose: Whose,
-    look: &Look,
+    width: f32,
+    height: f32,
     placed: impl FnOnce(El) -> El,
 ) -> Vec<El> {
+    let look = &s.look;
+    let names = &(whose.names)(s);
     let level = |level: usize, key: String| {
         let lines = within(&open.lines, &open.place.open[..level]);
-        rows(
-            plate(key, width, look),
-            lines,
-            level,
-            open,
-            names,
-            whose,
-            look,
-        )
+        let rows = |place: El| rows(place, lines, level, open, names, whose, look);
+        let room = height - 2. * MARGIN;
+        if height_of(lines) <= room {
+            return rows(plate(key, width, look));
+        }
+        let scrolled = col()
+            .key(format!("{key}-lines"))
+            .w_full()
+            .max_h(room - 2. * (PADDING + BORDER))
+            .scroll(ScrollSpec::default());
+        plate(key, width, look).child(scroll_bars::down(rows(scrolled), look))
     };
     let menu = placed(level(0, names.menu.clone()));
     let menu = match whose.is_modal {

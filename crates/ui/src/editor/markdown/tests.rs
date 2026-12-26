@@ -479,6 +479,41 @@ fn drawings(rt: &Runtime<State>) -> Vec<String> {
     figures.filter_map(|it| it.label).collect()
 }
 
+/// L26, LG-081: all of a diagram is seen, however wide it is and however narrow the preview: it is drawn smaller.
+#[test]
+fn l26_lg081_a_wide_diagram_is_drawn_smaller() {
+    for direction in ["LR", "TD"] {
+        let nodes = ["Order", "Payment", "Parcel", "Courier", "Buyer", "Review"];
+        let mut text = format!("```mermaid\nflowchart {direction}\n  R[Root]\n");
+        for (at, node) in nodes.iter().enumerate() {
+            // A chain across, and everything beside each other under the root.
+            let from = match (direction, at) {
+                ("TD", _) | (_, 0) => "R".to_owned(),
+                (_, at) => nodes[at - 1].to_owned(),
+            };
+            text += &format!("  {from} --> {node}[The {node} of the shop]\n");
+        }
+        let project = TestProject::new().file(PAGE, &format!("{text}```\n"));
+        let mut rt = opened(&project);
+        settle(&mut rt, 10);
+        let elements = rt.elements();
+        let card = elements.iter().find(|it| it.role == "figure");
+        let [left, _, width, _] = card.expect("a diagram").rect;
+        assert!(width < 700., "{width}");
+        for node in nodes {
+            let words = format!("The {node} of the shop");
+            let mut labels = elements
+                .iter()
+                .filter(|it| it.text.as_deref() == Some(&*words));
+            let [x, _, wide, _] = labels.next().expect("a node").rect;
+            assert!(
+                x > left && x + wide < left + width,
+                "{direction} {node}: {x} {wide} in {left} {width}"
+            );
+        }
+    }
+}
+
 /// L26, LG-081: a diagram is drawn in the preview and follows the text; what is not drawn says why, over its text.
 #[test]
 fn l26_lg081_a_diagram_in_the_preview() {
