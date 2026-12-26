@@ -14,9 +14,10 @@ use super::{
 use crate::{
     editor::{self, runs::window as configurations, test_runs::tests::with_a_terminal},
     testing::{
-        TestProject, element_text, focused, headless, open_file, press_keys, settle, wait_until,
+        TestProject, click, element_text, focused, headless, open_file, press_keys, settle,
+        wait_until,
     },
-    tool_windows::row_key,
+    tool_windows::{action_key, row_key},
     window::{Done, State},
 };
 
@@ -127,6 +128,13 @@ fn r20_rn36_several_runs_at_once() {
         .file("main.js", "1;\n")
         .with_plugins(with_a_terminal, |_, _| Default::default());
     let mut rt = opened(&project);
+    // As a person does it: the row, then the button in the title of the window.
+    click(&mut rt, &row_key(WINDOW, &run("bad").id()));
+    settle(&mut rt, 2);
+    click(&mut rt, &action_key(WINDOW, START));
+    wait_until(&mut rt, "the button starts the row", |s| {
+        running(s) == ["bad false"]
+    });
     act(&mut rt, START, &[run("api"), run("bad")]);
     wait_until(&mut rt, "one runs, one failed", |s| {
         running(s) == ["api true", "bad false"]
