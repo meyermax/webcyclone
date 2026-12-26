@@ -236,9 +236,11 @@ impl TestHost {
             ],
         );
         let trust_project = command("app.trust-project", Vec::new());
+        let path = parameter("path", ValueKind::Text, true);
+        let open_directory = command("app.open-directory", vec![path]);
         for (id, contributions) in [
             ("editor", vec![open_file, delete_file, prepare_files]),
-            ("app", vec![trust_project]),
+            ("app", vec![trust_project, open_directory]),
         ] {
             let plugin = Plugin {
                 manifest: Manifest {
@@ -327,6 +329,14 @@ impl CommandHandler for CoreCommands {
                     });
                     let line = format!("prepare {}", said.collect::<Vec<_>>().join(" "));
                     self.log.lock().unwrap().push(line);
+                    Ok(())
+                }
+                "app.open-directory" => {
+                    let path = args.first().map(|argument| argument.value.clone());
+                    if let Some(Value::Text(path)) = path {
+                        let line = format!("open-directory {path}");
+                        self.log.lock().unwrap().push(line);
+                    }
                     Ok(())
                 }
                 // The question of the core: the test sees what it is about.
