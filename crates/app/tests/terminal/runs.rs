@@ -102,3 +102,49 @@ fn r5_rn28_rn29_the_window_run() {
     });
     assert_eq!(tabs(&rt).len(), 1, "the shell alone");
 }
+
+/// R6, RN-31: without the wraps a program of the window Run has a wide terminal, which the window scrolls to the side; the shells
+/// of the window Terminal keep their width, and the setting works at once.
+#[test]
+fn r6_rn31_the_lines_are_not_wrapped() {
+    let project = project().file("main.js", "1;\n");
+    let mut rt = window(&project);
+    let shells = played().running().len();
+    open_file(&mut rt, "main.js");
+    execute(&rt, "runs.run", Vec::new());
+    until_runs(&mut rt, &["main.js*"], shells + 1);
+    let columns = || -> Vec<u16> {
+        let sizes = played().running().into_iter().filter_map(|(_, size)| size);
+        sizes.map(|size| size.columns).collect()
+    };
+    let lines = of_the_runs("terminal-lines");
+    let width = |rt: &Runtime<State>| webcyclone_ui::testing::element(rt, &lines).rect[2];
+    let room = width(&rt);
+    assert!(columns().iter().all(|columns| *columns < 400));
+
+    let write = |wraps: bool| {
+        let text = format!("[terminal]\nrun-soft-wrap = {wraps}\n");
+        std::fs::write(project.paths().settings(), text).unwrap();
+    };
+    write(false);
+    until(&mut rt, "a wide terminal", |_| columns().contains(&400));
+    let wide = columns().into_iter().filter(|columns| *columns == 400);
+    assert_eq!(wide.count(), 1, "the shell keeps its width");
+    settle(&mut rt, 2);
+    assert!(width(&rt) > room * 2., "{} of {room}", width(&rt));
+    let long = "x".repeat(300);
+    played().say(&format!("{long}\r\nnext\r\n"));
+    until(&mut rt, "the output", |rt| {
+        screen_of(rt, &of_the_runs(SCREEN)).contains("next")
+    });
+    let shown = screen_of(&rt, &of_the_runs(SCREEN));
+    // The played program begins with `$ `, as every shell of these tests.
+    assert_eq!(shown, format!("$ {long}\nnext"), "a line in one");
+
+    write(true);
+    until(&mut rt, "the width of the window", |_| {
+        !columns().contains(&400)
+    });
+    settle(&mut rt, 2);
+    assert_eq!(width(&rt), room);
+}

@@ -348,13 +348,16 @@ fn git5_a_push_is_cancelled_with_its_group() {
         .unwrap();
     wait(push).unwrap();
     eventually(|| pid.exists() && !std::fs::read_to_string(&pid).unwrap().trim().is_empty());
+    // A short one would not blink.
+    eventually(|| running.status_item("git.operation").is_some());
     let item = running
         .status_item("git.operation")
-        .expect("it says that it runs");
-    assert_eq!(item.text, "Pushing…");
+        .expect("the way to stop it");
+    // What runs is said by the indicator of the operations beside it.
+    assert_eq!(item.text, "Cancel");
     assert_eq!(
         item.level,
-        webcyclone_core::api::status_bar::StatusLevel::Busy
+        webcyclone_core::api::status_bar::StatusLevel::Normal
     );
     assert_eq!(item.command.as_deref(), Some("git.cancel"));
     assert_eq!(item.tooltip.as_deref(), Some("Click to cancel"));

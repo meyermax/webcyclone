@@ -55,6 +55,10 @@ pub const PRUNE: &str = "git.prune-worktrees";
 /// directory.
 pub const NEW: &str = "git.new-worktree";
 pub const NAMED: &str = "git.new-worktree-named";
+/// The same for a session of the plugin `agent` (L38, docs/decisions/0212), and its command that takes the directory.
+pub const NEW_FOR_AN_AGENT: &str = "git.new-worktree-for-an-agent";
+const BEGIN_IN: &str = "agent.begin-in-directory";
+const DIRECTORY_OF_THE_SESSION: &str = "directory";
 pub const MAKE: &str = "git.make-worktree";
 /// The buttons of a checkout that another working tree kept from happening, and the one after a deletion.
 pub const OPEN_TAKEN: &str = "git.open-worktree-of-branch";
@@ -204,6 +208,8 @@ pub(crate) struct Known {
     left: Option<String>,
     /// The new trees whose script did not run yet.
     to_set_up: Vec<PathBuf>,
+    /// The tree that is asked about now is for a session of an agent.
+    for_an_agent: bool,
 }
 
 pub(crate) fn contributions() -> Vec<Contribution> {
@@ -263,6 +269,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         ),
         command(PRUNE, "commands.prune-worktrees", Vec::new()),
         command(NEW, "commands.new-worktree", vec![given(BRANCH, false)]),
+        command(
+            NEW_FOR_AN_AGENT,
+            "commands.new-worktree-for-an-agent",
+            Vec::new(),
+        ),
         command(
             NAMED,
             "commands.new-worktree-named",
@@ -523,6 +534,7 @@ impl Git {
             DELETE_CONFIRMED,
             PRUNE,
             NEW,
+            NEW_FOR_AN_AGENT,
             NAMED,
             MAKE,
             OPEN_TAKEN,
@@ -554,6 +566,11 @@ impl Git {
             }
             PRUNE => self.tree_step(Step::Prune),
             NEW => self.ask_for_a_tree(given(BRANCH)),
+            NEW_FOR_AN_AGENT => {
+                let asked = self.ask_for_a_tree(None);
+                self.worktrees().for_an_agent = true;
+                asked
+            }
             NAMED => {
                 let typed = given(TEXT).unwrap_or_default();
                 self.tree_is_named(typed.trim(), given(FROM)).await
@@ -618,6 +635,8 @@ impl Git {
 
     /// The field of the branch: of a branch of a server its name here.
     pub(crate) fn ask_for_a_tree(&self, branch: Option<String>) -> Result<(), ApiError> {
+        // One that was asked about before and never made was.
+        self.worktrees().for_an_agent = false;
         let initial = match branch.as_deref() {
             None => String::new(),
             Some(branch) => match branch.strip_prefix(REMOTE) {
@@ -809,6 +828,10 @@ impl Git {
     /// The tree is there: the files that git does not have are copied, it opens, and its script starts.
     async fn tree_is_made(&self, branch: &str, directory: &str) -> Told {
         let copied = self.copy_into(directory).await;
+        let for_an_agent = std::mem::take(&mut self.worktrees().for_an_agent);
+        if for_an_agent {
+            self.a_session_begins_in(branch, directory).await;
+        }
         let _ = self.open_directory(directory);
         if !self.setup_script().is_empty() {
             self.worktrees().to_set_up.push(directory.into());
@@ -820,6 +843,20 @@ impl Git {
             Err(why) => Told::new("git.worktree-not-copied").with("why", why),
         };
         made.with("branch", branch).with("path", place)
+    }
+
+    /// The project of the new tree begins with a session: its plugin of the agents waits for the directory as git names it,
+    /// without symbolic links.
+    async fn a_session_begins_in(&self, branch: &str, directory: &str) {
+        let trees = self.read_trees().await;
+        let full = format!("{LOCAL}{branch}");
+        let tree = trees
+            .iter()
+            .find(|tree| tree.branch.as_ref() == Some(&full));
+        let place = tree.map_or(directory, |tree| tree.path.as_str());
+        let arguments = vec![Argument::new(DIRECTORY_OF_THE_SESSION, place)];
+        // Without that plugin the tree is there all the same.
+        let _ = self.host.commands.execute(BEGIN_IN.into(), arguments);
     }
 
     /// Copies the files that git does not track and the new tree needs; how many.
