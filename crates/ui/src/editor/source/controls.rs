@@ -98,6 +98,19 @@ mod tests {
     /// windows.
     #[test]
     fn n58_rs12_an_empty_mark_can_be_seen() {
+        fn view((look, sign): &(Look, Sign), _: &mut Cx<(Look, Sign)>) -> El {
+            let row = |is_on: bool| {
+                let of = Line {
+                    key: format!("row-{is_on}"),
+                    title: "Whole Project",
+                    detail: None,
+                    sign: *sign,
+                    is_on,
+                };
+                line(look, &of)
+            };
+            rune::col().child(row(false)).child(row(true))
+        }
         for (dark, sign) in [
             (true, Sign::Radio),
             (true, Sign::Check),
@@ -107,20 +120,7 @@ mod tests {
             let look = Look::standard(dark);
             let (expected, on) = (look.field_border(), look.accent());
             assert_ne!(expected, look.border(), "dark: {dark}");
-            let view = move |look: &Look, _: &mut Cx<Look>| {
-                let row = |is_on: bool| {
-                    let of = Line {
-                        key: format!("row-{is_on}"),
-                        title: "Whole Project",
-                        detail: None,
-                        sign,
-                        is_on,
-                    };
-                    line(look, &of)
-                };
-                rune::col().child(row(false)).child(row(true))
-            };
-            let mut rt = Runtime::new(look, view, (300., 100.), Env::new(dark, 1.0));
+            let mut rt = Runtime::new((look, sign), view, (300., 100.), Env::new(dark, 1.0));
             rt.frame(0.);
             let borders: Vec<_> = rt
                 .elements()

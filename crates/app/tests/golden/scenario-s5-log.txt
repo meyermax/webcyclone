@@ -1186,7 +1186,7 @@
                                                 "live-polite"
                                               ],
                                               "key": "git-log-status",
-                                              "name": "1 commits",
+                                              "name": "1 commit",
                                               "role": "status"
                                             }
                                           ],
