@@ -216,6 +216,79 @@ fn e19_the_keys_go_through_the_menu_and_its_submenu() {
     );
 }
 
+/// The whole menu is in the window wherever the button is pressed. One that is higher than the window, here with the
+/// programs of the person, scrolls, and the line that the keys choose comes into sight.
+#[test]
+fn e19_ed40_all_of_the_menu_can_be_reached() {
+    let project = TestProject::new().file("a.txt", &"a line\n".repeat(40));
+    let mut rt = window(&project);
+    open(&mut rt, "a.txt");
+    let (_, whole) = crate::window::SIZE;
+    let is_inside = |rt: &Runtime<State>| {
+        let [_, y, _, height] = rect(rt, MENU);
+        assert!(y >= 7.9 && y + height <= whole - 7.9, "{y} {height}");
+    };
+    right_click(&mut rt, 20, 2);
+    let [_, y, _, height] = rect(&rt, MENU);
+    let (_, pointer) = place_of(&rt, 20, 2);
+    assert!(
+        pointer + height > whole,
+        "it does not fit under the pointer"
+    );
+    assert!(
+        y < pointer && y + height > pointer,
+        "it goes up only so far"
+    );
+    is_inside(&rt);
+    let ends = |rt: &Runtime<State>| {
+        let open = rt.state.editor.parts.menu.open.as_ref().unwrap();
+        let lines = open.lines();
+        [lines.first(), lines.last()].map(|line| match line.unwrap() {
+            Line::Item(item) => item_key(&item.command),
+            Line::Submenu { name, .. } => submenu_key(name),
+            Line::Separator => panic!("a menu begins and ends with a line"),
+        })
+    };
+    let bottom = |rt: &Runtime<State>, key: &str| {
+        let [_, y, _, height] = rect(rt, key);
+        y + height
+    };
+    let [_, last] = ends(&rt);
+    assert!(bottom(&rt, &last) <= whole - 8.);
+    drop(rt);
+
+    let tools = (0..30).map(|at| format!("[[tool]]\nname = \"Tool {at}\"\nprogram = \"true\"\n"));
+    let file = project.paths().config_dir().join("external-tools.toml");
+    std::fs::write(file, tools.collect::<String>()).unwrap();
+    let mut rt = window(&project);
+    open(&mut rt, "a.txt");
+    wait_until(&mut rt, "the programs of the person", |s| {
+        let items = super::view::items(s);
+        items
+            .iter()
+            .filter(|item| item.title.starts_with("Tool "))
+            .count()
+            == 30
+    });
+    right_click(&mut rt, 20, 2);
+    is_inside(&rt);
+    let [first, last] = ends(&rt);
+    assert!(bottom(&rt, &last) > whole, "it is out of sight at first");
+    plain(&mut rt, Key::Up);
+    settle(&mut rt, 60);
+    assert!(is_open(&rt));
+    assert!(
+        bottom(&rt, &last) <= bottom(&rt, MENU),
+        "Up goes to the last line"
+    );
+    plain(&mut rt, Key::Down);
+    settle(&mut rt, 60);
+    assert!(
+        rect(&rt, &first)[1] >= rect(&rt, MENU)[1],
+        "and Down to the first one"
+    );
+}
+
 /// The submenu opens under the pointer and closes when it goes to another line; a press outside of both closes the menu
 /// and is not lost, one in the submenu chooses.
 #[test]

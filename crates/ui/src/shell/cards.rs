@@ -369,7 +369,7 @@ type Closing = Box<dyn Fn(&mut State)>;
 
 fn body_text(s: &State, text_: &str, weight: f32) -> El {
     text(text_.to_owned())
-        .wrap()
+        .wrap_anywhere()
         .font(TextStyle::new(13., weight))
         .color(s.look.popup_text())
         .a11y_hidden()
@@ -445,7 +445,7 @@ fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severi
         ))
         .child(
             text(lines.to_owned())
-                .wrap()
+                .wrap_anywhere()
                 .font(TextStyle::new(12., 400.))
                 .color(s.look.muted())
                 .pl(24.)
@@ -520,7 +520,7 @@ fn refusal(s: &State) -> El {
         ))
         .child(
             text(body)
-                .wrap()
+                .wrap_anywhere()
                 .font(TextStyle::new(12., 400.))
                 .color(s.look.muted())
                 .pl(24.)
