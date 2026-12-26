@@ -58,6 +58,7 @@ pub enum ErrorCode {
     LanguagesUnknownProvider,
     DocumentsNotFound,
     DocumentsNotText,
+    DocumentsNoLetter,
     DocumentsTooBig,
     DocumentsUnreadable,
     DocumentsUnwritable,
@@ -293,7 +294,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 266] = [
+    pub const ALL: [Self; 267] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -347,6 +348,7 @@ impl ErrorCode {
         Self::LanguagesUnknownProvider,
         Self::DocumentsNotFound,
         Self::DocumentsNotText,
+        Self::DocumentsNoLetter,
         Self::DocumentsTooBig,
         Self::DocumentsUnreadable,
         Self::DocumentsUnwritable,
@@ -617,6 +619,7 @@ impl ErrorCode {
             Self::LanguagesUnknownProvider => "languages.unknown-provider",
             Self::DocumentsNotFound => "documents.not-found",
             Self::DocumentsNotText => "documents.not-text",
+            Self::DocumentsNoLetter => "documents.no-letter",
             Self::DocumentsTooBig => "documents.too-big",
             Self::DocumentsUnreadable => "documents.unreadable",
             Self::DocumentsUnwritable => "documents.unwritable",

@@ -12,8 +12,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    breadcrumbs, corner, definition, encoding, folding, folding::view as folds, hints, lines,
-    margin, marks, sticky, usages, vision, whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, encoding, encodings, folding, folding::view as folds, hints,
+    lines, margin, marks, sticky, usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
     color_schemes,
@@ -383,6 +383,23 @@ type Choice = (&'static str, &'static str);
 /// The settings with choices; the first one is what they are at first.
 const CHOICES: &[(&str, &str, &[Choice])] = &[
     (
+        encodings::OTHERWISE,
+        "editor.code_view.settings.other_encoding",
+        &[
+            ("", "editor.code_view.choices.ask_for_the_encoding"),
+            ("windows-1251", "editor.code_view.choices.windows_1251"),
+            ("windows-1252", "editor.code_view.choices.windows_1252"),
+            ("windows-1250", "editor.code_view.choices.windows_1250"),
+            ("KOI8-R", "editor.code_view.choices.koi8_r"),
+            ("KOI8-U", "editor.code_view.choices.koi8_u"),
+            ("IBM866", "editor.code_view.choices.ibm866"),
+            ("ISO-8859-1", "editor.code_view.choices.iso_8859_1"),
+            ("ISO-8859-2", "editor.code_view.choices.iso_8859_2"),
+            ("ISO-8859-5", "editor.code_view.choices.iso_8859_5"),
+            ("ISO-8859-15", "editor.code_view.choices.iso_8859_15"),
+        ],
+    ),
+    (
         hierarchy::SCOPE,
         "editor.code_view.settings.hierarchy_scope",
         &[
@@ -480,6 +497,11 @@ const NUMBERS: &[(&str, i64, &str)] = &[
 
 /// The settings that are a list, with what is in it at first.
 const LISTS: &[(&str, &[&str], &str)] = &[
+    (
+        encodings::OF_FILES,
+        &[],
+        "editor.code_view.settings.file_encodings",
+    ),
     (
         wraps::MASKS,
         wraps::MASKS_STANDARD,

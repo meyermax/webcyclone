@@ -149,7 +149,7 @@ pub use processes::{
     clean_environment, is_core_variable, is_forbidden_variable, untrusted_program,
 };
 pub use project::LocalProject;
-pub use project_paths::ProjectPaths;
+pub use project_paths::{EncodingOf, ProjectPaths};
 pub use registry::{
     AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
     REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,

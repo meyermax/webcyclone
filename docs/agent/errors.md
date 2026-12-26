@@ -164,10 +164,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `documents` — Documents
 
 - `documents.busy`: the person is composing a character with an input method, and the editor cannot be changed meanwhile. Fix: repeat the call in a moment.
+- `documents.no-letter`: the text has a letter that the encoding of the file, such as windows-1251, has no byte for; the file was not written. Fix: leave the letter out, or ask the person to convert the file to UTF-8 by its encoding in the status bar.
 - `documents.not-found`: there is no file at this path: it was removed or renamed. Fix: read the directory again with `project.readDirectory` and pass a path it gives.
 - `documents.not-open`: no document with this path is open in the project. Where: documents.text: `path`. Fix: read a file that is not open from the disk.
 - `documents.not-saved`: `documents.save` could not write a document: the file changed on the disk meanwhile, or the system refused; the other documents were written. Fix: ask the person to save the document in the editor and see what it says.
-- `documents.not-text`: the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark, or a link out of the project. Fix: pass the path of a text file of the project; convert the file to UTF-8 with another program.
+- `documents.not-text`: the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark nor in the encoding the settings name, or a link out of the project. Fix: pass the path of a text file of the project; name its encoding in the setting `editor.file-encodings`, or convert the file to UTF-8.
 - `documents.overlapping-edits`: edits of one `documents.apply` overlap each other, or a file is listed twice; nothing was changed. Fix: join the overlapping edits into one and list each file once.
 - `documents.stale`: the edits were made for another text: the document has a new version, was closed, has unsaved changes, or the file changed on the disk; nothing was changed. Fix: read the text again with `documents.text` or `documents.read` and make the edits for it, with its `version`.
 - `documents.too-big`: the file is bigger than 32 MiB, the most a document may have. Fix: leave the file to another program, or split it.

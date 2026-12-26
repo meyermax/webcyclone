@@ -105,6 +105,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("color-scheme", Some("editor")),
     ("code-style", Some("editor")),
     ("code-style-typescript", Some("code-style")),
+    ("file-encodings", Some("editor")),
     ("file-types", Some("editor")),
     ("inlay-hints", Some("editor")),
     ("todo", Some("editor")),
@@ -166,6 +167,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "color-scheme" => t!("settings_pages.color_scheme"),
         "code-style" => t!("settings_pages.code_style"),
         "code-style-typescript" | "typescript" => t!("settings_pages.typescript"),
+        "file-encodings" => t!("file_encodings.title"),
         "file-types" => t!("settings_pages.file_types"),
         "inlay-hints" => t!("settings_pages.inlay_hints"),
         "todo" => t!("settings_pages.todo"),
@@ -612,6 +614,10 @@ const PLACES: &[(&str, &[Group])] = &[
                 ],
             ),
         ],
+    ),
+    (
+        "file-encodings",
+        &[("", &["editor.file-encodings", "editor.other-encoding"])],
     ),
     (
         "file-types",

@@ -413,6 +413,7 @@ pub fn open(
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
+    editor::code_view::encodings::follow(&project_paths, &settings);
     let store = DocumentStore::new();
     let documents = DocumentService::new(
         store,
@@ -593,6 +594,12 @@ pub fn open(
         asker: editor.asker.clone(),
         user: paths.clone(),
         window,
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = editor::code_view::encodings::plugin(editor::code_view::encodings::Parts {
+        host: registry.host_of(&host, editor::code_view::encodings::PLUGIN),
+        paths: project_paths.clone(),
+        settings: settings.clone(),
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::file_templates::plugin(crate::file_templates::Parts {

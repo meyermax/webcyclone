@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::text_file::{Encoding, LineBreak};
+use super::text_file::{Encoding, LineBreak, OneByte};
 use crate::{api::documents::Indentation, lock};
 
 /// The name of the files.
@@ -33,7 +33,6 @@ pub struct Properties {
     pub indent_size: Option<IndentSize>,
     pub tab_width: Option<u32>,
     pub end_of_line: Option<LineBreak>,
-    /// `latin1` is not one: the editor does not read it.
     pub charset: Option<Encoding>,
     /// Whether a save takes the blanks at the ends of the lines away.
     pub trim_trailing_whitespace: Option<bool>,
@@ -269,6 +268,7 @@ impl Raw {
             Some("utf-8-bom") => Some(Encoding::Utf8WithBom),
             Some("utf-16le") => Some(Encoding::Utf16Le),
             Some("utf-16be") => Some(Encoding::Utf16Be),
+            Some("latin1") => Some(Encoding::OneByte(OneByte::Iso8859_1)),
             _ => None,
         };
         let is = |key| match self.get(key) {

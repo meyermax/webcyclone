@@ -146,6 +146,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.kept-copies" => t!("settings_names.editor_kept_copies"),
         "editor.soft-wrap" => t!("settings_names.editor_soft_wrap"),
         "editor.soft-wrap-files" => t!("settings_names.editor_soft_wrap_files"),
+        "editor.file-encodings" => t!("settings_names.editor_file_encodings"),
+        "editor.other-encoding" => t!("settings_names.editor_other_encoding"),
         "editor.soft-wrap-indent" => t!("settings_names.editor_soft_wrap_indent"),
         "editor.soft-wrap-longer-than" => t!("settings_names.editor_soft_wrap_longer_than"),
         "editor.line-numbers" => t!("settings_names.editor_line_numbers"),

@@ -24,9 +24,11 @@ use webcyclone_core::{
         Editors, disk,
         editorconfig::{DEFAULT_INDENTATION, EditorConfigs},
     },
+    is_for_agent,
 };
 
 use super::{
+    code_view::encodings,
     files::{self, Files},
     http::language::HttpLanguage,
     kinds::{indents, picture, viewer},
@@ -435,7 +437,14 @@ impl EditorCommands {
         if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let opened = read(&self.paths, &self.editorconfigs, &name)?;
+        let opened = match read(&self.paths, &self.editorconfigs, &name) {
+            // The person says which encoding it is; an agent reads why it does not open (U57).
+            Err(_) if !is_for_agent() && encodings::is_unknown(&self.paths, &name) => {
+                let ask = |answer| Request::InWhichEncoding { name, answer };
+                return self.asker.ask(&asked, ask).await;
+            }
+            opened => opened?,
+        };
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
@@ -453,8 +462,11 @@ pub(crate) fn read(
     name: &str,
 ) -> Result<Opened, ApiError> {
     let file = paths.absolute(name)?;
-    let read = disk::read(&file, name)?;
     let properties = configs.properties(&file);
+    let mut wanted = paths.encoding_of(name);
+    // `latin1` of `.editorconfig` is the one that the bytes do not say.
+    wanted.of_the_file = wanted.of_the_file.or(properties.charset);
+    let read = disk::read(&file, name, wanted)?;
     let indents = indents::Said {
         properties,
         detected: indents::detect(&read.file.text, DEFAULT_INDENTATION.size),
