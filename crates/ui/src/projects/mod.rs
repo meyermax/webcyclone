@@ -79,7 +79,8 @@ pub use here::{
     run_bound, without_project,
 };
 pub(crate) use here::{
-    come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
+    come_to_the_front, confirms, end, is_confirmed, last_write, leave, put_together, quits_again,
+    stays,
 };
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_FOLDER_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
@@ -203,6 +204,8 @@ struct Inner {
     /// How often the set is looked at; the tests take less.
     interval: Cell<Duration>,
     /// How many times a window that let the program go asked to quit again: Rune shows a test nothing of it.
+    /// The person said in a window that the program quits, whatever the other ones ask yet (UI-128).
+    is_quit_confirmed: Cell<bool>,
     #[cfg(any(test, feature = "testing"))]
     quits_asked: Cell<usize>,
 }
@@ -534,6 +537,7 @@ impl Program {
         let jobs = Jobs::ringing(move || any.ring_any());
         let behind = setup.behind.take().map(|start| start(jobs.main_thread()));
         Self(Rc::new(Inner {
+            is_quit_confirmed: Cell::new(false),
             setup,
             behind,
             jobs,
@@ -1394,6 +1398,7 @@ impl Program {
 
     /// Somebody answered Cancel: every window goes on.
     fn stays(&self) {
+        self.0.is_quit_confirmed.set(false);
         let keys: Vec<String> = {
             let set = self.0.set.borrow();
             set.open.iter().map(|open| open.key.clone()).collect()

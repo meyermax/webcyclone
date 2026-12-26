@@ -453,6 +453,48 @@ fn rs3_ed5_ui8_what_a_plugin_would_lose_is_asked_about() {
     assert!(rt.state.projects.let_go);
 }
 
+/// UI-128: the person may be asked each time: Escape and Cancel keep the program, Quit ends it; a window that closes and the end
+/// of the session ask nothing. What runs asks in its own words, and nothing when the person wants no question about it.
+#[test]
+fn u59_ui128_the_person_is_asked_before_the_program_quits() {
+    let project = TestProject::new()
+        .settings("[app]\nconfirm-quit = true\n")
+        .with_plugins(with_a_writer, |_, _| Default::default());
+    let mut rt = opened(&project);
+    let asks = |rt: &Runtime<State>| rt.find(questions::CONFIRM_ID).is_some();
+    for by_the_button in [false, true] {
+        assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+        settle(&mut rt, 3);
+        assert!(asks(&rt));
+        match by_the_button {
+            true => click(&mut rt, questions::KEEP_WORKING_ID),
+            false => press(&mut rt, Key::Escape),
+        }
+        settle(&mut rt, 3);
+        assert!(!asks(&rt) && !rt.state.projects.let_go);
+    }
+    let answer = rt.request_quit(QuitReason::SessionEnd);
+    assert_eq!(answer, QuitResponse::Quit);
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+    settle(&mut rt, 3);
+    click(&mut rt, questions::QUIT_ID);
+    wait(&mut rt, "the program quits", quits);
+    assert!(rt.state.projects.let_go);
+
+    let mut rt = opened(&project);
+    rt.update(|s, _| mark(s, Some("vim")));
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+    settle(&mut rt, 3);
+    assert!(asks_about_marks(&rt) && !asks(&rt));
+
+    let project = TestProject::new()
+        .settings("[app]\nstop-programs-at-close = true\n")
+        .with_plugins(with_a_writer, |_, _| Default::default());
+    let mut rt = opened(&project);
+    rt.update(|s, _| mark(s, Some("vim")));
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Quit);
+}
+
 /// ED-5: the documents come first, what the plugins would lose after them; nothing is asked about when the mark is
 /// taken back, and the end of the session asks about nothing.
 #[test]

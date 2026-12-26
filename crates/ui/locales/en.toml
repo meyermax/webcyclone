@@ -200,6 +200,8 @@ git_in_search_everywhere = "Show the tab Git in Search Everywhere: branches, tag
 search_everywhere_preview = "Show the code of the highlighted file, symbol or line under the list of Search Everywhere"
 tabs_of_branches = "Each branch has open tabs of its own: they come back with the branch. A branch you were not on before leaves the tabs as they are, and a file with changes that are not saved stays open"
 open_projects_in = "Where a project opens that is chosen in the window of another one"
+confirm_quit = "Ask each time before WebCyclone quits, also when nothing is lost by it"
+stop_programs_at_close = "Stop the programs of the terminals and of the runs without a question when their project closes or WebCyclone quits. What changes the files of the project, such as a commit, is waited for all the same"
 projects_directory = "The directory of your projects: the dialogs begin there, and new projects are made there; empty: beside the last project"
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
@@ -875,6 +877,8 @@ finishing_quit_title = "Waiting before the application quits"
 finishing_close_title = "Waiting before the project closes"
 finishing = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
 quit_now = "Quit Now"
+confirm_title = "Quit %{name}?"
+confirm = "Settings | System Settings turns this question off."
 close_now = "Close Now"
 
 [unwritten]

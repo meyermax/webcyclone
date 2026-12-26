@@ -303,6 +303,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "app.reopen-projects",
                     "app.open-projects-in",
                     "app.projects-directory",
+                    "app.confirm-quit",
+                    "app.stop-programs-at-close",
                 ],
             ),
             (

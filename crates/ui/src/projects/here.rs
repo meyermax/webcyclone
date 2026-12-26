@@ -961,6 +961,18 @@ pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
     tx.request_quit();
 }
 
+/// The person said that the program quits: no other window asks it again (UI-128).
+pub(crate) fn confirms(s: &State) {
+    if let Some(program) = &s.projects.program {
+        program.0.is_quit_confirmed.set(true);
+    }
+}
+
+pub(crate) fn is_confirmed(s: &State) -> bool {
+    let program = s.projects.program.as_ref();
+    program.is_some_and(|program| program.0.is_quit_confirmed.get())
+}
+
 /// Somebody answered Cancel: the program does not quit, and every window goes on.
 pub(crate) fn stays(s: &State) {
     if let Some(program) = &s.projects.program {

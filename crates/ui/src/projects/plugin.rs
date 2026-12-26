@@ -69,6 +69,11 @@ pub const CREATE_LAUNCHER: &str = "app.create-launcher";
 /// settings of the person only.
 pub const REOPEN_PROJECTS: &str = "app.reopen-projects";
 
+/// The settings of the end (UI-128): the program asks each time before it quits; what runs in the terminals and the runs is
+/// stopped without a question when its project closes.
+pub const CONFIRM_QUIT: &str = "app.confirm-quit";
+pub const STOP_PROGRAMS: &str = "app.stop-programs-at-close";
+
 /// The parameter of [`OPEN_DIRECTORY`].
 pub(super) const PATH: &str = "path";
 
@@ -166,14 +171,20 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         contributions.push(saved.into());
     }
     let switches = [
-        (REOPEN_PROJECTS, "settings.reopen_projects"),
-        (super::branch_tabs::SETTING, "settings.tabs_of_branches"),
+        (REOPEN_PROJECTS, "settings.reopen_projects", true),
+        (
+            super::branch_tabs::SETTING,
+            "settings.tabs_of_branches",
+            true,
+        ),
+        (CONFIRM_QUIT, "settings.confirm_quit", false),
+        (STOP_PROGRAMS, "settings.stop_programs_at_close", false),
     ];
-    contributions.extend(switches.map(|(key, description)| {
+    contributions.extend(switches.map(|(key, description, default)| {
         Contribution::from(Setting {
             key: key.into(),
             kind: ValueKind::Boolean,
-            default: Value::Boolean(true),
+            default: Value::Boolean(default),
             description_key: description.into(),
             choices: Vec::new(),
             program: false,

@@ -52,6 +52,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "app.control-api" => t!("settings_names.app_control_api"),
         "app.open-projects-in" => t!("settings_names.app_open_projects_in"),
         "app.projects-directory" => t!("settings_names.app_projects_directory"),
+        "app.confirm-quit" => t!("settings_names.app_confirm_quit"),
+        "app.stop-programs-at-close" => t!("settings_names.app_stop_programs_at_close"),
         "app.reopen-projects" => t!("settings_names.app_reopen_projects"),
         "app.tabs-of-branches" => t!("settings_names.app_tabs_of_branches"),
         "plugins.port-threshold" => t!("settings_names.plugins_port_threshold"),
