@@ -175,6 +175,13 @@ pub fn api_of(windows: &dyn Windows, config: PathBuf, socket: PathBuf) -> Api<'_
     }
 }
 
+impl<'a> Api<'a> {
+    /// The same channel with somebody else at the windows: a person who answers what is asked there.
+    pub fn seen_by(self, windows: &'a dyn Windows) -> Self {
+        Self { windows, ..self }
+    }
+}
+
 impl Api<'_> {
     pub fn socket(&self) -> &Path {
         &self.socket

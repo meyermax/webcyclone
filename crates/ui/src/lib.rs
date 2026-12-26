@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod abbreviations;
+pub mod agent_questions;
 pub mod assign_keys;
 pub mod bell;
 pub mod code_preview;

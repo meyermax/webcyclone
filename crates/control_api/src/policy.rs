@@ -2264,6 +2264,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     // --- The tool windows and the notifications (docs/decisions/0188).
     asks(
+        "ui.go-to-agent-question",
+        "takes the keyboard from what the person types",
+        ASK,
+    ),
+    asks(
         "ui.close-first-notification",
         "closes a card a person may not have read",
         ASK,

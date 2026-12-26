@@ -81,6 +81,9 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Effect::Compile => 9,
             // What a person does in a tool window, told by an agent (review B of stage 6, finding 12).
             Effect::WindowEvent => 10,
+            // The task L13 of the list of the owner, decision of 2026-12-26: the person agrees to each call
+            // (docs/decisions/0212).
+            Effect::ProjectFiles => 11,
         }
     }
     for (index, source) in Source::ALL.into_iter().enumerate() {
@@ -138,7 +141,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "Compile",
             // The method the orchestrator asked for after review B of stage 6 (finding 12, decision 0135), a question
             // to the owner in its report.
-            "WindowEvent"
+            "WindowEvent",
+            "ProjectFiles"
         ],
         "a new effect is a decision of the owner (AG-5)"
     );

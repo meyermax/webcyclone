@@ -3,7 +3,11 @@
 //! project, open in the editor or not; the answers are the ones the editor shows the person. Names are looked for with
 //! `search.results`, by the source of the symbols.
 //!
-//! Reading the code of a project is the owner's task L12: `Source::Code` came with it.
+//! And what it changes there (L13, LG-146): a name in the whole project, the look of files. The person is asked about each
+//! call ([`crate::question`]).
+//!
+//! Reading the code of a project is the owner's task L12: `Source::Code` came with it. Changing it with the consent of the
+//! person is the task L13: `Effect::ProjectFiles`.
 
 use std::time::Duration;
 
@@ -13,7 +17,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
     errors::invalid_params,
-    table::{Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
+    table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
     types::Range,
 };
 
@@ -139,6 +143,85 @@ pub struct CodeCallsAnswer {
     pub truncated: bool,
 }
 
+/// The most files of one call of [`CodeFormat`]: a person reads their names.
+pub const MOST_FILES: usize = 100;
+/// The longest new name, in characters.
+const LONGEST_NAME: usize = 200;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeRenameInput {
+    /// Relative to the root of the project with `/`, or absolute. The file does not have to be open.
+    pub path: String,
+    /// The line of the name, from zero, in the text of the editor when the file is open there.
+    pub line: u32,
+    /// The name as it stands in the line: its first place there that is a whole word. Or give `character`.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// A place in the name: UTF-16 code units from the start of the line.
+    #[serde(default)]
+    pub character: Option<u32>,
+    /// The new name.
+    pub to: String,
+}
+
+/// A file that was changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChangedFile {
+    /// Relative to the root of the project with `/`.
+    pub path: String,
+    /// How many places of it.
+    pub places: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CodeRenameAnswer {
+    /// By path.
+    pub files: Vec<ChangedFile>,
+    /// The ones of them whose change is in the editor only: the person had something there that is not saved.
+    pub unsaved: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeFormatInput {
+    /// Files of the project, relative to its root with `/`, or absolute; 100 at most.
+    #[schemars(length(min = 1, max = 100))]
+    pub paths: Vec<String>,
+}
+
+/// A file that nobody formatted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotFormatted {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CodeFormatAnswer {
+    /// The files that look different now.
+    pub changed: Vec<String>,
+    /// The ones of them whose change is in the editor only: the person had something there that is not saved.
+    pub unsaved: Vec<String>,
+    /// The files that stay as they were, with the reason. The rest was formatted already.
+    pub failed: Vec<NotFormatted>,
+}
+
+/// The new name as it is written into the code: one word. What the language does not take the server refuses.
+pub fn new_name(method: &str, to: &str) -> Result<String, ApiError> {
+    let is_whole = !to.is_empty() && to.chars().count() <= LONGEST_NAME;
+    let is_a_word = |sign: char| {
+        !sign.is_whitespace() && webcyclone_core::is_shown_text(sign.encode_utf8(&mut [0; 4]))
+    };
+    match is_whole && to.chars().all(is_a_word) {
+        true => Ok(to.to_owned()),
+        false => Err(invalid_params(
+            method,
+            format!("`to` is {to:?}, not a name of 1 to {LONGEST_NAME} characters without spaces"),
+        )),
+    }
+}
+
 /// How many to give at most.
 pub fn limit(method: &str, given: Option<u32>) -> Result<usize, ApiError> {
     match given.unwrap_or(DEFAULT_LIMIT) {
@@ -228,7 +311,40 @@ pub mod refusals {
             "look for the name in the text: search.results with the source search.text",
         )
     }
+
+    /// The server renames nothing there.
+    pub fn not_renamed(method: &str, path: &str, why: &ApiError) -> ApiError {
+        ErrorCode::LanguagesNoProvider.error(
+            format!("{method}, params.path {path:?}"),
+            format!("the name cannot be renamed: {}", why.message),
+            "the name of something that the project declares",
+            "give the line and the name of a declaration or of a use, and another new name",
+        )
+    }
+
+    /// The new name is taken: `places` are `path:line` with what is wrong there.
+    pub fn name_taken(method: &str, to: &str, places: &[String]) -> ApiError {
+        const NAMED: usize = 5;
+        let more = match places.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            more => format!("; and {more} more"),
+        };
+        let named = places.iter().take(NAMED).cloned().collect::<Vec<_>>();
+        ErrorCode::ControlNameTaken.error(
+            format!("{method}, params.to {to:?}"),
+            format!("the new name meets another one: {}{more}", named.join("; ")),
+            "a name that is free wherever the renamed thing is used",
+            "choose another name",
+        )
+    }
 }
+
+/// The time of a method that asks the person: the question, then the work.
+const ASKING: Limits = Limits {
+    input: 64 * KIB,
+    output: MIB,
+    time: Duration::from_secs(300),
+};
 
 const LIMITS: Limits = Limits {
     input: 4 * KIB,
@@ -297,7 +413,62 @@ methods! {
         errors: ERRORS,
         since: "0.12.0",
     }
+
+    CodeRename(CodeRenameInput) -> CodeRenameAnswer {
+        name: "code.rename",
+        summary: "Renames something of the code in the whole project, after the person agrees in WebCyclone.",
+        text: "As Rename of the editor: the name and all of its uses, through imports, and nothing else that is called the \
+               same. The place is given as in code.symbol. WebCyclone shows the person the files and the changes and \
+               waits for the answer up to four minutes, each time: tell the person before you call. Nothing is changed \
+               without it: `control.person-refused`, `control.person-silent`. The change is one step of undo for the \
+               person, and it is in what your last turn changed. Comments, strings and the name of the file stay. Files \
+               that are open in the editor are saved, except the ones in `unsaved`: read those with documents.text. \
+               `control.name-taken`: the new name means something else at one of the places. The project has to be \
+               trusted. Outside of the project nothing is renamed.",
+        kind: Kind::Act(&[Effect::ProjectFiles]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: ASKING,
+        example: Example {
+            input: r#"{"path":"src/total.ts","line":2,"name":"total","to":"sum"}"#,
+            output: r#"{"files":[{"path":"src/cart.ts","places":2},{"path":"src/total.ts","places":1}],"unsaved":[]}"#,
+        },
+        errors: CHANGES,
+        since: "0.13.0",
+    }
+
+    CodeFormat(CodeFormatInput) -> CodeFormatAnswer {
+        name: "code.format",
+        summary: "Formats files with the formatter of the project, after the person agrees in WebCyclone.",
+        text: "As Reformat Code of the editor: with Prettier or another formatter that the project has, else with the \
+               language server. WebCyclone shows the person the names of the files and waits for the answer up to four \
+               minutes, each time; the formatter runs after it. Nothing is changed without it: \
+               `control.person-refused`, `control.person-silent`. All of the files are one step of undo for the person. \
+               Files that are open in the editor are saved, except the ones in `unsaved`. The project has to be trusted.",
+        kind: Kind::Act(&[Effect::ProjectFiles]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: ASKING,
+        example: Example {
+            input: r#"{"paths":["src/cart.ts","src/total.ts"]}"#,
+            output: r#"{"changed":["src/cart.ts"],"unsaved":[],"failed":[]}"#,
+        },
+        errors: CHANGES,
+        since: "0.13.0",
+    }
 }
+
+const CHANGES: &[ErrorCode] = &[
+    ErrorCode::ControlPersonRefused,
+    ErrorCode::ControlPersonSilent,
+    ErrorCode::ControlChangedMeanwhile,
+    ErrorCode::ControlNameTaken,
+    ErrorCode::ProjectUntrusted,
+    ErrorCode::ProjectOutsideRoot,
+    ErrorCode::ProjectInvalidPath,
+    ErrorCode::ProjectOpening,
+    ErrorCode::LanguagesNoProvider,
+];
 
 const ERRORS: &[ErrorCode] = &[
     ErrorCode::ProjectOutsideRoot,
@@ -332,6 +503,20 @@ mod tests {
         assert!(
             limit("code.usages", Some(0)).is_err() && limit("code.usages", Some(2001)).is_err()
         );
+    }
+
+    /// L13: the new name is a word, and one that is seen.
+    #[test]
+    fn l13_lg146_a_new_name_is_a_word() {
+        let named = |to: &str| new_name("code.rename", to);
+        for name in ["sum", "$sum_1", "сумма"] {
+            assert_eq!(named(name).as_deref(), Ok(name));
+        }
+        let long = "a".repeat(LONGEST_NAME + 1);
+        for name in ["", "a b", "a\n", "a\u{200b}b", "\u{202e}ba", &long] {
+            let refused = named(name).unwrap_err();
+            assert_eq!(refused.code, "control.invalid-params", "{name:?}");
+        }
     }
 
     #[test]

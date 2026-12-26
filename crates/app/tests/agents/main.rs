@@ -22,6 +22,7 @@ mod acceptance_6;
 #[cfg(all(feature = "builtin-agent", feature = "builtin-terminal"))]
 mod agent;
 mod agent_changes;
+mod asking;
 mod code;
 mod commands_of_the_build;
 mod contract_points;

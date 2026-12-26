@@ -14,9 +14,11 @@ use webcyclone_ui::State;
 
 mod acting;
 mod app;
+mod asking;
 mod changes;
 mod channel;
 mod code;
+mod code_changes;
 mod commands;
 mod contract;
 mod diagnostics;
@@ -51,6 +53,7 @@ pub fn handlers() -> Handlers<State> {
     documents::register(&mut handlers);
     diagnostics::register(&mut handlers);
     code::register(&mut handlers);
+    code_changes::register(&mut handlers);
     plugins::register(&mut handlers);
     tool_windows::register(&mut handlers);
     search::register(&mut handlers);

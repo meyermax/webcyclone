@@ -9,6 +9,7 @@ mod layouts;
 mod moving;
 mod options;
 mod plugin;
+mod questions;
 mod widgets;
 
 use std::sync::atomic::Ordering;

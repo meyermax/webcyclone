@@ -3,6 +3,15 @@ name = "Interface"
 # The plugin of the program itself (UI-8): the commands of the set of projects.
 application = "Application"
 
+# An agent asks before it changes the code or runs a program (L13, docs/decisions/0212).
+[agent_questions]
+asks = "%{who} asks"
+allow = "Allow"
+deny = "Deny"
+show = "Show the Changes"
+now = "Now"
+after = "After the Change"
+
 [notifications]
 close = "Close the notification"
 # The window Notifications (U12, docs/decisions/0188).
@@ -122,6 +131,7 @@ save_layout_as = "Save Current Layout as New…"
 rename_layout = "Rename Current Layout…"
 delete_layout = "Delete Current Layout…"
 close_first_notification = "Close First Notification"
+go_to_agent_question = "Go to the Question of the Agent"
 close_all_notifications = "Close All Notifications"
 move_tool_window_left_top = "Move Tool Window to Left Top"
 move_tool_window_left_bottom = "Move Tool Window to Left Bottom"
@@ -406,6 +416,7 @@ cancel = "Cancel"
 finished = "Finished in %{project}"
 failed = "Failed in %{project}"
 rang = "Asks for you in %{project}"
+asked = "%{project}: the answer is waited for"
 from = "%{said} — %{plugin}"
 
 [shell]

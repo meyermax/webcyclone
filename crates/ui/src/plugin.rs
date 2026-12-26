@@ -443,7 +443,8 @@ impl CommandHandler for Ui {
                         || options::is_command(command)
                         || layouts::is_command(command)
                         || [history::TOGGLE, compact::TOGGLE].contains(&command)
-                        || [cards::CLOSE_FIRST, cards::CLOSE_ALL].contains(&command)
+                        || [cards::CLOSE_FIRST, cards::CLOSE_ALL, cards::GO_TO_QUESTION]
+                            .contains(&command)
                         || view_modes::COMMANDS.contains(&command)
                         || exchange::COMMANDS.contains(&command) =>
                 {
