@@ -1010,6 +1010,14 @@
                   "name": "Jump to Source"
                 },
                 {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-git.commit-window-git.show-history-of-selected",
+                  "name": "Show History",
+                  "role": "menu-item"
+                },
+                {
                   "role": "splitter"
                 },
                 {
