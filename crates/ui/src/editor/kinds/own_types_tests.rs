@@ -7,7 +7,7 @@ use rune::Runtime;
 
 use super::{
     own_types::EDIT,
-    types_page::{ADD_ID, EDIT_ID, PATTERN_ID, remove_key, type_key},
+    types_page::{ADD_ID, PATTERN_ID, remove_key, type_key},
 };
 use crate::{
     editor::{
@@ -143,7 +143,7 @@ fn l14_lg002_the_file_of_the_types_opens() {
     open(&mut rt, "a.ts");
     rt.update(|s, tx| settings_window::open_at(s, Page::FILE_TYPES, tx));
     settle(&mut rt, 3);
-    click(&mut rt, EDIT_ID);
+    click(&mut rt, super::types_page::EDIT_ID);
     wait_until(&mut rt, "the file opens from the page", is_there);
     assert!(!rt.state.settings_window.is_open());
     assert!(fs::read_to_string(&file).unwrap().contains("# [[type]]"));
