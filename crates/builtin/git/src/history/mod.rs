@@ -334,7 +334,7 @@ fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity
         .chain(show::NOTIFICATIONS)
 }
 
-const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 13] = [
     (
         "git.no-commit-selected",
         "outcomes.no-commit-selected",

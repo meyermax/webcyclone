@@ -25,6 +25,7 @@ use std::{
 };
 
 pub mod amended;
+pub(crate) mod by_an_agent;
 pub mod checks;
 pub mod choice;
 pub mod choosing;
@@ -283,6 +284,8 @@ pub struct State {
     pub said: Option<Said>,
     /// A commit runs.
     pub busy: bool,
+    /// An agent writes the message (L36).
+    pub writing: bool,
     /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
     /// from its store at the start and keeps it there.
     pub grouped: bool,
@@ -418,6 +421,24 @@ impl State {
             .filter(|change| self.choice.check(change, locked) != Check::Unchecked)
             .cloned()
             .collect()
+    }
+
+    /// The chosen changes, each with the groups that the person left out.
+    pub fn planned(&self) -> Vec<Planned> {
+        let locked = self.is_locked();
+        let changes = self.chosen_changes().into_iter();
+        let planned = changes.map(|change| Planned {
+            excluded_groups: match locked {
+                true => BTreeSet::new(),
+                false => self.choice.excluded_groups(&change.in_project),
+            },
+            before: match locked {
+                true => Vec::new(),
+                false => self.choice.before(&change.in_project),
+            },
+            change,
+        });
+        planned.collect()
     }
 
     /// Why Amend cannot be turned on now; `None` when it can.
@@ -822,24 +843,10 @@ impl Commit {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
         let tree = state.tree.clone().unwrap_or_default();
-        let locked = state.is_locked();
-        let files: Vec<Planned> = tree
-            .changes()
-            .iter()
-            .filter(|_| !state.only_message)
-            .filter(|change| state.choice.check(change, locked) != Check::Unchecked)
-            .map(|change| Planned {
-                change: change.clone(),
-                excluded_groups: match locked {
-                    true => BTreeSet::new(),
-                    false => state.choice.excluded_groups(&change.in_project),
-                },
-                before: match locked {
-                    true => Vec::new(),
-                    false => state.choice.before(&change.in_project),
-                },
-            })
-            .collect();
+        let files = match state.only_message {
+            true => Vec::new(),
+            false => state.planned(),
+        };
         let amend = match state.amend {
             true => match (&state.last_commit, state.no_amend()) {
                 (Some(last), None) => Some(last.id.clone()),
@@ -880,6 +887,24 @@ impl Commit {
         state.said = None;
         self.changed(state);
         Ok(plan)
+    }
+
+    pub fn set_writing(&self, writing: bool) {
+        let mut state = self.lock();
+        state.writing = writing;
+        self.changed(state);
+    }
+
+    /// The message that an agent wrote takes the place of the one it was asked with; under what the person typed meanwhile it
+    /// stands apart.
+    pub fn put_written(&self, before: &str, message: String) {
+        let mut state = self.lock();
+        state.message = match state.message == before {
+            true => message,
+            false => format!("{}\n\n{message}", state.message.trim_end()),
+        };
+        state.message_version += 1;
+        self.changed(state);
     }
 
     pub fn set_busy(&self, busy: bool) {
@@ -1140,6 +1165,19 @@ mod tests {
         );
         commit.set_last_commit(None);
         assert!(!commit.lock().amend, "no commit: Amend goes off");
+    }
+
+    /// LG-127 (L36): what an agent wrote stands in the field; what the person typed meanwhile is not lost.
+    #[test]
+    fn l36_lg127_the_written_message_goes_into_the_field() {
+        let commit = Commit::new();
+        commit.set_message("Fix".into());
+        commit.put_written("Fix", "Fix the sum".into());
+        assert_eq!(commit.lock().message, "Fix the sum");
+        assert_eq!(commit.lock().message_version, 1);
+        commit.set_message("Typed\n".into());
+        commit.put_written("Fix the sum", "Fix the sum again".into());
+        assert_eq!(commit.lock().message, "Typed\n\nFix the sum again");
     }
 
     /// GT-203 (R33): the words of the task of the branch are in the field when the person typed nothing, after a commit

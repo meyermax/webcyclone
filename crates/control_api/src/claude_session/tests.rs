@@ -142,6 +142,87 @@ fn ag18_each_project_has_its_folder_with_its_root() {
     assert_eq!(key_of(Path::new("/work/shop")), "55b59e8ddb35f8b8");
 }
 
+/// LG-133 (L10, docs/decisions/0212): with each message of the person Claude Code runs the command of the folder, for this
+/// project; a path is one word of `sh` whatever is in it, and one that Claude Code would expand is left out.
+#[test]
+fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
+    let f = fixture();
+    let executable = Path::new("/usr/local/bin/webcyclone");
+    let folder = write(&session(&f, executable, None)).unwrap();
+    let hooks = json_of(&folder.join("hooks/hooks.json"));
+    let hook = hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0].clone();
+    assert_eq!(
+        (&hook["type"], &hook["timeout"]),
+        (&"command".into(), &5.into())
+    );
+    let command = hook["command"].as_str().unwrap().to_owned();
+    let printed = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(command.replacen(
+            "\"${CLAUDE_PLUGIN_ROOT}/bin/webcyclone\"",
+            "printf '%s|'",
+            1,
+        ))
+        .output()
+        .unwrap();
+    let words = String::from_utf8(printed.stdout).unwrap();
+    let project = f.project.display();
+    assert_eq!(words, format!("ctl|--project|{project}|hook|user-prompt|"));
+    // L38: how the session is; of the notifications only the ones that ask.
+    let asks = &hooks["hooks"]["Notification"][0];
+    assert_eq!(asks["matcher"], "permission_prompt|elicitation_dialog");
+    for (hook, event) in [
+        ("SessionStart", "session-start"),
+        ("Notification", "asks"),
+        ("PermissionRequest", "edit"),
+        ("Stop", "stop"),
+        ("SessionEnd", "session-end"),
+    ] {
+        let command = &hooks["hooks"][hook][0]["hooks"][0]["command"];
+        let command = command.as_str().unwrap_or_default();
+        assert!(
+            command.ends_with(&format!(" hook {event}")),
+            "{hook}: {command}"
+        );
+    }
+
+    let expanded = f.project.with_file_name("a ${HOME} b");
+    let of_another = Session {
+        project: &expanded,
+        ..session(&f, executable, None)
+    };
+    let folder = write(&of_another).unwrap();
+    let text = read(&folder.join("hooks/hooks.json"));
+    assert!(
+        !text.contains("--project") && text.contains("hook user-prompt"),
+        "{text}"
+    );
+}
+
+/// LG-148 (L39, docs/decisions/0212): another agent has a folder of its own with its servers only, so a session of Claude Code
+/// keeps its files and its name.
+#[test]
+fn l39_lg148_each_agent_has_its_folder() {
+    let f = fixture();
+    let executable = Path::new("/usr/local/bin/webcyclone");
+    let of_claude = write(&session(&f, executable, None)).unwrap();
+    let before = read(&of_claude.join(".mcp.json"));
+    let junie = Session {
+        agent: "junie",
+        ..session(&f, executable, None)
+    };
+    let folder = write(&junie).unwrap();
+    assert!(folder.starts_with(f.data.join("agent/junie")), "{folder:?}");
+    let servers = json_of(&folder.join("mcp/mcp.json"));
+    let arguments = &servers["mcpServers"][SERVER]["args"];
+    assert!(
+        arguments.as_array().unwrap().contains(&"junie".into()),
+        "{arguments}"
+    );
+    assert!(!folder.join("skills").exists());
+    assert_eq!(read(&of_claude.join(".mcp.json")), before);
+}
+
 /// AG-18: Claude Code expands `${VAR}` in `.mcp.json`. A root or a configuration directory with it is left out:
 /// the bridge then finds the project by the directory of the session, and the configuration comes with the
 /// environment of the tab.
@@ -410,7 +491,11 @@ fn named(text: &str) -> Vec<&str> {
 }
 
 /// The values the text may name that are neither a method, a page nor a code: what it says about this session.
-const OTHER_NAMES: [&str; 3] = [
+const OTHER_NAMES: [&str; 6] = [
+    // The sources of the search of WebCyclone.
+    "lsp.symbols",
+    "search.files",
+    "search.text",
     // The key of the server of MCP of the folder.
     SERVER,
     // How `ctl` is called.
@@ -462,7 +547,7 @@ fn unknown_names(text: &str) -> Vec<String> {
         } else if page.ends_with(".md") {
             documentation::file(page).is_some()
         } else if looks_like_a_method_or_code(value) {
-            table::find(value).is_some() || codes.contains(value)
+            table::find(value).is_some() || codes.contains(value) || OTHER_NAMES.contains(&value)
         } else {
             OTHER_NAMES.contains(&value) || in_the_pages.contains(value)
         };

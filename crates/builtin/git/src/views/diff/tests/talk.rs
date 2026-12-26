@@ -15,8 +15,8 @@ use crate::{
         server::Trouble,
     },
     views::diff::talk::{
-        COMMENT, FEWER, LEAVE, MORE, NEW, SAY, SAY_LATER, TROUBLE, answer_key, number_key,
-        resolve_key, resolved_key, talk_key,
+        COMMENT, FEWER, LEAVE, MORE, NEW, SAY, SAY_LATER, SEND_NOTES, TROUBLE, answer_key, note_id,
+        number_key, remove_key, resolve_key, resolved_key, talk_key,
     },
 };
 
@@ -303,4 +303,50 @@ fn g29_the_command_and_a_difference_of_no_review() {
     settle(&mut rt, 4);
     assert!(found(&rt, COMMENT).is_none());
     assert!(found(&rt, &number_key(false, 1)).is_none());
+}
+
+/// L37, LG-141: at the lines of the changes of the person the field writes a note for the agent. It stands under its line, goes
+/// with it when the file changes, and nothing goes to a server.
+#[test]
+fn l37_lg141_a_note_for_the_agent() {
+    let source = Fake::new(OLD, AFTER);
+    source.has_an_agent.store(true, Ordering::SeqCst);
+    let reviews = Arc::new(ReviewState::default());
+    *source.reviews.lock().unwrap() = Some(reviews.clone());
+    let key = DiffKey::working(PATH);
+    let (mut rt, view, _) = open(&source, &key);
+    drop(view);
+    settle(&mut rt, 6);
+    let mut tab = Tab {
+        rt,
+        source,
+        reviews,
+    };
+    tab.click(&number_key(false, 1));
+    assert!(tab.has(SAY) && !tab.has(SAY_LATER), "nobody keeps drafts");
+    tab.type_text("Why");
+    tab.click(SAY);
+    let notes = tab.reviews.notes();
+    let [note] = &notes[..] else {
+        panic!("one note: {notes:?}");
+    };
+    assert_eq!((note.path.as_str(), note.lines.last), (PATH, 1));
+    assert_eq!((note.text.as_str(), note.body.as_str()), ("B", "Why"));
+    assert!(!tab.has(COMMENT) && tab.said().is_empty());
+    let id = note_id(note.id);
+    let under = |tab: &Tab, line: &str, next: &str| {
+        let (top, bottom) = tab.block(&id);
+        top >= tab.line(line) + LINE - 1. && bottom <= tab.line(next) + 1.
+    };
+    assert!(under(&tab, "B", "c"));
+
+    // Another line over it.
+    tab.source.set(Ok(sides(OLD, "new\na\nB\nc\nd\ne\n")));
+    settle(&mut tab.rt, 6);
+    assert!(under(&tab, "B", "c"));
+
+    tab.click(&format!("{SEND_NOTES}-{}", note.id));
+    assert_eq!(tab.source.sent.load(Ordering::SeqCst), 1);
+    tab.click(&remove_key(note.id));
+    assert!(!tab.has(&talk_key(&id)) && tab.reviews.notes().is_empty());
 }

@@ -10,7 +10,7 @@ use rust_i18n::t;
 use webcyclone_control_api::{
     Kind, Method, Scope,
     ctl::{self, Command},
-    errors, mcp, table,
+    errors, hook, mcp, table,
 };
 
 /// Runs `webcyclone ctl` with the arguments after `ctl`; the code of the exit.
@@ -46,6 +46,13 @@ pub fn run(args: &[OsString]) -> u8 {
             Ok(dir) => mcp::serve(dir, target),
             Err(error) => ctl::fail(errors::class_of(&error.code), &error),
         },
+        // An agent goes on without what it could not hear.
+        Command::Hook { target, event } => {
+            if let Ok(dir) = data_dir() {
+                hook::run(&dir, &target, &event);
+            }
+            ctl::OK
+        }
         Command::Call {
             target,
             method,

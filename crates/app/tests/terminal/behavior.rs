@@ -1,7 +1,8 @@
 //! The settings of the behavior of the terminal (U30, UI-154, UI-155, docs/decisions/0190): they work without a restart.
 
 use rune::PointerButton::{Middle, Primary};
-use webcyclone_builtin_terminal::{rang::RANG, views::bell_key};
+use webcyclone_builtin_terminal::{RING_RUN, rang::RANG, views::bell_key};
+use webcyclone_core::api::values::Value as CommandValue;
 
 use super::*;
 
@@ -194,6 +195,54 @@ fn u40_the_bell_is_heard_when_no_window_is_in_front() {
     later();
     played().say("\x07third\r\n");
     wait_for_screen(&mut rt, "third");
+    assert_eq!(heard(&rt).len(), 1);
+}
+
+/// L38, U40: a plugin that hears that the program of its run asks for the person rings for it: the tab has the mark, and with
+/// no window in front the system says it, by the name the plugin gave; not without the setting.
+#[test]
+fn l38_u40_a_plugin_rings_for_its_run() {
+    SEEN.lock().unwrap().clear();
+    let project = with("");
+    let mut rt = open(&project);
+    rt.state.execute("runner.build", Vec::new());
+    wait(&mut rt, "the run", |rt| {
+        SEEN.lock().unwrap().len() == 1 && tabs(rt) == ["Local", "build*"]
+    });
+    let run = SEEN.lock().unwrap()[0].clone();
+    let run: i64 = run.strip_prefix("run ").unwrap().parse().unwrap();
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the shell", |rt| tabs(rt) == ["Local*", "build"]);
+    let rings = |rt: &mut Runtime<Host>| {
+        let arguments = vec![
+            Argument::new("run", CommandValue::Integer(run)),
+            Argument::new("text", "Claude Code".to_owned()),
+        ];
+        rt.state.execute(RING_RUN, arguments);
+    };
+    let heard = |rt: &Runtime<Host>| {
+        let past = rt.state.project.services.notifications.past("en");
+        let bells = past.into_iter().map(|past| past.notification);
+        let bells = bells.filter(|shown| shown.id == RANG);
+        bells.map(|shown| shown.text).collect::<Vec<_>>()
+    };
+    rings(&mut rt);
+    wait(&mut rt, "the mark", |rt| {
+        tabs(rt) == ["Local*", "build, the bell rang"]
+    });
+    assert!(heard(&rt).is_empty(), "the window is in front");
+    rt.state.project.signals.set_in_front(false);
+    rings(&mut rt);
+    let words = ["Claude Code in the terminal asks for you"];
+    wait(&mut rt, "the system", |rt| heard(rt) == words);
+
+    rt.state.execute(NEXT_TAB, Vec::new());
+    wait(&mut rt, "it is seen", |rt| tabs(rt) == ["Local", "build*"]);
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    change(&mut rt, &project, "bell = false");
+    rings(&mut rt);
+    a_while(&mut rt);
+    assert_eq!(tabs(&rt), ["Local*", "build"]);
     assert_eq!(heard(&rt).len(), 1);
 }
 

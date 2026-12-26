@@ -15,6 +15,9 @@
 //!   the lines of JSON-RPC; [`server`] — the thread that reads, checks and answers them; [`client`] and [`ctl`] —
 //!   `webcyclone ctl`; [`mcp`] — the bridge of MCP.
 //!
+//! - [`hook`]: what Claude Code of a tab of the terminal hears with each message of the person (L10,
+//!   docs/decisions/0212).
+//!
 //! This crate depends on the core only: its errors, codes and the rule of what can be shown in a line (AR-1).
 
 pub mod claude_session;
@@ -24,9 +27,11 @@ pub mod ctl;
 pub mod documentation;
 pub mod errors;
 pub mod handler;
+pub mod hook;
 pub mod mcp;
 pub mod methods;
 mod not_yet;
+pub mod other_sessions;
 pub mod pages;
 pub mod person;
 pub mod points;
@@ -50,8 +55,8 @@ pub use handler::{
     Snapshot, json_size,
 };
 pub use methods::{
-    app, changes, commands, contract, diagnostics, docs, documents, keymap, notifications, plugins,
-    recording, search, settings, status_bar, tool_windows, window,
+    app, changes, code, commands, contract, diagnostics, docs, documents, keymap, notifications,
+    plugins, recording, search, settings, status_bar, tool_windows, window,
 };
 pub use not_yet::{NOT_YET, Waiting, is_waiting, step_of};
 pub use table::{API_VERSION, Effect, Kind, Method, Runs, Scope, Source, Spec};

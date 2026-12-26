@@ -175,7 +175,7 @@ impl Window {
         press_keys(&mut self.rt, "cmd-,");
         self.wait("the settings window opens", SettingsWindow::is_open);
         // The families of the fonts come from a thread.
-        self.wait("the fonts", |view| view.families.len() > 2);
+        self.wait("the fonts", |view| view.families.code.len() > 2);
         settle(&mut self.rt, 30);
     }
 

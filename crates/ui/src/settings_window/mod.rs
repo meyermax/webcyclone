@@ -163,7 +163,7 @@ enum News {
     NotWritten(String, ApiError),
     /// A file of the person is there.
     Made(Result<PathBuf, ApiError>),
-    Families(Vec<String>),
+    Families(fonts::Families),
 }
 
 /// The page that is shown and the way to it.

@@ -107,6 +107,40 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Starts a program — Claude Code — in a tab of the terminal: an agent would start a second agent (decision 6 of
     // docs/decisions/0111).
     "agent.start-claude-code",
+    // The same when none runs, and what a person writes to it (L10, docs/decisions/0212).
+    "agent.open-claude-code",
+    "agent.insert-reference",
+    // The answers of the person to its edits (L11).
+    "app.accept-agent-edit",
+    "app.reject-agent-edit",
+    "app.reject-agent-edit-with",
+    "app.reject-agent-edit-saying",
+    // The sessions of the person with it (L38).
+    "agent.open-session",
+    "agent.forget-session",
+    // Requests to the agent as the person (L35).
+    "agent.actions",
+    "agent.ask",
+    "agent.fix-problem",
+    // The notes of the person about its changes (L37).
+    "agent.tell",
+    "git.send-notes-to-the-agent",
+    // The same about an edit in the file, and the answers of the person to it (L34).
+    "agent.edit-here",
+    "agent.edit-here-as",
+    "agent.accept-edit",
+    "agent.discard-edit",
+    "agent.ask-for-the-edit-again",
+    "agent.stop-edit",
+    // Start a program, and put settings with the path of this one on the clipboard (L39).
+    "agent.start-an-agent",
+    "agent.start-other",
+    "app.copy-mcp-settings",
+    // Gives the changes to the agent of the person (L36).
+    "git.write-commit-message",
+    // Bring a program that another plugin ran to the front and write to it (L10).
+    "terminal.show-run",
+    "terminal.type-into-run",
     // Start a program that the caller names, and `ssh` with the keys of the person (U55, docs/decisions/0190).
     "terminal.new-shell-session",
     "terminal.new-ssh-session",
@@ -150,6 +184,7 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
     "local-history.revert",
     "local-history.undo-change",
+    "local-history.undo-turn",
     "local-history.do-revert",
     "local-history.clear",
     "local-history.do-clear",

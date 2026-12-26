@@ -1,7 +1,9 @@
 //! What the status bar shows, as the person chooses it (U57, docs/decisions/0192).
 
 use rune::Runtime;
-use webcyclone_core::api::{settings::Settings as _, values::Value};
+use webcyclone_core::api::{
+    notifications::Notifications as _, settings::Settings as _, values::Value,
+};
 
 use super::{command, key, opened, with_t};
 use crate::{

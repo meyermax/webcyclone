@@ -247,6 +247,16 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Whether an agent reads the notes that the person writes at the lines of their changes (L37).
+    fn has_an_agent(&self) -> bool {
+        false
+    }
+
+    /// Gives it all of them.
+    fn send_the_notes(&self) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// Shows a commit of a line in the log.
     fn show_commit(
         &self,

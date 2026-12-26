@@ -139,7 +139,7 @@ pub struct Argument {
 methods! {
     SearchResults(SearchResultsInput) -> SearchResultsAnswer {
         name: "search.results",
-        summary: "What a search source of a third-party plugin gives Search Everywhere for a text, and what each result opens.",
+        summary: "Finds files, symbols and text in a project, or asks a search source of a third-party plugin.",
         text: "Asks the source for `text` as Search Everywhere does on the tab of its kind (Find in Files for the \
                kind `text`, with its options) — `search` of its `searchHandler`, with `limit` results at most — and \
                answers the results in the order the palette shows them: the bigger `rank` first, labels cut past 500 \
@@ -148,11 +148,13 @@ methods! {
                to `seconds`; one still searching then is cancelled, as when the person types on, and `ended` is \
                false. \
                `plugin_error` is the error the source ended with; the results before it are kept, as the palette keeps them. \
-               Only a source of a third-party plugin of the project: the sources of WebCyclone, which search the files \
-               of the person, are `plugin.built-in`. The search runs as your call: the code gets neither the \
+               The sources of WebCyclone that look through the project are `search.files` (files by a part of their \
+               names), `lsp.symbols` (functions, classes and other names of the whole project, by the language server) \
+               and `search.text` (lines of the files); a file outside of the project, or with passwords and keys, is \
+               not among their results. Its other sources are `plugin.built-in`. The search runs as your call: the code gets neither the \
                clipboard nor the secrets. A plugin that waits for permissions, for the window or loads is refused as \
                its command is (`plugin.not-now`, `plugin.loading`). Opens no palette and changes nothing.",
-        kind: Kind::Read(&[Source::Shown]),
+        kind: Kind::Read(&[Source::Shown, Source::Code]),
         scope: Scope::Project,
         runs: Runs::Long,
         limits: Limits { input: 4 * KIB, output: 1024 * KIB, time: Duration::from_secs(70) },
@@ -195,16 +197,16 @@ pub mod refusals {
         )
     }
 
-    /// The source is one of WebCyclone or of a built-in plugin.
+    /// The source is one of WebCyclone or of a built-in plugin, and not one that looks through the code.
     pub fn built_in(source: &str, plugin: &str) -> ApiError {
         ErrorCode::PluginBuiltIn.error(
             format!("search source {source}"),
             format!(
-                "the source is of `{plugin}`, a part of WebCyclone: it searches the person's files, and the control \
-                 API reads what third-party plugins show"
+                "the source is of `{plugin}`, a part of WebCyclone, and looks for what the person does, not for the \
+                 code of the project"
             ),
-            "a search source of a third-party plugin, `global` or `project` in plugins.list",
-            "read the files of the project with your own tools instead",
+            "search.files, lsp.symbols, search.text, or a search source of a third-party plugin",
+            "take one of these sources",
         )
     }
 
