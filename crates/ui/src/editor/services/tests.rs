@@ -13,7 +13,9 @@ use super::{
 };
 use crate::{
     editor::{self, runs::window as configurations, test_runs::tests::with_a_terminal},
-    testing::{TestProject, element_text, headless, open_file, press_keys, settle, wait_until},
+    testing::{
+        TestProject, element_text, focused, headless, open_file, press_keys, settle, wait_until,
+    },
     tool_windows::row_key,
     window::{Done, State},
 };
@@ -51,6 +53,9 @@ fn opened(project: &TestProject) -> Runtime<State> {
         &mut rt,
         &["Run Configurations", "server", "api", "db", "bad", "Docker"],
     );
+    settle(&mut rt, 5);
+    let at = focused(&mut rt);
+    assert!(rt.state.shell.places.has_focus(WINDOW), "{at:?}");
     rt
 }
 
@@ -168,10 +173,14 @@ fn r20_rn36_several_runs_at_once() {
     until_says(&mut rt, &run("api"), "stopped");
     until_says(&mut rt, &Row::Program(number), "stopped");
 
+    let before = focused(&mut rt);
     act(&mut rt, EDIT, &[run("db")]);
     assert!(rt.find(configurations::CARD).is_some());
+    settle(&mut rt, 30);
     press_keys(&mut rt, "escape");
-    settle(&mut rt, 2);
+    settle(&mut rt, 30);
+    assert!(rt.find(configurations::CARD).is_none());
+    assert_eq!(focused(&mut rt), before, "the focus is back");
     // Again they hide it: the focus is there.
     press_keys(&mut rt, KEYS);
     wait_until(&mut rt, "the window is hidden", |s| {
