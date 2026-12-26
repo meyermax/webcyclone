@@ -343,9 +343,11 @@ fn arguments(program: &str, own: &str) -> Vec<String> {
         &request,
         "--output-format",
         "text",
-        // It writes words and does nothing.
+        // It writes words and does nothing: without the tools of Claude Code and without the servers of MCP, which the first
+        // flag leaves.
         "--tools",
         "",
+        "--strict-mcp-config",
         "--setting-sources",
         "",
         "--no-session-persistence",
@@ -407,7 +409,7 @@ mod tests {
         assert_eq!(given[2..5], ["sh", "/opt/claude", "-p"]);
         assert!(given[5].ends_with("The person asks besides: in Russian"));
         let tools = given.iter().position(|one| one == "--tools").unwrap();
-        assert_eq!(given[tools + 1], "", "none");
+        assert_eq!(given[tools + 1..tools + 3], ["", "--strict-mcp-config"]);
         assert!(arguments("claude", " ")[5].ends_with("which come first."));
     }
 

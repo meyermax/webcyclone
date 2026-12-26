@@ -4,6 +4,7 @@
 use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Markdown, MarkdownStyle};
 use rust_i18n::t;
+use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
@@ -245,13 +246,14 @@ fn preview(s: &State, cx: &Cx<State>, tab: &Tab) -> El {
             col()
                 .w_full()
                 .padding(PAD)
-                .child(page(shown, id, size, look)),
+                .child(page(tab, shown, size, look)),
         );
     place.child(scroll_bars::down(viewport, look))
 }
 
 /// The blocks of the text.
-fn page(shown: &Shown, id: u64, size: f32, look: &Look) -> El {
+fn page(tab: &Tab, shown: &Shown, size: f32, look: &Look) -> El {
+    let id = tab.id;
     let pictures = shown.pictures.clone();
     Markdown::new(shown.body())
         .key(page_key(id))
@@ -268,6 +270,7 @@ fn page(shown: &Shown, id: u64, size: f32, look: &Look) -> El {
                 None => picture,
             }
         })
+        .renderers(tab.parts.markdown.diagrams.renderers(look, size))
         .link_menu(false)
         .on_link_tx(move |s: &mut State, address, tx| super::press(s, id, address, tx))
         .on_link_key(id)
@@ -282,8 +285,17 @@ fn page(shown: &Shown, id: u64, size: f32, look: &Look) -> El {
 fn style(look: &Look, size: f32) -> MarkdownStyle {
     /// How much bigger the letters of a heading are, from the first level.
     const HEADINGS: [f32; 6] = [2., 1.5, 1.25, 1.1, 1., 0.9];
+    /// How wide a diagram is at most; a wider one is drawn smaller.
+    const DIAGRAM: f32 = 900.;
     let gap = (size * 0.8).round();
+    let ground = look.color(ColorRole::MutedBackground);
+    let border = look.color(ColorRole::Border);
     let mut style = prose::style(look, size)
+        .diagram(look.editor_card(), border, look.muted())
+        .diagram_surface(ground, border, look.editor_card())
+        .diagram_note(ground, border)
+        .diagram_font(TextStyle::new(size - 1., 400.))
+        .diagram_max_width(DIAGRAM)
         .paragraph_margin(gap, gap)
         .image_margin(gap, gap)
         .code_margin(gap, gap)
