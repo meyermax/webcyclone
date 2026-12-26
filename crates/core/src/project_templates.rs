@@ -125,7 +125,7 @@ pub const TEMPLATES: [Template; 9] = [
     made_by("nest", "npx @nestjs/cli@latest new ."),
     made_by(
         "express",
-        "npx express-generator --no-view --git . && npm install",
+        "npx express-generator --no-view --git --force . && npm install",
     ),
 ];
 

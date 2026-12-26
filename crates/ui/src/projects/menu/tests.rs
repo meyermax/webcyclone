@@ -111,6 +111,7 @@ fn enabled(items: &[Item]) -> BTreeSet<&'static str> {
 #[test]
 fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     let always = [
+        plugin::NEW_PROJECT,
         plugin::OPEN,
         plugin::OPEN_PROJECT,
         plugin::CLONE,

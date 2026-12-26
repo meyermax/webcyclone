@@ -10,7 +10,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, new, plugin,
     process::Process,
     session::{
         self, Tab,
@@ -59,6 +59,8 @@ pub struct Here {
     pub(crate) trust: trust::State,
     /// The window Clone Repository (G50).
     pub(crate) clone: clone::State,
+    /// The window New Project, and what a new project begins with (UI-04).
+    pub(crate) new: new::State,
     /// The question where a project opens (UI-06).
     pub(crate) where_to: where_to::State,
     /// What a window without a project put together works with.
@@ -98,6 +100,7 @@ impl Default for Here {
             waits: None,
             trust: trust::State::default(),
             clone: clone::State::default(),
+            new: new::State::default(),
             where_to: where_to::State::default(),
             follow: None,
             restoring: None,
@@ -428,6 +431,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= switcher::poll(s, now, tx);
     changed |= clone::poll(s);
+    changed |= new::poll(s);
     changed |= follow_title(s, &program, tx);
     // Another window came to the tabs of the system or left them.
     let tab_bar = s.projects.tab_bar();
@@ -506,6 +510,7 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
         Mail::Open(outside) => s.projects.files.push(outside),
         Mail::Visit(visit) => s.projects.visits.push(visit),
         Mail::Chosen(path) => where_to::open(s, path),
+        Mail::New(heard) => new::hear(s, heard),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -710,6 +715,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let layers = [
         trust::overlay(s),
         clone::overlay(s),
+        new::overlay(s),
         where_to::overlay(s),
         switcher::overlay(s, cx),
     ];
@@ -802,6 +808,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::CLONE => clone::ask(s, tx),
+        plugin::NEW_PROJECT => new::ask(s, tx),
+        plugin::SAVE_TEMPLATE => new::ask_for_a_template(s, None, None),
+        plugin::SAVE_TEMPLATE_AS => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                new::save_as(s, name);
+            }
+        }
         plugin::TRUST_PROJECT => trust::ask(s, tx),
         plugin::CLOSE_PROJECT => close_project(s, tx),
         plugin::RELOAD_ALL => {

@@ -12,6 +12,7 @@ use webcyclone_core::api::{
     dialogs::TextPrompt,
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
+    notifications::{Notification, Severity},
     settings::Setting,
     values::{Value, ValueKind},
 };
@@ -27,6 +28,14 @@ pub const OPEN_PROJECT: &str = "app.open-project";
 pub const OPEN_DIRECTORY: &str = "app.open-directory";
 /// Command that asks for the address of a repository and opens its clone as a project (G50).
 pub const CLONE: &str = "app.clone-repository";
+/// Command that makes a new project of a template (UI-04).
+pub const NEW_PROJECT: &str = "app.new-project";
+/// Command that asks for a name and saves the project of the window as a template with it (UI-05), and the one that hears the
+/// name: [`TEXT`].
+pub const SAVE_TEMPLATE: &str = "app.save-as-template";
+pub(super) const SAVE_TEMPLATE_AS: &str = "app.save-as-template-called";
+pub(super) const TEMPLATE_PROMPT: &str = "app.template-name";
+pub(super) const SAVED: &str = "app.template-saved";
 /// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
 pub const RECENT_PROJECTS: &str = "app.recent-projects";
 /// Command that asks the person whether the project is trusted (SEC-2).
@@ -76,12 +85,14 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
     let (main_thread, requests) = main_thread_commands();
     let commands = [
         (QUIT, "commands.quit"),
+        (NEW_PROJECT, "commands.new_project"),
         (OPEN, "commands.open"),
         (OPEN_PROJECT, "commands.open_project"),
         (CLONE, "commands.clone_repository"),
         (RECENT_PROJECTS, "commands.recent_projects"),
         (TRUST_PROJECT, "commands.trust_project"),
         (RENAME, "commands.rename_project"),
+        (SAVE_TEMPLATE, "commands.save_as_template"),
         (CLOSE_PROJECT, "commands.close_project"),
         (CLOSE_ALL, "commands.close_all_projects"),
         (CLOSE_OTHERS, "commands.close_other_projects"),
@@ -93,7 +104,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
     ];
     // Of a project that is put together.
     let commands = commands.into_iter().filter(|(id, _)| {
-        scope == Scope::Project || ![TRUST_PROJECT, RELOAD_ALL, RENAME].contains(id)
+        scope == Scope::Project || ![TRUST_PROJECT, RELOAD_ALL, RENAME, SAVE_TEMPLATE].contains(id)
     });
     let mut contributions: Vec<Contribution> = commands
         .map(|(id, title_key)| {
@@ -110,6 +121,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         for (id, title_key, name) in [
             (OPEN_DIRECTORY, "commands.open_directory", PATH),
             (RENAME_TO, "commands.rename_project", TEXT),
+            (SAVE_TEMPLATE_AS, "commands.save_as_template", TEXT),
         ] {
             let command = Command {
                 id: id.into(),
@@ -123,13 +135,35 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             };
             contributions.push(command.into());
         }
-        let prompt = TextPrompt {
-            id: NAME_PROMPT.into(),
-            title_key: "commands.rename_project".into(),
-            placeholder_key: Some("rename_project.placeholder".into()),
-            command: RENAME_TO.into(),
+        for (id, title_key, placeholder_key, command) in [
+            (
+                NAME_PROMPT,
+                "commands.rename_project",
+                "rename_project.placeholder",
+                RENAME_TO,
+            ),
+            (
+                TEMPLATE_PROMPT,
+                "commands.save_as_template",
+                "project_template.placeholder",
+                SAVE_TEMPLATE_AS,
+            ),
+        ] {
+            let prompt = TextPrompt {
+                id: id.into(),
+                title_key: title_key.into(),
+                placeholder_key: Some(placeholder_key.into()),
+                command: command.into(),
+            };
+            contributions.push(prompt.into());
+        }
+        let saved = Notification {
+            id: SAVED.into(),
+            severity: Severity::Information,
+            text_key: "project_template.saved".into(),
+            actions: Vec::new(),
         };
-        contributions.push(prompt.into());
+        contributions.push(saved.into());
     }
     let switches = [
         (REOPEN_PROJECTS, "settings.reopen_projects"),

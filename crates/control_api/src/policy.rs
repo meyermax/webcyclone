@@ -1034,6 +1034,17 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("app.recent-projects", CHOOSE, ASK),
+    asks(
+        "app.new-project",
+        TYPE,
+        "make the files yourself, then ask the person to open the directory",
+    ),
+    asks("app.save-as-template", TYPE, ASK),
+    asks(
+        "app.save-as-template-called",
+        "makes a template of the project in the settings of the person",
+        ASK,
+    ),
     asks("app.rename-project", TYPE, ASK),
     asks(
         "app.rename-project-to",

@@ -181,7 +181,7 @@ fn name_of(address: &str) -> Option<&str> {
 }
 
 /// The directory that the person wrote, from the home when it begins with `~/`.
-fn directory_of(written: &str, home: Option<&Path>) -> Option<PathBuf> {
+pub(super) fn directory_of(written: &str, home: Option<&Path>) -> Option<PathBuf> {
     let written = written.trim();
     let path = match (written.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => home.join(rest),
@@ -213,24 +213,25 @@ fn wanted(open: &Open, home: Option<&Path>) -> Result<Wanted, String> {
     })
 }
 
+/// Where a new project goes until the person says otherwise: the directory of their projects (UI-06), else beside the project of
+/// last time.
+pub(super) fn where_projects_are(s: &Window) -> PathBuf {
+    let recent = (s.projects.program.as_ref()).map(|program| program.recent().0);
+    let last = recent.and_then(|recent| recent.into_iter().next());
+    let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
+    let settings = s.projects.of_the_person().map(|(_, settings)| settings);
+    let own = settings.and_then(super::where_to::directory_of_projects);
+    own.or(beside)
+        .or_else(std::env::home_dir)
+        .unwrap_or_default()
+}
+
 /// The command `app.clone-repository`: shows the window. The new directory is beside the project of last time.
 pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
     if s.projects.clone.open.is_some() {
         return;
     }
     crate::palettes::close(s, tx);
-    let recent = s
-        .projects
-        .program
-        .as_ref()
-        .map(|program| program.recent().0);
-    let last = recent.and_then(|recent| recent.into_iter().next());
-    let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
-    // The person may have a place for all of their projects (UI-06).
-    let settings = s.projects.of_the_person().map(|(_, settings)| settings);
-    let beside = settings
-        .and_then(super::where_to::directory_of_projects)
-        .or(beside);
     let (sender, heard) = async_channel::unbounded();
     let bell = s.bell.clone();
     let say: SayOwn = Box::new(move |what| {
@@ -244,7 +245,7 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         address: TextEdit::new(""),
         directory: TextEdit::new(""),
         commits: TextEdit::new("1"),
-        parent: beside.or_else(std::env::home_dir).unwrap_or_default(),
+        parent: where_projects_are(s),
         is_written: false,
         is_short: false,
         running: None,
@@ -551,7 +552,7 @@ fn own_row(open: &Open, own: &Own, look: &Look) -> El {
     line.child(name.truncate().min_w(0.).shrink().a11y_hidden())
 }
 
-fn labelled(label: String, field: El, look: &Look) -> El {
+pub(super) fn labelled(label: String, field: El, look: &Look) -> El {
     let label = text(label).font(SMALL).color(look.muted()).a11y_hidden();
     col().gap(4.).child(label).child(field)
 }

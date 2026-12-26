@@ -282,7 +282,8 @@ impl Facts<'_> {
     fn can(&self, command: &str) -> bool {
         let has_project = matches!(self.of, Of::Project | Of::Waiting);
         match command {
-            plugin::OPEN
+            plugin::NEW_PROJECT
+            | plugin::OPEN
             | plugin::OPEN_PROJECT
             | plugin::CLONE
             | plugin::RECENT_PROJECTS

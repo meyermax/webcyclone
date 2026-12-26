@@ -150,6 +150,8 @@ open = "Open…"
 open_project = "Open Project…"
 open_directory = "Open Directory as Project"
 clone_repository = "Clone Repository…"
+new_project = "New Project…"
+save_as_template = "Save Project as Template…"
 recent_projects = "Recent Projects"
 close_project = "Close Project"
 close_all_projects = "Close All Projects"
@@ -496,6 +498,11 @@ cancel = "Cancel"
 
 [rename_project]
 placeholder = "The name of the directory"
+
+# The other words are in new_project.en.toml.
+[project_template]
+placeholder = "The name of the template"
+saved = "The project is the template “%{name}” now. It is in File | New Project…, below the ones of WebCyclone"
 
 [title_menu]
 # What a screen reader says of the two menus of the title bar; the first one is the tooltip of the gear too.

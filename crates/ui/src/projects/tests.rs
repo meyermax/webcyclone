@@ -23,6 +23,7 @@ mod files;
 mod history;
 mod leaving;
 mod marks;
+mod new;
 mod opening;
 mod restoring;
 mod together;

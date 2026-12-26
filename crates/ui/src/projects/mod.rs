@@ -56,6 +56,7 @@ mod here;
 pub mod logs;
 pub mod menu;
 pub mod native;
+pub mod new;
 pub mod plugin;
 mod process;
 pub(crate) mod session;
@@ -187,6 +188,8 @@ struct Inner {
     set: RefCell<Set>,
     /// What the windows are left, until they poll.
     mail: RefCell<HashMap<String, Vec<Mail>>>,
+    /// What a new project does once it is open, by its directory (UI-04).
+    begins: RefCell<HashMap<PathBuf, new::Begin>>,
     rings: Rings,
     say: Sender<News>,
     news: Receiver<News>,
@@ -307,6 +310,8 @@ enum News {
     Told(ApiError),
     /// What was asked for together, in its order.
     Many(Vec<News>),
+    /// Something that one window asked for.
+    For(String, Box<Mail>),
 }
 
 /// What the program tells a window.
@@ -331,6 +336,8 @@ pub(crate) enum Mail {
     Run(String),
     /// The person chose this directory in the dialog of the system for a project.
     Chosen(PathBuf),
+    /// About a new project, or a template of one (UI-04, UI-05).
+    New(new::Heard),
     /// The program does not quit after all: somebody answered Cancel.
     Stay,
 }
@@ -533,6 +540,7 @@ impl Program {
             windows: Box::new(windows),
             set: RefCell::default(),
             mail: RefCell::default(),
+            begins: RefCell::default(),
             rings,
             say,
             news,
@@ -1092,7 +1100,11 @@ impl Program {
                 self.go_to(&key);
                 self.post(&key, Mail::Run(command.to_owned()));
             }
-            None if matches!(command, plugin::RECENT_PROJECTS | plugin::CLONE) => {
+            None if matches!(
+                command,
+                plugin::RECENT_PROJECTS | plugin::CLONE | plugin::NEW_PROJECT
+            ) =>
+            {
                 self.show_welcome();
                 self.post(WELCOME, Mail::Run(command.to_owned()));
             }
@@ -1634,6 +1646,7 @@ impl Program {
             News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
             News::Told(error) => self.tell(Mail::Failed(error)),
             News::Many(all) => all.into_iter().for_each(|news| self.hears(news)),
+            News::For(key, mail) => self.post(&key, *mail),
         }
     }
 
