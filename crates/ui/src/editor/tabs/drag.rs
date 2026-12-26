@@ -9,7 +9,10 @@ use std::path::PathBuf;
 
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, el};
 
-use super::room::{Bar, Rect};
+use super::{
+    placement,
+    room::{Bar, Rect},
+};
 use crate::{
     editor::{Editor, files::outside, refactor::dragged as files, splits},
     window::State,
@@ -134,7 +137,8 @@ pub fn split(s: &State, bar: Bar, view: El) -> El {
 }
 
 /// The tab at `at` of the `count` ones of a bar, with a line at its side when the tab that is dragged goes there: at the
-/// left of the one after the gap, at the right of the last one for the gap after it.
+/// left of the one after the gap, at the right of the last one for the gap after it. In a bar at a side of the text it is
+/// over the one, or under the other.
 pub fn mark(s: &State, bar: Bar, at: usize, count: usize, tab: El) -> El {
     let target = s
         .editor
@@ -148,12 +152,11 @@ pub fn mark(s: &State, bar: Bar, at: usize, count: usize, tab: El) -> El {
         Some(gap) if gap == count && at + 1 == count => (None, Some(0.)),
         _ => return tab,
     };
-    let line = el()
-        .key(GAP_KEY)
-        .pin(left, Some(0.), right, Some(0.))
-        .w(GAP_WIDTH)
-        .fill(s.look.accent())
-        .a11y_hidden();
+    let line = match placement::of(&s.editor).is_aside() {
+        true => el().pin(Some(0.), left, Some(0.), right).h(GAP_WIDTH),
+        false => el().pin(left, Some(0.), right, Some(0.)).w(GAP_WIDTH),
+    };
+    let line = line.key(GAP_KEY).fill(s.look.accent()).a11y_hidden();
     tab.child(line)
 }
 
@@ -178,7 +181,16 @@ fn gap_at(editor: &Editor, bar: Bar, at: PointerEvent) -> usize {
     let group = editor.parts.splits.layout().group(bar);
     let tabs = group.map(|group| group.tabs()).unwrap_or_default();
     let places = editor.parts.tabs.room.places(tabs);
-    gap_between(&places, at.window_x, at.window_y)
+    match placement::of(editor).is_aside() {
+        true => gap_down(&places, at.window_y),
+        false => gap_between(&places, at.window_x, at.window_y),
+    }
+}
+
+/// How many of the tabs that stand one under another have their middle over a place.
+fn gap_down(tabs: &[Rect], y: f32) -> usize {
+    let is_over = |tab: &&Rect| tab[1] + tab[3] / 2. < y;
+    tabs.iter().filter(is_over).count()
 }
 
 /// How many of the tabs are before a place: the ones of the rows over it, and in its row the ones whose middle is at its
@@ -207,6 +219,15 @@ mod tests {
             assert_eq!(gap_between(&tabs, x, 16.), gap, "{x}");
         }
         assert_eq!(gap_between(&[], 50., 16.), 0);
+    }
+
+    /// ED-11, ED-14: one under another, a tab goes over the one whose upper half it is dropped on.
+    #[test]
+    fn e53_ed14_the_gap_of_a_column_is_over_or_under_a_tab() {
+        let tabs = [[0., 10., 180., 32.], [0., 42., 180., 32.]];
+        for (y, gap) in [(0., 0), (25., 0), (27., 1), (57., 1), (59., 2), (900., 2)] {
+            assert_eq!(gap_down(&tabs, y), gap, "{y}");
+        }
     }
 
     /// ED-01, ED-11: with several rows the row under the pointer counts.
