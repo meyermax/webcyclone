@@ -53,6 +53,7 @@ mod processes;
 pub mod program_log;
 mod project;
 mod project_paths;
+pub mod project_templates;
 mod registry;
 pub mod routes;
 pub mod run_configurations;
@@ -119,9 +120,10 @@ pub use fuzzy::fuzzy_score;
 pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
-    DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
-    Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut, Trial,
-    current_platform, double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
+    DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, KEYMAP_SETTING, Keymap, KeymapChanges, KeymapStore,
+    Keys, Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Scheme as KeymapScheme,
+    Source, SystemShortcut, Trial, current_platform, double_tap_interval, platform_name,
+    system_shortcuts, typing_context_keys,
 };
 pub use languages::{EXTENSIONS, LANGUAGES, check_grammar_files, language_of, language_of_plugins};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};

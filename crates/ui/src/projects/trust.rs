@@ -146,7 +146,7 @@ fn close(s: &mut Window) {
 
 /// The person answered "Trust Project": trusted at once, whatever the disk says, and written in the background. A write
 /// the system refused is done again (docs/decisions/0114); the person hears of it only when its tries end.
-fn trust_now(project: &Project, folder: Option<PathBuf>) {
+pub(super) fn trust_now(project: &Project, folder: Option<PathBuf>) {
     let project = project.clone();
     project.runtime.clone().spawn(Box::pin(async move {
         project.paths.find_real_root();

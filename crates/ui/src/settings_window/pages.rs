@@ -301,6 +301,7 @@ const PLACES: &[(&str, &[Group])] = &[
             ),
         ],
     ),
+    ("keymap", &[("", &["ui.keymap", "ui.abbreviations"])]),
     (
         "menus-and-toolbars",
         &[
@@ -325,7 +326,16 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "system-settings",
         &[
-            ("project", &["app.reopen-projects"]),
+            (
+                "project",
+                &[
+                    "app.reopen-projects",
+                    "app.open-projects-in",
+                    "app.projects-directory",
+                    "app.confirm-quit",
+                    "app.stop-programs-at-close",
+                ],
+            ),
             (
                 "autosave",
                 &[
@@ -1035,6 +1045,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 /// The settings that count in the file of the person only: a file of a project says nothing about them.
 const ONLY_YOURS: &[&str] = &[
     "app.reopen-projects",
+    "app.open-projects-in",
+    "app.projects-directory",
     "app.control-api",
     "data-files.schemas-from-the-network",
     "ui.quiet-notifications",

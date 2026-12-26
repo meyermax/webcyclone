@@ -10,7 +10,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, new, plugin,
     process::Process,
     session::{
         self, Tab,
@@ -18,7 +18,7 @@ use super::{
     },
     single, trust,
     waiting::{self, Waiting},
-    welcome,
+    welcome, where_to,
 };
 use crate::{
     bell::{Inbox, forward},
@@ -31,7 +31,8 @@ use crate::{
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
     project::Project,
-    shell, switcher,
+    shell::{self, title_menu},
+    switcher,
     theme::ThemeChanges,
     tool_windows,
     window::{Done, State},
@@ -58,6 +59,10 @@ pub struct Here {
     pub(crate) trust: trust::State,
     /// The window Clone Repository (G50).
     pub(crate) clone: clone::State,
+    /// The window New Project, and what a new project begins with (UI-04).
+    pub(crate) new: new::State,
+    /// The question where a project opens (UI-06).
+    pub(crate) where_to: where_to::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
@@ -95,6 +100,8 @@ impl Default for Here {
             waits: None,
             trust: trust::State::default(),
             clone: clone::State::default(),
+            new: new::State::default(),
+            where_to: where_to::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,
@@ -424,6 +431,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= switcher::poll(s, now, tx);
     changed |= clone::poll(s);
+    changed |= new::poll(s);
     changed |= follow_title(s, &program, tx);
     // Another window came to the tabs of the system or left them.
     let tab_bar = s.projects.tab_bar();
@@ -501,6 +509,8 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
         }
         Mail::Open(outside) => s.projects.files.push(outside),
         Mail::Visit(visit) => s.projects.visits.push(visit),
+        Mail::Chosen(path) => where_to::open(s, path),
+        Mail::New(heard) => new::hear(s, heard),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -705,6 +715,8 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let layers = [
         trust::overlay(s),
         clone::overlay(s),
+        new::overlay(s),
+        where_to::overlay(s),
         switcher::overlay(s, cx),
     ];
     layers.into_iter().flatten().collect()
@@ -760,22 +772,50 @@ pub(super) fn run_from_the_menu(s: &mut State, command: &str, tx: &mut Tx) {
     run_bound(s, command, &context, tx);
 }
 
+/// Asks what the project of the window is called (UI-10).
+fn ask_for_a_name(s: &State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let now = switcher::name(s).unwrap_or_default();
+    let dialogs = &project.host.dialogs;
+    if let Err(error) = dialogs.ask_text(plugin::NAME_PROMPT.into(), now, None, Vec::new()) {
+        shell::said(s, error);
+    }
+}
+
 /// The commands of the plugin `app`.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
-        plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
+        plugin::OPEN_PROJECT => {
+            let key = s.project.is_some().then(|| s.projects.key.clone());
+            ask_for_directory(s.projects.program.clone(), key, tx);
+        }
         plugin::OPEN_DIRECTORY => {
             let path = args.iter().find(|argument| argument.name == plugin::PATH);
-            if let (Some(program), Some(Value::Text(path))) =
-                (&s.projects.program, path.map(|path| &path.value))
-            {
-                program.open_directory(path.into());
+            if let Some(Value::Text(path)) = path.map(|path| &path.value) {
+                where_to::open(s, path.into());
+            }
+        }
+        plugin::RENAME => ask_for_a_name(s),
+        plugin::RENAME_TO => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                title_menu::rename(s, name);
             }
         }
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::CLONE => clone::ask(s, tx),
+        plugin::NEW_PROJECT => new::ask(s, tx),
+        plugin::SAVE_TEMPLATE => new::ask_for_a_template(s, None, None),
+        plugin::SAVE_TEMPLATE_AS => {
+            let name = args.iter().find(|argument| argument.name == plugin::TEXT);
+            if let Some(Value::Text(name)) = name.map(|name| &name.value) {
+                new::save_as(s, name);
+            }
+        }
         plugin::TRUST_PROJECT => trust::ask(s, tx),
         plugin::CLOSE_PROJECT => close_project(s, tx),
         plugin::RELOAD_ALL => {
@@ -824,13 +864,20 @@ const _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
 
 /// Asks the system for a directory and opens it as a project; one dialog at a time (UI-8). For a window of any state: the
 /// one that keeps the program without windows too.
-pub(super) fn ask_for_directory(program: Option<Program>, tx: &mut Tx) {
+///
+/// `key`: of the window with a project that it is asked in, which knows where the other one opens.
+pub(super) fn ask_for_directory(program: Option<Program>, key: Option<String>, tx: &mut Tx) {
     let Some(program) = program else {
         return;
     };
     if program.begins_choosing() {
-        tx.open_folder_erased(FileDialogOptions::default(), move |_, result, _tx| {
-            program.chosen(result);
+        let options = FileDialogOptions {
+            directory: where_to::directory_of_projects(&program.process().settings),
+            ..FileDialogOptions::default()
+        };
+        tx.open_folder_erased(options, move |_, result, _tx| match &key {
+            Some(key) => program.chosen_in(key, result),
+            None => program.chosen(result),
         });
     }
 }
@@ -912,6 +959,18 @@ pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
         program.0.quits_asked.set(program.0.quits_asked.get() + 1);
     }
     tx.request_quit();
+}
+
+/// The person said that the program quits: no other window asks it again (UI-128).
+pub(crate) fn confirms(s: &State) {
+    if let Some(program) = &s.projects.program {
+        program.0.is_quit_confirmed.set(true);
+    }
+}
+
+pub(crate) fn is_confirmed(s: &State) -> bool {
+    let program = s.projects.program.as_ref();
+    program.is_some_and(|program| program.0.is_quit_confirmed.get())
 }
 
 /// Somebody answered Cancel: the program does not quit, and every window goes on.

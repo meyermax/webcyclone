@@ -57,6 +57,20 @@
                 {
                   "actions": [
                     "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "",
+                  "key": "assign-keys-abbreviation",
+                  "name": "Abbreviation",
+                  "placeholder": "Finds the action at once in Search Everywhere",
+                  "role": "text-input"
+                },
+                {
+                  "actions": [
+                    "click",
                     "focus"
                   ],
                   "role": "button",

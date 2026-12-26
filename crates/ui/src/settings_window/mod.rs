@@ -37,6 +37,7 @@ pub(crate) use keymap_page::system as system_shortcut;
 mod model;
 mod names;
 pub mod pages;
+mod sheet;
 pub mod tested;
 #[cfg(test)]
 mod tests;
@@ -45,14 +46,17 @@ mod view;
 use crate::{
     bell::{Bell, Inbox, forward},
     color_schemes, fonts,
-    plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, SETTINGS_PAGE},
+    plugin::{
+        CHANGED_SETTINGS, KEYMAP_SHEET, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE,
+        SETTINGS_PAGE,
+    },
     project::Project,
     projects::{self, trust},
     window::{Done, Scene, State},
 };
 use fields::{text_of, value_of};
 pub use files::UserFile;
-use model::{Model, PageRow, SettingRow, concerns_window};
+use model::{CHANGED, Model, PageRow, SettingRow, concerns_window};
 pub use pages::Page;
 
 /// The settings window, its fields of search, the list of its pages, the part with the page.
@@ -112,13 +116,21 @@ pub fn keymap_row_key(index: usize) -> String {
     format!("keymap-row-{index}")
 }
 
+/// The heading of a section of the keymap, by its number among the ones that are shown (UI-135).
+pub fn keymap_section_key(index: usize) -> String {
+    format!("keymap-section-{index}")
+}
+/// Shows the actions by the menus they are in, or all in one list.
+pub const KEYMAP_SECTIONS_ID: &str = "keymap-sections";
+
 /// Opens a file of the person for editing; `project` is the directory whose programs it never runs. Called on a thread
 /// that may wait.
 pub type OpenFile = Arc<dyn Fn(&Path, Option<&Path>) + Send + Sync>;
 
 /// The settings window of the window of a project, open or not.
 pub struct SettingsWindow {
-    open: Option<Open>,
+    /// In a box: the states of the windows are in one value, which the tests keep on the stack.
+    open: Option<Box<Open>>,
     /// The page and the tree as they were when the window closed: it opens so again (UI-121).
     kept: Option<Pages>,
     /// The lists that choose a value, by the key of the setting: Rune reaches the state of a list also when the window has
@@ -251,6 +263,9 @@ struct Open {
     keymap_search: TextEdit,
     /// The keymap page shows only the bindings with something wrong.
     problems_only: bool,
+    /// The keymap page is one list, not the sections of the menus (UI-135), and the sections that are folded.
+    is_one_list: bool,
+    folded: HashSet<String>,
     /// The texts of the fields, by the key of the setting.
     fields: HashMap<String, TextEdit>,
     /// The setting whose field has the focus: a change from elsewhere leaves its text alone.
@@ -303,7 +318,7 @@ impl SettingsWindow {
 
     /// The names of the pages the tree shows now, with their depths.
     pub fn tree(&self) -> Vec<(usize, String)> {
-        let pages = self.open.iter().flat_map(Open::tree);
+        let pages = self.open.as_deref().into_iter().flat_map(Open::tree);
         pages.map(|row| (row.depth, row.name.clone())).collect()
     }
 
@@ -314,13 +329,13 @@ impl SettingsWindow {
 
     /// The keys of the settings of the page, in order.
     pub fn shown(&self) -> Vec<String> {
-        let rows = self.open.iter().flat_map(Open::settings);
+        let rows = self.open.as_deref().into_iter().flat_map(Open::settings);
         rows.map(|row| row.key.clone()).collect()
     }
 
     /// The keys of the settings the search found on all the pages.
     pub fn found(&self) -> Vec<String> {
-        let rows = self.open.iter().flat_map(Open::found);
+        let rows = self.open.as_deref().into_iter().flat_map(Open::found);
         rows.map(|row| row.key.clone()).collect()
     }
 
@@ -358,6 +373,18 @@ impl SettingsWindow {
     }
 }
 
+/// A line of the page of the keymap, by its number among the ones of its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum KeymapLine {
+    Section {
+        number: usize,
+        title: String,
+        is_folded: bool,
+    },
+    /// `at`: its place in the model.
+    Binding { number: usize, at: usize },
+}
+
 impl Open {
     fn query(&self) -> &str {
         self.search.text.trim()
@@ -370,7 +397,12 @@ impl Open {
     /// The settings of the page.
     fn settings(&self) -> Vec<&SettingRow> {
         let rows = self.model.rows.iter();
-        rows.filter(|row| row.page == self.pages.page).collect()
+        let rows = rows.filter(|row| row.page == self.pages.page);
+        // The ones that are not changed say nothing to who looks for the others.
+        let query = self.query();
+        let wants_the_changed = query.contains(CHANGED);
+        rows.filter(|row| !wants_the_changed || row.matches(query))
+            .collect()
     }
 
     /// The settings the search found, on all the pages; without a query none.
@@ -387,7 +419,8 @@ impl Open {
         if *page == Page::KEYMAP {
             let rows = self.model.keymap.iter();
             let found = rows.filter(|row| row.keys.is_some() && row.matches(query));
-            return found.count();
+            let own = self.found().into_iter().filter(|row| row.page == *page);
+            return found.count() + own.count();
         }
         if *page == Page::TRUSTED {
             return usize::from(trust::page::matches(query));
@@ -441,6 +474,45 @@ impl Open {
                 && (!self.problems_only || row.has_issues())
         });
         shown.map(|(at, _)| at).collect()
+    }
+
+    /// The lines of the page of the keymap: the bindings under the headings of their sections. What is looked for is shown in
+    /// the folded ones too.
+    fn keymap_lines(&self) -> Vec<KeymapLine> {
+        let mut shown = self.bindings();
+        if self.is_one_list {
+            let lines = shown.into_iter().enumerate();
+            return lines
+                .map(|(number, at)| KeymapLine::Binding { number, at })
+                .collect();
+        }
+        keymap_page::by_sections(&self.model.keymap, &mut shown);
+        let is_searched = !self.query().is_empty()
+            || !self.keymap_search.text.trim().is_empty()
+            || self.problems_only;
+        let (mut lines, mut sections, mut bindings) = (Vec::new(), 0, 0);
+        let mut last: Option<&str> = None;
+        for at in shown {
+            let section = self.model.keymap[at].section.as_str();
+            let is_folded = !is_searched && self.folded.contains(section);
+            if last != Some(section) {
+                last = Some(section);
+                lines.push(KeymapLine::Section {
+                    number: sections,
+                    title: section.to_owned(),
+                    is_folded,
+                });
+                sections += 1;
+            }
+            if !is_folded {
+                lines.push(KeymapLine::Binding {
+                    number: bindings,
+                    at,
+                });
+                bindings += 1;
+            }
+        }
+        lines
     }
 
     /// The query is another one: the page stays when something is found on it, else the first page with something is
@@ -544,13 +616,15 @@ fn show(s: &mut State) {
         scope: SettingsLayer::User,
         keymap_search: TextEdit::new(""),
         problems_only: false,
+        is_one_list: false,
+        folded: HashSet::new(),
         fields: HashMap::new(),
         editing: None,
         errors: HashMap::new(),
         tests: tested::Tests::default(),
     };
     open.follow(model);
-    s.settings_window.open = Some(open);
+    s.settings_window.open = Some(Box::new(open));
 }
 
 /// Opens the window at a page: a menu of another place leads to its settings.
@@ -659,6 +733,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             return Done::Did(Ok(()));
         }
         OPEN_KEYMAP_FILE => UserFile::Keymap,
+        KEYMAP_SHEET => UserFile::Sheet,
+        CHANGED_SETTINGS => {
+            open_with(s, CHANGED, tx);
+            return Done::Did(Ok(()));
+        }
         OPEN_SETTINGS_FILE => UserFile::Settings,
         _ => return Done::NotMine(args),
     };

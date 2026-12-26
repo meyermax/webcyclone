@@ -10,12 +10,15 @@ use webcyclone_core::{
     writes,
 };
 
-use crate::{plugin::FIND_ACTION, project::Project};
+use super::{model::Model, sheet};
+use crate::{fonts::Families, plugin::FIND_ACTION, project::Project};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserFile {
     Keymap,
     Settings,
+    /// The sheet of all the keys (UI-139), made anew each time.
+    Sheet,
 }
 
 /// The file, there when the future completes: it waits for the disk, so a task does it.
@@ -26,6 +29,10 @@ pub(super) fn make(
     let path = match file {
         UserFile::Keymap => project.keymap.user_file().map(Path::to_owned),
         UserFile::Settings => project.settings.file(SettingsLayer::User),
+        UserFile::Sheet => {
+            let keymap = project.keymap.user_file();
+            keymap.map(|keymap| keymap.with_file_name("keymap.html"))
+        }
     };
     let Some(path) = path else {
         return Err(ErrorCode::SettingsNoFile.error(
@@ -38,9 +45,12 @@ pub(super) fn make(
     let template = match file {
         UserFile::Keymap => keymap_template(&project.keymap),
         UserFile::Settings => t!("settings_window.settings_template").into_owned(),
+        UserFile::Sheet => sheet::page(&Model::read(project, &Families::carried(), &[]).keymap),
     };
     Ok(Box::pin(async move {
-        make_file(&path, template).await.map(|()| path)
+        make_file(&path, template, file == UserFile::Sheet)
+            .await
+            .map(|()| path)
     }))
 }
 
@@ -52,9 +62,9 @@ fn keymap_template(keymap: &KeymapStore) -> String {
     t!("settings_window.keymap_template", keys = keys).into_owned()
 }
 
-/// Makes a file with its directories unless there is one. Waits for the disk. Tried once: the person waits for the file
+/// Makes a file with its directories unless there is one, or in the place of the one there. Waits for the disk. Tried once: the person waits for the file
 /// to open (docs/decisions/0114).
-async fn make_file(path: &Path, text: String) -> Result<(), ApiError> {
+async fn make_file(path: &Path, text: String, anew: bool) -> Result<(), ApiError> {
     let file = path.to_owned();
     let made = writes::write(
         path,
@@ -63,6 +73,10 @@ async fn make_file(path: &Path, text: String) -> Result<(), ApiError> {
         writes::Patience::Once,
         None,
         move || {
+            if anew {
+                // Most often there is none; else the next lines say what is wrong.
+                let _ = std::fs::remove_file(&file);
+            }
             let made = make_now(&file, &text);
             made.map_err(|error| writes::failed_to_write(writes::Place::Data, &file, error))
         },
