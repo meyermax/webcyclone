@@ -1119,7 +1119,7 @@ fn ru6_nav7_recent_files_start_with_the_file_before_the_current_one() {
     assert!(labels(&rt.state).is_empty());
     assert_eq!(
         rt.state.palettes.open.as_ref().unwrap().note.as_deref(),
-        Some("No file was open yet")
+        Some("No other file was open yet")
     );
     press(&mut rt, "escape");
     let place = Position {
