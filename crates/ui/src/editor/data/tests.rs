@@ -17,10 +17,10 @@ use webcyclone_core::{
     data_files::store::{ALWAYS, NETWORK, NEVER},
 };
 
-use super::view::{BAR, DOWNLOAD_ID, HIDE_ID, NEVER_ID};
+use super::view::{ALWAYS_ID, BAR, DOWNLOAD_ID, HIDE_ID, NEVER_ID};
 use crate::{
     editor::tests::{documents, front_text, open, run, typed, window},
-    testing::{TestProject, click, press_keys, settle, wait_until},
+    testing::{TestProject, click, press_keys, rect, settle, wait_until},
     window::State,
 };
 
@@ -260,6 +260,39 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
         2,
         "nobody asked the network again"
     );
+}
+
+/// LG-062: in a narrow window the words of the bar give way, and its buttons are whole beside them.
+#[test]
+fn l3_lg062_the_bar_in_a_narrow_window() {
+    let text = "{\"$schema\": \"http://127.0.0.1:1/a/long/way/to/main.json\"}\n";
+    let project = TestProject::new().file("a.json", text);
+    for width in [1400., 760.] {
+        let state = State::opening(project.startup(), None);
+        let app = crate::window::app(state);
+        let mut rt = app.headless_runtime((width, 700.), rune::Env::new(false, 2.));
+        wait_until(&mut rt, "the project is open", |s| s.project.is_some());
+        open(&mut rt, "a.json");
+        wait_until(&mut rt, "the question", |s| {
+            let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+            schemas.wanted("a.json").is_some()
+        });
+        settle(&mut rt, 3);
+        let ends = |key: &str| {
+            let place = rect(&rt, key);
+            (place[0], place[0] + place[2])
+        };
+        let mut last = ends("schema-says").1;
+        for key in [DOWNLOAD_ID, ALWAYS_ID, NEVER_ID, HIDE_ID] {
+            let (start, end) = ends(key);
+            assert!(start + 0.5 >= last && end - start > 30., "{width}: {key}");
+            last = end;
+        }
+        assert!(
+            last <= ends(BAR).1 + 0.5,
+            "{width}: the last one is in the bar"
+        );
+    }
 }
 
 /// SEC-2: "always" holds in a project that the person trusts only; "never" asks nothing, and a file may be left alone.

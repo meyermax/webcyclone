@@ -379,6 +379,8 @@ pub(crate) fn is_part_of_a_name_in(language: &str, character: char) -> bool {
         "css" | "scss" => "-@%",
         "json" | "jsonc" => "\"-@/.",
         "yaml" => "-./",
+        // The names of files in the links, as `my-notes.md`.
+        "markdown" => "-.%",
         _ => "",
     };
     is_part_of_a_name(character) || others.contains(character)

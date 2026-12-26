@@ -152,6 +152,9 @@ pub const BLINK: Duration = Duration::from_millis(500);
 /// or the application quits (`leaving`, docs/decisions/0073).
 pub const LEAVING_INTERVAL: Duration = Duration::from_millis(500);
 
+/// The columns of a program whose lines are not wrapped (R6). A longer line is wrapped all the same: every line of the
+/// scrollback has a place for each column, and ten thousand lines of this take a hundred megabytes.
+const WIDE: usize = 400;
 /// The height of the bar of the tabs.
 const TAB_BAR: f32 = 26.;
 /// The room at the left of the text of the screen, as much as the title of the first tab has.
@@ -631,8 +634,8 @@ impl NativeView for TerminalView {
     fn settle(&self, tx: &mut Tx) {
         self.guarded((), |terminal| {
             terminal.is_shown = true;
-            for (slot, offset) in terminal.bars_behind() {
-                tx.scroll_to_instant(terminal.key_in(HISTORY, slot), 0., offset);
+            for (slot, [x, y]) in terminal.bars_behind() {
+                tx.scroll_to_instant(terminal.key_in(HISTORY, slot), x, y);
             }
             if let Some(slot) = terminal.focus_behind() {
                 tx.focus_when_shown(terminal.key_in(SCREEN, slot), false);
@@ -1466,6 +1469,7 @@ impl Terminal {
         for tab in &self.tabs {
             tab.session.behave(behavior);
         }
+        self.relayout();
         self.changed = true;
         self.unkept();
     }
@@ -1621,7 +1625,7 @@ impl Terminal {
         });
         let mut panes: Vec<usize> = alone.collect();
         match panes.contains(&id) {
-            true => self.size = self.metrics.grid(width, height),
+            true => self.size = self.grid_of(width, height),
             false => panes = vec![id],
         }
         for tab in &mut self.tabs {
@@ -1632,15 +1636,36 @@ impl Terminal {
         self.relayout();
     }
 
+    /// Whether the lines of the programs are not wrapped (R6): only in the window Run, where the width of the window is
+    /// nothing that a program lays its page out by.
+    fn is_wide(&self) -> bool {
+        self.home == Home::Runs && !self.shared.settings().run_soft_wrap
+    }
+
+    /// The grid of a room. Without the wraps it has [`WIDE`] columns for the program and for the screen alike: both count
+    /// the same lines, so what a program draws over itself stays right.
+    fn grid_of(&self, width: f32, height: f32) -> GridSize {
+        let size = self.metrics.grid(width, height);
+        match self.is_wide() {
+            true => GridSize {
+                columns: size.columns.max(WIDE),
+                ..size
+            },
+            false => size,
+        }
+    }
+
     /// The grid of every screen as it was laid out last: the panel has another size, the font was measured or changed.
     fn relayout(&mut self) {
         let (cell_width, cell_height) = self.metrics.cell;
-        for tab in &mut self.tabs {
+        let rooms = self.tabs.iter().map(|tab| tab.screen);
+        let sizes = rooms.map(|room| room.map(|(width, height)| self.grid_of(width, height)));
+        let sizes: Vec<Option<GridSize>> = sizes.collect();
+        for (tab, size) in self.tabs.iter_mut().zip(sizes) {
             tab.session.set_cell(cell_width as u16, cell_height as u16);
-            let Some((width, height)) = tab.screen else {
+            let Some(size) = size else {
                 continue;
             };
-            let size = self.metrics.grid(width, height);
             if size == tab.size {
                 continue;
             }
@@ -1982,6 +2007,10 @@ impl Terminal {
         let Some(index) = self.index_of(id) else {
             return false;
         };
+        // To the side the viewport goes itself.
+        if self.is_wide() && event.dx.abs() > event.dy.abs() {
+            return false;
+        }
         self.close_completions();
         let height = self.metrics.cell.1;
         self.wheel += event.dy / height;
@@ -2049,13 +2078,14 @@ impl Terminal {
 
     /// Where the bars have to go to show what the screens show, by the slots. While a new copy of a screen is on its way,
     /// the last one says nothing of it.
-    fn bars_behind(&mut self) -> Vec<(usize, f32)> {
+    fn bars_behind(&mut self) -> Vec<(usize, [f32; 2])> {
         let height = self.metrics.cell.1;
         let shown = self.shown();
         let slots = self.slots.iter_mut().enumerate().zip(shown);
         let behind = slots.filter_map(|((number, slot), id)| {
             let tab = self.tabs.iter().find(|tab| tab.id == id && !tab.fresh)?;
-            Some((number, slot.history.behind(height, &tab.last)?))
+            let y = slot.history.behind(height, &tab.last)?;
+            Some((number, [slot.history.sideways(), y]))
         });
         behind.collect()
     }
@@ -2586,20 +2616,31 @@ impl Terminal {
             None => tab.map_or(self.size, |tab| tab.size).lines as f32 * line_height,
         };
         let above = tab.map_or(0., |tab| tab.last.history as f32 * line_height);
+        let columns = tab.map_or(self.size, |tab| tab.size).columns;
+        let wide = self
+            .is_wide()
+            .then_some(LEFT + columns as f32 * self.metrics.cell.0);
         let screen = self.screen(index, slot, look, palette, state);
         let screen = screen.h(height).sticky_top(0.);
         let lines = col()
             .key(self.key_in("terminal-lines", slot))
-            .w_full()
             .h(above + height)
             .child(screen);
+        let lines = match wide {
+            Some(width) => lines.w(width).shrink_by(0.),
+            None => lines.w_full(),
+        };
         let bar_state = state.clone();
         let viewport = col()
             .key(self.key_in(HISTORY, slot))
             .w_full()
             .h_full()
-            .min_h(0.)
-            .scroll(ScrollSpec::default())
+            .min_h(0.);
+        let viewport = match wide {
+            Some(_) => viewport.scroll_xy(),
+            None => viewport.scroll(ScrollSpec::default()),
+        };
+        let viewport = viewport
             .on_scroll_offset_handler(move |_, at, tx| {
                 // The view is built again when the window polls, and not for a bar that only moved.
                 tx.live_only();
@@ -2607,7 +2648,7 @@ impl Terminal {
             })
             .child(lines);
         let viewport = match &self.window {
-            Some(window) => window.scroll_bar(viewport, false, look),
+            Some(window) => window.scroll_bar(viewport, wide.is_some(), look),
             None => viewport,
         };
         // The room of a terminal is said once it is shown and when it changes: another terminal in the same place, which
@@ -2718,6 +2759,7 @@ impl Terminal {
         };
         // A line between two commands of the shell (U29).
         let width = tab.and_then(|tab| tab.screen).map(|(width, _)| width);
+        let width = width.filter(|_| !self.is_wide());
         let width = width.unwrap_or(size.columns as f32 * cell_width) + LEFT;
         for &line in &snapshot.borders {
             screen = screen.child(

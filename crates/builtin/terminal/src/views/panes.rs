@@ -22,6 +22,7 @@ use crate::{
     AGENT, CLEAR, CLOSE_OTHERS, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, EXPLAIN, FIND,
     FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, PIN, RENAME_TAB,
     RETURN_TO_WINDOW, SCROLL_TO_END, SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, kept,
+    settings::RUN_SOFT_WRAP,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -519,18 +520,28 @@ impl Terminal {
             true => &of_the_editors[..],
             false => &of_the_window[..],
         };
-        let of_the_agent = of_the_agent.iter().filter(|_| !is_of_a_tab);
-        let lines = first.iter().chain(of_the_command).chain(of_the_agent);
-        let lines = lines.chain(&of_the_split).chain(last);
-        let lines = lines.map(|line| match line {
+        let item = |line: &Option<(&str, &str, bool)>| match line {
             None => MenuLine::Separator,
             Some((command, title, available)) => MenuLine::Item {
                 command: (*command).to_owned(),
                 title: texts::text(title),
                 available: *available,
             },
-        });
-        window.open_menu(at, lines.collect());
+        };
+        let mut lines: Vec<MenuLine> = first.iter().map(item).collect();
+        if self.home == Home::Runs && !is_of_a_tab {
+            let wrap = MenuLine::Switch {
+                setting: RUN_SOFT_WRAP.into(),
+                title: texts::text("window.soft_wrap"),
+            };
+            // Before the line under what is about the text.
+            lines.insert(lines.len().saturating_sub(1), wrap);
+        }
+        let of_the_agent = of_the_agent.iter().filter(|_| !is_of_a_tab);
+        let others = of_the_command.iter().chain(of_the_agent);
+        let others = others.chain(&of_the_split).chain(last);
+        lines.extend(others.map(item));
+        window.open_menu(at, lines);
     }
 
     /// Whether a key is for the window and not for the program: with one terminal in the tab the keys that go over them
