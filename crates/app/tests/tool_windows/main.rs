@@ -90,6 +90,13 @@ fn u1_every_tool_window_has_a_picture_of_its_own() {
         }
     }
     assert!(seen.len() > 20, "{seen:?}");
+    // The window Git has the branch of the reference: the one of the buttons beside it is the same drawing.
+    let branch = icons::branch();
+    let of_the_reviews = icons::of_window("git.merge-requests", None).expect("G27: a picture");
+    assert_ne!(
+        of_the_reviews.path_for(false, 20.),
+        branch.path_for(false, 20.)
+    );
 }
 
 /// RU-4, AR-5: the window Project is data of the plugin `project-tree`: a tree at the left, with its title and the
