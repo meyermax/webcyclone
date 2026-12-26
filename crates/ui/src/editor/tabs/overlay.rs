@@ -79,7 +79,7 @@ fn list_of_the_hidden(popup: &Popup<Act>, bar: Bar, look: &Look) -> El {
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border());
+        .border(1., look.line_on(look.popup()));
     let mut list = room::under_the_button(with_the_keys(list), bar).anchored_margin(8.);
     let typed = popup.typed();
     if !typed.is_empty() {
@@ -92,7 +92,7 @@ fn list_of_the_hidden(popup: &Popup<Act>, bar: Bar, look: &Look) -> El {
                 .h(1.)
                 .my(4.)
                 .mx(4.)
-                .fill(look.border()),
+                .fill(look.line_on(look.popup())),
             Line::Item(item) => item_row(item, popup.highlighted() == Some(line), look),
         });
     }

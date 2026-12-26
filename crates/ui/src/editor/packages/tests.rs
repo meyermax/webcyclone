@@ -212,3 +212,48 @@ fn r26_rn87_the_latest_version_is_a_fix() {
     answered(&mut rt);
     assert_eq!(text(&rt), FILE.replace("^3.1.0", "^4.1.0"));
 }
+
+/// N29, RN-87: with the check of the versions switched off the fix goes, though a check had found the version before.
+#[cfg(unix)]
+#[test]
+fn n29_r26_the_versions_go_with_the_setting() {
+    use std::{fs, os::unix::fs::PermissionsExt as _, time::Duration};
+
+    use webcyclone_core::SettingsLayer;
+
+    use crate::editor::language::package::latest::{Pace, SETTING};
+
+    let directory = tempfile::tempdir().unwrap();
+    let pnpm = directory.path().join("pnpm");
+    let answer = r#"{"zod": {"current": "3.1.0", "latest": "4.1.0"}}"#;
+    fs::write(&pnpm, format!("#!/bin/sh\necho '{answer}'\nexit 1\n")).unwrap();
+    fs::set_permissions(&pnpm, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", directory.path().display());
+    let project = project().with_user_path(path);
+    let mut rt = window(&project);
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    rt.state.editor.parts.packages.pace = Some(Pace {
+        first: Duration::ZERO,
+        look: Duration::from_millis(5),
+        every: Duration::from_secs(3600),
+    });
+    let is_known = |s: &State| s.editor.parts.packages.of("zod").is_some();
+    wait_until(&mut rt, "the versions", is_known);
+    open_file(&mut rt, "package.json");
+    let offers = |rt: &mut Runtime<State>| {
+        put_caret(rt, FILE.find("zod").unwrap() + 1);
+        press_keys(rt, "alt-enter");
+        answered(rt);
+        let fixes = fixes(rt);
+        press(rt, Key::Escape);
+        settle(rt, 2);
+        let mut fixes = fixes.iter();
+        fixes.any(|fix| fix == "Update to the latest version, ^4.1.0")
+    };
+    assert!(offers(&mut rt));
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    let off = settings.set(SettingsLayer::User, SETTING, false);
+    off.unwrap().detach();
+    wait_until(&mut rt, "nothing is known", |s| !is_known(s));
+    assert!(!offers(&mut rt));
+}

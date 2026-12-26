@@ -7,7 +7,7 @@ use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
     editor::views::content_key,
-    testing::{TestProject, click, open_file, settle, wait_until},
+    testing::{TestProject, click, open_file, rect, settle, wait_until},
 };
 
 use crate::git_views::kit::{
@@ -297,6 +297,21 @@ fn rs2_ui28_the_rows_are_as_high_as_the_lines_of_the_editor() {
     assert!(line > 25., "the spacing of the person: {line}");
 }
 
+/// The lines of the new side in sight with their places. Rune builds more of them, and how many beyond the edges is a
+/// matter of the time a frame has.
+fn in_sight(rt: &Runtime<State>) -> Vec<(String, f32)> {
+    let [_, top, _, height] = rect(rt, "git-diff-body");
+    let elements = rt.elements().into_iter();
+    let lines = elements.filter(|element| element.path.contains("/diff-code-new/"));
+    let mut lines: Vec<_> = lines
+        .filter(|line| line.rect[1] + line.rect[3] > top + 1.)
+        .filter(|line| line.rect[1] < top + height - 1.)
+        .filter_map(|line| Some((line.text?, line.rect[1])))
+        .collect();
+    lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+    lines
+}
+
 /// RS-2: the tab of a difference that comes to the front again is where it was, and a closed one leaves no element.
 #[test]
 fn rs2_ui3_the_tab_comes_back_where_it_was_and_closes() {
@@ -310,18 +325,25 @@ fn rs2_ui3_the_tab_comes_back_where_it_was_and_closes() {
     wait_for_differences(&mut rt, 1);
     execute(&mut rt, "git.diff-collapse-unchanged", Vec::new());
     execute(&mut rt, "git.next-difference", Vec::new());
+    wait_for(&mut rt, "the difference in sight", |rt| {
+        let mut lines = in_sight(rt).into_iter();
+        lines.any(|(line, _)| line == "let line150 = 1;")
+    });
     settle(&mut rt, 5);
-    let place = lines(&rt, "diff-code-new");
-    assert!(
-        place.iter().any(|line| line == "let line150 = 1;"),
-        "{place:?}"
-    );
+    let place = in_sight(&rt);
     let tab = rt.state.editor.views[0].id;
     open_file(&mut rt, OTHER_FILE);
     assert!(lines(&rt, "diff-code-new").is_empty());
     rt.update(move |s, _| webcyclone_ui::editor::bring_to_front(&mut s.editor, tab));
     settle(&mut rt, 5);
-    assert_eq!(lines(&rt, "diff-code-new"), place);
+    let now = in_sight(&rt);
+    let is_same = |(before, now): (&(String, f32), &(String, f32))| {
+        before.0 == now.0 && (before.1 - now.1).abs() < 0.5
+    };
+    assert!(
+        place.len() == now.len() && place.iter().zip(&now).all(is_same),
+        "{place:?}\n{now:?}"
+    );
 
     let key = content_key(tab);
     assert!(words(&rt, &key).is_some());

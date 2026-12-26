@@ -267,6 +267,9 @@ mod tests {
         let expected = versions(&[("react", "19.1.0")]);
         assert_eq!(Manager::Yarn.latest(table, Some(1)), expected);
         assert_eq!(Manager::Yarn.latest("", Some(0)), versions(&[]));
+        // Nothing was said and it failed, or was ended: that is no answer.
+        assert_eq!(Manager::Yarn.latest("", Some(1)), None);
+        assert_eq!(Manager::Yarn.latest("", None), None);
         let error = "{\"type\":\"error\",\"data\":\"getaddrinfo ENOTFOUND\"}\n";
         assert_eq!(Manager::Yarn.latest(error, Some(1)), None);
         let berry = "{\"name\":\"react\",\"version\":\"19.1.0\"}\nnoise\n";

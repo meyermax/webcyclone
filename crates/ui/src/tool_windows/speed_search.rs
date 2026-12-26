@@ -289,7 +289,7 @@ pub(super) fn plate(panel: &Panel, look: &Look) -> Option<El> {
         .center_y()
         .radius(PLATE_RADIUS)
         .fill(look.popup())
-        .border(1., look.border())
+        .border(1., look.line_on(look.popup()))
         .child(lens.a11y_hidden())
         .child(
             text(words)

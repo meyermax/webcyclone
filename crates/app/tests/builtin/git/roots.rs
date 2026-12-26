@@ -151,6 +151,10 @@ fn g51_gt179_a_commit_in_a_repository_inside_is_seen() {
 fn g51_gt180_a_submodule_is_a_repository_of_the_project() {
     let fixture = Fixture::new();
     let library = fixture.repository("library");
+    let icons = fixture.repository("icons");
+    let add = ["submodule", "add", "-q", icons.to_str().unwrap(), "icons"];
+    fixture.git(&library, &add);
+    fixture.git(&library, &["commit", "-q", "-m", "a submodule"]);
     let root = fixture.repository("shop");
     let add = [
         "submodule",
@@ -161,12 +165,18 @@ fn g51_gt180_a_submodule_is_a_repository_of_the_project() {
     ];
     fixture.git(&root, &add);
     fixture.git(&root, &["commit", "-q", "-m", "a submodule"]);
+    let whole = ["submodule", "update", "-q", "--init", "--recursive"];
+    fixture.git(&root, &whole);
     let inside = root.join("deep/in/the/project/lib");
     let running = start_in(&fixture, &root, Start::default());
     assert_eq!(
         places(&running),
-        ["", "deep/in/the/project/lib"],
-        "at any depth"
+        [
+            "",
+            "deep/in/the/project/lib",
+            "deep/in/the/project/lib/icons"
+        ],
+        "at any depth, and one in another"
     );
     assert_eq!(running.git.locations()[1].kind, Kind::Submodule);
     assert_eq!(running.statuses(), Vec::<String>::new());
@@ -448,6 +458,15 @@ fn g51_gt179_the_log_has_the_commits_of_every_repository() {
         ..Filter::default()
     };
     assert_eq!(of(path), ["shop one"]);
+    let in_both = Filter {
+        path: Some("a.txt".into()),
+        ..Filter::default()
+    };
+    assert_eq!(
+        of(in_both),
+        ["shop first"],
+        "the window works with this one"
+    );
 
     let source = log::source(&running.git);
     let details = wait(source.details(id(&four))).unwrap();
@@ -480,6 +499,28 @@ fn g51_gt179_a_repository_that_cannot_be_read_does_not_take_the_log() {
     let (rows, _) = logged(&running, &Filter::default());
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(rows[0].ends_with(" first"), "{rows:?}");
+}
+
+/// GT-179: a repository inside with a commit that is gone has no more commits; the log goes on without it.
+#[test]
+fn g51_gt179_a_commit_that_is_gone_does_not_take_the_log() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    commit_at(&fixture, &root, "one", 1);
+    let gone = commit_at(&fixture, &library, "two", 2);
+    commit_at(&fixture, &library, "three", 3);
+    let object = library
+        .join(".git/objects")
+        .join(&gone[..2])
+        .join(&gone[2..]);
+    std::fs::remove_file(object).unwrap();
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let (rows, _) = logged(&running, &Filter::default());
+    let of_the_root: Vec<_> = rows.iter().filter(|row| row.starts_with("shop ")).collect();
+    assert_eq!(of_the_root, ["shop one", "shop first"], "{rows:?}");
+    assert!(!rows.contains(&"ui two".to_owned()), "{rows:?}");
 }
 
 /// GT-179: what is done with a commit of the log is done in its repository, which the window works with from then on;
@@ -665,6 +706,10 @@ fn g51_gt179_every_repository_is_updated() {
     let (origin, work) = server(&fixture);
     let library = clone(&fixture, &origin, "work/library");
     fixture.repository("work/local");
+    // On no branch, and no submodule: nobody says which commit it has to be at.
+    let old = clone(&fixture, &origin, "work/old");
+    fixture.git(&old, &["switch", "-q", "--detach"]);
+    let at = head(&fixture, &old);
     let running = start_in(&fixture, &work, Start::default());
     running.settled();
     let first = pushed_by_another(&fixture, &origin, "first.txt");
@@ -691,6 +736,7 @@ fn g51_gt179_every_repository_is_updated() {
     );
     let others = "git.others-updated: Updated as well: library".to_owned();
     assert!(told.contains(&others), "{told:?}");
+    assert_eq!(head(&fixture, &old), at);
     running.command("git.pull", Vec::new()).unwrap();
     assert!(running.the_told().starts_with("git.pull-up-to-date: "));
 }

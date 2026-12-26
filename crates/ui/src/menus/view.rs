@@ -258,7 +258,7 @@ fn plate(key: String, width: f32, look: &Look) -> El {
         .padding(PADDING)
         .radius(8.)
         .fill(look.popup())
-        .border(BORDER, look.border())
+        .border(BORDER, look.line_on(look.popup()))
         .anchored_margin(MARGIN)
 }
 
@@ -291,7 +291,7 @@ fn rows(
                         .h(SEPARATOR)
                         .my(AROUND_A_SEPARATOR)
                         .mx(4.)
-                        .fill(look.border()),
+                        .fill(look.line_on(look.popup())),
                 );
                 continue;
             }

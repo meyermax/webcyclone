@@ -232,7 +232,7 @@ pub fn overlay(s: &State) -> Option<El> {
                 .h(1.)
                 .my(4.)
                 .mx(4.)
-                .fill(look.border()),
+                .fill(look.line_on(look.popup())),
             Line::Item(item) => item_row(item, open.popup.highlighted() == Some(line), look),
         });
     }

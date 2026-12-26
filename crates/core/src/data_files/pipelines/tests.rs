@@ -229,6 +229,10 @@ fn g53_gt194_what_is_wrong_in_gitlab() {
     // Without a list of stages there are the usual ones.
     let usual = "one:\n  stage: deploy\n  script: [a]\ntwo:\n  stage: ship\n  trigger: a/b\n";
     assert_eq!(faults(Kind::GitLab, usual), [said("ship", Fault::NoStage)]);
+    // A job may wait for one of its own stage.
+    let beside =
+        "one:\n  stage: test\n  script: [a]\ntwo:\n  stage: test\n  script: [b]\n  needs: [one]\n";
+    assert_eq!(faults(Kind::GitLab, beside), []);
 }
 
 #[test]

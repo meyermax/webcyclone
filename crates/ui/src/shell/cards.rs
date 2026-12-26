@@ -327,7 +327,7 @@ fn frame(s: &State, key: &str, role: &'static str, label: String) -> El {
         .gap(8.)
         .radius(CONTROL_RADIUS)
         .fill(look.popup())
-        .border(1., look.border())
+        .border(1., look.line_on(look.popup()))
         .shadow(
             6.,
             22.,

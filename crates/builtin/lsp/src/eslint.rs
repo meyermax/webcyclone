@@ -517,7 +517,9 @@ pub(crate) fn not_inspected(why: impl Into<String>, expected: &str) -> ApiError 
         place: "plugin lsp, ESLint of the project".into(),
         message: why.into(),
         expected: expected.into(),
-        fix: "do what the message names, then run `lsp.inspect-code`".into(),
+        fix: "do what the message names, then run `lsp.inspect-code` with an empty `paths` for the whole project and \
+              `again` = true"
+            .into(),
         source: None,
     }
 }
