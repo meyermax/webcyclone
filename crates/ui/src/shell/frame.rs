@@ -110,7 +110,6 @@ pub fn room(size: (f32, f32), stripes: f32, measures: &Measures) -> Room {
 
 /// The stripes and the cards between them.
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
-    let places = &s.shell.places;
     let has_stripes = stripes::are_there(s);
     let right_stripe = has_stripes && stripes::has_right(s);
     let size = cx.window_size();
