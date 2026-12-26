@@ -12,6 +12,7 @@ use crate::{
         language::tests::{answered, press, put_caret},
         menu::view::items,
         runs::{launch::Phase, margin::mark_key},
+        test_runs::tests::with_a_terminal,
         tests::{front_text, open, until_text, window},
     },
     testing::{TestProject, click, element, press_keys, select, settle, wait_until},
@@ -151,7 +152,9 @@ fn l25_lg072_the_menu_explains_a_command() {
 fn l25_rn21_the_arrow_of_a_script() {
     let project = TestProject::new()
         .file(FILE, "#!/bin/sh\nexit 3\n")
-        .file(".bashrc", "a=1\n");
+        .file(".bashrc", "a=1\n")
+        .with_user_path("/usr/bin:/bin".into())
+        .with_plugins(with_a_terminal, |_, _| Default::default());
     let mut rt = window(&project);
     trusted(&mut rt);
     open(&mut rt, ".bashrc");
