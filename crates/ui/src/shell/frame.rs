@@ -96,7 +96,7 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     window
         .children(crate::navigation_bar::on_top(s))
         .child(body)
-        .child(status_bar::view(s))
+        .child(status_bar::view(s, cx))
 }
 
 /// The room of the places in a window of `size`: between the stripes, which are `stripes` wide together, between the title
