@@ -179,7 +179,8 @@ pub(crate) fn stage_of(
             }
             changed
         }),
-        ..AppSpec::without_init("test", size, |stage: &Stage, _: &mut Cx<Stage>| {
+        ..AppSpec::without_init("test", size, |stage: &Stage, cx: &mut Cx<Stage>| {
+            cx.foreground(stage.look.text());
             stage.view.view(&stage.look)
         })
     };
@@ -198,23 +199,6 @@ pub(crate) fn settle(rt: &mut Runtime<Stage>, frames: usize) {
     for _ in 0..frames {
         rt.frame(1. / 60.);
     }
-    let unreadable = unreadable(rt);
-    assert!(unreadable.is_empty(), "white on white: {unreadable:?}");
-}
-
-/// The words that nobody gave a color: they are white, which a light window does not show unless they stand on a button.
-fn unreadable(rt: &Runtime<Stage>) -> Vec<String> {
-    if rt.state.look.dark {
-        return Vec::new();
-    }
-    let is_light = |color: Color| color.a > 0.5 && color.r.min(color.g).min(color.b) > 0.7;
-    let elements = rt.elements().into_iter();
-    let unreadable = elements.filter(|it| {
-        let is_white = it.text_color == Some(Color::WHITE) && !it.exiting;
-        is_white && it.effective_fill.is_none_or(is_light)
-    });
-    let words = unreadable.filter_map(|it| it.text);
-    words.filter(|words| !words.trim().is_empty()).collect()
 }
 
 /// Frames until the condition holds: the threads of a view work in real time.

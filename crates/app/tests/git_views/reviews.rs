@@ -105,6 +105,15 @@ fn g27_gt181_gt182_the_login_and_the_list() {
     wait_for(&mut rt, "the login", |rt| has(rt, SERVER));
     assert_eq!(element(&rt, SERVER).text, Some(server.address()));
     assert!(server.asked().is_empty(), "nobody is logged in");
+    // The title has no color of its own: it takes the one of the theme.
+    for dark in [false, true] {
+        webcyclone_ui::window::set_dark(&mut rt.state, dark);
+        settle(&mut rt, 2);
+        let mut elements = rt.elements().into_iter();
+        let title = elements.find(|it| it.text.as_deref() == Some("Log In to GitLab"));
+        let color = title.expect("the title").text_color;
+        assert_eq!(color, Some(rt.state.look.text()), "dark: {dark}");
+    }
     execute(&mut rt, "git.reviews-toggle", Vec::new());
 
     log_in(&mut rt);

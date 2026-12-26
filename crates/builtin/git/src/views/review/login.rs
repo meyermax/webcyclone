@@ -57,7 +57,6 @@ pub(super) fn view(
         .max_w(WIDTH)
         .padding(16.)
         .gap(8.)
-        .color(look.text())
         .child(text(title).font(TextStyle::new(UI_TEXT_SIZE, 600.)))
         .child(plain("reviews.server").color(look.muted()))
         .child(field(core, given, SERVER, fields.server, look))
