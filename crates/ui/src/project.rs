@@ -605,12 +605,9 @@ pub fn open(
         window,
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
-    let plugin = editor::code_view::encodings::plugin(editor::code_view::encodings::Parts {
-        host: registry.host_of(&host, editor::code_view::encodings::PLUGIN),
-        paths: project_paths.clone(),
-        settings: settings.clone(),
-    });
-    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let of_encodings =
+        editor::code_view::encodings::register(&registry, &host, &project_paths, &settings);
+    problems.extend(of_encodings.err());
     let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
         host: registry.host_of(&host, crate::file_templates::PLUGIN),
         calls: calls.clone(),

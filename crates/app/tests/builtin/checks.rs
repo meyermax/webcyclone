@@ -16,14 +16,17 @@ use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     TrustLevel,
     api::{
+        Handlers, Plugin, VERSION,
         diagnostics::Severity,
         documents::Document,
         languages::{CodeAction, CodeActionKind, Feature},
+        manifest::{Manifest, StringResource},
         project::{ChangeKind, FileChange, ProjectEvent},
+        settings::Setting,
         status_bar::StatusLevel,
         text::{Position, Range},
         texts::Label,
-        values::Value as SettingValue,
+        values::{Value as SettingValue, ValueKind},
     },
     testing::{TestHost, eventually, wait},
 };
@@ -690,6 +693,36 @@ fn l6_the_settings_of_eslint_work_at_once() {
 fn u57_a_linter_waits_for_a_save_in_power_save_mode() {
     let played = Played::new(checks);
     played.host.trust.set(true);
+    let window = Plugin {
+        manifest: Manifest {
+            id: "ui".into(),
+            name_key: "name".into(),
+            version: "0.1.0".into(),
+            api_version: VERSION.into(),
+            contributions: vec![
+                Setting {
+                    key: "ui.power-save".into(),
+                    kind: ValueKind::Boolean,
+                    default: SettingValue::Boolean(false),
+                    description_key: "name".into(),
+                    choices: Vec::new(),
+                    program: false,
+                }
+                .into(),
+            ],
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: "name = \"The window\"\n".into(),
+            }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
+        },
+        handlers: Handlers::default(),
+    };
+    let registry = &played.host.registry;
+    registry.register(window, TrustLevel::BuiltIn).unwrap();
     played.host.settings.set("ui.power-save", true);
     played.host.documents.open(A);
     eventually(|| played.problems(A).len() == 3);

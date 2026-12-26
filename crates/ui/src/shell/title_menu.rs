@@ -214,9 +214,7 @@ fn of_the_project(s: &State) -> Option<Vec<Line>> {
             is_checked: Some(has_gradient(s)),
             ..Item::new(GRADIENT, t!("title_menu.gradient"))
         }),
-        Line::Separator,
     ]);
-    lines.extend(of_the_bar(s));
     Some(lines)
 }
 
@@ -339,9 +337,12 @@ pub(crate) fn open_under(s: &mut State, lines: Vec<Line>, button: &'static str, 
 
 /// The right button on the bar or on the button of the project.
 pub(super) fn about_the_project(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
-    if let Some(lines) = of_the_project(s) {
-        open(s, lines, Spot::At(x, y), tx);
+    let mut lines = of_the_project(s).unwrap_or_default();
+    if !lines.is_empty() {
+        lines.push(Line::Separator);
     }
+    lines.extend(of_the_bar(s));
+    open(s, lines, Spot::At(x, y), tx);
 }
 
 fn close(s: &mut State, tx: &mut Tx) {

@@ -189,7 +189,7 @@ fn u57_ui92_the_last_message_is_at_the_left_of_the_bar() {
     let said = element(&rt, KEY);
     let words = format!("{said:?}");
     assert!(
-        words.contains("Pushed") && words.contains("just now"),
+        words.contains("Pushed") && words.contains("Just now"),
         "{words}"
     );
     let [x, _, width, _] = rect(&rt, KEY);

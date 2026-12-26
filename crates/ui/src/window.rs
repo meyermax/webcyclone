@@ -390,7 +390,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= follow_font(s, tx);
     changed |= view_modes::poll(s, now, tx);
     changed |= schemes::poll(s);
-    editor::background::poll(s);
+    changed |= editor::background::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();

@@ -98,8 +98,8 @@ fn u57_ui171_a_file_opens_and_is_saved_in_the_encoding_of_the_settings() {
     type_text(&mut rt, "→");
     run(&mut rt, "editor.save", Vec::new());
     wait_until(&mut rt, "it is told", |s| {
-        let messages = s.project.as_ref().unwrap().messages.on_screen();
-        format!("{messages:?}").contains("windows-1251 has no letter `→`, which is in the line 1")
+        format!("{:?}", s.shell.messages)
+            .contains("windows-1251 has no letter `→`, which is in the line 1")
     });
     assert_eq!(
         fs::read(project.root().join("a.txt")).unwrap(),

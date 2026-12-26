@@ -102,11 +102,13 @@ fn file(s: &State) -> Option<PathBuf> {
     file.is_absolute().then_some(file)
 }
 
-/// Asks for the file when it is a new one: it is read aside, once.
-pub(crate) fn poll(s: &mut State) {
-    if let Some(file) = file(s) {
-        s.switcher.pictures.ask(&file, &s.bell);
-    }
+/// Asks for the file when it is a new one: it is read aside, once. Whether it came.
+pub(crate) fn poll(s: &mut State) -> bool {
+    let Some(file) = file(s) else {
+        return false;
+    };
+    s.switcher.pictures.ask(&file, &s.bell);
+    s.switcher.pictures.poll(&s.bell)
 }
 
 /// The picture over the whole element it is in, whose size it does not change; the first child, so that the others are

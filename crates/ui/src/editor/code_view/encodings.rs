@@ -9,7 +9,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use webcyclone_core::{
-    ErrorCode, ProjectPaths, SettingsLayer, SettingsStore,
+    ErrorCode, PluginId, ProjectPaths, Registry, SettingsLayer, SettingsStore, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -220,13 +220,28 @@ fn offered(bytes: &[u8]) -> Vec<(OneByte, String)> {
 }
 
 /// What the plugin works with.
-pub struct Parts {
-    pub host: Host,
-    pub paths: Arc<ProjectPaths>,
-    pub settings: SettingsStore,
+struct Parts {
+    host: Host,
+    paths: Arc<ProjectPaths>,
+    settings: SettingsStore,
 }
 
-pub fn plugin(parts: Parts) -> Plugin {
+/// The plugin `file-encodings` of a project.
+pub fn register(
+    registry: &Registry,
+    host: &Host,
+    paths: &Arc<ProjectPaths>,
+    settings: &SettingsStore,
+) -> Result<PluginId, ApiError> {
+    let parts = Parts {
+        host: registry.host_of(host, PLUGIN),
+        paths: paths.clone(),
+        settings: settings.clone(),
+    };
+    registry.register(plugin(parts), TrustLevel::BuiltIn)
+}
+
+fn plugin(parts: Parts) -> Plugin {
     let text = |name: &str| Parameter {
         name: name.into(),
         kind: ValueKind::Text,

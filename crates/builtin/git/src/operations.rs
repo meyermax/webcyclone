@@ -1365,18 +1365,18 @@ impl Git {
                 .with("upstream", target.shown.clone())
         };
         if let Some(commit) = order.up_to {
-            let told =
+            let said =
                 |id: &'static str| told(id).with("commit", commit.to_hex_with_len(8).to_string());
             return Some(match pushed.map(|(_, pushed)| pushed) {
-                Some(Pushed::Created) => told("git.pushed-up-to-new"),
-                Some(Pushed::UpToDate) => told("git.pushed-up-to-already"),
+                Some(Pushed::Created) => said("git.pushed-up-to-new"),
+                Some(Pushed::UpToDate) => said("git.pushed-up-to-already"),
                 Some(Pushed::FastForward { old, new }) => {
                     let count = self.count_commits(old, new).await;
                     let count = count.map_or_else(|| "?".into(), |count| count.to_string());
-                    told("git.pushed-up-to").with("count", count)
+                    said("git.pushed-up-to").with("count", count)
                 }
-                Some(Pushed::Forced) => told("git.force-pushed"),
-                _ => told("git.pushed-up-to").with("count", "?"),
+                Some(Pushed::Forced) => said("git.force-pushed"),
+                _ => said("git.pushed-up-to").with("count", "?"),
             });
         }
         // The notification names where it went, and whether that is the upstream now (review A, finding 1).
