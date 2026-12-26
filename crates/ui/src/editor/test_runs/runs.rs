@@ -22,7 +22,7 @@ use webcyclone_core::{
     },
     debugger::Wanted,
     test_runs::{
-        Extra, Folder, Framework, MEASURERS, Package, Part, Results, Scope, arguments,
+        Extra, Folder, Framework, MEASURERS, Package, Part, Report, Results, Scope, arguments,
         coverage::Coverage, measured, settings_near, without_escapes, words,
     },
 };
@@ -152,6 +152,8 @@ pub struct Run {
     began: Instant,
     took: Option<Duration>,
     pub coverage: Option<Arc<Coverage>>,
+    /// What Playwright made for a person to look at (R24).
+    pub report: Option<Arc<Report>>,
     /// It is made again after every change of the files (R23).
     pub repeats: bool,
     /// The person stopped it.
@@ -216,6 +218,7 @@ impl List {
             began: Instant::now(),
             took: None,
             coverage: None,
+            report: None,
             repeats: false,
             is_stopped: false,
         };
@@ -568,8 +571,10 @@ fn follow_events(
         }
         let coverage =
             measured.and_then(|directory| Coverage::read(&folder.coverage(), &directory));
+        let report = folder.take_the_report().map(Arc::new);
         let code = *heard.code.lock().unwrap_or_else(PoisonError::into_inner);
         runs.change(id, |run| {
+            run.report = report;
             run.results.end();
             run.took = Some(run.began.elapsed());
             run.phase = Phase::Over(code);

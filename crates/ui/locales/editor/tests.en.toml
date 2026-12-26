@@ -35,6 +35,8 @@ open_source = "Jump to the Test"
 open_failure = "Jump to the Failed Line"
 show_difference = "Show Difference of Expected and Actual"
 close_tab = "Close the Tab of the Run"
+show_report = "Show Playwright Report"
+show_trace = "Show Trace in Playwright"
 
 [editor.tests.settings]
 jest = "Options for Jest, such as --maxWorkers=50%"
