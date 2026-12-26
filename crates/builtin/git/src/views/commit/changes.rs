@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
 use rune::{
     Color, El, Key, KeyEvent, KeyHandler, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx,
-    TxHandler, col, el, row, text, text_input,
+    TxHandler, col, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -1057,9 +1057,11 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
                 .child(earlier),
         )
         .child(hooks.draw(core, given, look))
-        .child(el().grow(1.))
         .child(
+            // At the right edge, on a line of their own too.
             row()
+                .grow(1.)
+                .justify_end()
                 .gap(2.)
                 .center_y()
                 .child(write)
