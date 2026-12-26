@@ -742,8 +742,8 @@ pub const CLOSED: &[Closed] = &[
     asks("tests.debug-selected", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
-    asks("tests.show-report", RUNS_TESTS, RUN_THE_TESTS),
-    asks("tests.show-trace", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.show-report", "opens the browser of the person", ASK),
+    asks("tests.show-trace", "opens the browser of the person", ASK),
     asks("tests.stop", "stops the tests that the person runs", ASK),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
