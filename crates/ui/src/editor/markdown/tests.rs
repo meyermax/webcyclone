@@ -471,3 +471,41 @@ fn l5_the_old_version_takes_the_place_of_the_preview() {
     assert_eq!(sides(&rt), (true, true));
     assert!(!rt.state.editor.front().unwrap().parts.beside.is_open);
 }
+
+/// The drawings of the preview, by what a reader of the screen calls them.
+fn drawings(rt: &Runtime<State>) -> Vec<String> {
+    let elements = rt.elements().into_iter();
+    let figures = elements.filter(|it| it.role == "figure" && !it.exiting);
+    figures.filter_map(|it| it.label).collect()
+}
+
+/// L26, LG-081: a diagram is drawn in the preview and follows the text; what is not drawn says why, over its text.
+#[test]
+fn l26_lg081_a_diagram_in_the_preview() {
+    let text = "# A\n\n```mermaid\nflowchart LR\n  A[One] --> B[Two]\n```\n\nend\n";
+    let project = TestProject::new().file(PAGE, text);
+    let mut rt = opened(&project);
+    assert_eq!(drawings(&rt), ["Flowchart"]);
+    assert!(!is_there(&rt, diagrams::NOTE));
+
+    let write = |rt: &mut Runtime<State>, from: &str, to: &str| {
+        let new = front_text(rt).replace(from, to);
+        rt.update(move |s, _| {
+            let tab = s.editor.front_mut().unwrap();
+            tab.edit.text = new;
+            s.editor.touched();
+        });
+        settle(rt, 3);
+    };
+    write(&mut rt, "flowchart LR", "kanban");
+    assert_eq!(drawings(&rt), <[String; 0]>::default());
+    assert!(is_there(&rt, diagrams::NOTE));
+    let shown = shown(&rt).join("\n");
+    assert!(
+        shown.contains("Diagrams of the kind kanban are not drawn"),
+        "{shown}"
+    );
+    assert!(shown.contains("A[One] --> B[Two]"), "{shown}");
+    write(&mut rt, "kanban", "flowchart LR");
+    assert_eq!(drawings(&rt), ["Flowchart"]);
+}
