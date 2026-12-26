@@ -52,6 +52,42 @@ const OWN: &[(&str, &str)] = &[
     (LAYOUT_TEXT, include_str!("../assets/icons/layout-text.svg")),
     (LAYOUT_BOTH, include_str!("../assets/icons/layout-both.svg")),
     (
+        MARKDOWN_HEADING,
+        include_str!("../assets/icons/markdown-heading.svg"),
+    ),
+    (
+        MARKDOWN_BOLD,
+        include_str!("../assets/icons/markdown-bold.svg"),
+    ),
+    (
+        MARKDOWN_ITALIC,
+        include_str!("../assets/icons/markdown-italic.svg"),
+    ),
+    (
+        MARKDOWN_STRIKETHROUGH,
+        include_str!("../assets/icons/markdown-strikethrough.svg"),
+    ),
+    (
+        MARKDOWN_CODE,
+        include_str!("../assets/icons/markdown-code.svg"),
+    ),
+    (
+        MARKDOWN_LINK,
+        include_str!("../assets/icons/markdown-link.svg"),
+    ),
+    (
+        MARKDOWN_BULLETS,
+        include_str!("../assets/icons/markdown-bullets.svg"),
+    ),
+    (
+        MARKDOWN_NUMBERS,
+        include_str!("../assets/icons/markdown-numbers.svg"),
+    ),
+    (
+        MARKDOWN_TASKS,
+        include_str!("../assets/icons/markdown-tasks.svg"),
+    ),
+    (
         LAYOUT_PREVIEW,
         include_str!("../assets/icons/layout-preview.svg"),
     ),
@@ -76,6 +112,19 @@ const OWN: &[(&str, &str)] = &[
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
+    (AUTO_TEST, include_str!("../assets/icons/auto-test.svg")),
+    (PASSED, include_str!("../assets/icons/passed.svg")),
+    (IGNORED, include_str!("../assets/icons/ignored.svg")),
+    (
+        SORT_BY_NAME,
+        include_str!("../assets/icons/sort-by-name.svg"),
+    ),
+    (
+        SORT_BY_TIME,
+        include_str!("../assets/icons/sort-by-time.svg"),
+    ),
+    (TESTS, include_str!("../assets/icons/tests.svg")),
+    (TESTS_BIG, include_str!("../assets/icons/tests@20x20.svg")),
     (AGENT, include_str!("../assets/icons/agent.svg")),
     (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
@@ -107,6 +156,14 @@ const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
 const RERUN: &str = "webcyclone/icons/rerun.svg";
+// The window Tests: its picture on the stripe, and what its buttons turn on (docs/decisions/0204).
+const TESTS: &str = "webcyclone/icons/tests.svg";
+const TESTS_BIG: &str = "webcyclone/icons/tests@20x20.svg";
+const AUTO_TEST: &str = "webcyclone/icons/auto-test.svg";
+const PASSED: &str = "webcyclone/icons/passed.svg";
+const IGNORED: &str = "webcyclone/icons/ignored.svg";
+const SORT_BY_NAME: &str = "webcyclone/icons/sort-by-name.svg";
+const SORT_BY_TIME: &str = "webcyclone/icons/sort-by-time.svg";
 // A tab that is pinned (docs/decisions/0176).
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
@@ -115,6 +172,16 @@ const EYE: &str = "webcyclone/icons/eye.svg";
 const LAYOUT_TEXT: &str = "webcyclone/icons/layout-text.svg";
 const LAYOUT_BOTH: &str = "webcyclone/icons/layout-both.svg";
 const LAYOUT_PREVIEW: &str = "webcyclone/icons/layout-preview.svg";
+// The buttons over what is chosen in a Markdown text (docs/decisions/0208).
+const MARKDOWN_HEADING: &str = "webcyclone/icons/markdown-heading.svg";
+const MARKDOWN_BOLD: &str = "webcyclone/icons/markdown-bold.svg";
+const MARKDOWN_ITALIC: &str = "webcyclone/icons/markdown-italic.svg";
+const MARKDOWN_STRIKETHROUGH: &str = "webcyclone/icons/markdown-strikethrough.svg";
+const MARKDOWN_CODE: &str = "webcyclone/icons/markdown-code.svg";
+const MARKDOWN_LINK: &str = "webcyclone/icons/markdown-link.svg";
+const MARKDOWN_BULLETS: &str = "webcyclone/icons/markdown-bullets.svg";
+const MARKDOWN_NUMBERS: &str = "webcyclone/icons/markdown-numbers.svg";
+const MARKDOWN_TASKS: &str = "webcyclone/icons/markdown-tasks.svg";
 // Something can be done at the caret (docs/decisions/0184).
 const BULB: &str = "webcyclone/icons/bulb.svg";
 // What was looked for before (docs/decisions/0182).
@@ -753,6 +820,43 @@ pub fn eye() -> Picture {
     Picture::mask(EYE, Tone::Plain)
 }
 
+/// The formatting of a Markdown text (L27).
+pub fn markdown_heading() -> Picture {
+    Picture::mask(MARKDOWN_HEADING, Tone::Plain)
+}
+
+pub fn markdown_bold() -> Picture {
+    Picture::mask(MARKDOWN_BOLD, Tone::Plain)
+}
+
+pub fn markdown_italic() -> Picture {
+    Picture::mask(MARKDOWN_ITALIC, Tone::Plain)
+}
+
+pub fn markdown_strikethrough() -> Picture {
+    Picture::mask(MARKDOWN_STRIKETHROUGH, Tone::Plain)
+}
+
+pub fn markdown_code() -> Picture {
+    Picture::mask(MARKDOWN_CODE, Tone::Plain)
+}
+
+pub fn markdown_link() -> Picture {
+    Picture::mask(MARKDOWN_LINK, Tone::Plain)
+}
+
+pub fn markdown_bullets() -> Picture {
+    Picture::mask(MARKDOWN_BULLETS, Tone::Plain)
+}
+
+pub fn markdown_numbers() -> Picture {
+    Picture::mask(MARKDOWN_NUMBERS, Tone::Plain)
+}
+
+pub fn markdown_tasks() -> Picture {
+    Picture::mask(MARKDOWN_TASKS, Tone::Plain)
+}
+
 /// Only the text of a Markdown file, the text with its preview, only the preview (L5).
 pub fn layout_text() -> Picture {
     Picture::mask(LAYOUT_TEXT, Tone::Plain)
@@ -784,6 +888,28 @@ pub fn funnel() -> Picture {
 /// The bookmark in the place of the number of its line (N39).
 pub fn bookmark() -> Picture {
     Picture::mask(BOOKMARK, Tone::Plain)
+}
+
+/// The buttons of the window Tests that turn something on (R14): the tests run again after every change, the passed and
+/// the ignored ones are in the tree, and the order of it.
+pub fn auto_test() -> Picture {
+    Picture::mask(AUTO_TEST, Tone::Plain)
+}
+
+pub fn passed() -> Picture {
+    Picture::mask(PASSED, Tone::Plain)
+}
+
+pub fn ignored() -> Picture {
+    Picture::mask(IGNORED, Tone::Plain)
+}
+
+pub fn sort_by_name() -> Picture {
+    Picture::mask(SORT_BY_NAME, Tone::Plain)
+}
+
+pub fn sort_by_time() -> Picture {
+    Picture::mask(SORT_BY_TIME, Tone::Plain)
 }
 
 /// The bell of the window Notifications (U12).
@@ -838,6 +964,7 @@ pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
         crate::shell::history::WINDOW => Some(bell()),
         crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
         crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        crate::editor::test_runs::plugin::WINDOW => Some(Picture::tool_window(TESTS, TESTS_BIG)),
         AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
         _ => icon.map(picture),
     }

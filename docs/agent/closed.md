@@ -58,6 +58,9 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `app.reject-agent-edit-saying` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
 | `agent.open-session` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
 | `agent.forget-session` | is about the list of the person | ask the person to do it in WebCyclone |
+| `agent.start-in-worktree` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
+| `agent.begin-in-directory` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are an agent: do it yourself, or ask the person |
+| `git.new-worktree-for-an-agent` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
 | `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
 | `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
@@ -344,6 +347,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `docker.show-log` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
 | `docker.inspect` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
 | `docker.open-in-browser` | opens the browser of the person | ask the person to do it in WebCyclone |
+| `shell.explain` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |

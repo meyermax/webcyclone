@@ -1167,8 +1167,7 @@
                                     },
                                     {
                                       "actions": [
-                                        "click",
-                                        "focus"
+                                        "click"
                                       ],
                                       "states": [
                                         "unchecked"
@@ -1211,8 +1210,7 @@
                                     },
                                     {
                                       "actions": [
-                                        "click",
-                                        "focus"
+                                        "click"
                                       ],
                                       "states": [
                                         "checked"
@@ -1223,8 +1221,7 @@
                                     },
                                     {
                                       "actions": [
-                                        "click",
-                                        "focus"
+                                        "click"
                                       ],
                                       "states": [
                                         "checked"
@@ -1235,8 +1232,7 @@
                                     },
                                     {
                                       "actions": [
-                                        "click",
-                                        "focus"
+                                        "click"
                                       ],
                                       "states": [
                                         "unchecked"
@@ -1247,8 +1243,7 @@
                                     },
                                     {
                                       "actions": [
-                                        "click",
-                                        "focus"
+                                        "click"
                                       ],
                                       "states": [
                                         "unchecked"

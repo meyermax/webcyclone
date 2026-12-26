@@ -544,6 +544,17 @@ pub fn open(
         &services,
     );
     problems.extend(registry.register(styles, TrustLevel::BuiltIn).err());
+    let markdown = editor::markdown::provider::plugin(
+        registry.host_of(&host, editor::markdown::provider::PLUGIN),
+        project_paths.clone(),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(markdown, TrustLevel::BuiltIn).err());
+    let shell = editor::shell::plugin::plugin(
+        registry.host_of(&host, editor::shell::plugin::PLUGIN),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(shell, TrustLevel::BuiltIn).err());
     let endpoints = editor::endpoints::plugin::plugin(
         registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
         registry.clone(),

@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -292,6 +292,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `manifest.unsupported-implementation`: `implementation` names a language WebCyclone does not run plugins in yet. Fix: write the plugin in TypeScript with `implementation = "ts"`.
 - `manifest.wrong-type`: a value in plugin.toml is of another type than its key takes, an integer is out of range, or a case lacks the value it needs. Fix: write the value the message expects, such as a string, an array or `{ case = … }`.
 
+## `markdown` — Markdown
+
+- `markdown.unexpected-call`: the help in Markdown was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `native-views` — Views of built-in plugins
 
 - `native-views.not-open`: the command works on a natively drawn view, a tool window or a tab, that is not open in this window. Fix: open the tool window or the tab of the view first, then run the command.
@@ -480,6 +484,11 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute, and ask the person only if it is refused again and again.
 - `settings.value-refused`: the value is of the right kind but out of what the setting takes, such as a size out of its range or a font family the computer does not have; in a settings file the value of the next layer is used instead. Fix: pass a value of what the error names as expected.
 - `settings.wrong-kind`: the value is not of the kind of the setting; in a settings file the value of the next layer is used instead. Fix: pass or write a value of the kind settings.list gives for the key; an integer is taken where a number is expected.
+
+## `shell` — Scripts of the shell
+
+- `shell.not-formatted`: shfmt did not format a script of the shell, or is not installed; the message is its own. Fix: mend what the message says, or ask the person to install shfmt.
+- `shell.unexpected-call`: the help in scripts of the shell was asked for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `status-bar` — The status bar
 

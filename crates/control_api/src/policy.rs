@@ -376,6 +376,14 @@ pub const CLOSED: &[Closed] = &[
         "is about the list of the person",
         ASK,
     ),
+    // A session in a new worktree (L38).
+    person("agent.start-in-worktree", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.begin-in-directory",
+        "starts Claude Code, a program, in a tab of the terminal: an agent would start another agent",
+        DO_IT_YOURSELF,
+    ),
+    person("git.new-worktree-for-an-agent", TYPE, DO_IT_YOURSELF),
     // The requests of a person about the code (L35).
     person("agent.actions", CHOOSE, DO_IT_YOURSELF),
     person(
@@ -1023,6 +1031,7 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     clipboard("docker.copy-name"),
+    asks("shell.explain", "opens the browser of the person", ASK),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",

@@ -65,6 +65,7 @@ mod secrets;
 mod seen;
 mod services;
 mod settings;
+pub mod shell_scripts;
 mod shown;
 pub mod spelling;
 mod status_items;

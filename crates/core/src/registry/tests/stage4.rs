@@ -104,6 +104,8 @@ fn pl2_the_reserved_names_are_the_ones_of_the_product() {
         "file-types",
         "packages",
         "styles",
+        "markdown",
+        "shell",
     ] {
         assert!(RESERVED.contains(&core), "{core}");
     }
