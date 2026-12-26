@@ -28,9 +28,11 @@ pub enum Entry {
     ToolWindows,
     /// An item for each of the last projects.
     RecentProjects,
+    /// An item for each quick list of the person.
+    QuickLists,
 }
 
-use Entry::{Do, Line, Named, OfWindow, RecentProjects, ToolWindows, Under};
+use Entry::{Do, Line, Named, OfWindow, QuickLists, RecentProjects, ToolWindows, Under};
 
 /// The menus in the order of the bar. Rune puts Undo, Redo, Cut, Copy, Paste and Select All into Edit, Minimize and Zoom
 /// into Window, and the search over all the menus into Help.
@@ -201,6 +203,8 @@ const APPEARANCE: &[Entry] = &[
     Line,
     Named("ui.toggle-status-bar", || t!("menu.status_bar")),
     Do("ui.status-bar-widgets"),
+    Named("ui.toggle-toolbar", || t!("menu.toolbar")),
+    Under(|| t!("menu.menus_and_toolbars"), MENUS_AND_TOOLBARS),
     Under(|| t!("menu.navigation_bar"), NAVIGATION_BAR),
     Named("ui.toggle-presentation-assistant", || {
         t!("menu.presentation_assistant")
@@ -209,6 +213,19 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.zoom-in"),
     Do("ui.zoom-out"),
     Do("ui.zoom-reset"),
+];
+
+const MENUS_AND_TOOLBARS: &[Entry] = &[
+    Do("own-menus.add-to-toolbar"),
+    Do("own-menus.add-to-menu"),
+    Do("own-menus.hide-item"),
+];
+
+const QUICK_LISTS: &[Entry] = &[
+    QuickLists,
+    Line,
+    Do("own-menus.new-list"),
+    Do("own-menus.add-to-list"),
 ];
 
 const NAVIGATION_BAR: &[Entry] = &[
@@ -427,6 +444,7 @@ const TOOLS: &[Entry] = &[
     Do("lsp.restart"),
     Line,
     Do("editor.open-in-external-editor"),
+    Under(|| t!("menu.quick_lists"), QUICK_LISTS),
 ];
 
 const GIT: &[Entry] = &[
@@ -556,6 +574,13 @@ const HELP: &[Entry] = &[
     Do("app.collect-logs"),
 ];
 
+/// The names of the menus of the bar, without the one of the application: `File`.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    let places = MENUS.iter().map(|(place, _)| *place);
+    let places = places.filter(|place| *place != Place::Application);
+    places.map(native::id_of)
+}
+
 /// Every command the menus have, once for each item.
 pub fn commands() -> Vec<&'static str> {
     fn add(entries: &[Entry], all: &mut Vec<&'static str>) {
@@ -563,7 +588,7 @@ pub fn commands() -> Vec<&'static str> {
             match entry {
                 Do(id) | Named(id, _) => all.push(*id),
                 Under(_, entries) => add(entries, all),
-                Line | OfWindow(_) | ToolWindows | RecentProjects => {}
+                Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => {}
             }
         }
     }

@@ -26,7 +26,7 @@ use crate::{
     palettes::text_options,
     schemes,
     settings_window::exchange,
-    shell::{away, cards, compact, history, layouts, moving, options, status_widgets},
+    shell::{away, cards, compact, history, layouts, moving, options, status_widgets, title_menu},
     theme::THEME_SETTING,
     view_modes,
 };
@@ -339,7 +339,8 @@ pub fn plugin(
         .chain(search_contributions())
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
-        .chain(crate::shell::title_menu::contributions())
+        .chain(title_menu::contributions())
+        .chain(crate::own_menus::contributions())
         .chain(crate::navigation_bar::contributions())
         .chain(moving::contributions())
         .chain(away::contributions())
@@ -411,6 +412,7 @@ impl CommandHandler for Ui {
                         || is_search_command(command)
                         || schemes::COMMANDS.contains(&command)
                         || status_widgets::COMMANDS.contains(&command)
+                        || command == title_menu::TOGGLE_TOOLBAR
                         || moving::is_command(command)
                         || away::is_command(command)
                         || options::is_command(command)

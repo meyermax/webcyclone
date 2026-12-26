@@ -25,7 +25,7 @@ use crate::{
         model::{Added, arranged},
         view::{self, Names, Whose},
     },
-    palettes,
+    own_menus, palettes,
     tool_windows::shown_keys,
     window::State,
 };
@@ -179,6 +179,7 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
     let catalog = project.runner.catalog();
     let keymap = project.keymap.keymap();
     let entries = catalog.menu(&Menu::Editor, context, &rust_i18n::locale());
+    let entries = own_menus::of_the_person(project, &Menu::Editor, context, entries);
     // Only a text that is a picture too has one to show.
     let is_picture = s
         .editor

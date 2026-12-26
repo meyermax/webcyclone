@@ -5,11 +5,11 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use webcyclone_core::{EXTERNAL_TOOL, ErrorCode};
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, QUICK_LIST};
 
 use crate::{
     codes,
-    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, WHEN_UNSAVED},
+    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, RUN_ONE_OF_THEM, WHEN_UNSAVED},
 };
 
 /// Where the page of the error codes is, from the root of the repository.
@@ -275,6 +275,10 @@ pub fn closed_page() -> String {
          agent.\n\n",
     );
     table_of(ErrorCode::DialogsNotAsked, &mut page);
+    let _ = writeln!(
+        page,
+        "\nAnd every command `{QUICK_LIST}…`, which opens a quick list of the person: {RUN_ONE_OF_THEM}."
+    );
     let unsaved = WHEN_UNSAVED.map(|command| format!("`{command}`"));
     let [others @ .., last] = &unsaved;
     let others = others.join(", ");

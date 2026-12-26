@@ -11,8 +11,8 @@ use webcyclone_core::{
     api::{status_bar::StatusLevel, themes::ColorRole},
 };
 
-use super::status_bar::item_key;
-use crate::{icons, surface::CONTROL_RADIUS, window::State};
+use super::{status_bar::item_key, title_menu};
+use crate::{icons, own_menus, surface::CONTROL_RADIUS, window::State};
 
 /// The key of the branch in the title bar.
 pub const KEY: &str = "title-branch";
@@ -81,7 +81,8 @@ pub(super) fn view(s: &State) -> Option<El> {
 
 /// The element that a list for an item of the status bar opens at, and on which side of it.
 pub(crate) fn place_of_a_list(s: &State, item: &str) -> (String, Side) {
-    let is_here = item == ITEM && s.view_modes.has_title_bar() && !s.shell.branch_is_below;
+    let is_in_the_bar = s.view_modes.has_title_bar() && title_menu::has(s, own_menus::BRANCH);
+    let is_here = item == ITEM && is_in_the_bar && !s.shell.branch_is_below;
     match is_here {
         true => (KEY.to_owned(), Side::Bottom),
         false => (item_key(item), Side::Top),

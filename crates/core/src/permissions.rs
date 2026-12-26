@@ -193,6 +193,10 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
 /// wrote into a file of theirs, so there is no list of them.
 pub const EXTERNAL_TOOL: &str = "external-tools.run-";
 
+/// How the ids of the commands of the quick lists begin (U57, docs/decisions/0192): each opens a list that the person put
+/// together, so there is no list of them.
+pub const QUICK_LIST: &str = "quick-lists.open-";
+
 /// Whether only a person runs the command: one of [`PERSON_ONLY_COMMANDS`], or a tool of the person.
 pub fn is_for_a_person(command: &str) -> bool {
     PERSON_ONLY_COMMANDS.contains(&command) || command.starts_with(EXTERNAL_TOOL)

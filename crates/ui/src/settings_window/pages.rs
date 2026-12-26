@@ -25,6 +25,7 @@ impl Page {
     pub const GIT: Self = Self::Own("git");
     /// The page with the names of the files of each type (L14).
     pub const FILE_TYPES: Self = Self::Own("file-types");
+    pub const MENUS_AND_TOOLBARS: Self = Self::Own("menus-and-toolbars");
     /// The page of what the person trusts (U51): it has no settings.
     pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page that writes the settings into a file and takes them from one (U59): it has no settings.
@@ -81,6 +82,7 @@ const OTHER: &str = "other";
 pub const TREE: &[(&str, Option<&str>)] = &[
     ("appearance-behavior", None),
     ("appearance", Some("appearance-behavior")),
+    ("menus-and-toolbars", Some("appearance-behavior")),
     ("search-everywhere", Some("appearance-behavior")),
     ("system-settings", Some("appearance-behavior")),
     ("trusted-locations", Some("appearance-behavior")),
@@ -141,6 +143,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
     Some(match page {
         "appearance-behavior" => t!("settings_pages.appearance_behavior"),
         "appearance" | "editor-appearance" => t!("settings_pages.appearance"),
+        "menus-and-toolbars" => t!("menu.menus_and_toolbars"),
         "search-everywhere" => t!("settings_pages.search_everywhere"),
         "system-settings" => t!("settings_pages.system_settings"),
         "trusted-locations" => t!("settings_pages.trusted_locations"),
@@ -277,6 +280,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "project-tree.nesting-rules",
                 ],
             ),
+        ],
+    ),
+    (
+        "menus-and-toolbars",
+        &[
+            ("title-bar", &["ui.toolbar", "ui.toolbar-items"]),
+            ("menus", &["ui.added-menu-items", "ui.hidden-menu-items"]),
+            ("quick-lists", &["ui.quick-lists"]),
         ],
     ),
     (
@@ -906,6 +917,9 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "git-push" => t!("settings_groups.git_push"),
         "git-update" => t!("settings_groups.git_update"),
         "hierarchy-window" => t!("settings_groups.hierarchy_window"),
+        "title-bar" => t!("settings_groups.title_bar"),
+        "menus" => t!("settings_groups.menus"),
+        "quick-lists" => t!("menu.quick_lists"),
         "font" => t!("settings_pages.font"),
         _ => return None,
     })

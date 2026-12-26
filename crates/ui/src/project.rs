@@ -620,6 +620,16 @@ pub fn open(
         current_platform(),
         paths.as_ref().map(Paths::keymap),
     );
+    crate::own_menus::plugin::start(
+        crate::own_menus::plugin::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            settings: settings.clone(),
+            keymap: keymap.clone(),
+            messages: messages.clone(),
+        },
+        &runtime,
+    );
     let (watcher, watching) = match watch_the_disk {
         true => ProjectWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
         false => {

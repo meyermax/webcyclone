@@ -965,6 +965,16 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "ui.hidden-status-widgets",
         "the items that the status bar does not show (U57)",
     ),
+    ("ui.toolbar-items", "the buttons of the title bar (U57)"),
+    (
+        "ui.added-menu-items",
+        "the commands that the person added to the menus (U57)",
+    ),
+    (
+        "ui.hidden-menu-items",
+        "the commands that the menus do not show (U57)",
+    ),
+    ("ui.quick-lists", "lists of commands (U57)"),
     (
         "ui.quiet-notifications",
         "the kinds of notifications that have no card (U40)",
