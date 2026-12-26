@@ -15,7 +15,8 @@ use crate::{
     shell::{
         history::{WINDOW, remove_key},
         last_message::{AGE_KEY, KEY},
-        status_bar::{CARET_KEY, ENCODING_KEY, INDENTATION_KEY, item_key},
+        status_bar::{CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, item_key},
+        status_order::{GAP_KEY, SETTING as ORDER},
         status_widgets::{BAR, HIDDEN_SETTING, SHOWN_SETTING, TOGGLE, WIDGETS},
     },
     testing::{TestProject, click, element, open_file, rect, settle, wait_until},
@@ -76,13 +77,14 @@ fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
     assert!(all.iter().all(|(_, is_checked)| *is_checked), "{all:?}");
     let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
     assert_eq!(
-        titles[..6],
+        titles[..7],
         [
             "Line and Column",
             "Line Separator",
             "File Encoding",
             "Indentation",
             "Read-Only Attribute",
+            "Column Selection Mode",
             "Last Message"
         ]
     );
@@ -240,4 +242,58 @@ fn u57_ui92_a_long_message_is_cut_before_the_items_at_the_right() {
         age_width > 10. && age + age_width <= x + width,
         "its time is whole"
     );
+}
+
+/// UI-90: an item that is dragged onto another one of its side takes its place, a line says where, and the order is kept; one
+/// of the other side is not taken.
+#[test]
+fn u57_ui90_an_item_is_dragged_to_its_place() {
+    let (_project, mut rt) = started();
+    let left = |rt: &Runtime<State>, key: &str| rect(rt, key)[0];
+    assert!(left(&rt, CARET_KEY) < left(&rt, ENCODING_KEY));
+    assert!(left(&rt, ENCODING_KEY) < left(&rt, INDENTATION_KEY));
+    let (from, to) = (
+        rt.find(INDENTATION_KEY).unwrap(),
+        rt.find(CARET_KEY).unwrap(),
+    );
+    rt.pointer_down(from.0, from.1);
+    for step in 1..=4 {
+        let part = step as f32 / 4.;
+        rt.pointer_move(from.0 + (to.0 - from.0) * part, from.1);
+        settle(&mut rt, 1);
+    }
+    let line = rect(&rt, GAP_KEY);
+    assert!(
+        (line[0] - left(&rt, CARET_KEY)).abs() < 3.,
+        "before the caret: {line:?}"
+    );
+    rt.pointer_up(to.0, to.1);
+    wait_until(&mut rt, "the order", |s| {
+        let project = s.project.as_ref().unwrap();
+        matches!(project.settings.get(ORDER.into()), Ok(Value::Texts(names)) if !names.is_empty())
+    });
+    settle(&mut rt, 40);
+    assert!(rt.find(GAP_KEY).is_none());
+    assert!(left(&rt, INDENTATION_KEY) < left(&rt, CARET_KEY));
+    assert!(
+        left(&rt, CARET_KEY) < left(&rt, ENCODING_KEY),
+        "the others follow"
+    );
+    assert!(menu::opened(&rt.state).is_none(), "a drag is no press");
+}
+
+/// UI-85: the bar says that the tab selects rectangles, and a press ends it.
+#[test]
+fn u57_ui85_the_bar_says_that_rectangles_are_selected() {
+    let (_project, mut rt) = started();
+    assert!(rt.find(COLUMNS_KEY).is_none());
+    command(&mut rt, crate::editor::carets::COLUMN_MODE);
+    settle(&mut rt, 2);
+    assert!(width(&rt, COLUMNS_KEY) > 20.);
+    click(&mut rt, COLUMNS_KEY);
+    wait_until(&mut rt, "it ends", |s| {
+        !crate::editor::carets::is_in_columns(&s.editor)
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(COLUMNS_KEY).is_none());
 }

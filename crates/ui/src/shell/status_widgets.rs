@@ -21,7 +21,10 @@ use webcyclone_core::{
 
 use super::{
     last_message,
-    status_bar::{CARET_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY, item_key},
+    status_bar::{
+        CARET_KEY, COLUMNS_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY, item_key,
+    },
+    status_order,
 };
 use crate::{
     editor::code_view::{
@@ -84,6 +87,7 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
             Value::Texts(Vec::new()),
             "settings.hidden_status_widgets",
         ),
+        status_order::contribution(),
         command(WIDGETS, "commands.status_bar_widgets"),
         command(TOGGLE, "commands.toggle_status_bar"),
     ]
@@ -125,7 +129,7 @@ fn names(settings: &SettingsStore) -> BTreeSet<String> {
 }
 
 /// The name of an item in the setting, by the key of its element.
-fn name_of(key: &str) -> &str {
+pub(super) fn name_of(key: &str) -> &str {
     let of_a_plugin = key.strip_prefix(&item_key(""));
     of_a_plugin
         .or_else(|| key.strip_prefix(OF_THE_EDITOR))
@@ -145,6 +149,7 @@ fn items(project: &Project) -> Vec<(String, String)> {
         (ENCODING_KEY, t!("status_widgets.encoding")),
         (INDENTATION_KEY, t!("status_widgets.indentation")),
         (LOCK_KEY, t!("status_widgets.lock")),
+        (COLUMNS_KEY, t!("status_widgets.columns")),
         (last_message::KEY, t!("status_widgets.message")),
     ];
     let of_the_editor = of_the_editor.map(|(key, title)| (key.to_owned(), title.into_owned()));

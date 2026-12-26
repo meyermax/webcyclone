@@ -17,7 +17,7 @@
 //!   recent projects;
 //! - [`title_menu`]: the menus of that row (U24), [`title_branch`]: the branch in it (G36);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
-//! - [`status_widgets`]: which of them the person sees (U57);
+//! - [`status_widgets`]: which of them the person sees, [`status_order`]: and in which order (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
 //! - [`compact`]: Compact Mode (U14);
@@ -41,6 +41,7 @@ pub mod places;
 pub mod recent;
 pub mod signals;
 pub mod status_bar;
+pub mod status_order;
 pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;

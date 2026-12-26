@@ -994,6 +994,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     ("ui.toolbar-items", "the buttons of the title bar (U57)"),
     (
+        "ui.status-widgets-order",
+        "the order of the items of the status bar (U57)",
+    ),
+    (
         "ui.added-menu-items",
         "the commands that the person added to the menus (U57)",
     ),

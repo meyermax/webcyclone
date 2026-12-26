@@ -264,6 +264,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "ui.status-bar",
                     "ui.hidden-status-widgets",
+                    "ui.status-widgets-order",
                     "ui.navigation-bar",
                 ],
             ),
