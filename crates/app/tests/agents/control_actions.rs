@@ -968,7 +968,8 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
     running.type_text("x");
     assert_eq!(text_of_file(&running), "xlet a;\n");
     running.press("ctrl-alt-shift-d");
-    assert_eq!(text_of_file(&running), "let a;\n", "the keys work at once");
+    running.type_text("y");
+    assert_eq!(text_of_file(&running), "y", "the keys work at once");
 
     let taken = call(
         &running,
@@ -1019,13 +1020,9 @@ fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back() {
         .to_vec();
     let shortcuts: Vec<String> = shortcuts.iter().map(ToString::to_string).collect();
     assert_eq!(shortcuts, ["cmd-a"], "as before");
-    running.type_text("y");
     running.press("ctrl-alt-shift-d");
-    assert_eq!(
-        text_of_file(&running),
-        "ylet a;\n",
-        "the keys do nothing now"
-    );
+    running.type_text("z");
+    assert_eq!(text_of_file(&running), "yz", "the keys do nothing now");
 }
 
 /// AG-3, AG-6: what the keymap says about new keys is in `notes` — another command the keys run, a shortcut of the

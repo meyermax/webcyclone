@@ -80,10 +80,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `app.port-plugin` | begins the port of a plugin for the person and starts Claude Code with its task in the terminal | call the method plugins.port: you get the task, and its change rolls back |
 | `plugins.turn-on-rust` | is the button Turn On the Rust Version of the window Plugins: what it writes into the folder is the person's | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 | `app.port-activate-plugin` | turns the version in Rust of a plugin on for the person, who is told what became of it | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
-| `editor.move-file` | moves or renames a file or a directory of the project, which only a person decides | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `editor.move-file` | moves or renames a file or a directory of the project, which only a person decides | ask the person to move it in the window Project |
 | `editor.rename-symbol` | gives what the code declares another name in all the project, as the dialog Rename of a person says | edit the files yourself |
 | `editor.rename-file` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
-| `editor.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `editor.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project |
 | `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
 | `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
@@ -107,12 +107,12 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.extract-class-interface` | extracts an interface of a class and puts it where the class stood in all the project, as the dialog Extract Interface of a person says | edit the files yourself |
 | `editor.move-declarations` | moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says | edit the files yourself |
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
-| `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
-| `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
-| `editor.paste-files` | copies the files that the person has on the clipboard into the project, from any place of the disk | editor.copy-file copies a file of the project to a new path |
-| `editor.paste-file-as` | is the answer of the field of a name of Paste, for a file of any place of the disk | editor.copy-file copies a file of the project to a new path |
+| `project-tree.paste` | is Paste of the window Project: it moves what Cut took | copy the file yourself |
+| `project-tree.paste-as` | is the answer of the field of a name of Paste | copy the file yourself |
+| `editor.paste-files` | copies the files that the person has on the clipboard into the project, from any place of the disk | copy the file yourself |
+| `editor.paste-file-as` | is the answer of the field of a name of Paste, for a file of any place of the disk | copy the file yourself |
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
-| `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
@@ -395,15 +395,15 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
 | `editor.open-file-path` | opens a list where a person chooses | ask the person to do it in WebCyclone |
-| `editor.new-in-project` | opens a list where a person chooses | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-directory` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-typescript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-tsx` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-javascript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-html` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-stylesheet` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
-| `project-tree.new-json` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `editor.new-in-project` | opens a list where a person chooses | make the file or the directory yourself |
+| `project-tree.new` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-directory` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-typescript` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-tsx` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-javascript` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-html` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-stylesheet` | opens a field where a person types | make the file or the directory yourself |
+| `project-tree.new-json` | opens a field where a person types | make the file or the directory yourself |
 | `editor.file-nesting` | opens the window Settings for a person | settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules` |
 | `editor.speed-search` | opens a field where a person types | tool-windows.content reads the rows of a tool window |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
@@ -415,33 +415,33 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.extract-method` | asks where the selected code goes, and a person types the name of the function | edit the file yourself |
 | `editor.extract-type-alias` | asks which type gets a name, which a person types | edit the file yourself |
 | `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
-| `editor.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
-| `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
+| `editor.copy-to` | asks the person for the name and the directory of a copy | copy the file yourself |
+| `project-tree.copy-to` | asks the person for the name and the directory of a copy | copy the file yourself |
 | `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.change-signature` | asks for the name, the type and the parameters of the function at the caret | edit the files yourself |
 | `editor.update-usages` | asks what the calls give for the parameters that were written into a function | edit the files yourself |
-| `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself; editor.copy-file copies a file to a new path |
+| `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |
-| `git.branches` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
-| `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
-| `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
-| `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
-| `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
-| `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.branches` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.branch-actions` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.new-branch` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.checkout-revision` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | run `git` in the directory of the repository |
+| `git.show-files-in-the-way` | opens a list where a person chooses | `git status` in the directory of the repository names the files |
 | `git.compare-with-revision` | opens a list where a person chooses | git.compare-file-against with `path` and `revision`, any name git knows |
 | `git.compare-with-branch` | opens a list where a person chooses | git.compare-file-against with `path` and `revision`, any name git knows |
-| `git.get-from-branch` | opens a list where a person chooses | git.take-file-from with `path` and `revision`: the person is asked when changes would be lost |
+| `git.get-from-branch` | opens a list where a person chooses | run `git` in the directory of the repository |
 | `git.branch-files-diff` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
-| `git.merge-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` merge and `way`: merge, no-ff, ff-only, squash or no-commit |
-| `git.rebase-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` rebase and `way`: rebase, rebase-merges, update-refs or autosquash |
-| `git.pull-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` pull and `way`: merge, rebase, no-ff, ff-only, squash or no-commit |
+| `git.merge-with-options` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.rebase-with-options` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.pull-with-options` | opens a list where a person chooses | run `git` in the directory of the repository |
 | `git.reset-to-remote-branch` | asks the person to confirm that local commits are dropped | ask the person to do it in WebCyclone |
 | `git.branch-reset-to-tracked` | asks the person to confirm that local commits are dropped | ask the person to do it in WebCyclone |
-| `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
-| `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
-| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
+| `git.new-branch-only` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.clean-up-branches` | opens a list where a person chooses | tell the person which branches `git branch --merged` names |
+| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | tell the person which branches `git branch --merged` names |
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
@@ -464,16 +464,16 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.delete-last-tag-on-server` | asks the person to confirm that a tag goes on the server | ask the person to do it in WebCyclone |
 | `git.branch-delete-tag-on-server` | asks the person to confirm that a tag goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-tag-on-server` | sends a tag to the server, where other people see it | tell the person that the tag is ready to be pushed |
-| `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
+| `git.branch-new` | opens a field where a person types | run `git` in the directory of the repository |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
-| `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
+| `git.log-new-branch` | opens a field where a person types | run `git` in the directory of the repository |
 | `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
 | `git.log-push-up-to-here` | shows the person the window where a part of the branch is pushed | ask the person to do it in WebCyclone |
 | `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
-| `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
-| `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
-| `git.choose-reset` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.log-reset-to-here` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.reset-head` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.choose-reset` | opens a list where a person chooses | run `git` in the directory of the repository |
 | `git.reset-hard` | asks the person to confirm that the changes of files are thrown away | ask the person to do it in WebCyclone |
 | `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
 | `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
@@ -494,9 +494,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
 | `git.log-choose-paths` | opens a list where a person chooses | git.log-path with `path`, from the root of the repository, or empty for all |
-| `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
-| `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
-| `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
+| `git.stash` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.unstash` | opens a list where a person chooses | run `git` in the directory of the repository |
+| `git.stash-actions` | opens a list where a person chooses | run `git` in the directory of the repository |
 | `git.stash-drop` | asks the person to confirm that a stash is dropped | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
@@ -512,17 +512,17 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.check-errors` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.check-tests` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
-| `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
-| `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
+| `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, and tell the person that the commit is ready |
+| `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | ask the person to do it in WebCyclone |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped | ask the person to do it in WebCyclone |
-| `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
+| `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | run `git` in the directory of the repository |
 | `git.save-to-shelf` | copies the files a person checked in the window Commit, or opens a field where a person types the name | git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line |
 | `git.rename-shelved` | opens a field where a person types | git.rename-shelved-to with `text`, the name, and `stash`, its id |
-| `git.branch-from-shelved` | opens a field where a person types | git.branch-from-stash with `text`, the name of the branch, and `stash`, its id |
+| `git.branch-from-shelved` | opens a field where a person types | run `git` in the directory of the repository |
 | `git.drop-unshelved` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
 | `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
-| `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
-| `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
+| `git.stash-with-untracked` | opens a field where a person types | run `git` in the directory of the repository |
+| `git.stash-keep-index` | opens a field where a person types | run `git` in the directory of the repository |
 | `git.new-changelist` | opens a field where a person types | git.create-changelist with `text`, the name, and `paths`, one a line |
 | `git.edit-changelist` | opens a field where a person types | git.rename-changelist with `text`, the name, and `list`, its number |
 | `git.move-to-changelist` | opens a list where a person chooses | git.move-files-to-changelist with `list`, its number, and `paths`, one a line |
@@ -545,7 +545,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.diff-options` | opens a list where a person chooses | set the settings git.diff-highlighting, git.diff-context-lines and the others of git.diff-* |
 | `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
-| `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.commit-and-push` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-rejected-rebase` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
@@ -566,7 +566,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.files-deleted` | says what the person did in the window | run `git add` or `git rm --cached` in the directory of the project |
 | `git.add-new-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
 | `git.remove-deleted-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
-| `git.update-by` | answers a question that WebCyclone asked the person | git.pull |
+| `git.update-by` | answers a question that WebCyclone asked the person | run `git` in the directory of the repository |
 | `git.choose-repository` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `git.work-with-repository` | changes which repository the person works with | run `git` in the directory of the repository |
 | `git.reviews-choose-state` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
@@ -605,7 +605,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.open-task-now` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
 | `git.task-choose-from` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
 | `git.task-choose-step` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
-| `git.switch-task` | opens a list where a person chooses | git.checkout with `branch`, the branch of the task |
+| `git.switch-task` | opens a list where a person chooses | run `git` in the directory of the repository |
 | `git.change-task-state` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `git.task-take-step` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
 | `git.browse-task` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
@@ -655,12 +655,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.configure-soft-wrap` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.hierarchy-view-options` | opens a list where a person chooses | settings.set for the order and the scope of the window Hierarchy |
 | `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
-| `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
+| `editor.choose-encoding` | opens a list where a person chooses | edit the file yourself |
 | `editor.check-regexp` | opens a field where a person types | try the regular expression yourself |
 | `editor.explain-regexp` | opens a field where a person types | try the regular expression yourself |
 | `editor.inject-language` | opens a list where a person chooses | write the comment `/* language=SQL */` before the string yourself |
 | `editor.edit-fragment` | opens a field where a person types | edit the file yourself |
-| `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
+| `editor.choose-indentation` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.choose-json-schema` | opens a list where a person chooses | settings.set with `data-files.schemas` |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -681,20 +681,20 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.inspect-again` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
 | `lsp.inspect-code` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
-| `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart, lsp.restart-checks and lsp.check-project |
+| `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
-| `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
-| `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
-| `project-tree.reformat-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
-| `editor.reformat-files-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
-| `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
-| `editor.code-cleanup` | opens a window where a person chooses which files are cleaned up | editor.open-file with the `path` of a file, then editor.reformat |
-| `editor.silent-code-cleanup` | changes many files as the person chose the last time | editor.open-file with the `path` of a file, then editor.reformat |
-| `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
-| `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `project-tree.reformat-code` | opens a list where a person chooses | call code.format with the files: the person is asked first |
+| `project-tree.optimize-imports` | opens a list where a person chooses | edit the files yourself |
+| `project-tree.reformat-with-prettier` | opens a list where a person chooses | call code.format with the files: the person is asked first |
+| `editor.reformat-files-with-prettier` | opens a list where a person chooses | call code.format with the files: the person is asked first |
+| `editor.reformat-files` | opens a list where a person chooses | call code.format with the files: the person is asked first |
+| `editor.code-cleanup` | opens a window where a person chooses which files are cleaned up | call code.format with the files: the person is asked first |
+| `editor.silent-code-cleanup` | changes many files as the person chose the last time | call code.format with the files: the person is asked first |
+| `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | call code.format with the files: the person is asked first |
+| `editor.optimize-imports-in-files` | opens a list where a person chooses | edit the files yourself |
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
-| `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
+| `editor.reformat-file` | opens a window where a person chooses what is formatted | call code.format with the files: the person is asked first |
 | `ui.go-to-agent-question` | takes the keyboard from what the person types | ask the person to do it in WebCyclone |
 | `ui.close-first-notification` | closes a card a person may not have read | ask the person to do it in WebCyclone |
 | `ui.close-all-notifications` | closes the cards a person may not have read | ask the person to do it in WebCyclone |
@@ -703,6 +703,166 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.save-layout-as` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.rename-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 | `ui.delete-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `editor.undo` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.redo` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.revert-change` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.undo-replace-in-files` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.convert-export` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.convert-import` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.introduce-destructuring` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.convert-parameters` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.expand-word` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.expand-word-back` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.comment-line` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.comment-block` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.duplicate-line` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.delete-line` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-line-up` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-line-down` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.join-lines` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.start-new-line` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.start-new-line-before` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.split-line` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.toggle-case` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.sort-lines` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.reverse-lines` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.fix-doc-comment` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.complete-statement` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-statement-up` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-statement-down` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-element-left` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.move-element-right` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.add-byte-order-mark` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.remove-byte-order-mark` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.convert-indents-to-spaces` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.convert-indents-to-tabs` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.auto-indent-lines` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.apply-first-fix` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.remove-unused-imports` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.sort-imports` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.undo-code-cleanup` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.line-separator-crlf` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.line-separator-lf` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.line-separator-cr` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.uninject-language` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-bold` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-italic` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-strikethrough` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-code` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-link` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-image` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-bullets` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-numbers` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-tasks` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-table` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-contents` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-paragraph` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-1` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-2` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-3` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-4` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-5` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-heading-6` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-row-above` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-row-below` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-row-up` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-row-down` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-row-delete` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-column-before` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-column-after` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-column-left` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-column-right` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-column-delete` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-align-none` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-align-left` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-align-center` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.markdown-align-right` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.reformat` | changes the text in front of the person without asking them | call code.format with the files: the person is asked first |
+| `editor.optimize-imports` | changes the text in front of the person without asking them | edit the file yourself |
+| `editor.reformat-with-prettier` | changes the text in front of the person without asking them | call code.format with the files: the person is asked first |
+| `editor.keep-changes` | answers a question that WebCyclone asked the person | ask the person to do it in WebCyclone |
+| `editor.reload-from-disk` | answers a question that WebCyclone asked the person | ask the person to do it in WebCyclone |
+| `editor.create-file` | makes files in the project without asking the person | make the file or the directory yourself |
+| `editor.create-directory` | makes files in the project without asking the person | make the file or the directory yourself |
+| `editor.copy-file` | makes files in the project without asking the person | make the file or the directory yourself |
+| `project-tree.create` | makes files in the project without asking the person | make the file or the directory yourself |
+| `project-tree.new-package-json` | makes files in the project without asking the person | make the file or the directory yourself |
+| `project-tree.new-editorconfig` | makes files in the project without asking the person | make the file or the directory yourself |
+| `editor.take-code-style` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `editor.mark-directory-as-excluded` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `editor.mark-directory-as-tests` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `editor.mark-directory-as-resources` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `editor.spelling-save-to-project` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `lsp.eslint-code-style` | writes the settings of the project, which everybody who works on it has | ask the person to do it in WebCyclone |
+| `terminal.rerun` | runs a program of the project in the window of the person | call the method runs.start with the `name` of a configuration: the person is asked first |
+| `terminal.stop-program` | ends a program that the person runs | ask the person to do it in WebCyclone |
+| `lsp.check-project` | runs the compiler over the whole project | call code.check with the files: the person is asked first |
+| `lsp.download` | downloads a program from the network | ask the person to do it in WebCyclone |
+| `git.pull` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.create-branch` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.checkout` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.merge` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.rebase` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.checkout-revision-named` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.smart-checkout` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.join-branch` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.checkout-rebased` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.take-file-from` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.checkout-anyway` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.revert-difference` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.unshelve` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.unshelve-and-drop` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.unshelve-with-index` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.shelve-with-message` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.stash-create` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.stash-apply` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.stash-pop` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.stash-silently` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-from-stash` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.continue` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.conflicts-accept-yours` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.conflicts-accept-theirs` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-checkout` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-checkout-rebase` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-checkout-update` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-rebase` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-merge` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-update` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-pull-rebase` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.branch-pull-merge` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.log-checkout-revision` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.log-files-cherry-pick` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.log-files-revert` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.log-cherry-pick` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.log-revert` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.history-undo` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.reset-to` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.rewrite-start` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.review-checkout` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.review-resolve-conflicts` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.create-repository` | changes the files or the branch of the person without asking them | run `git` in the directory of the repository |
+| `git.ignore-file` | changes the files or the branch of the person without asking them | edit the file yourself |
+| `git.ignore-selected` | changes the files or the branch of the person without asking them | edit the file yourself |
+| `git.exclude-file` | changes the files or the branch of the person without asking them | edit the file yourself |
+| `git.exclude-selected` | changes the files or the branch of the person without asking them | edit the file yourself |
+| `git.merge-take-changes` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-take-changes-of-yours` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-take-changes-of-theirs` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-resolve-simple` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-use-yours` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-use-theirs` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-undo` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-redo` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-apply` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-cancel` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-accept-yours` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.merge-accept-theirs` | changes the merge of a file that the person works on | resolve the conflict in the file yourself |
+| `git.commit` | commits what the person prepared and runs the hooks of the repository | run `git` in the directory of the repository |
+| `git.log-undo-commit` | takes back the last commit of the person | ask the person to do it in WebCyclone |
+| `git.delete-branch` | deletes a branch without asking the person | ask the person to do it in WebCyclone |
+| `git.delete-branch-of-worktree` | deletes a branch without asking the person | ask the person to do it in WebCyclone |
+| `git.delete-following-branches` | deletes a branch without asking the person | ask the person to do it in WebCyclone |
+| `git.branch-delete` | deletes a branch without asking the person | ask the person to do it in WebCyclone |
 
 And every command `quick-lists.open-…`, which opens a quick list of the person: run the command itself: the setting `ui.quick-lists` has the lists.
 

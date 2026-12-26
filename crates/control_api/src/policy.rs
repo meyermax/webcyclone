@@ -2342,11 +2342,7 @@ pub const CLOSED: &[Closed] = &[
         EDIT_THE_FILE,
     ),
     asks("editor.reformat", CHANGES_THE_TEXT, FORMAT_THE_FILES),
-    asks(
-        "editor.optimize-imports",
-        CHANGES_THE_TEXT,
-        FORMAT_THE_FILES,
-    ),
+    asks("editor.optimize-imports", CHANGES_THE_TEXT, EDIT_THE_FILE),
     asks(
         "editor.reformat-with-prettier",
         CHANGES_THE_TEXT,
@@ -2454,10 +2450,10 @@ pub const CLOSED: &[Closed] = &[
         ANY_DIRECTORY,
     ),
     asks("git.create-repository", CHANGES_THE_TREE, ANY_DIRECTORY),
-    asks("git.ignore-file", CHANGES_THE_TREE, ANY_DIRECTORY),
-    asks("git.ignore-selected", CHANGES_THE_TREE, ANY_DIRECTORY),
-    asks("git.exclude-file", CHANGES_THE_TREE, ANY_DIRECTORY),
-    asks("git.exclude-selected", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.ignore-file", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.ignore-selected", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.exclude-file", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.exclude-selected", CHANGES_THE_TREE, EDIT_THE_FILE),
     // The window of the merge of a file.
     asks(
         "git.merge-take-changes",
