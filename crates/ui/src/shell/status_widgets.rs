@@ -19,8 +19,9 @@ use webcyclone_core::{
     },
 };
 
-use super::status_bar::{
-    CARET_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY, item_key,
+use super::{
+    last_message,
+    status_bar::{CARET_KEY, ENCODING_KEY, INDENTATION_KEY, LINE_BREAKS_KEY, LOCK_KEY, item_key},
 };
 use crate::{
     editor::code_view::{
@@ -144,6 +145,7 @@ fn items(project: &Project) -> Vec<(String, String)> {
         (ENCODING_KEY, t!("status_widgets.encoding")),
         (INDENTATION_KEY, t!("status_widgets.indentation")),
         (LOCK_KEY, t!("status_widgets.lock")),
+        (last_message::KEY, t!("status_widgets.message")),
     ];
     let of_the_editor = of_the_editor.map(|(key, title)| (key.to_owned(), title.into_owned()));
     let entries = project.registry.all::<StatusItem>();

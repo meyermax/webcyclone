@@ -126,8 +126,8 @@ pub struct SettingsWindow {
     pickers: HashMap<String, SelectState>,
     changes: Option<Changes>,
     news: (Sender<News>, Receiver<News>),
-    /// The families the font of the code is chosen from, once the system named them.
-    families: Vec<String>,
+    /// The families the fonts are chosen from, once the system named them.
+    families: fonts::Families,
     /// The page Backup (U59).
     exchange: exchange::Exchange,
     /// The one of the project ([`crate::project::Startup::open_file`]): without a project there is no file to open.
@@ -142,7 +142,7 @@ impl Default for SettingsWindow {
             pickers: HashMap::new(),
             changes: None,
             news: async_channel::unbounded(),
-            families: fonts::CARRIED.map(str::to_owned).to_vec(),
+            families: fonts::Families::carried(),
             exchange: exchange::Exchange::default(),
             open_file: Arc::new(|_, _| {}),
         }
@@ -511,7 +511,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     let (news, bell) = (s.settings_window.news.0.clone(), s.bell.clone());
     projects::aside(move || {
         if news
-            .try_send(News::Families(fonts::code_families()))
+            .try_send(News::Families(fonts::Families::of_the_computer()))
             .is_ok()
         {
             bell.ring();

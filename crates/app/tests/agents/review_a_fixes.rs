@@ -969,6 +969,7 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "ui.quiet-notifications",
         "the kinds of notifications that have no card (U40)",
     ),
+    ("ui.font-family", "the font of the interface (U58)"),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (
         "debugger.stop-on-errors-named",

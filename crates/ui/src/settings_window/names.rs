@@ -10,6 +10,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
     Some(match key {
         "ui.theme" => t!("settings_names.ui_theme"),
         "ui.zoom" => t!("settings_names.ui_zoom"),
+        "ui.font-family" => t!("settings_names.ui_font_family"),
         "ui.project-gradient" => t!("settings_names.ui_project_gradient"),
         "ui.presentation-zoom" => t!("settings_names.ui_presentation_zoom"),
         "ui.presentation-assistant" => t!("settings_names.ui_presentation_assistant"),

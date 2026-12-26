@@ -7,7 +7,7 @@
 //! ([`CodeFont`]), with the checks and the words of `main` (`crates/ui/src/themes/font.rs` there): the family is put
 //! behind the monospaced slot of Rune, so the editor, the texts of the tool windows and a terminal without a font of its
 //! own take it at once. A family is one of the computer or one the program carries; [`code_families`] lists what a
-//! person chooses from.
+//! person chooses from. The interface has a font of its own to choose, `ui.font-family` (U58, docs/decisions/0192).
 
 use std::{ops::RangeInclusive, sync::Arc};
 
@@ -45,6 +45,8 @@ pub const OTHER_CODE_FAMILY: &str = "IBM Plex Mono";
 /// that name.
 const CODE_FAMILY_OF_THE_REFERENCE: &str = "JetBrains Mono";
 
+/// The family of the font of the interface; empty: the standard one. Its size is the zoom of the window.
+pub const UI_FONT_SETTING: &str = "ui.font-family";
 /// The family of the font of the code; empty: the standard one.
 pub const FONT_FAMILY_SETTING: &str = "editor.font-family";
 /// In points; 0: the standard size, [`CODE_SIZE`].
@@ -84,6 +86,34 @@ pub fn code_families() -> Vec<String> {
         .collect()
 }
 
+/// What the fonts of the settings window are chosen from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Families {
+    pub code: Vec<String>,
+    pub interface: Vec<String>,
+}
+
+impl Families {
+    /// The ones the program carries: what there is before the system named its own.
+    pub fn carried() -> Self {
+        Self {
+            code: CARRIED.map(str::to_owned).into(),
+            interface: vec![UI_FAMILY.to_owned()],
+        }
+    }
+
+    /// The ones of the computer too, as [`code_families`] says it. A family whose name begins with a dot is one of the
+    /// system, which Font Book does not show either.
+    pub fn of_the_computer() -> Self {
+        let others = installed().into_iter();
+        let others = others.filter(|name| name != UI_FAMILY && !name.starts_with('.'));
+        Self {
+            code: code_families(),
+            interface: [UI_FAMILY.to_owned()].into_iter().chain(others).collect(),
+        }
+    }
+}
+
 /// The families of the code the program carries.
 pub const CARRIED: [&str; 2] = [CODE_FAMILY, OTHER_CODE_FAMILY];
 
@@ -116,10 +146,11 @@ fn resolved(installed: &[String], family: &str) -> Option<String> {
         .map(|(_, carried)| (*carried).to_owned())
 }
 
-/// The checks of the three settings (UI-15): a value they refuse is not used, and the person learns why where every
+/// The checks of the settings of the fonts (UI-15): a value they refuse is not used, and the person learns why where every
 /// value that is not used is told.
 pub fn check_values(settings: &SettingsStore) {
-    settings.check_values(FONT_FAMILY_SETTING, family_check(installed));
+    settings.check_values(FONT_FAMILY_SETTING, family_check(installed, CODE_FAMILY));
+    settings.check_values(UI_FONT_SETTING, family_check(installed, UI_FAMILY));
     settings.check_values(
         FONT_SIZE_SETTING,
         range_check(FONT_SIZES, "size", "6 to 72"),
@@ -149,10 +180,9 @@ fn range_check(range: RangeInclusive<f64>, what: &'static str, words: &'static s
 }
 
 /// The families of the computer are asked for only for a name that is written: a person without the setting never waits
-/// for them.
-fn family_check(installed: fn() -> Vec<String>) -> ValueCheck {
-    Arc::new(move |value| {
-        match value {
+/// for them. `standard` is the family the program carries for this font.
+fn family_check(installed: fn() -> Vec<String>, standard: &'static str) -> ValueCheck {
+    Arc::new(move |value| match value {
         Value::Text(family) if family.trim().is_empty() => Ok(()),
         Value::Text(family) if resolved(&installed(), family).is_some() => Ok(()),
         _ => Err(ValueRefusal {
@@ -161,11 +191,11 @@ fn family_check(installed: fn() -> Vec<String>) -> ValueCheck {
                  of a family as Font Book shows it",
                 shown(value)
             ),
-            expected: "the name of a font family of this computer, as Font Book shows it, or JetBrains Mono NL, \
-                       which comes with WebCyclone, or nothing for it"
-                .to_owned(),
+            expected: format!(
+                "the name of a font family of this computer, as Font Book shows it, or {standard}, \
+                 which comes with WebCyclone, or nothing for it"
+            ),
         }),
-    }
     })
 }
 
@@ -175,6 +205,31 @@ fn shown(value: &Value) -> String {
         Value::Number(number) => number.to_string(),
         other => format!("{other:?}"),
     }
+}
+
+/// The family of the interface, as the settings give it.
+pub fn interface_family(settings: &SettingsStore) -> String {
+    family_of(settings, UI_FONT_SETTING, UI_FAMILY)
+}
+
+fn family_of(settings: &SettingsStore, key: &str, standard: &str) -> String {
+    let family = match settings.get(key.into()) {
+        Ok(Value::Text(family)) if !family.trim().is_empty() => resolved(&installed(), &family),
+        _ => None,
+    };
+    family.unwrap_or_else(|| standard.to_owned())
+}
+
+/// Puts the families behind the slots of the window; the standard ones draw what they have no letters for. Costs nothing
+/// when they are there already.
+pub fn put(interface: &str, code: &CodeFont, tx: &mut Tx) {
+    let quoted = |family: &str| format!("\"{}\"", family.replace(['"', '\\'], ""));
+    let interface = match interface {
+        UI_FAMILY => UI_FAMILY.to_owned(),
+        other => format!("{}, {}", quoted(other), quoted(UI_FAMILY)),
+    };
+    let code = format!("{}, {}", quoted(&code.family), quoted(CODE_FAMILY));
+    tx.set_font_families(interface, code);
 }
 
 /// The font of the code, as the settings give it.
@@ -206,12 +261,8 @@ impl CodeFont {
             Ok(Value::Number(number)) if number > 0. => number as f32,
             _ => standard,
         };
-        let family = match settings.get(FONT_FAMILY_SETTING.into()) {
-            Ok(Value::Text(family)) if !family.trim().is_empty() => resolved(&installed(), &family),
-            _ => None,
-        };
         Self {
-            family: family.unwrap_or_else(|| CODE_FAMILY.into()),
+            family: family_of(settings, FONT_FAMILY_SETTING, CODE_FAMILY),
             size: number(FONT_SIZE_SETTING, CODE_SIZE),
             spacing: number(LINE_SPACING_SETTING, LINE_SPACING_STANDARD),
             has_ligatures: settings.get(LIGATURES_SETTING.into()) == Ok(Value::Boolean(true)),
@@ -222,13 +273,6 @@ impl CodeFont {
     pub fn resized(size: f32, by: f32) -> f32 {
         let (least, most) = (*FONT_SIZES.start() as f32, *FONT_SIZES.end() as f32);
         (size + by).clamp(least, most)
-    }
-
-    /// Puts the family behind the monospaced slot of the window; the standard one draws what the family has no letters
-    /// for. Costs nothing when it is there already.
-    pub fn put(&self, tx: &mut Tx) {
-        let family = self.family.replace(['"', '\\'], "");
-        tx.set_font_families(UI_FAMILY, format!("\"{family}\", \"{CODE_FAMILY}\""));
     }
 
     /// The style of the lines of a text of `lines` lines: with the signs joined when a person wants that.
@@ -257,7 +301,7 @@ impl CodeFont {
     }
 }
 
-/// Hears of the changes of the settings of the font.
+/// Hears of the changes of the settings of the fonts.
 pub struct FontChanges(Inbox<SettingChange>);
 
 impl FontChanges {
@@ -267,12 +311,12 @@ impl FontChanges {
         }))
     }
 
-    /// Whether one of the settings of the font changed since the last call.
+    /// Whether one of the settings of the fonts changed since the last call.
     pub fn changed(&self) -> bool {
         let changes = self.0.drain();
         changes.iter().any(|change| {
             let key = change.key.as_str();
-            FONT_SETTINGS.contains(&key) || key == LIGATURES_SETTING
+            FONT_SETTINGS.contains(&key) || [LIGATURES_SETTING, UI_FONT_SETTING].contains(&key)
         })
     }
 }

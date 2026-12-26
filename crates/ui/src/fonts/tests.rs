@@ -242,3 +242,52 @@ fn ru5_ui15_the_font_does_not_touch_the_texts_of_the_interface() {
     set(&mut rt, FONT_SIZE_SETTING, 40.);
     assert_eq!(rect(&rt, "status-bar"), before);
 }
+
+/// UI-112 (U58): the interface has a font of its own to choose, at once and without a change of the font of the code; what it
+/// has no letters for is drawn by the standard one, which comes back when the setting goes.
+#[test]
+fn u58_ui112_the_interface_has_the_font_of_its_setting() {
+    let (_project, mut rt) = opened("[ui]\nfont-family = \"helvetica\"\n");
+    let (sans, mono) = rt.font_families();
+    assert_eq!(sans, "\"Helvetica\", \"Inter\"", "from the start");
+    assert_eq!(mono, "\"JetBrains Mono NL\", \"JetBrains Mono NL\"");
+    assert_eq!(rt.state.code_font, CodeFont::default());
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let layer = SettingsLayer::User;
+    settings
+        .set(layer, UI_FONT_SETTING, "Times New Roman")
+        .unwrap()
+        .detach();
+    wait_until(&mut rt, "the other one", |s| {
+        s.interface_family == "Times New Roman"
+    });
+    settle(&mut rt, 3);
+    assert_eq!(rt.font_families().0, "\"Times New Roman\", \"Inter\"");
+    // The list has a check of its own, which names the font of the interface.
+    let refused = settings.set(layer, UI_FONT_SETTING, "No Such Sans").err();
+    let refused = refused.expect("refused");
+    assert!(
+        refused.expected.contains("or Inter, which comes with"),
+        "{refused:?}"
+    );
+    settings.reset(layer, UI_FONT_SETTING).unwrap().detach();
+    wait_until(&mut rt, "the standard one", |s| {
+        s.interface_family == "Inter"
+    });
+    settle(&mut rt, 3);
+    assert_eq!(rt.font_families().0, "Inter");
+}
+
+/// UI-112: the interface is chosen from every family of the computer that Font Book shows, the standard one first and once.
+#[test]
+fn u58_ui112_the_interface_is_chosen_from_every_family() {
+    let families = Families::of_the_computer();
+    assert_eq!(families.code, code_families());
+    assert_eq!(families.interface[0], "Inter");
+    let inter = families.interface.iter().filter(|name| *name == "Inter");
+    assert_eq!(inter.count(), 1);
+    for name in ["Helvetica", "Menlo"] {
+        assert!(families.interface.iter().any(|it| it == name), "{name}");
+    }
+    assert!(!families.interface.iter().any(|name| name.starts_with('.')));
+}

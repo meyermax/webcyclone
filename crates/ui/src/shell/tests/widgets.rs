@@ -11,10 +11,12 @@ use crate::{
         menu::view::MENU as TEXT_MENU,
     },
     shell::{
+        history::{WINDOW, remove_key},
+        last_message::{AGE_KEY, KEY},
         status_bar::{CARET_KEY, ENCODING_KEY, INDENTATION_KEY, item_key},
         status_widgets::{BAR, HIDDEN_SETTING, SHOWN_SETTING, TOGGLE, WIDGETS},
     },
-    testing::{TestProject, click, open_file, rect, settle, wait_until},
+    testing::{TestProject, click, element, open_file, rect, settle, wait_until},
     window::State,
 };
 
@@ -72,13 +74,14 @@ fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
     assert!(all.iter().all(|(_, is_checked)| *is_checked), "{all:?}");
     let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
     assert_eq!(
-        titles[..5],
+        titles[..6],
         [
             "Line and Column",
             "Line Separator",
             "File Encoding",
             "Indentation",
-            "Read-Only Attribute"
+            "Read-Only Attribute",
+            "Last Message"
         ]
     );
     assert!(titles.iter().any(|title| title.ends_with(": server")));
@@ -157,4 +160,82 @@ fn u57_ui90_the_bar_is_hidden_and_the_editors_take_its_room() {
     has(&mut rt, SHOWN_SETTING, Value::Boolean(true));
     assert!((bottom(&rt) - before).abs() < 0.6);
     assert!(rect(&rt, BAR)[3] > 10.);
+}
+
+/// UI-92: what the latest card said stays at the left of the bar, with its time; a press opens the window with all of them,
+/// and what is taken out there is not in the bar either.
+#[test]
+fn u57_ui92_the_last_message_is_at_the_left_of_the_bar() {
+    let (_project, mut rt) = started();
+    assert!(rt.find(KEY).is_none(), "nothing was said");
+    let services = rt.state.project.as_ref().unwrap().services.clone();
+    let store = services.notifications;
+    store.show("t.install".into(), Vec::new()).unwrap();
+    wait_until(&mut rt, "the first message", |s| {
+        s.shell.history.borrow().entries().len() == 1
+    });
+    store.show("t.info".into(), Vec::new()).unwrap();
+    wait_until(&mut rt, "the last message", |s| {
+        s.shell.history.borrow().entries().len() == 2
+    });
+    settle(&mut rt, 2);
+    let said = element(&rt, KEY);
+    let words = format!("{said:?}");
+    assert!(
+        words.contains("Pushed") && words.contains("just now"),
+        "{words}"
+    );
+    let [x, _, width, _] = rect(&rt, KEY);
+    assert!(
+        x + width < rect(&rt, CARET_KEY)[0],
+        "left of the items at the right"
+    );
+    // Hidden as any widget: nothing is counted for it.
+    let hides = |rt: &mut Runtime<State>, names: Vec<String>| {
+        let settings = rt.state.project.as_ref().unwrap().settings.clone();
+        let layer = webcyclone_core::SettingsLayer::User;
+        let names = Value::Texts(names);
+        settings
+            .set(layer, HIDDEN_SETTING, names.clone())
+            .unwrap()
+            .detach();
+        has(rt, HIDDEN_SETTING, names);
+    };
+    hides(&mut rt, vec!["message".into()]);
+    assert_eq!(self::width(&rt, KEY), 0.);
+    hides(&mut rt, Vec::new());
+    assert!(self::width(&rt, KEY) > 20.);
+
+    click(&mut rt, KEY);
+    settle(&mut rt, 2);
+    assert!(rt.state.shell.places.has_focus(WINDOW));
+    let last = rt.state.shell.history.borrow().entries()[0].source.key();
+    click(&mut rt, &remove_key(&last));
+    settle(&mut rt, 2);
+    let words = format!("{:?}", element(&rt, KEY));
+    assert!(words.contains("packages"), "the one before: {words}");
+}
+
+/// UI-92: a long message leaves the items at the right their places.
+#[test]
+fn u57_ui92_a_long_message_is_cut_before_the_items_at_the_right() {
+    let (_project, mut rt) = started();
+    let before = rect(&rt, CARET_KEY);
+    rt.update(|s, _| {
+        let project = s.project.as_ref().unwrap();
+        let error = super::error(&"a long story ".repeat(60));
+        project.messages.command_failed(error);
+    });
+    wait_until(&mut rt, "the message", |s| {
+        !s.shell.history.borrow().entries().is_empty()
+    });
+    settle(&mut rt, 40);
+    assert_eq!(rect(&rt, CARET_KEY), before);
+    let [x, _, width, _] = rect(&rt, KEY);
+    assert!(x + width <= before[0] + 0.5, "{x} {width} {before:?}");
+    let [age, _, age_width, _] = rect(&rt, AGE_KEY);
+    assert!(
+        age_width > 10. && age + age_width <= x + width,
+        "its time is whole"
+    );
 }

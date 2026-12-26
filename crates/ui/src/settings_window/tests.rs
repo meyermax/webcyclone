@@ -367,6 +367,7 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
         [
             "ui.theme",
             "ui.zoom",
+            "ui.font-family",
             "ui.compact-mode",
             "ui.project-gradient",
             "ui.tool-window-names",
@@ -587,6 +588,33 @@ fn rs3_ui15_the_font_of_the_code_is_chosen_from_a_list() {
         row(&window).unwrap().value,
         Value::from("JetBrains Mono NL")
     );
+}
+
+/// UI-112 (U58): the family of the interface is chosen from a list too, on the page Appearance.
+#[test]
+fn u58_ui112_the_font_of_the_interface_is_chosen_from_a_list() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    let row = row_of(&window.rt.state, fonts::UI_FONT_SETTING).unwrap();
+    let names: Vec<_> = row.choices.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(names, fonts::Families::of_the_computer().interface);
+    assert_eq!(
+        (&row.value, row.default.as_str()),
+        (&Value::from("Inter"), "Inter")
+    );
+    let list = field_key(fonts::UI_FONT_SETTING);
+    let other = names.iter().position(|name| name == "Helvetica").unwrap();
+    click(&mut window.rt, &format!("{list}-trigger"));
+    settle(&mut window.rt, 30);
+    let option = format!("{list}-option-{other}");
+    window
+        .rt
+        .update(|_, tx| tx.scroll_into_view(option.clone()));
+    settle(&mut window.rt, 30);
+    click(&mut window.rt, &option);
+    settle(&mut window.rt, 30);
+    window.written(Some("[ui]\nfont-family = \"Helvetica\"\n"));
+    assert_eq!(window.rt.state.interface_family, "Helvetica");
 }
 
 /// RS-3: a family the person wrote into the file stays the value of the list, in the way the computer writes it, also when

@@ -18,7 +18,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use crate::{
-    color_schemes, icons, scroll_bars,
+    color_schemes, fonts, icons, scroll_bars,
     surface::{self, LIST_PADDING, ROW_PADDING},
     theme::{self, THEME_SETTING},
     view_modes::{self, Mode},
@@ -82,7 +82,7 @@ const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 /// The lines that a digit chooses.
 const NUMBERED: usize = 9;
 
-/// The setting and the commands, for the plugin `ui`.
+/// The settings, with the font of the interface beside its size, and the commands, for the plugin `ui`.
 pub fn contributions() -> impl Iterator<Item = Contribution> {
     let zoom = |key: &str, default, description: &str| {
         let choices = ZOOMS.iter().map(|(percent, title)| SettingChoice {
@@ -99,6 +99,14 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
         }
         .into()
     };
+    let font = Setting {
+        key: fonts::UI_FONT_SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(String::new()),
+        description_key: "settings.font_family".into(),
+        choices: Vec::new(),
+        program: false,
+    };
     let zooms = [
         zoom(ZOOM_SETTING, NO_ZOOM, "settings.zoom"),
         zoom(
@@ -106,6 +114,7 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
             PRESENTATION_ZOOM,
             "settings.presentation_zoom",
         ),
+        font.into(),
     ];
     let commands = [
         (QUICK_SWITCH, "commands.quick_switch_scheme"),

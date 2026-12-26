@@ -452,7 +452,7 @@ pub fn view(s: &State) -> El {
         .center_y()
         .children(crate::navigation_bar::view(s))
         .child(left_items)
-        .child(el().grow(1.))
+        .child(super::last_message::view(s, &hidden))
         .child(right_items)
 }
 

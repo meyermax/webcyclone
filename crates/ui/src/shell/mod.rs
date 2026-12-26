@@ -23,7 +23,8 @@
 //! - [`compact`]: Compact Mode (U14);
 //! - [`options`]: what the person chose for all the tool windows (U54);
 //! - [`layouts`]: the layouts of the tool windows (U26);
-//! - [`history`]: the tool window Notifications, where a missed card is found (U12).
+//! - [`history`]: the tool window Notifications, where a missed card is found (U12);
+//! - [`last_message`]: the latest of them at the left of the status bar (U57).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
@@ -32,6 +33,7 @@ pub mod cards;
 pub mod compact;
 pub mod frame;
 pub mod history;
+pub mod last_message;
 pub mod layouts;
 pub mod moving;
 pub mod options;
