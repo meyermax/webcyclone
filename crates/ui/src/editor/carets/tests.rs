@@ -19,7 +19,7 @@ use crate::{
         menu::view::item_key,
         plugin,
         tests::{done, front_text, id_of, open, press, window},
-        view::{PAD_X, PAD_Y, text_key},
+        view::{PAD_X, PAD_Y, scroll_key, text_key},
     },
     palettes::double_tap::Modifier,
     testing::{TestProject, click, press_keys, rect, select, settle, type_text, wait_until},
@@ -446,6 +446,31 @@ fn e33_ed63_the_middle_button_selects_a_rectangle() {
     assert_eq!(front_text(&rt), "a+bcd\nefgh\nijkl\nmnop\n");
     drag(&mut rt, Mods::NONE, &[(1, 1), (2, 2)]);
     assert_eq!(selections(&rt), "fgh\nij");
+}
+
+/// E33, ED-63: at the edge of the text the drag with the middle button scrolls it, and the rectangle grows.
+#[test]
+fn e33_ed63_the_middle_button_scrolls_at_the_edge() {
+    let (_project, mut rt) = opened(&"abcd\n".repeat(300));
+    let scroll = scroll_key(id_of(&rt, "a.ts"));
+    let [_, top, _, height] = rect(&rt, &scroll);
+    let in_sight = (height / rt.state.code_font.style().line_px()) as usize;
+    let (from, to) = (point(&rt, 0, 1), point(&rt, 1, 3));
+    rt.pointer_move(from.0, from.1);
+    rt.button_down(from.0, from.1, PointerButton::Middle);
+    rt.frame(1. / 60.);
+    rt.pointer_move(to.0, top + height - 2.);
+    settle(&mut rt, 90);
+    rt.button_up(to.0, top + height - 2., PointerButton::Middle);
+    let lines = selections(&rt);
+    assert!(
+        lines.lines().count() > in_sight + 10,
+        "{in_sight} in sight: {lines}"
+    );
+    assert!(lines.lines().all(|line| line == "bc"), "{lines}");
+    let count = carets(&rt).len();
+    settle(&mut rt, 30);
+    assert_eq!(carets(&rt).len(), count, "the drag is over");
 }
 
 /// E33: a hand is not as exact as the test: a click with Alt that moves by a point adds a caret, and a drag that begins

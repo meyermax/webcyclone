@@ -6,7 +6,10 @@
 //! The middle button never comes to the field: the element around it hears the drag, and Rune is asked what letter is
 //! under the pointer ([`with_the_middle_button`]).
 
-use rune::{Caret, Drag as Dragged, El, InputPress, Key, KeyEvent, Mods, Phase, PointerButton, Tx};
+use rune::{
+    Caret, Drag as Dragged, DragAutoScroll, El, InputPress, Key, KeyEvent, Mods, Phase,
+    PointerButton, Tx,
+};
 
 use super::{
     MOST,
@@ -57,6 +60,9 @@ struct Drag {
     /// The carets before a press with Alt, which adds one to them if no drag comes of it ([`click`]).
     before: Option<Carets>,
 }
+
+/// So near to an edge of the text a drag with the middle button scrolls it.
+const EDGE: f32 = 24.;
 
 /// Ctrl+Alt+Shift, as Rune reports Control on this system.
 fn is_one_more(mods: Mods) -> bool {
@@ -183,6 +189,15 @@ pub fn with_the_middle_button(field: El, id: u64) -> El {
             });
         },
     )
+}
+
+/// What scrolls the text goes on at its edges while the middle button drags there, as it does by itself for the field.
+pub fn scrolls_at_its_edges(tab: &Tab, viewport: El) -> El {
+    if tab.parts.carets.rectangle.middle.is_none() {
+        return viewport;
+    }
+    let speed = DragAutoScroll::DEFAULT_MAX_SPEED;
+    viewport.scroll_drag_auto_scroll(DragAutoScroll::new(EDGE, speed).on_pointer_drag(true))
 }
 
 /// The middle button went down at a byte, or was dragged to it: the rectangle is between the two.

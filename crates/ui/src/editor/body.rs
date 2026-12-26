@@ -551,6 +551,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);
+    let viewport = super::carets::rectangle::scrolls_at_its_edges(tab, viewport);
     // The marks at the right edge keep their presses: the bar stands before them.
     scroll_bars::both(viewport, stripe::WIDTH, look)
 }
