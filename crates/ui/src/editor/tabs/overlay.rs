@@ -2,7 +2,7 @@
 //! them and a reader of the screen reads them as a menu. The menu of a tab is drawn as every menu of the window
 //! ([`crate::menus`]); here is how the list of the tabs out of sight looks.
 
-use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, TextStyle, Tx, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::Look;
 
@@ -14,7 +14,7 @@ use super::{
 use crate::{
     icons,
     look::{PLATE_RADIUS, ROW_HEIGHT, TAB_ICON},
-    menus::{self, view::Names},
+    menus,
     theme::TEXT_SIZE,
     window::State,
 };
@@ -40,27 +40,18 @@ pub fn submenu_key(name: &str) -> String {
 }
 
 /// The open list.
-pub fn view(s: &State) -> Option<El> {
+pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     let open = s.editor.parts.tabs.open.as_ref()?;
     let look = &s.look;
     match (&open.shown, open.about) {
-        (Shown::Menu(menu), About::Tab { at: (x, y), .. }) => {
-            let names = Names {
-                menu: MENU.into(),
-                submenu: SUBMENU.into(),
-                item: item_key(""),
-                theme: submenu_key(""),
-            };
+        (Shown::Menu(menu), About::Tab { at, .. }) => {
+            let height = cx.window_size().1;
             let label = t!("editor.tab.menu.label").into_owned();
-            let placed = |menu: El| {
-                with_the_keys(menu.label(label)).anchored_rect(
-                    [x, y, 0., 0.],
-                    Side::Bottom,
-                    Align::Start,
-                    0.,
-                )
+            let placed = |plate: El| {
+                let plate = with_the_keys(plate.label(label));
+                menus::view::under_the_pointer(plate, menu, at, height)
             };
-            let menus = menus::view::overlay(menu, &names, WIDTH, WHOSE, look, placed);
+            let menus = menus::view::overlay(s, menu, WHOSE, WIDTH, height, placed);
             let mut menus = menus.into_iter();
             // A press in a submenu is one in the menu, which takes every other one: the submenus are inside it.
             Some(menus.next()?.children(menus))
