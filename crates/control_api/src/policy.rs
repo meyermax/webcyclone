@@ -2068,6 +2068,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
     ),
     asks("editor.override-file-type", CHOOSE, ASK),
+    asks(
+        "editor.choose-json-schema",
+        CHOOSE,
+        "settings.set with `data-files.schemas`",
+    ),
     asks("editor.highlighting-level", CHOOSE, ASK),
     person(
         "editor.toggle-read-only",
@@ -2284,10 +2289,14 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 3] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
+    },
+    ClosedSetting {
+        key: "data-files.schemas-from-the-network",
+        why: "lets the schemas that a file names come from the network",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",

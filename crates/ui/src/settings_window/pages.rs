@@ -25,6 +25,8 @@ impl Page {
     pub const GIT: Self = Self::Own("git");
     /// The page with the names of the files of each type (L14).
     pub const FILE_TYPES: Self = Self::Own("file-types");
+    /// The page about JSON, YAML and their schemas (L22).
+    pub const DATA_FILES: Self = Self::Own("data-files");
     /// The page of what the person trusts (U51): it has no settings.
     pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page that writes the settings into a file and takes them from one (U59): it has no settings.
@@ -114,6 +116,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("build", None),
     ("debugger", Some("build")),
     ("languages", None),
+    ("data-files", Some("languages")),
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
     ("eslint", Some("languages")),
@@ -173,6 +176,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "build" => t!("settings_pages.build"),
         "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
+        "data-files" => t!("settings_pages.data_files"),
         "eslint" => t!("settings_pages.eslint"),
         "stylelint" => t!("settings_pages.stylelint"),
         "prettier" => t!("settings_pages.prettier"),
@@ -727,6 +731,18 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     (
+        "data-files",
+        &[(
+            "",
+            &[
+                "data-files.schemas-from-the-network",
+                "data-files.schemas",
+                "data-files.smart-typing",
+                "data-files.expand-pasted-keys",
+            ],
+        )],
+    ),
+    (
         "markdown",
         &[(
             "",
@@ -914,6 +930,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 const ONLY_YOURS: &[&str] = &[
     "app.reopen-projects",
     "app.control-api",
+    "data-files.schemas-from-the-network",
     "ui.quiet-notifications",
 ];
 

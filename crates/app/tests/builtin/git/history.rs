@@ -79,7 +79,8 @@ fn g8_gt89_a_revision_is_checked_out() {
     running.settled();
     running.command(history::CHECKOUT, element(&first)).unwrap();
     let told = running.the_told();
-    assert!(told.starts_with("git.failed.local-changes: "), "{told}");
+    // Smart Checkout takes the change along (G2).
+    assert!(told.starts_with("git.checkout-refused: "), "{told}");
     assert_eq!(id(&fixture, &root, "HEAD"), second, "HEAD stays");
 
     for command in COMMIT_ACTIONS {

@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     bell::{Inbox, forward},
-    editor::{Tab, language, no_editor, text},
+    editor::{Tab, data, language, no_editor, text},
     menus::{Item, Line},
     tool_windows::shown_keys,
     window::State,
@@ -107,6 +107,8 @@ struct Here {
     line: usize,
     /// `None`: it is about the whole file.
     lines: Option<(usize, usize)>,
+    /// The way to the key of JSON or of YAML at the caret (L22).
+    way: Option<String>,
 }
 
 impl Here {
@@ -123,10 +125,14 @@ impl Here {
             name: tab.name.clone(),
             line: line(edit.focus),
             lines: Some((first, last.max(first))),
+            way: data::way_in(tab),
         }
     }
 
     fn written(&self, kind: Kind, repository: Option<&Repository>) -> Option<String> {
+        if let (Kind::Reference, Some(way)) = (kind, &self.way) {
+            return Some(way.clone());
+        }
         let place = Place {
             file: &self.file,
             name: &self.name,
@@ -206,6 +212,7 @@ pub(super) fn open_the_page(
         name,
         line: 1,
         lines: None,
+        way: None,
     });
     if !asks_the_plugin(s, &here) {
         starts(s, What::Page, here, tx);
@@ -316,6 +323,7 @@ mod tests {
             name: "src/a.ts".into(),
             line: 7,
             lines: Some((7, 9)),
+            way: None,
         };
         let element = Argument::new("element", "src/a.ts");
         let first = Argument::new("first-line", 7);

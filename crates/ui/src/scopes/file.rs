@@ -298,6 +298,24 @@ mod tests {
         assert!(parse(NEW_FILE, "x").scopes.is_empty());
     }
 
+    /// Each name of a color is its own color.
+    #[test]
+    fn u50_nv187_the_colors_of_the_scopes() {
+        for (name, role) in [
+            ("blue", ColorRole::AnsiBlue),
+            ("cyan", ColorRole::AnsiCyan),
+            ("gray", ColorRole::MutedForeground),
+            ("green", ColorRole::AnsiGreen),
+            ("red", ColorRole::AnsiRed),
+            ("violet", ColorRole::AnsiMagenta),
+            ("yellow", ColorRole::AnsiYellow),
+        ] {
+            let text = format!("[[scope]]\nname = \"A\"\nfiles = [\"a/\"]\ncolor = \"{name}\"\n");
+            let read = parse(&text, "scopes.toml");
+            assert_eq!(read.scopes[0].color, Some(role), "{name}");
+        }
+    }
+
     /// A scope that is wrong is left out and said, with its line; the others stay.
     #[test]
     fn u50_nv187_what_is_wrong_with_a_scope_is_said() {

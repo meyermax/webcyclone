@@ -7,8 +7,7 @@
 
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 mod branch_tabs;
 mod checkout;
