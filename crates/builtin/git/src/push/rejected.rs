@@ -216,8 +216,9 @@ impl Git {
         failure: &Failure,
     ) -> Option<Told> {
         let is_behind = matches!(failure.reason, Reason::FetchFirst | Reason::NonFastForward);
-        // Without the name of the branch of the server there is nothing to update from.
-        if !is_behind || order.target.as_configured {
+        // Without the name of the branch of the server there is nothing to update from. After an update the commit that a
+        // part of a branch goes up to is another one, and the push again would send what the person did not choose.
+        if !is_behind || order.target.as_configured || order.up_to.is_some() {
             return Some(self.failed(failure, operation));
         }
         self.pushing().rejected = Some(order.clone());

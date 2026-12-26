@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     commit::Check,
+    log::ObjectId,
     push::{
         Goes, Plan,
         commands::{CANCEL, CHOOSE_TARGET, EDIT_TARGET, NAMING, PUSH_COMMITS},
@@ -146,7 +147,15 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
     };
     let branch = Icon::Action(ActionIcon::Branch);
     let branch = given.icon(&branch, look, Some(look.muted()));
-    let own = text(plan.branch.clone()).key(BRANCH).truncate();
+    let own = match plan.up_to() {
+        Some(commit) => given.message(
+            &Message::new("push.up-to")
+                .with("branch", plan.branch.as_str())
+                .with("commit", short_id(commit)),
+        ),
+        None => plan.branch.clone(),
+    };
+    let own = text(own).key(BRANCH).truncate();
     let mut line = line
         .child(branch.shrink_by(0.).a11y_hidden())
         .child(own.min_w(0.).shrink());
@@ -699,6 +708,9 @@ fn status(model: &Model, given: &Given) -> (&'static str, String, bool) {
         return ("alert", given.message(&behind(plan, goes)), true);
     }
     let message = match goes {
+        goes if goes.target.as_configured && plan.stays.is_some() => {
+            Message::new("push.up-to-configured").with("remote", goes.target.remote.as_str())
+        }
         goes if goes.target.as_configured => {
             Message::new("push.as-configured").with("remote", goes.target.remote.as_str())
         }
@@ -706,9 +718,14 @@ fn status(model: &Model, given: &Given) -> (&'static str, String, bool) {
         goes if goes.is_new => {
             Message::new("push.only-the-branch").with("target", goes.target.shown.as_str())
         }
-        goes => Message::new("push.nothing")
-            .with("target", goes.target.shown.as_str())
-            .with("branch", plan.branch.as_str()),
+        goes => {
+            let target = goes.target.shown.as_str();
+            match plan.up_to() {
+                Some(commit) => Message::new("push.nothing-up-to").with("commit", short_id(commit)),
+                None => Message::new("push.nothing").with("branch", plan.branch.as_str()),
+            }
+            .with("target", target)
+        }
     };
     ("status", given.message(&message), false)
 }
@@ -722,7 +739,16 @@ fn behind(plan: &Plan, goes: &Goes) -> Message {
 }
 
 fn count_message(plan: &Plan) -> Message {
-    Message::new("push.count").with("count", count_of(plan))
+    match plan.stays {
+        Some(stays) if stays > 0 => Message::new("push.count-up-to")
+            .with("count", count_of(plan))
+            .with("stays", stays.to_string()),
+        _ => Message::new("push.count").with("count", count_of(plan)),
+    }
+}
+
+fn short_id(commit: ObjectId) -> String {
+    commit.to_hex_with_len(8).to_string()
 }
 
 /// `3`, or `1000+` when there are more than the window lists.

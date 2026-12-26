@@ -19,6 +19,7 @@ use crate::{
         model::{Item, Line, Place},
         view::{self, Names, Whose},
     },
+    own_menus::{self, ROOM, TOOLBAR, TOOLBAR_SHOWN, plugin::ADD_TO_TOOLBAR},
     palettes,
     settings_window::{self, Page},
     switcher::mark::{Mark, NAMES},
@@ -35,6 +36,16 @@ pub const GEAR_ID: &str = "title-bar-settings";
 /// The open menu and the submenu in it.
 pub const MENU: &str = "title-menu";
 pub const SUBMENU: &str = "title-menu-more";
+
+/// The file in front, in the bar without its buttons (U57).
+pub const FILE_ID: &str = "title-bar-file";
+/// Shows and hides the buttons of the bar.
+pub const TOGGLE_TOOLBAR: &str = "ui.toggle-toolbar";
+
+/// The key of the button of a command.
+pub fn button_key(command: &str) -> String {
+    format!("title-bar-button-{command}")
+}
 
 /// The key of an item by its name: the command, or one of the names below.
 pub fn item_key(name: &str) -> String {
@@ -53,6 +64,11 @@ pub const KEYMAP: &str = "keymap";
 pub const SET_ICON: &str = "set-icon";
 pub const REMOVE_ICON: &str = "remove-icon";
 pub const GRADIENT: &str = "gradient";
+pub const CUSTOMIZE: &str = "customize";
+/// What is done with the button the menu is about.
+pub const REMOVE: &str = "remove-button";
+pub const TO_THE_LEFT: &str = "button-left";
+pub const TO_THE_RIGHT: &str = "button-right";
 /// The submenu of the colors, and what stands before the name of one; without a name it is the color of the name.
 pub const COLORS: &str = "colors";
 const COLOR: &str = "color-";
@@ -66,6 +82,8 @@ pub fn color_item(color: Option<&str>) -> String {
 pub(crate) struct Opened {
     menu: view::Open,
     spot: Spot,
+    /// The item of the bar it is about, by its name in the setting (U57).
+    button: Option<String>,
     /// What had the focus: it gets it back.
     return_to: Option<String>,
 }
@@ -97,7 +115,34 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
         choices: Vec::new(),
         program: false,
     };
-    [setting.into()].into_iter()
+    let toggle = Command {
+        id: TOGGLE_TOOLBAR.into(),
+        title_key: "commands.toggle_toolbar".into(),
+        condition: None,
+        parameters: Vec::new(),
+    };
+    [setting.into(), toggle.into()].into_iter()
+}
+
+/// What the bar has after the project; `None`: the person hid its buttons.
+pub(super) fn toolbar(s: &State) -> Option<Vec<String>> {
+    let settings = &s.project.as_ref()?.settings;
+    settings::is_on(settings, TOOLBAR_SHOWN).then(|| own_menus::toolbar(settings))
+}
+
+/// Whether the bar has this item.
+pub(super) fn has(s: &State, item: &str) -> bool {
+    toolbar(s).is_some_and(|items| items.iter().any(|it| it == item))
+}
+
+/// Runs the command of the bar; `false`: it is another one.
+pub(super) fn run(s: &mut State, command: &str) -> bool {
+    if command != TOGGLE_TOOLBAR {
+        return false;
+    }
+    let is_shown = toolbar(s).is_some();
+    settings::set(s, TOOLBAR_SHOWN, Value::Boolean(!is_shown));
+    true
 }
 
 /// The item of a command; `None`: nobody has it.
@@ -173,6 +218,67 @@ fn of_the_project(s: &State) -> Option<Vec<Line>> {
     Some(lines)
 }
 
+/// What changes the bar itself.
+fn of_the_bar(s: &State) -> impl Iterator<Item = Line> {
+    let shown = command(s, TOGGLE_TOOLBAR, Some(t!("menu.toolbar").into_owned()));
+    let shown = shown.map(|line| match line {
+        Line::Item(item) => Line::Item(Item {
+            is_checked: Some(toolbar(s).is_some()),
+            ..item
+        }),
+        line => line,
+    });
+    let customize = Item::new(CUSTOMIZE, t!("own_menus.button.customize"));
+    let lines = [
+        shown,
+        command(s, ADD_TO_TOOLBAR, None),
+        Some(Line::Item(customize)),
+    ];
+    lines.into_iter().flatten()
+}
+
+/// The right button on an item of the bar.
+pub(super) fn about_a_button(s: &mut State, item: &str, (x, y): (f32, f32), tx: &mut Tx) {
+    let items = toolbar(s).unwrap_or_default();
+    let is_at = |end: Option<&String>| end.is_some_and(|it| it == item);
+    let line = |name: &str, title: String, is_available| {
+        Line::Item(Item {
+            is_available,
+            ..Item::new(name, title)
+        })
+    };
+    let (is_first, is_last) = (is_at(items.first()), is_at(items.last()));
+    let mut lines = vec![
+        line(REMOVE, t!("own_menus.button.remove").into_owned(), true),
+        line(
+            TO_THE_LEFT,
+            t!("own_menus.button.left").into_owned(),
+            !is_first,
+        ),
+        line(
+            TO_THE_RIGHT,
+            t!("own_menus.button.right").into_owned(),
+            !is_last,
+        ),
+        Line::Separator,
+    ];
+    lines.extend(of_the_bar(s));
+    open(s, lines, Spot::At(x, y), tx);
+    if let Some(open) = &mut s.shell.title_menu {
+        open.button = Some(item.to_owned());
+    }
+}
+
+/// Does with an item of the bar what its menu says.
+fn change_the_bar(s: &mut State, name: &str, item: &str) {
+    let mut items = toolbar(s).unwrap_or_default();
+    match name {
+        REMOVE => items.retain(|it| it != item || it == ROOM),
+        _ => items = own_menus::moved(items, item, name == TO_THE_RIGHT),
+    }
+    settings::set(s, TOOLBAR, Value::Texts(items));
+}
+
 fn title_of(color: &str) -> String {
     let title = match color {
         "red" => t!("title_menu.color.red"),
@@ -213,6 +319,7 @@ fn open(s: &mut State, lines: Vec<Line>, spot: Spot, tx: &mut Tx) {
     s.shell.title_menu = menu.map(|menu| Opened {
         menu,
         spot,
+        button: None,
         return_to,
     });
 }
@@ -230,9 +337,12 @@ pub(crate) fn open_under(s: &mut State, lines: Vec<Line>, button: &'static str, 
 
 /// The right button on the bar or on the button of the project.
 pub(super) fn about_the_project(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
-    if let Some(lines) = of_the_project(s) {
-        open(s, lines, Spot::At(x, y), tx);
+    let mut lines = of_the_project(s).unwrap_or_default();
+    if !lines.is_empty() {
+        lines.push(Line::Separator);
     }
+    lines.extend(of_the_bar(s));
+    open(s, lines, Spot::At(x, y), tx);
 }
 
 fn close(s: &mut State, tx: &mut Tx) {
@@ -244,11 +354,19 @@ fn close(s: &mut State, tx: &mut Tx) {
 
 /// An item was chosen: the menu closes, then what the item says is done.
 fn choose(s: &mut State, name: &str, tx: &mut Tx) {
+    let button = s.shell.title_menu.as_mut();
+    let button = button.and_then(|open| open.button.take());
     close(s, tx);
     if widget::chose(s, name) {
         return;
     }
     match name {
+        REMOVE | TO_THE_LEFT | TO_THE_RIGHT => {
+            if let Some(button) = button {
+                change_the_bar(s, name, &button);
+            }
+        }
+        CUSTOMIZE => settings_window::open_at(s, Page::MENUS_AND_TOOLBARS, tx),
         KEYMAP => settings_window::open_at(s, Page::KEYMAP, tx),
         SET_ICON => ask_for_a_picture(tx),
         REMOVE_ICON => mark(s, |mark| mark.picture = None),
@@ -305,6 +423,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
         theme: submenu_key(""),
     };
     let label = match open.spot {
+        Spot::At(..) if open.button.is_some() => t!("menu.toolbar"),
         Spot::At(..) => t!("title_menu.project"),
         Spot::UnderTheGear => t!("title_menu.gear"),
         Spot::Under(_) => t!("editor.runs.title"),
@@ -357,6 +476,7 @@ fn scene(s: &mut State, lines: Vec<Line>, spot: Spot) {
     s.shell.title_menu = menu.map(|menu| Opened {
         menu,
         spot,
+        button: None,
         return_to: None,
     });
 }

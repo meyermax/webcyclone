@@ -10,7 +10,7 @@
 //! unknown length moves a segment along its bar to and fro. The view is not built again for that, and a window with
 //! nothing busy draws no frame (on GPUI the mark was a still icon: a turning one cost whole frames, docs/decisions/0060).
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 use rune::{
     Align, Color, Cx, El, LoopSpec, PointerPress, Side, TextStyle, Transition, Tx, col, el, row,
@@ -30,6 +30,7 @@ use webcyclone_view_api::PRIVATE;
 
 use crate::{
     editor::{
+        carets,
         code_view::encoding,
         data,
         kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
@@ -43,7 +44,10 @@ use crate::{
     window::State,
 };
 
-use super::status_widgets::{self, Hidden};
+use super::{
+    power, status_order,
+    status_widgets::{self, Hidden},
+};
 
 /// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
 /// [`StatusBar::document`]; without it the bar has no items of the editor.
@@ -99,12 +103,18 @@ pub const SCHEMA_ORDER: i32 = 7;
 pub const ENCODING_ORDER: i32 = 10;
 pub const LINE_BREAKS_ORDER: i32 = 20;
 pub const CARET_ORDER: i32 = 30;
+pub const COLUMNS_ORDER: i32 = 35;
+pub const POWER_ORDER: i32 = 36;
 
 /// The keys of the items of the editor.
 pub const CARET_KEY: &str = "status-caret";
 pub const LINE_BREAKS_KEY: &str = "status-line-breaks";
 pub const ENCODING_KEY: &str = "status-encoding";
 pub const LOCK_KEY: &str = "status-lock";
+/// Only while the tab selects rectangles (UI-85).
+pub const COLUMNS_KEY: &str = "status-columns";
+/// Only in Power Save Mode.
+pub const POWER_KEY: &str = "status-power-save";
 pub const INDENTATION_KEY: &str = "status-indentation";
 /// The schema of a file of data (L22).
 pub const SCHEMA_KEY: &str = "status-schema";
@@ -160,6 +170,8 @@ pub struct StatusBar {
     pub list_open: bool,
     /// The document of the editor: R3 sets it.
     pub document: Option<DocumentStatus>,
+    /// The item that a dragged one is over, by its name, and whether that comes from the left of it (U57).
+    pub(super) target: Option<(String, bool)>,
 }
 
 impl StatusBar {
@@ -355,6 +367,19 @@ pub fn view(s: &State) -> El {
     let bar = &s.shell.status;
     let hidden = Hidden::of(s);
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
+    let project = s.project.as_ref();
+    if project.is_some_and(|project| power::is_saved(&project.settings)) {
+        items.push(Item {
+            command: Some(power::TOGGLE.to_owned()),
+            role: "button",
+            ..Item::of_editor(
+                POWER_KEY,
+                POWER_ORDER,
+                t!("status_bar.power").into_owned(),
+                t!("status_bar.power_tooltip").into_owned(),
+            )
+        });
+    }
     if let Some(document) = &bar.document {
         items.extend([
             Item {
@@ -402,6 +427,18 @@ pub fn view(s: &State) -> El {
                 )
             },
         ]);
+        if carets::is_in_columns(&s.editor) {
+            items.push(Item {
+                command: Some(carets::COLUMN_MODE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    COLUMNS_KEY,
+                    COLUMNS_ORDER,
+                    t!("status_bar.columns").into_owned(),
+                    t!("status_bar.columns_tooltip").into_owned(),
+                )
+            });
+        }
         if let Some((schema, tooltip)) = data::view::status(s) {
             items.push(Item {
                 command: Some(data::view::CHOOSE.to_owned()),
@@ -428,10 +465,21 @@ pub fn view(s: &State) -> El {
     let (left, right): (Vec<Item>, Vec<Item>) = items
         .into_iter()
         .partition(|item| item.side == ItemSide::Left);
-    let mut left_items = row().key("status-left").h_full().center_y();
-    for item in left {
-        left_items = left_items.child(item.view(&hidden, look));
-    }
+    // As they stand from the left, in the order of the person (UI-90).
+    let right: Vec<Item> = right.into_iter().rev().collect();
+    let [left, right] = [left, right].map(|side| {
+        let side = status_order::put(s, side, |item| status_widgets::name_of(&item.key));
+        let names = side
+            .iter()
+            .map(|item| status_widgets::name_of(&item.key).to_owned());
+        let names: Rc<Vec<String>> = Rc::new(names.collect());
+        let items = side.into_iter().map(|item| {
+            let name = status_widgets::name_of(&item.key).to_owned();
+            status_order::draggable(s, &name, &names, item.view(&hidden, look))
+        });
+        items.collect::<Vec<El>>()
+    });
+    let left_items = row().key("status-left").h_full().center_y().children(left);
     let mut right_items = row().key("status-right").h_full().center_y();
     if let Some(indicator) = indicator(s) {
         // The list of operations opens over its place.
@@ -441,9 +489,7 @@ pub fn view(s: &State) -> El {
         };
         right_items = right_items.child(indicator);
     }
-    for item in right.into_iter().rev() {
-        right_items = right_items.child(item.view(&hidden, look));
-    }
+    right_items = right_items.children(right);
     let height = match hidden.is_bar {
         true => 0.,
         false => look.measures().status_bar,
@@ -463,7 +509,7 @@ pub fn view(s: &State) -> El {
         .center_y()
         .children(crate::navigation_bar::view(s))
         .child(left_items)
-        .child(el().grow(1.))
+        .child(super::last_message::view(s, &hidden))
         .child(right_items)
 }
 

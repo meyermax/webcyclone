@@ -6,7 +6,7 @@ use std::sync::Arc;
 use webcyclone_plugin_api::BoxFuture;
 
 use super::{
-    Destination, Order, Plan, PushSource, Range,
+    About, Destination, Order, Plan, PushSource, Range,
     commands::{WINDOW, is_of},
     files,
     force::Force,
@@ -45,14 +45,10 @@ impl GitPush {
 }
 
 impl PushSource for GitPush {
-    fn plan(
-        &self,
-        branch: &str,
-        to: Option<Destination>,
-    ) -> BoxFuture<'static, Result<Plan, String>> {
-        let branch = branch.to_owned();
+    fn plan(&self, key: &str, to: Option<Destination>) -> BoxFuture<'static, Result<Plan, String>> {
+        let about = About::of(key);
         let patterns = self.0.protected_patterns();
-        self.read(move |opened| plan_in(opened, &branch, to.as_ref(), &patterns))
+        self.read(move |opened| plan_in(opened, &about, to.as_ref(), &patterns))
     }
 
     fn beside(&self) -> BoxFuture<'static, Vec<Plan>> {
@@ -66,7 +62,8 @@ impl PushSource for GitPush {
             let read = git.read.run(move |_| {
                 let others = roots.iter().filter(|opened| !Arc::ptr_eq(opened, &own));
                 // One that is on no branch or cannot be read has nothing to send.
-                let plans = others.filter_map(|opened| plan_in(opened, "", None, &patterns).ok());
+                let plans = others
+                    .filter_map(|opened| plan_in(opened, &About::default(), None, &patterns).ok());
                 plans.filter(Plan::can_push).collect()
             });
             read.await.unwrap_or_default()
@@ -126,16 +123,16 @@ impl PushSource for GitPush {
 /// What a push of a branch of a repository sends: of the current one for an empty name.
 fn plan_in(
     opened: &Opened,
-    branch: &str,
+    about: &About,
     to: Option<&Destination>,
     patterns: &[String],
 ) -> Read<Plan> {
     let repository = opened.repository.to_thread_local();
-    let branch = match branch {
-        "" => current(&repository)?,
-        branch => branch.to_owned(),
-    };
-    let mut plan = plan(&repository, &branch, to)?;
+    let mut about = about.clone();
+    if about.branch.is_empty() {
+        about.branch = current(&repository)?;
+    }
+    let mut plan = plan(&repository, &about, to)?;
     plan.repository = Some(opened.location.workdir.clone());
     if let Some(goes) = &mut plan.goes {
         let name = short(&goes.target.branch);

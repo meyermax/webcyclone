@@ -138,7 +138,7 @@ pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
     AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, EXTERNAL_TOOL,
-    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission,
+    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission, QUICK_LIST,
     RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command, allows_host,
     allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
     is_for_a_person, line_of, need_of, not_granted,
@@ -150,7 +150,7 @@ pub use processes::{
     clean_environment, is_core_variable, is_forbidden_variable, untrusted_program,
 };
 pub use project::LocalProject;
-pub use project_paths::ProjectPaths;
+pub use project_paths::{EncodingOf, ProjectPaths};
 pub use registry::{
     AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
     REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,

@@ -17,13 +17,15 @@
 //!   recent projects;
 //! - [`title_menu`]: the menus of that row (U24), [`title_branch`]: the branch in it (G36);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
-//! - [`status_widgets`]: which of them the person sees (U57);
+//! - [`power`]: Power Save Mode (U57);
+//! - [`status_widgets`]: which of them the person sees, [`status_order`]: and in which order (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
 //! - [`compact`]: Compact Mode (U14);
 //! - [`options`]: what the person chose for all the tool windows (U54);
 //! - [`layouts`]: the layouts of the tool windows (U26);
-//! - [`history`]: the tool window Notifications, where a missed card is found (U12).
+//! - [`history`]: the tool window Notifications, where a missed card is found (U12);
+//! - [`last_message`]: the latest of them at the left of the status bar (U57).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
@@ -32,13 +34,16 @@ pub mod cards;
 pub mod compact;
 pub mod frame;
 pub mod history;
+pub mod last_message;
 pub mod layouts;
 pub mod moving;
 pub mod options;
 pub mod places;
+pub mod power;
 pub mod recent;
 pub mod signals;
 pub mod status_bar;
+pub mod status_order;
 pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
@@ -470,7 +475,9 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if options::is_command(command) => options::run(s, command),
-        _ if status_widgets::run(s, command, tx) => None,
+        _ if status_widgets::run(s, command, tx) || title_menu::run(s, command) => None,
+        _ if power::run(s, command) => None,
+        _ if crate::editor::background::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
             return Done::Did(Ok(()));
         }

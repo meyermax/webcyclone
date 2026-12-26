@@ -12,6 +12,7 @@ use crate::{
 mod breadcrumbs;
 mod centered;
 mod encoding;
+mod encodings;
 mod folding;
 mod hierarchy;
 mod hints;

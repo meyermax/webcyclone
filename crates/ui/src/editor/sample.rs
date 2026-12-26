@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use webcyclone_core::documents::{
     ReadFile, Stamp, disk,
-    text_file::{Encoding, LineBreak, TextFile},
+    text_file::{Encoding, LineBreak, TextFile, Wanted},
 };
 
 use super::requests::Opened;
@@ -24,7 +24,7 @@ pub fn open_sample(s: &mut State, dark: bool) {
     let Ok(file) = project.paths.absolute(SAMPLE_FILE) else {
         return;
     };
-    let Ok(read) = disk::read(&file, SAMPLE_FILE) else {
+    let Ok(read) = disk::read(&file, SAMPLE_FILE, Wanted::default()) else {
         return;
     };
     let opened = Opened {

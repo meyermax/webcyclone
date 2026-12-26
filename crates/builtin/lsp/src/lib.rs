@@ -1117,7 +1117,9 @@ impl DocumentHandler for Lsp {
                     self.text_changed(&change.path);
                     self.lose_problems(&change.path);
                     self.look_at(&change.path);
-                    self.check_soon([change.path.clone()]);
+                    if !self.saves_power() {
+                        self.check_soon([change.path.clone()]);
+                    }
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -1127,6 +1129,9 @@ impl DocumentHandler for Lsp {
                 DocumentEvent::Saved(document) => {
                     self.text_saved(&document.path);
                     self.saved(&document.path);
+                    if self.saves_power() {
+                        self.check_soon([document.path.clone()]);
+                    }
                     Ok(())
                 }
                 DocumentEvent::Closed(path) => {

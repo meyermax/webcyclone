@@ -21,7 +21,13 @@ fn registry() -> Registry {
     rt.state.project.as_ref().unwrap().registry.clone()
 }
 
-const THEMES: [&str; 3] = ["themes.light", "themes.dark", HIGH_CONTRAST];
+const THEMES: [&str; 5] = [
+    "themes.light",
+    "themes.dark",
+    HIGH_CONTRAST,
+    "themes.gray",
+    "themes.paper",
+];
 const HIGH_CONTRAST: &str = "themes.high-contrast";
 
 /// Every role of the API. A new one does not compile until it is here.
@@ -143,13 +149,17 @@ fn ru3_ui5_there_is_a_light_and_a_dark_theme() {
             Appearance::Dark,
             "WebCyclone High Contrast".to_owned(),
         ),
+        (THEMES[3], Appearance::Dark, "WebCyclone Gray".to_owned()),
+        (THEMES[4], Appearance::Light, "WebCyclone Paper".to_owned()),
     ];
     assert_eq!(themes, expected);
 
     let points = registry.contributions("themes").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
     use ExtensionPoint::{Commands, Themes};
-    assert_eq!(points, [Themes, Themes, Themes, Commands]);
+    let themes = iter::repeat_n(Themes, THEMES.len());
+    let expected: Vec<_> = themes.chain([Commands]).collect();
+    assert_eq!(points, expected);
 }
 
 #[test]

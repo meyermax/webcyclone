@@ -8,6 +8,7 @@ pub mod contributions;
 pub mod corner;
 pub mod definition;
 pub mod encoding;
+pub mod encodings;
 pub mod folding;
 pub mod found;
 pub mod hints;

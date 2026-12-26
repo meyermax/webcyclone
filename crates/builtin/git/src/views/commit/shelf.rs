@@ -34,6 +34,7 @@ use crate::{
         COLLAPSE_ALL, DROP_SHELVED, EXPAND_ALL, REFRESH, SHOW_SHELVED_DIFF, ShelfRequest, UNSHELVE,
         UNSHELVE_AND_DROP, commands::SHELF_KEY,
     },
+    dates,
     shelf::{
         ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState,
         commands::{BRANCH, COMPARE, RENAME, RESTORE, SHOW_DELETED, WITH_INDEX},
@@ -541,10 +542,9 @@ pub(super) fn time_words(seconds: i64, now: Timestamp, zone: &TimeZone) -> Messa
     let Ok(when) = Timestamp::from_second(seconds) else {
         return Message::new("shelf.date").with("date", "").with("time", "");
     };
-    let when = when.to_zoned_datetime(zone.clone());
-    let today = now.to_zoned_datetime(zone.clone()).date();
-    let two = |value: i8| format!("{value:02}");
-    let time = format!("{}:{}", two(when.hour()), two(when.minute()));
+    let when = zone.to_datetime(when);
+    let today = zone.to_datetime(now).date();
+    let time = dates::time(when);
     let date = when.date();
     if date == today {
         return Message::new("shelf.today").with("time", time);
@@ -552,9 +552,8 @@ pub(super) fn time_words(seconds: i64, now: Timestamp, zone: &TimeZone) -> Messa
     if today.yesterday().is_ok_and(|yesterday| yesterday == date) {
         return Message::new("shelf.yesterday").with("time", time);
     }
-    let date = format!("{}-{}-{}", date.year(), two(date.month()), two(date.day()));
     Message::new("shelf.date")
-        .with("date", date)
+        .with("date", dates::day(when))
         .with("time", time)
 }
 

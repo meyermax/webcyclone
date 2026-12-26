@@ -25,6 +25,7 @@ impl Page {
     pub const GIT: Self = Self::Own("git");
     /// The page with the names of the files of each type (L14).
     pub const FILE_TYPES: Self = Self::Own("file-types");
+    pub const MENUS_AND_TOOLBARS: Self = Self::Own("menus-and-toolbars");
     /// The page about JSON, YAML and their schemas (L22).
     pub const DATA_FILES: Self = Self::Own("data-files");
     /// The page of what the person trusts (U51): it has no settings.
@@ -83,6 +84,7 @@ const OTHER: &str = "other";
 pub const TREE: &[(&str, Option<&str>)] = &[
     ("appearance-behavior", None),
     ("appearance", Some("appearance-behavior")),
+    ("menus-and-toolbars", Some("appearance-behavior")),
     ("search-everywhere", Some("appearance-behavior")),
     ("system-settings", Some("appearance-behavior")),
     ("trusted-locations", Some("appearance-behavior")),
@@ -105,11 +107,13 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("color-scheme", Some("editor")),
     ("code-style", Some("editor")),
     ("code-style-typescript", Some("code-style")),
+    ("file-encodings", Some("editor")),
     ("file-types", Some("editor")),
     ("inlay-hints", Some("editor")),
     ("todo", Some("editor")),
     ("plugins", None),
     ("version-control", None),
+    ("commit", Some("version-control")),
     ("confirmation", Some("version-control")),
     ("git", Some("version-control")),
     ("directories", None),
@@ -127,6 +131,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("actions-on-save", Some("tools")),
     ("claude-code", Some("tools")),
     ("structure", Some("tools")),
+    ("tasks", Some("tools")),
     ("terminal", Some("tools")),
     (OTHER, None),
 ];
@@ -145,6 +150,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
     Some(match page {
         "appearance-behavior" => t!("settings_pages.appearance_behavior"),
         "appearance" | "editor-appearance" => t!("settings_pages.appearance"),
+        "menus-and-toolbars" => t!("menu.menus_and_toolbars"),
         "search-everywhere" => t!("settings_pages.search_everywhere"),
         "system-settings" => t!("settings_pages.system_settings"),
         "trusted-locations" => t!("settings_pages.trusted_locations"),
@@ -166,11 +172,13 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "color-scheme" => t!("settings_pages.color_scheme"),
         "code-style" => t!("settings_pages.code_style"),
         "code-style-typescript" | "typescript" => t!("settings_pages.typescript"),
+        "file-encodings" => t!("file_encodings.title"),
         "file-types" => t!("settings_pages.file_types"),
         "inlay-hints" => t!("settings_pages.inlay_hints"),
         "todo" => t!("settings_pages.todo"),
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
+        "commit" => t!("settings_pages.commit"),
         "confirmation" => t!("settings_pages.confirmation"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
@@ -187,6 +195,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "actions-on-save" => t!("settings_pages.actions_on_save"),
         "claude-code" => t!("settings_pages.claude_code"),
         "structure" => t!("settings_pages.structure"),
+        "tasks" => t!("settings_pages.tasks"),
         "terminal" => t!("settings_pages.terminal"),
         OTHER => t!("settings_pages.other"),
         _ => return None,
@@ -236,6 +245,9 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "ui.theme",
                     "ui.zoom",
+                    "ui.font-family",
+                    "ui.background-picture",
+                    "ui.background-strength",
                     "ui.compact-mode",
                     "ui.project-gradient",
                 ],
@@ -260,6 +272,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "ui.status-bar",
                     "ui.hidden-status-widgets",
+                    "ui.status-widgets-order",
                     "ui.navigation-bar",
                 ],
             ),
@@ -282,6 +295,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "project-tree.nesting-rules",
                 ],
             ),
+        ],
+    ),
+    (
+        "menus-and-toolbars",
+        &[
+            ("title-bar", &["ui.toolbar", "ui.toolbar-items"]),
+            ("menus", &["ui.added-menu-items", "ui.hidden-menu-items"]),
+            ("quick-lists", &["ui.quick-lists"]),
         ],
     ),
     (
@@ -309,6 +330,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.autosave-after",
                 ],
             ),
+            ("region", &["ui.date-format"]),
+            ("power", &["ui.power-save"]),
             ("agents", &["app.control-api"]),
         ],
     ),
@@ -606,6 +629,10 @@ const PLACES: &[(&str, &[Group])] = &[
         ],
     ),
     (
+        "file-encodings",
+        &[("", &["editor.file-encodings", "editor.other-encoding"])],
+    ),
+    (
         "file-types",
         &[("", &["editor.file-types", "project-tree.ignored"])],
     ),
@@ -642,6 +669,38 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
+    (
+        "commit",
+        &[
+            ("", &["git.changes-open"]),
+            (
+                "commit-message",
+                &[
+                    "git.subject-limit",
+                    "git.body-limit",
+                    "git.task-pattern",
+                    "git.task-prefix",
+                    "git.commit-message-request",
+                ],
+            ),
+            (
+                "commit-checks",
+                &[
+                    "git.warn-crlf",
+                    "git.warn-no-branch",
+                    "git.warn-names",
+                    "git.warn-large-files",
+                ],
+            ),
+        ],
+    ),
+    (
+        "tasks",
+        &[(
+            "",
+            &["git.task-query", "git.task-branch", "git.task-message"],
+        )],
+    ),
     (
         "confirmation",
         &[(
@@ -930,9 +989,16 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),
         "file-structure" => t!("settings_groups.file_structure"),
+        "commit-message" => t!("settings_groups.commit_message"),
+        "commit-checks" => t!("settings_groups.commit_checks"),
         "git-push" => t!("settings_groups.git_push"),
         "git-update" => t!("settings_groups.git_update"),
         "hierarchy-window" => t!("settings_groups.hierarchy_window"),
+        "title-bar" => t!("settings_groups.title_bar"),
+        "region" => t!("settings_groups.region"),
+        "power" => t!("settings_groups.power"),
+        "menus" => t!("settings_groups.menus"),
+        "quick-lists" => t!("menu.quick_lists"),
         "font" => t!("settings_pages.font"),
         _ => return None,
     })

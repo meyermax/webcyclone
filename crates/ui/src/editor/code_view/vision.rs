@@ -37,6 +37,7 @@ use crate::{
         view::{PAD_X, PAD_Y},
         words,
     },
+    shell::power,
     window::State,
 };
 
@@ -196,7 +197,7 @@ pub(super) fn ask(
         is_on(settings, IMPLEMENTATIONS) && has(Feature::Implementation),
     );
     let has_none = counts == (false, false) && !has_authors(settings);
-    if !is_on(settings, VISION) || has_none {
+    if !power::may(settings, VISION) || has_none {
         let before = std::mem::take(&mut tab.parts.code_view.vision);
         return !before.shown.is_empty();
     }

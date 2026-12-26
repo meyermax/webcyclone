@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rune::LocalTime;
 use rust_i18n::t;
 use webcyclone_core::api::vcs::Annotation;
+use webcyclone_view_api::dates::{self, DateFormat};
 
 use super::{inline::Part, shows::Shows};
 
@@ -33,7 +34,7 @@ pub struct Commit {
     pub author: String,
     /// Which of the authors of the file it is, from the first one that comes.
     pub by: usize,
-    /// `25.12.2026`, in the time zone of the person.
+    /// `25.12.2026` or as the person chose (`ui.date-format`), in their time zone.
     pub date: String,
     /// `14:05`.
     pub time: String,
@@ -50,6 +51,7 @@ impl Blamed {
         let mut known: HashMap<String, usize> = HashMap::new();
         let mut authors: HashMap<String, usize> = HashMap::new();
         let mut blamed = Self::default();
+        let format = dates::chosen().unwrap_or(DateFormat::Dots);
         for one in annotations {
             let (first, end) = (one.lines.start.line as usize, one.lines.end.line as usize);
             let commit = *known.entry(one.revision.clone()).or_insert_with(|| {
@@ -66,8 +68,8 @@ impl Blamed {
                     revision: one.revision,
                     author: one.author,
                     by,
-                    date: format!("{:02}.{:02}.{}", at.day, at.month, at.year),
-                    time: format!("{:02}:{:02}", at.hour, at.minute),
+                    date: format.day((at.year, at.month, at.day)),
+                    time: format.time(at.hour, at.minute),
                     summary: one.summary,
                     newness,
                 });
