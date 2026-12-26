@@ -75,7 +75,7 @@ context = "find-in-files && !editor"
 [[bindings]]
 command = "ui.open-in-find-window"
 keys = "ctrl-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 # OpenIDEA, code.completion (see NOTICE).
 [[bindings]]
@@ -585,7 +585,7 @@ keys = "ctrl-shift-r"
 [[bindings]]
 command = "editor.replace-match"
 keys = "alt-enter"
-context = "find-in-files && !editor"
+context = "find-in-files && !editor && !tool-window && !view"
 
 [[bindings]]
 command = "editor.replace-all"
@@ -954,7 +954,7 @@ context = "tool-window == editor.problems && !editor && !terminal && !view && !f
 [[bindings]]
 command = "editor.apply-first-fix"
 keys = "alt-shift-enter"
-context = "editor"
+context = "editor && !terminal"
 
 # --- The part `source`.
 
@@ -1217,7 +1217,7 @@ context = "tool-window == project-tree.project"
 [[bindings]]
 command = "editor.speed-search"
 keys = "ctrl-f"
-context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview && !terminal && tool-window != git.merge-requests && (tool-window != git.log || tool-window-tab != log || git-branches)"
 
 # The HTTP client (R27, docs/decisions/0205): the request at the caret.
 [[bindings]]
