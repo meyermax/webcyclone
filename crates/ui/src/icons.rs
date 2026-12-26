@@ -76,6 +76,19 @@ const OWN: &[(&str, &str)] = &[
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
+    (AUTO_TEST, include_str!("../assets/icons/auto-test.svg")),
+    (PASSED, include_str!("../assets/icons/passed.svg")),
+    (IGNORED, include_str!("../assets/icons/ignored.svg")),
+    (
+        SORT_BY_NAME,
+        include_str!("../assets/icons/sort-by-name.svg"),
+    ),
+    (
+        SORT_BY_TIME,
+        include_str!("../assets/icons/sort-by-time.svg"),
+    ),
+    (TESTS, include_str!("../assets/icons/tests.svg")),
+    (TESTS_BIG, include_str!("../assets/icons/tests@20x20.svg")),
     (AGENT, include_str!("../assets/icons/agent.svg")),
     (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
@@ -107,6 +120,14 @@ const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
 const RERUN: &str = "webcyclone/icons/rerun.svg";
+// The window Tests: its picture on the stripe, and what its buttons turn on (docs/decisions/0204).
+const TESTS: &str = "webcyclone/icons/tests.svg";
+const TESTS_BIG: &str = "webcyclone/icons/tests@20x20.svg";
+const AUTO_TEST: &str = "webcyclone/icons/auto-test.svg";
+const PASSED: &str = "webcyclone/icons/passed.svg";
+const IGNORED: &str = "webcyclone/icons/ignored.svg";
+const SORT_BY_NAME: &str = "webcyclone/icons/sort-by-name.svg";
+const SORT_BY_TIME: &str = "webcyclone/icons/sort-by-time.svg";
 // A tab that is pinned (docs/decisions/0176).
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
@@ -786,6 +807,28 @@ pub fn bookmark() -> Picture {
     Picture::mask(BOOKMARK, Tone::Plain)
 }
 
+/// The buttons of the window Tests that turn something on (R14): the tests run again after every change, the passed and
+/// the ignored ones are in the tree, and the order of it.
+pub fn auto_test() -> Picture {
+    Picture::mask(AUTO_TEST, Tone::Plain)
+}
+
+pub fn passed() -> Picture {
+    Picture::mask(PASSED, Tone::Plain)
+}
+
+pub fn ignored() -> Picture {
+    Picture::mask(IGNORED, Tone::Plain)
+}
+
+pub fn sort_by_name() -> Picture {
+    Picture::mask(SORT_BY_NAME, Tone::Plain)
+}
+
+pub fn sort_by_time() -> Picture {
+    Picture::mask(SORT_BY_TIME, Tone::Plain)
+}
+
 /// The bell of the window Notifications (U12).
 pub fn bell() -> Picture {
     Picture::tool_window(BELL, BELL_BIG)
@@ -838,6 +881,7 @@ pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
         crate::shell::history::WINDOW => Some(bell()),
         crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
         crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        crate::editor::test_runs::plugin::WINDOW => Some(Picture::tool_window(TESTS, TESTS_BIG)),
         AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
         _ => icon.map(picture),
     }
