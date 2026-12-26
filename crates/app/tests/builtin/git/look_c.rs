@@ -144,11 +144,14 @@ fn git2_a_mark_left_by_a_commit_is_not_forgotten_by_the_next_commit() {
     fixture.git(&root, &["commit", "-q", "-m", "b"]);
     let held = fixture.path("index-held");
     std::fs::write(&held, "").unwrap();
+    // On a busy machine the mark was gone twice (2026-12-25 and 26), nobody saw why: the runs of `git` say it.
+    let calls = fixture.path("calls");
     let git = wrapper(
         &fixture,
         &format!(
-            "case \"$*\" in *\"reset -q --pathspec-from-file=- --pathspec-file-nul\"*) if [ -e '{held}' ]; then echo \"fatal: Unable to create '.git/index.lock': File exists.\" >&2; exit 128; fi;; esac",
-            held = held.display()
+            "echo \"$*\" >> '{calls}'\ncase \"$*\" in *\"reset -q --pathspec-from-file=- --pathspec-file-nul\"*) if [ -e '{held}' ]; then echo \"fatal: Unable to create '.git/index.lock': File exists.\" >&2; exit 128; fi;; esac",
+            held = held.display(),
+            calls = calls.display()
         ),
     );
     write(&root.join("a.txt"), "a changed in the window\n");
@@ -160,7 +163,12 @@ fn git2_a_mark_left_by_a_commit_is_not_forgotten_by_the_next_commit() {
     running.command("git.commit", Vec::new()).unwrap();
     running.operated();
     assert_eq!(fixture.git(&root, &["log", "-1", "--format=%s"]), "first");
-    assert!(marked(&root), "the index was not set: the mark stays");
+    assert!(
+        marked(&root),
+        "the index was not set: the mark stays; told {:?}; the runs of git:\n{}",
+        running.told(),
+        std::fs::read_to_string(&calls).unwrap_or_default()
+    );
     std::fs::remove_file(&held).unwrap();
     // The second commit: b.txt only.
     let deadline = Instant::now() + Duration::from_secs(30);
