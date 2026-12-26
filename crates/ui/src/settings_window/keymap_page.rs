@@ -28,6 +28,24 @@ pub(super) struct KeymapRow {
     pub(super) issues: Vec<Issue>,
 }
 
+#[cfg(test)]
+impl KeymapRow {
+    /// A row with this place among the others, for the tests of what is made of rows.
+    pub(super) fn of(section: &str, order: usize, command: &str, keys: &str) -> Self {
+        Self {
+            title: command.to_owned(),
+            command: command.to_owned(),
+            section: section.to_owned(),
+            order,
+            keys: Some(Keys::parse(keys).unwrap()),
+            context: None,
+            source: None,
+            source_text: String::new(),
+            issues: Vec::new(),
+        }
+    }
+}
+
 /// What is wrong with the keys of a binding.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Issue {

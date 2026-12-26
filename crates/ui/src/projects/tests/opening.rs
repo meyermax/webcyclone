@@ -562,6 +562,49 @@ fn rs3_ui8_the_menu_follows_the_window_and_the_keymap() {
     desk.wait("the menu shows the new keys", |desk| {
         find(desk, &key, CLOSE_PROJECT) == Some((true, true))
     });
+    // The system knows no keys of two strokes.
+    let bound = format!("[[bindings]]\ncommand = \"{CLOSE_PROJECT}\"\nkeys = \"ctrl-k ctrl-w\"\n");
+    std::fs::write(person.paths().keymap(), bound).unwrap();
+    desk.wait("the menu shows no chord", |desk| {
+        find(desk, &key, CLOSE_PROJECT) == Some((true, false))
+    });
+}
+
+/// U41: the last projects in the menu of a window are the other ones, not its own.
+#[test]
+fn u41_the_menu_of_a_window_has_the_other_projects() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    let key = desk.key_of(b.root());
+    desk.wait("the other project", |desk| {
+        let paths = menu::paths(&desk.menu(&key));
+        let recent = paths
+            .iter()
+            .filter_map(|path| path.strip_prefix("File > Recent Projects > "));
+        recent.take_while(|title| *title != "-").eq(["a"])
+    });
+}
+
+/// U42: a change that no item shows does not set the menu again: the system would close the one the person has open.
+#[test]
+fn u42_the_menu_is_set_when_it_changes() {
+    let (person, a) = (Person::new(), Directory::new("a").file("f.ts", "let a;\n"));
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let key = desk.key_of(a.root());
+    desk.wait("the menu is there", |desk| !desk.menu(&key).is_empty());
+    desk.settle(20);
+    desk.forget_the_menu(&key);
+    desk.front()
+        .rt
+        .update(|s, _| crate::abbreviations::give(s, "editor.save-all", "zz"));
+    desk.settle(20);
+    assert!(desk.menu(&key).is_empty(), "nothing of it changed");
+    desk.fill_the_screen(true);
+    desk.wait("the menu is another one", |desk| {
+        !desk.menu(&key).is_empty()
+    });
 }
 
 /// RS-12, UI-8: the menu of a window that fills the screen has the item that leaves it, and the other one after that.

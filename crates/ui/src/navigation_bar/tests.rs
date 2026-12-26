@@ -106,6 +106,69 @@ fn u38_the_bar_is_where_the_person_wants_it() {
     assert!(rect(&rt, BAR)[1] > 400.);
 }
 
+/// U38, UI-78: a bar that is hidden comes into the status bar for the walk; the one under the title bar goes with the other
+/// bars when only the text is wanted, and comes for the walk too.
+#[test]
+fn u38_the_bar_comes_for_the_walk() {
+    let project = project();
+    let mut rt = started(&project);
+    let until = |rt: &mut Runtime<State>, place: &str| {
+        wait_until(rt, place, |s| {
+            let project = s.project.as_ref().unwrap();
+            super::settings::choice(&project.settings, super::SETTING) == place
+        });
+        settle(rt, 30);
+    };
+    does(&mut rt, HIDE);
+    until(&mut rt, HIDDEN);
+    does(&mut rt, JUMP);
+    let (bar, status) = (rect(&rt, BAR), rect(&rt, status_widgets::BAR));
+    assert!(bar[1] >= status[1], "{bar:?} {status:?}");
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+
+    does(&mut rt, ON_TOP);
+    until(&mut rt, TOP);
+    does(&mut rt, crate::view_modes::DISTRACTION_FREE);
+    settle(&mut rt, 30);
+    assert_eq!(rt.find(BAR), None, "only the text");
+    does(&mut rt, JUMP);
+    assert!(rt.find(BAR).is_some());
+}
+
+/// U38: a file outside of the project has only its name, not the directories of the disk.
+#[test]
+fn u38_a_file_outside_of_the_project_has_its_name() {
+    let project = project();
+    let mut rt = started(&project);
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().canonicalize().unwrap().join("far.ts");
+    std::fs::write(&file, "let f;\n").unwrap();
+    open_file(&mut rt, file.to_str().unwrap());
+    assert_eq!(shown(&rt.state), "far.ts");
+}
+
+/// U38: the rows of a directory the person has left already are not shown for the one that is read now.
+#[test]
+fn u38_a_late_answer_of_the_disk_is_not_shown() {
+    let project = project();
+    let mut rt = started(&project);
+    does(&mut rt, JUMP);
+    rt.update(|s, _| {
+        let walk = s.navigation_bar.walk.as_mut().expect("the walk");
+        walk.list = super::List::Reading {
+            number: 99,
+            is_open: false,
+        };
+        s.navigation_bar.came.0.try_send((98, Vec::new())).unwrap();
+        s.bell.ring();
+    });
+    settle(&mut rt, 5);
+    let walk = rt.state.navigation_bar.walk.as_ref().unwrap();
+    let is_waiting = matches!(walk.list, super::List::Reading { number: 99, .. });
+    assert!(is_waiting, "the answer of before");
+}
+
 /// U38: the arrows go along the way, Down opens what is in a step, Enter goes into a directory and opens a file.
 #[test]
 fn u38_the_keys_walk_over_the_directories_and_open_a_file() {

@@ -190,6 +190,8 @@ fn u46_ui132_the_person_gives_a_command_a_click() {
     let mut window = Window::of("", "acme.one");
     click(&mut window.rt, FIELD_ID);
     assert_eq!(window.keys(), None);
+    let error = |window: &Window| window.rt.state.assign_keys.open.as_ref()?.error.clone();
+    assert_eq!(error(&window), None, "not a click that is no shortcut");
     settle(&mut window.rt, 60);
     let [x, y, w, h] = rect(&window.rt, FIELD_ID);
     let (x, y) = (x + w / 2., y + h / 2.);
@@ -340,6 +342,11 @@ fn u59_ui133_an_abbreviation_finds_its_action() {
     let title = project.registry.text("acme", "title", "en");
     assert!(labels.len() > 1, "{labels:?}");
     assert_eq!(labels[0], title, "{labels:?}");
+    // The whole word, not how it begins.
+    press_keys(&mut window.rt, "backspace");
+    settle(&mut window.rt, 5);
+    let labels = crate::palettes::labels(&window.rt.state);
+    assert_ne!(labels.first(), Some(&title), "{labels:?}");
 
     let window = Window::of("", "acme.two");
     assert_eq!(
@@ -354,4 +361,65 @@ fn u59_ui133_an_abbreviation_finds_its_action() {
             .text,
         ""
     );
+}
+
+/// U15, UI-130: the keys the command has already are not given to it once more; when they are taken away under the field,
+/// the same ones can be given again.
+#[test]
+fn u15_ui130_the_keys_of_the_command_itself_are_not_given_twice() {
+    let own = "[[bindings]]\ncommand = \"acme.one\"\nkeys = \"ctrl-alt-9\"\n";
+    let mut window = Window::of(own, "acme.one");
+    window.press("ctrl-alt-9");
+    window.press("enter");
+    settle(&mut window.rt, 30);
+    assert!(window.rt.state.assign_keys.is_open(), "nothing to write");
+    assert_eq!(window.file(), own);
+    click(&mut window.rt, &remove_key(0));
+    wait_until(&mut window.rt, "the keys are gone", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        keymap.shortcuts("acme.one").is_empty()
+    });
+    settle(&mut window.rt, 30);
+    assert_eq!(window.keys().as_deref(), Some("ctrl-alt-9"));
+    window.press("enter");
+    window.until_closed();
+    assert_eq!(window.shortcuts("acme.one"), ["ctrl-alt-9"]);
+}
+
+/// U15, UI-130: a key that is held repeats, and one that goes up is told of too: neither is a second keystroke. A key
+/// between two presses of Shift makes them no double one.
+#[test]
+fn u15_ui130_a_held_key_is_one_keystroke() {
+    let mut window = Window::of("", "acme.one");
+    click(&mut window.rt, SECOND_ID);
+    settle(&mut window.rt, 20);
+    click(&mut window.rt, FIELD_ID);
+    settle(&mut window.rt, 20);
+    window.press("ctrl-k");
+    for (pressed, repeat) in [(true, true), (true, true), (false, false)] {
+        window.rt.physical_input(PhysicalInput::Key {
+            key: PhysicalKeyCode::KeyK,
+            mods: rune::Mods::CTRL,
+            pressed,
+            repeat,
+            text: None,
+            consumed_mods: rune::Mods::NONE,
+        });
+        window.rt.frame(1. / 60.);
+    }
+    assert_eq!(window.keys().as_deref(), Some("ctrl-k"));
+    window.press("ctrl-s");
+    assert_eq!(window.keys().as_deref(), Some("ctrl-k ctrl-s"));
+
+    let mut window = Window::of("", "acme.one");
+    let taps_shift = |window: &mut Window| {
+        for mods in [rune::Mods::SHIFT, rune::Mods::NONE] {
+            window.rt.physical_input(PhysicalInput::Modifiers(mods));
+            window.rt.frame(1. / 60.);
+        }
+    };
+    taps_shift(&mut window);
+    window.press("ctrl-j");
+    taps_shift(&mut window);
+    assert_eq!(window.keys().as_deref(), Some("ctrl-j"));
 }

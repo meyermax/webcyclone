@@ -304,6 +304,7 @@ mod tests {
         // A short word has to be right, and a long one nearly.
         assert_eq!(slips("fnd", "Find Action"), None);
         assert_eq!(slips("sxrxh", "Search Everywhere"), None);
+        assert_eq!(slips("saxch", "Search Everywhere"), None, "two in five");
         assert_eq!(slips("поикс", "Поиск действий"), Some(1));
         assert_eq!(slips("", "Find Action"), Some(0));
     }
