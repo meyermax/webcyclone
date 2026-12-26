@@ -1197,7 +1197,7 @@ impl Terminal {
     }
 
     fn tell_the_agent(&self, text: String) {
-        let arguments = vec![Argument::new(TEXT, text)];
+        let arguments = vec![Argument::new(crate::TEXT, text)];
         // The item is there with the plugin of the agents only.
         let _ = self.host.commands.execute(EXPLAIN_OUTPUT.into(), arguments);
     }
