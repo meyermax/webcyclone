@@ -91,6 +91,7 @@ pub fn option(
 #[cfg(test)]
 mod tests {
     use rune::{Cx, Env, Runtime};
+    use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme, ThemeColor};
 
     use super::*;
 
@@ -111,13 +112,28 @@ mod tests {
             };
             rune::col().child(row(false)).child(row(true))
         }
-        for (dark, sign) in [
-            (true, Sign::Radio),
-            (true, Sign::Check),
-            (false, Sign::Radio),
-            (false, Sign::Check),
+        let color = Color {
+            red: 10,
+            green: 120,
+            blue: 200,
+            alpha: 255,
+        };
+        for (appearance, sign) in [
+            (Appearance::Dark, Sign::Radio),
+            (Appearance::Dark, Sign::Check),
+            (Appearance::Light, Sign::Radio),
+            (Appearance::Light, Sign::Check),
         ] {
-            let look = Look::standard(dark);
+            let dark = appearance == Appearance::Dark;
+            let look = Look::of(&Theme {
+                id: "themes.of-the-test".into(),
+                name_key: String::new(),
+                appearance,
+                colors: vec![ThemeColor {
+                    role: ColorRole::InputBorder,
+                    color,
+                }],
+            });
             let (expected, on) = (look.field_border(), look.accent());
             assert_ne!(expected, look.border(), "dark: {dark}");
             let mut rt = Runtime::new((look, sign), view, (300., 100.), Env::new(dark, 1.0));

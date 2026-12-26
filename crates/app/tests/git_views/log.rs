@@ -102,7 +102,10 @@ fn status(rt: &Runtime<State>) -> String {
 }
 
 pub fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
-    let words = format!("{count} commits");
+    let words = match count {
+        1 => "1 commit".to_owned(),
+        _ => format!("{count} commits"),
+    };
     wait_for(rt, &words, |rt| status(rt) == words);
 }
 
