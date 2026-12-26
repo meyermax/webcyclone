@@ -1,6 +1,7 @@
 //! The plugin `data-files` (L3, L4, docs/decisions/0207): what is wrong in a file of JSON or of YAML, its keys for Structure,
 //! and what its schema says: the completion, the words under the pointer, the values that cannot be, the keys that are
-//! missing. An alias of YAML leads to its anchor. The rules are in `webcyclone_core::data_files`.
+//! missing. An alias of YAML leads to its anchor, a name of a pipeline to its job, its step, its variable or its file (G53).
+//! The rules are in `webcyclone_core::data_files`.
 
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc};
 
@@ -25,12 +26,14 @@ use webcyclone_core::{
         project_handler::ProjectHandler,
         settings::{Setting, SettingChoice},
         settings_handler::SettingsHandler,
+        text::{Position, Range},
         values::{Value as Of, ValueKind},
     },
     data_files::{
         Id, LONGEST, Problem, Tree, Value, complete, dotenv,
         fixes::{self, Form},
         json, names,
+        pipelines::{self, Kind as Pipeline},
         schema::Described,
         store::{ALWAYS, ASK, NETWORK, NEVER, SCHEMAS, Schemas},
         yaml::{self, Yaml},
@@ -66,7 +69,9 @@ const CODES: [&str; 7] = [
     "svelte",
     "astro",
 ];
-const TRIGGERS: [&str; 3] = ["\"", ":", " "];
+const TRIGGERS: [&str; 4] = ["\"", ":", " ", "$"];
+/// So many files that a pipeline takes in are read.
+const MOST_INCLUDED: usize = 20;
 /// More of them nobody reads.
 const MOST_SYMBOLS: usize = 5_000;
 const MOST_PROBLEMS: usize = 1_000;
@@ -351,6 +356,24 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
     });
     let mut found: Vec<Diagnostic> = of_the_text.take(MOST_PROBLEMS).collect();
     let trees = file.trees();
+    if let Some(kind) = Pipeline::of(&document.path).filter(|_| document.language == YAML) {
+        let source = match kind {
+            Pipeline::GitLab => "GitLab CI",
+            Pipeline::Workflow | Pipeline::Action => "GitHub Actions",
+        };
+        let flaws = trees
+            .iter()
+            .flat_map(|tree| pipelines::flaws(kind, &text.text, tree));
+        found.extend(flaws.map(|flaw| Diagnostic {
+            range: lines.range(&text.text, flaw.range),
+            severity: Severity::Warning,
+            message: words::of_a_fault(&flaw.fault),
+            code: None,
+            source: Some(source.into()),
+            tags: Vec::new(),
+            related: Vec::new(),
+        }));
+    }
     let named = file.named(&text.text);
     let of_the_documents = schemas.for_file(&document.path, trees.iter().copied(), named);
     for (tree, schema) in trees.into_iter().zip(of_the_documents) {
@@ -464,17 +487,97 @@ struct DataRules {
 }
 
 impl DataRules {
-    /// The items for the parts of a file of YAML that may be named at a byte.
-    fn names(&self, path: &str, text: &str, at: usize) -> Vec<CompletionItem> {
+    /// The items for the parts of a file of YAML that may be named at a byte, also the ones of the files it takes in.
+    async fn names(&self, path: &str, text: &str, at: usize) -> Vec<CompletionItem> {
         if self.language_of(path).as_deref() != Some(YAML) {
             return Vec::new();
         }
         let file = yaml::parse(text);
-        let document = file.at(at);
-        let found = document.and_then(|document| complete::names_in_yaml(path, text, document, at));
+        let Some(document) = file.at(at) else {
+            return Vec::new();
+        };
+        let mut others = Vec::new();
+        if let Some(asked) = complete::asked_in_yaml(path, text, document, at) {
+            for (_, _, tree) in self.included(path, &document.tree).await {
+                others.extend(names::of_another(&tree, asked));
+            }
+        }
+        let found = complete::names_in_yaml(path, text, document, at, others);
         found
             .map(|found| items(text, at, found))
             .unwrap_or_default()
+    }
+
+    /// The files of the project that a file of GitLab takes in, and the ones that they do, with their texts.
+    async fn included(&self, path: &str, tree: &Tree) -> Vec<(String, String, Tree)> {
+        let mut waiting = pipelines::included(tree).0;
+        let mut found: Vec<(String, String, Tree)> = Vec::new();
+        let mut next = 0;
+        while next < waiting.len() && next < MOST_INCLUDED {
+            let own = waiting[next].clone();
+            next += 1;
+            // One that is not there says nothing of the names.
+            let Ok(text) = self.host.documents.read(own.clone()).await else {
+                continue;
+            };
+            for document in yaml::parse(&text).documents {
+                for one in pipelines::included(&document.tree).0 {
+                    if one != path && !waiting.contains(&one) {
+                        waiting.push(one);
+                    }
+                }
+                found.push((own.clone(), text.clone(), document.tree));
+            }
+        }
+        found
+    }
+
+    /// The names of the expressions and of the variables of a pipeline at a byte; `None`: it is another place.
+    fn of_a_pipeline(&self, path: &str, text: &str, at: usize) -> Option<Vec<CompletionItem>> {
+        let kind = Pipeline::of(path)?;
+        let file = yaml::parse(text);
+        let (range, names) = pipelines::offers(kind, text, &file.at(at)?.tree, at)?;
+        let choices = names.into_iter().map(|name| complete::Choice {
+            text: match name.is_a_function {
+                true => format!("{}(", name.name),
+                false => name.name.clone(),
+            },
+            label: name.name,
+            is_a_key: true,
+            detail: None,
+            words: name.words.map(str::to_owned),
+            is_deprecated: false,
+        });
+        let choices = choices.collect();
+        Some(items(text, at, complete::Choices { range, choices }))
+    }
+
+    /// The first of the files that a value may lead to.
+    async fn file_at(&self, path: &str, tree: &Tree, at: usize) -> Option<Location> {
+        for own in pipelines::files_at(path, tree, at) {
+            if self.host.documents.read(own.clone()).await.is_ok() {
+                let start = Position::new(0, 0);
+                return Some(Location {
+                    path: own,
+                    range: Range::at(start),
+                });
+            }
+        }
+        None
+    }
+
+    /// The place of a job or of a stage in the files that this one takes in.
+    async fn in_the_included(&self, path: &str, tree: &Tree, at: usize) -> Option<Location> {
+        let id = tree.at(at)?;
+        let (name, asked) = (tree.text(id)?, names::asked(path, tree, id)?);
+        for (own, text, other) in self.included(path, tree).await {
+            let mut parts = names::of_another(&other, asked).into_iter();
+            if let Some(part) = parts.find(|part| part.name == name) {
+                let range = Lines::new(&text).range(&text, part.range);
+                return Some(Location { path: own, range });
+            }
+        }
+        None
     }
 
     fn language_of(&self, path: &str) -> Option<String> {
@@ -525,6 +628,9 @@ impl Rules for DataRules {
             let items = variables_of_the_file(text, at);
             return Box::pin(std::future::ready(items));
         }
+        if let Some(items) = self.of_a_pipeline(path, text, at) {
+            return Box::pin(std::future::ready(items));
+        }
         let found = self.with_the_schema(path, text, at, |file, number, schema| match file {
             File::Json(tree) => complete::in_json(text, tree, at, schema),
             File::Yaml(file) => complete::in_yaml(text, &file.documents[number], at, schema),
@@ -532,12 +638,14 @@ impl Rules for DataRules {
         let mut items = found
             .map(|found| items(text, at, found))
             .unwrap_or_default();
-        // The parts of the file itself come before the words of the schema.
-        items.splice(..0, self.names(path, text, at));
-        for (number, item) in items.iter_mut().enumerate() {
-            item.sort_text = Some(format!("{number:04}"));
-        }
-        Box::pin(std::future::ready(items))
+        Box::pin(async move {
+            // The parts of the file itself come before the words of the schema.
+            items.splice(..0, self.names(path, text, at).await);
+            for (number, item) in items.iter_mut().enumerate() {
+                item.sort_text = Some(format!("{number:04}"));
+            }
+            items
+        })
     }
 
     fn symbols(&self, path: &str, text: &str) -> Vec<DocumentSymbol> {
@@ -571,6 +679,24 @@ impl Rules for DataRules {
     }
 
     fn hover(&self, path: &str, text: &str, at: usize) -> Option<HoverText> {
+        if let Some(kind) = Pipeline::of(path) {
+            let file = yaml::parse(text);
+            let known = pipelines::name_at(kind, text, &file.at(at)?.tree, at);
+            if let Some((range, name)) = known {
+                let said = match name.words {
+                    Some(words) => format!("**{}**\n\n{words}", name.name),
+                    // The line that the file has it on.
+                    None => {
+                        let line = text[name.range.start..].lines().next()?;
+                        format!("```yaml\n{}\n```", line.trim_end())
+                    }
+                };
+                return Some(HoverText {
+                    contents: said,
+                    range: Some(Lines::new(text).range(text, range)),
+                });
+            }
+        }
         let said = self.with_the_schema(path, text, at, |file, number, schema| {
             complete::said_at(file.trees()[number], at, schema)
         });
@@ -596,8 +722,21 @@ impl Rules for DataRules {
         }
         let file = yaml::parse(text);
         let Some(named) = file.named_at(at) else {
-            let document = file.at(at).filter(|_| target == Target::Declaration);
-            let part = document.and_then(|document| names::part_at(path, &document.tree, at));
+            let Some(document) = file.at(at) else {
+                return Vec::new();
+            };
+            let tree = &document.tree;
+            if target == Target::Usages {
+                return names::places_of(path, text, tree, at);
+            }
+            if target != Target::Declaration {
+                return Vec::new();
+            }
+            let named = Pipeline::of(path);
+            let named = named.and_then(|kind| pipelines::name_at(kind, text, tree, at));
+            let named = named.map(|(_, name)| name.range);
+            let named = named.filter(|range| !range.is_empty());
+            let part = named.or_else(|| names::part_at(path, tree, at));
             return part.into_iter().collect();
         };
         let anchor = file.anchor_of(named).unwrap_or(named);
@@ -628,13 +767,34 @@ impl Rules for DataRules {
                     None => Vec::new(),
                 };
             }
-            simple::in_the_file(path, text, self.places(path, text, at, target))
+            let found = simple::in_the_file(path, text, self.places(path, text, at, target));
+            if !found.is_empty() || target != Target::Declaration {
+                return found;
+            }
+            let is_yaml = self.language_of(path).as_deref() == Some(YAML);
+            let file = yaml::parse(if is_yaml { text } else { "" });
+            let Some(document) = file.at(at) else {
+                return found;
+            };
+            let file = self.file_at(path, &document.tree, at).await;
+            let there = match file {
+                Some(file) => Some(file),
+                None => self.in_the_included(path, &document.tree, at).await,
+            };
+            there.into_iter().collect()
         })
     }
 
-    fn name_at(&self, text: &str, at: usize) -> Option<Vec<std::ops::Range<usize>>> {
+    fn name_at(&self, path: &str, text: &str, at: usize) -> Option<Vec<std::ops::Range<usize>>> {
         let file = yaml::parse(text);
-        let named = file.named_at(at)?;
+        let Some(named) = file.named_at(at) else {
+            // A job, a stage, a service: with every value that names it.
+            let mut places = names::places_of(path, text, &file.at(at)?.tree, at);
+            let is_here = |place: &std::ops::Range<usize>| place.start <= at && at <= place.end;
+            let own = places.iter().position(is_here)?;
+            places.swap(0, own);
+            return Some(places);
+        };
         let anchor = file.anchor_of(named).unwrap_or(named);
         let mut places = vec![anchor.range.clone()];
         places.extend(file.aliases_of(anchor).map(|alias| alias.range.clone()));

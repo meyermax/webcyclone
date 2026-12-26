@@ -97,3 +97,17 @@ not_unique = "The items of the list have to differ"
 forbidden = "The value cannot be here"
 deprecated = "The property is deprecated"
 deprecated_because = "The property is deprecated: %{words}"
+
+# What is wrong with the names of a pipeline of GitLab or GitHub.
+[editor.data.pipeline]
+no_stage = "There is no stage %{name}: it is not in stages"
+no_job = "There is no job %{name} in this file"
+later_stage = "The job %{name} is in a later stage: it cannot be needed here"
+circle = "The jobs wait for each other: %{names}"
+no_script = "The job %{name} has nothing to do: it needs script, trigger or extends"
+no_runner = "The job %{name} runs nowhere: it needs runs-on or uses"
+not_needed = "The job does not need %{name}: add it to needs"
+no_step = "No step of the job has the id %{name}"
+same_step = "Another step of the job has the id %{name} already"
+no_matrix = "The matrix of the job has no %{name}"
+no_input = "There is no input %{name}"
