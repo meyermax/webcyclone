@@ -16,7 +16,7 @@ use webcyclone_view_api::{
 };
 
 use super::{
-    super::super::parts::{Given, small},
+    super::super::parts::{Given, ring, small},
     Core, Wants,
     model::Model,
     talk::{What, Writing},
@@ -72,6 +72,7 @@ pub(super) fn view(
         .clip_rounded(controls::RADIUS)
         .fill(look.field())
         .border(1., look.field_border())
+        .focus_within_ring(2., 0., ring(look))
         .scroll(ScrollSpec::default())
         .child(input);
     let offered = model.offered_people();

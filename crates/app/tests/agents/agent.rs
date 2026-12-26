@@ -1395,19 +1395,19 @@ fn l38_lg138_the_window_of_the_sessions() {
     hears("session-start", "");
     hears("user-prompt", "Fix the sum\nplease");
     running.until("it works", |running| {
-        rows(running) == ["Fix the sum · works"]
+        rows(running) == ["Works · Fix the sum"]
     });
     hears("asks", "");
     running.until("it asks", |running| {
-        rows(running) == ["Fix the sum · asks you"]
+        rows(running) == ["Asks you · Fix the sum"]
     });
     hears("goes-on", "");
     running.until("it works again", |running| {
-        rows(running) == ["Fix the sum · works"]
+        rows(running) == ["Works · Fix the sum"]
     });
     hears("stop", "");
     running.until("it waits", |running| {
-        rows(running) == ["Fix the sum · waits for a message"]
+        rows(running) == ["Waits · Fix the sum"]
     });
     let open = || {
         let row = vec![Argument::new("element", ID.to_owned())];
@@ -1418,7 +1418,7 @@ fn l38_lg138_the_window_of_the_sessions() {
 
     played().exit(Some(0));
     running.until("it is over", |running| {
-        rows(running) == ["Fix the sum · over, Enter goes on"]
+        rows(running) == ["Over · Fix the sum · Enter goes on"]
     });
     open();
     running.until("it goes on", |running| tabs(running).len() == 2);
@@ -1448,17 +1448,17 @@ fn l38_lg138_the_hooks_say_how_the_session_is() {
             let rows = running.update(|s| s.tool_windows.rows(SESSIONS));
             rows.iter()
                 .map(|row| row.trim())
-                .eq([format!("Fix the sum · {state}")])
+                .eq([format!("{state} · Fix the sum")])
         });
     };
     let message = || json!({ "prompt": "Fix the sum" });
-    says("UserPromptSubmit", message(), "works");
-    says("Notification", json!({}), "asks you");
-    says("PostToolBatch", json!({ "agent_id": "a1" }), "asks you");
-    says("PostToolBatch", json!({}), "works");
+    says("UserPromptSubmit", message(), "Works");
+    says("Notification", json!({}), "Asks you");
+    says("PostToolBatch", json!({ "agent_id": "a1" }), "Asks you");
+    says("PostToolBatch", json!({}), "Works");
     for end in ["Stop", "StopFailure", "Interrupt"] {
-        says("UserPromptSubmit", message(), "works");
-        says(end, json!({}), "waits for a message");
+        says("UserPromptSubmit", message(), "Works");
+        says(end, json!({}), "Waits");
     }
 }
 
