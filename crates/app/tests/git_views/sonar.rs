@@ -218,6 +218,18 @@ fn l30_ui2_the_button_comes_with_the_server() {
     wait_for(&mut rt, "the project is on a server", |rt| has(rt, &button));
     std::fs::remove_file(project.root().join(PROPERTIES)).expect("removed");
     wait_for(&mut rt, "it is not any more", |rt| !has(rt, &button));
+
+    // The file that a team shares, and the project that the person chose.
+    std::fs::create_dir(project.root().join(".sonarlint")).expect("a directory");
+    let shared = ".sonarlint/connectedMode.json";
+    write(&project, shared, r#"{"projectKey": "shop"}"#);
+    wait_for(&mut rt, "the file of the team", |rt| has(rt, &button));
+    std::fs::remove_file(project.root().join(shared)).expect("removed");
+    wait_for(&mut rt, "without the file", |rt| !has(rt, &button));
+    execute(&mut rt, TAKE, vec![Argument::new("key", "another:one")]);
+    wait_for(&mut rt, "the chosen project", |rt| has(rt, &button));
+    execute(&mut rt, TAKE, Vec::new());
+    wait_for(&mut rt, "none is chosen", |rt| !has(rt, &button));
 }
 
 /// L30, UI-2: a package of the repository that is on a server is enough, also with a key that only its build knows.
