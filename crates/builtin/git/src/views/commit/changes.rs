@@ -38,6 +38,7 @@ use crate::{
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
         amended::{CHOOSE, Earlier},
+        by_an_agent::WRITE_MESSAGE,
         checks::{self, Finding, Step},
         commands::CHANGES_KEY,
         form::{REFORMAT, Remark, remarks},
@@ -78,6 +79,8 @@ pub const FOUND: &str = "commit-found";
 pub const COMMIT_BUTTON: &str = "commit-commit";
 pub const AND_PUSH: &str = "commit-and-push";
 pub const SAID: &str = "commit-said";
+/// The button that asks an agent for the message (L36).
+pub const WRITE: &str = "commit-write";
 
 /// The height of the field of the message, about four lines, and of a line in it.
 const FIELD: f32 = 92.;
@@ -124,6 +127,7 @@ struct Can {
     ignore: bool,
     no_amend: Option<NoAmend>,
     amend: bool,
+    writing: bool,
     /// What the next commit joins (GT-47).
     joins: Option<Earlier>,
     without_hooks: bool,
@@ -191,6 +195,7 @@ impl Can {
             ignore: has_new,
             no_amend: state.no_amend(),
             amend: state.amend,
+            writing: state.writing,
             joins: state.amend_of.clone(),
             without_hooks: state.without_hooks,
             steps: state.shows_steps.then(|| state.steps.clone()),
@@ -898,6 +903,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("commit.list"),
         contexts: vec![CHANGES_KEY],
         place: &core.changes,
+        look,
     };
     let list = list.draw(
         rows.rows.len(),
@@ -1006,6 +1012,21 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         enabled: true,
         on: Some(can.steps.is_some()),
     };
+    // The message by an agent (L36).
+    let (title, icon) = match can.writing {
+        true => ("commit.agent.stop", ActionIcon::Stop),
+        false => ("commit.agent.write", ActionIcon::Draft),
+    };
+    let title = given.text(title);
+    let write = Tool {
+        key: WRITE,
+        command: WRITE_MESSAGE,
+        title: &title,
+        picture: Picture::Icon(Icon::Action(icon)),
+        enabled: true,
+        on: None,
+    };
+    let write = write.in_low_bar(given, look, core.command(WRITE_MESSAGE));
     let joins = can.joins.as_ref().map(|earlier| {
         let words = Message::new("commit.joins")
             .with("commit", earlier.short.as_str())
@@ -1032,6 +1053,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
             row()
                 .gap(4.)
                 .center_y()
+                .child(write)
                 .child(checks.in_low_bar(given, look, core.command(checks::SHOW)))
                 .child(history.in_low_bar(given, look, core.command(HISTORY))),
         );

@@ -42,7 +42,7 @@ use webcyclone_core::{
     },
     documents::{DocumentStore, text_file},
     local_history::{
-        Condition, LocalHistory, Wanted, now,
+        Condition, LocalHistory, Wanted, now, renamed_from,
         store::{Change, Moment, Record, Was, What},
     },
 };
@@ -62,6 +62,12 @@ pub const SHOW_SELECTION: &str = "local-history.show-selection";
 /// Gives this moment a name.
 pub const PUT_LABEL: &str = "local-history.put-label";
 const PUT_LABEL_AS: &str = "local-history.put-label-as";
+/// A person sent a message to an agent that works in the project (L37, docs/decisions/0212): the hook of its session says so
+/// (`webcyclone_control_api::hook`), with the beginning of the message.
+pub const BEGIN_TURN: &str = "local-history.begin-turn";
+/// What changed since the last such message, and the way back.
+pub const SHOW_TURN: &str = "local-history.show-turn";
+pub const UNDO_TURN: &str = "local-history.undo-turn";
 pub const LOOK_AGAIN: &str = "local-history.refresh";
 pub const CLEAR: &str = "local-history.clear";
 const DO_CLEAR: &str = "local-history.do-clear";
@@ -83,6 +89,7 @@ const SKIPPED: &str = "local-history.skipped";
 const NOTHING_TO_DO: &str = "local-history.nothing-to-do";
 const NO_TEXT: &str = "local-history.no-text";
 const NO_FILE: &str = "local-history.no-file";
+const NO_TURN: &str = "local-history.no-turn";
 
 const ENABLED: &str = "local-history.enabled";
 const DAYS: &str = "local-history.days";
@@ -131,6 +138,8 @@ struct About {
     is_file: bool,
     /// Only the states in which these lines of the text changed.
     lines: Option<(Range<usize>, Arc<str>)>,
+    /// Only what changed since the record with this number.
+    since: Option<u64>,
 }
 
 #[derive(Default)]
@@ -317,6 +326,14 @@ fn contributions() -> Vec<Contribution> {
         command(PUT_LABEL, "local_history.commands.put_label", None, None),
         command(LOOK_AGAIN, "local_history.commands.refresh", None, None),
         command(CLEAR, "local_history.commands.clear", None, None),
+        command(
+            BEGIN_TURN,
+            "local_history.commands.begin_turn",
+            None,
+            Some((TEXT, true)),
+        ),
+        command(SHOW_TURN, "local_history.commands.show_turn", None, None),
+        command(UNDO_TURN, "local_history.commands.undo_turn", None, None),
         command(COMPARE, "local_history.commands.compare", here, row),
         command(SHOW_CHANGE, "local_history.commands.show_change", here, row),
         command(REVERT, "local_history.commands.revert", here, row),
@@ -394,11 +411,14 @@ fn contributions() -> Vec<Contribution> {
         ),
         notification(NO_TEXT, Severity::Information, "local_history.no_text"),
         notification(NO_FILE, Severity::Information, "local_history.no_file"),
+        notification(NO_TURN, Severity::Information, "local_history.no_turn"),
         item(COMPARE, of_the_window(), 10, 10),
         item(SHOW_CHANGE, of_the_window(), 10, 20),
         item(REVERT, of_the_window(), 20, 10),
         item(UNDO, of_the_window(), 20, 20),
         item(PUT_LABEL, of_the_title(), 10, 0),
+        item(SHOW_TURN, of_the_title(), 15, 0),
+        item(UNDO_TURN, of_the_title(), 15, 10),
         item(CLEAR, of_the_title(), 20, 0),
         // The submenu «Local History» of the window Project and of the editor.
         item(SHOW, of_the_project(), MENU_GROUP, 10),
@@ -496,7 +516,7 @@ impl Handler {
         self.show(About {
             path,
             is_file: !is_directory,
-            lines: None,
+            ..About::default()
         })
     }
 
@@ -521,6 +541,7 @@ impl Handler {
             path,
             is_file: true,
             lines: Some((start.line as usize..last as usize, open.text.text().into())),
+            since: None,
         })
     }
 
@@ -555,7 +576,7 @@ impl Handler {
                 (*number, state.path)
             }
             Node::File(number, path) => (*number, path.clone()),
-            Node::First | Node::Record(_) | Node::Label(_) => return None,
+            Node::First | Node::Record(_) | Node::Label(_) | Node::Since(..) => return None,
         };
         let record = self.record(number)?;
         let What::Files { changes, .. } = &record.what else {
@@ -575,6 +596,12 @@ impl Handler {
             let state = self.history.states(&about.path).pop()?;
             let was = state.record.is_none().then_some(state.was)?;
             return Some((about.path.clone(), state.path, was, None));
+        }
+        if let Node::Since(number, path) = node {
+            let mut changes = self.history.since(*number).into_iter();
+            let change = changes.find(|change| change.path == *path)?;
+            let at = self.record(*number)?.at;
+            return Some((path.clone(), path.clone(), change.before, Some(at)));
         }
         let (record, change) = self.change_of(about, node)?;
         let now = match node {
@@ -624,6 +651,9 @@ impl Handler {
 
     /// What the change did: the file before it and after it.
     fn show_change(&self, about: &About, node: &Node) -> Result<(), ApiError> {
+        if let Node::Since(..) = node {
+            return self.compare_with_now(about, node);
+        }
         let Some((record, change)) = self.change_of(about, node) else {
             return Ok(());
         };
@@ -670,6 +700,13 @@ impl Handler {
                 _ => Vec::new(),
             },
             Node::Label(_) => Vec::new(),
+            // The name that it had is of the same change.
+            Node::Since(number, path) => {
+                let changes = self.history.since(*number);
+                let row = changes.iter().find(|change| change.path == *path);
+                let from = row.and_then(|change| renamed_from(&changes, change));
+                back_to(row.into_iter().chain(from))
+            }
             _ if undo => match self.change_of(about, node) {
                 Some((_, mut change)) => {
                     // The file keeps the name it has now.
@@ -690,6 +727,15 @@ impl Handler {
                 steps.collect()
             }
         }
+    }
+
+    /// The last message to an agent; without one the person is told so.
+    fn turn(&self) -> Option<Record> {
+        let turn = self.history.last_turn();
+        if turn.is_none() {
+            self.say(NO_TURN, Vec::new());
+        }
+        turn
     }
 
     /// Changes the files, after a question unless it is one text that undo takes back.
@@ -761,6 +807,31 @@ impl Handler {
                 self.history.label(name);
                 Ok(())
             }
+            BEGIN_TURN => {
+                let words = text_of(args, TEXT).unwrap_or_default();
+                self.history.turn(&rows::one_line(words));
+                Ok(())
+            }
+            SHOW_TURN => {
+                // What the agent wrote just now is among them, whatever the system has told of it.
+                self.history.look().await;
+                self.turn().map_or(Ok(()), |turn| {
+                    self.show(About {
+                        since: Some(turn.number),
+                        ..About::default()
+                    })
+                })
+            }
+            UNDO_TURN => {
+                self.history.look().await;
+                match self.turn() {
+                    Some(turn) => {
+                        let changes = self.history.since(turn.number);
+                        self.revert(command, back_to(&changes)).await
+                    }
+                    None => Ok(()),
+                }
+            }
             LOOK_AGAIN => {
                 self.history.look().await;
                 Ok(())
@@ -794,6 +865,14 @@ impl Handler {
     /// What the window has, under one row that says whose history it is.
     fn first_level(&self) -> Vec<TreeNode> {
         let about = self.lock().about.clone();
+        if let Some(record) = about.since.and_then(|number| self.record(number)) {
+            return vec![TreeNode {
+                id: ABOUT.into(),
+                expandable: true,
+                expanded: true,
+                ..rows::of_a_turn(&record, now())
+            }];
+        }
         let root = self.parts.paths.root();
         let name = match about.path.rsplit('/').next() {
             Some(name) if !name.is_empty() => name.to_owned(),
@@ -828,9 +907,10 @@ impl Handler {
     fn rows(&self) -> Vec<TreeNode> {
         let about = self.lock().about.clone();
         let records = self.history.records();
-        let mut rows = match about.is_file {
-            false => rows::of_a_directory(&records, &about.path, now()),
-            true => {
+        let mut rows = match (about.is_file, about.since) {
+            (_, Some(number)) => rows::since(number, &self.history.since(number)),
+            (false, None) => rows::of_a_directory(&records, &about.path, now()),
+            (true, None) => {
                 let mut states = self.history.states(&about.path);
                 if let Some((lines, text)) = about.lines {
                     states.truncate(STATES_OF_A_SELECTION);
@@ -849,6 +929,9 @@ impl Handler {
             Condition::Looks => Some(message("local_history.looks")),
             Condition::Elsewhere => Some(message("local_history.elsewhere")),
             Condition::Failed(why) => Some(message("local_history.failed").with("why", why)),
+            Condition::Ready if rows.is_empty() && about.since.is_some() => {
+                Some(message("local_history.nothing_since"))
+            }
             Condition::Ready if rows.is_empty() => Some(message("local_history.nothing")),
             Condition::Ready => None,
         };
@@ -869,6 +952,16 @@ impl Handler {
         let record = self.record(number);
         record.map_or_else(Vec::new, |record| rows::files_of(&record, &directory))
     }
+}
+
+/// What takes the changes back, whatever the files are by now.
+fn back_to<'a>(changes: impl IntoIterator<Item = &'a Change>) -> Vec<Step> {
+    let steps = changes.into_iter().map(|change| Step {
+        path: change.path.clone(),
+        to: change.before,
+        from: None,
+    });
+    steps.collect()
 }
 
 /// The id of the row above all the others.

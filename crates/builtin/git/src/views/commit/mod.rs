@@ -26,7 +26,7 @@ use webcyclone_view_api::{
 };
 
 use super::{
-    parts::{Given, Picture, Tool, separator},
+    parts::{Given, Picture, Tool, bar_height, separator},
     rows::{self, Place},
     shared::Shared,
 };
@@ -44,7 +44,7 @@ mod tests;
 
 pub use changes::{
     AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS,
-    RESOLVE_KEY, SAID, change_key, check_key,
+    RESOLVE_KEY, SAID, WRITE, change_key, check_key,
 };
 pub use patch::{
     PATCH_ALL, PATCH_LIST, REVERSED, STRIP, STRIP_LESS, STRIP_MORE, patch_check_key, patch_key,
@@ -221,7 +221,7 @@ fn strip(core: &Rc<Core>, key: &str, label: String, groups: Vec<Vec<Action>>, lo
         .label(label)
         .preserve_focus_on_press(true)
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(4.)
         .gap(2.)
         .center_y()

@@ -257,6 +257,35 @@ impl Lsp {
         Ok(Some(held))
     }
 
+    /// Gives the server a file that no editor has, as it is on the disk, for one question about it: an agent asks about any
+    /// file (L12, docs/decisions/0212). `None`: another question holds it already.
+    pub(crate) async fn hold(&self, document: &Document) -> Result<Option<Held<'_>>, ApiError> {
+        let path = document.path.clone();
+        if self.state().held.contains(&path) {
+            return Ok(None);
+        }
+        let text = self.host.documents.read(path.clone()).await?;
+        let mut state = self.state();
+        if state.ready.is_none() {
+            return Err(self.not_running());
+        }
+        // Opened by the person meanwhile, or held: the server has it.
+        let is_there = state.sent.contains_key(&path) || state.held.contains(&path);
+        let uri = state.uri(&path).filter(|_| !is_there);
+        let Some(uri) = uri else {
+            return Ok(None);
+        };
+        let opened = json!({"textDocument": {
+            "uri": uri, "languageId": document.language, "version": document.version, "text": text,
+        }});
+        state.notify("textDocument/didOpen", opened);
+        state.held.insert(path.clone());
+        Ok(Some(Held {
+            lsp: self,
+            paths: vec![path],
+        }))
+    }
+
     /// Whether the server has every project of TypeScript there is here, without a question that loads them
     /// ([`Self::load_projects`]): only then the usages it names are all of them. Without a configuration it knows the
     /// open files only.

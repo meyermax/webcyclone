@@ -188,7 +188,7 @@ pub fn errors_page() -> String {
             .map_or(explained.code, |(area, _)| area);
         by_area.entry(area).or_default().push(explained);
     }
-    let count: usize = by_area.values().map(Vec::len).sum();
+    // How many there are is not said: two branches with a code each would merge into a page with a wrong number.
     let mut page = String::new();
     page.push_str(
         "# Error codes\n\n\
@@ -200,12 +200,8 @@ pub fn errors_page() -> String {
          text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and \
          `fix`: the `fix` of the error itself is usually more precise than the one below.\n\n\
          The list is every code the control API, the core, the host and the engine of plugins, the converter of \
-         TypeScript, the application and its built-in plugins give: ",
-    );
-    let _ = write!(page, "{count} codes. ");
-    page.push_str(
-        "A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it \
-         gets then, is in [closed.md](closed.md).\n\n",
+         TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are \
+         not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).\n\n",
     );
     page.push_str("Areas: ");
     let areas: Vec<String> = by_area.keys().map(|area| format!("`{area}`")).collect();

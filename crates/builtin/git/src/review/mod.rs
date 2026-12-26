@@ -31,6 +31,9 @@ pub mod server;
 mod source;
 pub(crate) mod viewed;
 
+// What the person writes for an agent, which no server hears (L37).
+pub mod notes;
+
 use std::{
     future::poll_fn,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -242,6 +245,8 @@ struct Inner {
     mode: (Option<mode::Mode>, mode::Wanted),
     /// Where the person begins a conversation from the editor, until the tab of the difference takes it.
     comment: Option<(DiffKey, usize)>,
+    /// What the person wrote for an agent, and how many times they did (L37).
+    notes: (u64, Vec<notes::NoteForAgent>),
     selected: Option<Selected>,
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,

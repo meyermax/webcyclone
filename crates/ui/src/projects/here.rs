@@ -4,7 +4,10 @@
 use std::{cell::RefCell, path::Path};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
-use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
+use webcyclone_core::{
+    ContextKeys, Registry, SettingsStore,
+    api::{commands::Argument, values::Value},
+};
 
 use super::{
     Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, plugin,
@@ -763,6 +766,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         plugin::QUIT => tx.request_quit(),
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
+        plugin::OPEN_DIRECTORY => {
+            let path = args.iter().find(|argument| argument.name == plugin::PATH);
+            if let (Some(program), Some(Value::Text(path))) =
+                (&s.projects.program, path.map(|path| &path.value))
+            {
+                program.open_directory(path.into());
+            }
+        }
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::CLONE => clone::ask(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),

@@ -29,6 +29,8 @@ pub enum Node {
     File(u64, String),
     /// The name of a moment.
     Label(u64),
+    /// A file that is not what it was at the record.
+    Since(u64, String),
 }
 
 impl Node {
@@ -39,6 +41,7 @@ impl Node {
             Self::Record(number) => format!("record:{number}"),
             Self::File(number, path) => format!("file:{number}:{path}"),
             Self::Label(number) => format!("label:{number}"),
+            Self::Since(number, path) => format!("since:{number}:{path}"),
         }
     }
 
@@ -47,9 +50,13 @@ impl Node {
             return Some(Self::First);
         }
         let (kind, rest) = id.split_once(':')?;
-        if kind == "file" {
+        if kind == "file" || kind == "since" {
             let (number, path) = rest.split_once(':')?;
-            return Some(Self::File(number.parse().ok()?, path.to_owned()));
+            let (number, path) = (number.parse().ok()?, path.to_owned());
+            return Some(match kind {
+                "file" => Self::File(number, path),
+                _ => Self::Since(number, path),
+            });
         }
         let number = rest.parse().ok()?;
         match kind {
@@ -139,6 +146,65 @@ fn label_row(record: &Record, name: &str, now: Moment) -> TreeNode {
     }
 }
 
+/// Of a longer message the beginning is kept.
+const LONGEST_WORDS: usize = 100;
+
+/// The first line of a message with words in it.
+pub fn one_line(words: &str) -> String {
+    let mut lines = words.lines().map(str::trim);
+    let line = lines.find(|line| !line.is_empty()).unwrap_or_default();
+    let line = line.replace(char::is_control, " ");
+    match line.char_indices().nth(LONGEST_WORDS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
+fn words_of_a_turn(words: &str) -> String {
+    match words.is_empty() {
+        true => t!("local_history.turn").into_owned(),
+        false => t!("local_history.turn_with", words = words).into_owned(),
+    }
+}
+
+/// A message to an agent.
+pub fn of_a_turn(record: &Record, now: Moment) -> TreeNode {
+    let words = match &record.what {
+        What::Turn(words) => words.as_str(),
+        _ => "",
+    };
+    label_row(record, &words_of_a_turn(words), now)
+}
+
+/// The label or the message to an agent that a record is.
+fn named(record: &Record, now: Moment) -> Option<TreeNode> {
+    match &record.what {
+        What::Label(name) => Some(label_row(record, name, now)),
+        What::Turn(_) => Some(of_a_turn(record, now)),
+        What::Files { .. } => None,
+    }
+}
+
+/// The files that are not what they were at the record with this number.
+pub fn since(number: u64, changes: &[Change]) -> Vec<TreeNode> {
+    let renamed = changes
+        .iter()
+        .filter_map(|change| renamed_from(changes, change));
+    let renamed: HashSet<&str> = renamed.map(|from| from.path.as_str()).collect();
+    let files = changes.iter();
+    let files = files.filter(|change| !renamed.contains(change.path.as_str()));
+    let rows = files.map(|change| TreeNode {
+        detail: Some(what_of(changes, change).0),
+        icon: Some(Icon::File(change.path.clone())),
+        path: Some(change.path.clone()),
+        ..TreeNode::new(
+            Node::Since(number, change.path.clone()).id(),
+            change.path.clone(),
+        )
+    });
+    rows.collect()
+}
+
 /// The rows of a file, whose states these are; `records`: all of them, for the labels.
 pub fn of_a_file(states: &[State], records: &[Record], now: Moment) -> Vec<TreeNode> {
     let mut rows: Vec<(u64, TreeNode)> = Vec::new();
@@ -176,12 +242,8 @@ pub fn of_a_file(states: &[State], records: &[Record], now: Moment) -> Vec<TreeN
     }
     // A label before the file was there says nothing of it.
     let oldest = rows.last().map_or(u64::MAX, |(number, _)| *number);
-    rows.extend(records.iter().filter_map(|record| match &record.what {
-        What::Label(name) if record.number > oldest => {
-            Some((record.number, label_row(record, name, now)))
-        }
-        _ => None,
-    }));
+    let later = records.iter().filter(|record| record.number > oldest);
+    rows.extend(later.filter_map(|record| Some((record.number, named(record, now)?))));
     rows.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
     rows.into_iter().map(|(_, row)| row).collect()
 }
@@ -206,8 +268,8 @@ fn changes_in<'a>(record: &'a Record, directory: &str) -> Vec<&'a Change> {
 pub fn of_a_directory(records: &[Record], directory: &str, now: Moment) -> Vec<TreeNode> {
     let mut rows = Vec::new();
     for record in records.iter().rev() {
-        if let What::Label(name) = &record.what {
-            rows.push(label_row(record, name, now));
+        if let Some(row) = named(record, now) {
+            rows.push(row);
             continue;
         }
         let changes = changes_in(record, directory);
@@ -312,6 +374,7 @@ mod tests {
             Node::Record(7),
             Node::File(7, "a:b/c.ts".into()),
             Node::Label(7),
+            Node::Since(7, "a:b/c.ts".into()),
         ];
         for node in nodes {
             assert_eq!(Node::of(&node.id()), Some(node));

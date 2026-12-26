@@ -22,7 +22,7 @@ use super::{
         super::{
             jira::card,
             log::write_date,
-            parts::{BOX, Given, SMALL_TEXT, checkbox, flag, of_change, small},
+            parts::{BOX, Given, SMALL_TEXT, bar_height, checkbox, flag, of_change, small},
             rows::{Arrow, List, Row},
         },
         draw::{plate, pressed},
@@ -152,16 +152,17 @@ fn in_place(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> El {
         .gap(12.)
         .child(words.wrap())
         .children(button.map(|button| row().child(button)));
-    the_files(core, given).around(content, |_, _| false)
+    the_files(core, given, look).around(content, |_, _| false)
 }
 
-fn the_files<'a>(core: &'a Core, given: &Given) -> List<'a> {
+fn the_files<'a>(core: &'a Core, given: &Given, look: &'a Look) -> List<'a> {
     List {
         key: FILES,
         role: "tree",
         label: given.text("review.files-label"),
         contexts: vec![FILES_KEY],
         place: &core.files,
+        look,
     }
 }
 
@@ -613,7 +614,7 @@ fn bar(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("review.bar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(6.)
         .gap(4.)
@@ -690,11 +691,11 @@ fn files(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> El {
             (None, Some(_)) => ("status", given.text("review.no-files")),
         };
         let words = text(words).role(role).color(look.muted());
-        let list = the_files(core, given).around(words.wrap().padding(16.), on_key);
+        let list = the_files(core, given, look).around(words.wrap().padding(16.), on_key);
         return given.scroll_bar(list, false, look);
     }
     let (rows, row_given, row_look) = (core.clone(), given.clone(), look.clone());
-    let list = the_files(core, given).draw(
+    let list = the_files(core, given, look).draw(
         count,
         file_key,
         move |index, focused| file(&rows, index, focused, &row_given, &row_look),

@@ -240,6 +240,78 @@ fn u18_ui159_a_directory_gets_the_state_of_a_label_back() {
     );
 }
 
+/// L37, LG-142: what changed since the last message to an agent is one list, each file against what it was; the person takes
+/// back one of them or all; a file that came since goes to the Trash, one that got another name gets the old one back.
+#[test]
+fn l37_lg142_the_last_turn_of_an_agent() {
+    let trash = tempfile::tempdir().unwrap();
+    let _trashed = writes::trash_into(trash.path());
+    let project = TestProject::new()
+        .file("a.ts", "a")
+        .file("b.ts", "b")
+        .file("old.ts", "old");
+    let mut rt = window(&project);
+    run(&mut rt, SHOW_TURN, &[]);
+    wait_until(&mut rt, "there was no message yet", |s| {
+        !s.shell.cards.notifications.is_empty()
+    });
+    assert_eq!(rows(&rt.state).len(), 0);
+    write(&mut rt, &project, "a.ts", Some("mine"));
+    run(
+        &mut rt,
+        BEGIN_TURN,
+        &[(TEXT, "\n Fix the sum\nand the tests")],
+    );
+    write(&mut rt, &project, "a.ts", Some("first"));
+    write(&mut rt, &project, "a.ts", Some("second"));
+    write(&mut rt, &project, "b.ts", Some("changed"));
+    write(&mut rt, &project, "b.ts", Some("b"));
+    write(&mut rt, &project, "new.ts", Some("new"));
+    fs::rename(
+        project.root().join("old.ts"),
+        project.root().join("other.ts"),
+    )
+    .unwrap();
+    run(&mut rt, SHOW_TURN, &[]);
+    until_rows(&mut rt, 3);
+    let details = [
+        "To the agent: Fix the sum",
+        "Changed",
+        "Created",
+        "Renamed from old.ts",
+    ];
+    assert_eq!(details_of(&rt), details);
+
+    let turn = history(&rt).last_turn().unwrap().number;
+    let of = |path: &str| row(Node::Since(turn, path.into()));
+    run(&mut rt, REVERT, &[(ELEMENT, &of("a.ts"))]);
+    wait_until(&mut rt, "one file is back", |_| {
+        on_the_disk(&project, "a.ts").as_deref() == Some("mine")
+    });
+    block_on(history(&rt).look());
+    until_rows(&mut rt, 2);
+
+    run(&mut rt, UNDO_TURN, &[]);
+    let asked = until_asked(&mut rt);
+    assert!(asked.starts_with("3 files change, 2 of them go"), "{asked}");
+    agree(&mut rt);
+    wait_until(&mut rt, "all is back", |_| {
+        on_the_disk(&project, "old.ts").as_deref() == Some("old")
+            && on_the_disk(&project, "other.ts").is_none()
+            && on_the_disk(&project, "new.ts").is_none()
+    });
+    assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("mine"));
+    block_on(history(&rt).look());
+    wait_until(&mut rt, "nothing is left", |s| {
+        rows(s) == ["The files are what they were at this message"]
+    });
+
+    // The next message begins another turn.
+    run(&mut rt, BEGIN_TURN, &[(TEXT, "")]);
+    run(&mut rt, SHOW_TURN, &[]);
+    assert_eq!(details_of(&rt)[0], "A message to the agent");
+}
+
 /// UI-159: the history of the selected lines has only the states in which they changed.
 #[test]
 fn u18_ui159_the_history_of_a_selection() {
