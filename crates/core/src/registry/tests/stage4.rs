@@ -107,6 +107,7 @@ fn pl2_the_reserved_names_are_the_ones_of_the_product() {
         "file-encodings",
         "own-menus",
         "quick-lists",
+        "markdown",
     ] {
         assert!(RESERVED.contains(&core), "{core}");
     }

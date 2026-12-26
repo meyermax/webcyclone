@@ -52,6 +52,42 @@ const OWN: &[(&str, &str)] = &[
     (LAYOUT_TEXT, include_str!("../assets/icons/layout-text.svg")),
     (LAYOUT_BOTH, include_str!("../assets/icons/layout-both.svg")),
     (
+        MARKDOWN_HEADING,
+        include_str!("../assets/icons/markdown-heading.svg"),
+    ),
+    (
+        MARKDOWN_BOLD,
+        include_str!("../assets/icons/markdown-bold.svg"),
+    ),
+    (
+        MARKDOWN_ITALIC,
+        include_str!("../assets/icons/markdown-italic.svg"),
+    ),
+    (
+        MARKDOWN_STRIKETHROUGH,
+        include_str!("../assets/icons/markdown-strikethrough.svg"),
+    ),
+    (
+        MARKDOWN_CODE,
+        include_str!("../assets/icons/markdown-code.svg"),
+    ),
+    (
+        MARKDOWN_LINK,
+        include_str!("../assets/icons/markdown-link.svg"),
+    ),
+    (
+        MARKDOWN_BULLETS,
+        include_str!("../assets/icons/markdown-bullets.svg"),
+    ),
+    (
+        MARKDOWN_NUMBERS,
+        include_str!("../assets/icons/markdown-numbers.svg"),
+    ),
+    (
+        MARKDOWN_TASKS,
+        include_str!("../assets/icons/markdown-tasks.svg"),
+    ),
+    (
         LAYOUT_PREVIEW,
         include_str!("../assets/icons/layout-preview.svg"),
     ),
@@ -115,6 +151,16 @@ const EYE: &str = "webcyclone/icons/eye.svg";
 const LAYOUT_TEXT: &str = "webcyclone/icons/layout-text.svg";
 const LAYOUT_BOTH: &str = "webcyclone/icons/layout-both.svg";
 const LAYOUT_PREVIEW: &str = "webcyclone/icons/layout-preview.svg";
+// The buttons over what is chosen in a Markdown text (docs/decisions/0208).
+const MARKDOWN_HEADING: &str = "webcyclone/icons/markdown-heading.svg";
+const MARKDOWN_BOLD: &str = "webcyclone/icons/markdown-bold.svg";
+const MARKDOWN_ITALIC: &str = "webcyclone/icons/markdown-italic.svg";
+const MARKDOWN_STRIKETHROUGH: &str = "webcyclone/icons/markdown-strikethrough.svg";
+const MARKDOWN_CODE: &str = "webcyclone/icons/markdown-code.svg";
+const MARKDOWN_LINK: &str = "webcyclone/icons/markdown-link.svg";
+const MARKDOWN_BULLETS: &str = "webcyclone/icons/markdown-bullets.svg";
+const MARKDOWN_NUMBERS: &str = "webcyclone/icons/markdown-numbers.svg";
+const MARKDOWN_TASKS: &str = "webcyclone/icons/markdown-tasks.svg";
 // Something can be done at the caret (docs/decisions/0184).
 const BULB: &str = "webcyclone/icons/bulb.svg";
 // What was looked for before (docs/decisions/0182).
@@ -751,6 +797,43 @@ pub fn pin() -> Picture {
 /// The eye in the corner of an editor whose text is not analyzed yet (ED-109).
 pub fn eye() -> Picture {
     Picture::mask(EYE, Tone::Plain)
+}
+
+/// The formatting of a Markdown text (L27).
+pub fn markdown_heading() -> Picture {
+    Picture::mask(MARKDOWN_HEADING, Tone::Plain)
+}
+
+pub fn markdown_bold() -> Picture {
+    Picture::mask(MARKDOWN_BOLD, Tone::Plain)
+}
+
+pub fn markdown_italic() -> Picture {
+    Picture::mask(MARKDOWN_ITALIC, Tone::Plain)
+}
+
+pub fn markdown_strikethrough() -> Picture {
+    Picture::mask(MARKDOWN_STRIKETHROUGH, Tone::Plain)
+}
+
+pub fn markdown_code() -> Picture {
+    Picture::mask(MARKDOWN_CODE, Tone::Plain)
+}
+
+pub fn markdown_link() -> Picture {
+    Picture::mask(MARKDOWN_LINK, Tone::Plain)
+}
+
+pub fn markdown_bullets() -> Picture {
+    Picture::mask(MARKDOWN_BULLETS, Tone::Plain)
+}
+
+pub fn markdown_numbers() -> Picture {
+    Picture::mask(MARKDOWN_NUMBERS, Tone::Plain)
+}
+
+pub fn markdown_tasks() -> Picture {
+    Picture::mask(MARKDOWN_TASKS, Tone::Plain)
 }
 
 /// Only the text of a Markdown file, the text with its preview, only the preview (L5).

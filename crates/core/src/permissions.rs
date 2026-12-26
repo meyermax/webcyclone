@@ -118,6 +118,9 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // The sessions of the person with it (L38).
     "agent.open-session",
     "agent.forget-session",
+    "agent.start-in-worktree",
+    "agent.begin-in-directory",
+    "git.new-worktree-for-an-agent",
     // Requests to the agent as the person (L35).
     "agent.actions",
     "agent.ask",

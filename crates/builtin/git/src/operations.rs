@@ -52,6 +52,8 @@ use crate::{
 
 /// The background task that runs the operations.
 pub const TASK: &str = "git.operations";
+/// After so many milliseconds the core says that an operation runs (`SHOWN_AFTER` of its operations).
+const SHOWN_AFTER: u32 = 500;
 
 /// What the user asked for. Branches by their full names: `refs/heads/a`, `refs/remotes/origin/a`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -339,38 +341,6 @@ impl Operation {
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
-
-    /// The same with the progress of `git`: `Push: Writing objects 45%`.
-    fn with_progress(&self, progress: &Progress) -> Option<Message> {
-        let key = match self {
-            Self::Fetch
-            | Self::UpdateBranch { .. }
-            | Self::Review(_)
-            | Self::Remote(crate::remotes::Step::Unshallow) => "progress.fetch-phase",
-            Self::Pull(_) | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
-                "progress.pull-phase"
-            }
-            Self::Push
-            | Self::PushAmended
-            | Self::PushTo(_)
-            | Self::PushEach(_)
-            | Self::ForcePush(_)
-            | Self::CreateReview(_) => "progress.push-phase",
-            Self::Changes(step) => return step.operation()?.with_progress(progress),
-            Self::Join(step) if step.is_of_the_network() => "progress.pull-phase",
-            _ => return None,
-        };
-        let done = match (progress.percent, progress.total) {
-            (Some(percent), _) => format!("{percent}%"),
-            (None, Some(total)) => format!("{}/{total}", progress.count),
-            (None, None) => progress.count.to_string(),
-        };
-        Some(
-            Message::new(key)
-                .with("phase", progress.phase.clone())
-                .with("done", done),
-        )
-    }
 }
 
 impl Operation {
@@ -440,6 +410,8 @@ struct Running {
     cancel: Arc<Cancel>,
     /// Which operation: a question answered later stops this one only.
     number: u64,
+    /// The status bar has the item that stops it.
+    has_a_stop: bool,
 }
 
 /// What [`Operations::cancel`] found.
@@ -508,6 +480,18 @@ impl Operations {
         }
     }
 
+    fn got_a_stop(&self) {
+        if let Some(running) = self.state().running.as_mut() {
+            running.has_a_stop = true;
+        }
+    }
+
+    fn has_a_stop(&self) -> bool {
+        let state = self.state();
+        let running = state.running.as_ref();
+        running.is_some_and(|running| running.has_a_stop)
+    }
+
     fn is_cancellable_now(&self) -> bool {
         self.state()
             .running
@@ -534,6 +518,7 @@ impl Operations {
             cancellable: operation.is_cancellable(),
             cancel: cancel.clone(),
             number: state.last,
+            has_a_stop: false,
         });
         Some((operation, cancel))
     }
@@ -624,7 +609,6 @@ impl Git {
     /// The task: runs the operations until there are none.
     pub(crate) async fn run_operations(&self) {
         while let Some((operation, cancel)) = self.branching.operations.next() {
-            self.show_progress(&operation, operation.message());
             self.report(&operation, None);
             // What the application says while it waits for a write before it leaves the project: for all of the
             // operation, the reads between its processes too (review C, finding 1).
@@ -632,7 +616,8 @@ impl Git {
             if operation.writes() {
                 self.finishing(Some(operation.message()));
             }
-            let told = match cancel.unless(self.operate(&operation)).await {
+            let work = self.with_a_stop(self.operate(&operation));
+            let told = match cancel.unless(work).await {
                 Some(told) => told,
                 // Dropped: the core ends `git` with its group; the operation is over when `git` is (it removes its
                 // locks after `SIGTERM`, review C of stage 3), and the repair below does not meet them.
@@ -671,7 +656,7 @@ impl Git {
         let _ = self.host.status_bar.progress(None);
         self.finishing(None);
         self.queue.set_doing(None);
-        self.hide_progress();
+        self.hide_the_stop();
         match operation {
             Operation::Commit(_) => self.commit.set_busy(false),
             // Without an answer it was stopped.
@@ -692,17 +677,44 @@ impl Git {
             .finish_before_leaving(TASK.into(), doing);
     }
 
-    fn show_progress(&self, operation: &Operation, text: Message) {
-        let _ = operation;
+    /// The work of an operation; one that takes longer has the item that stops it, as soon as the core says that it runs.
+    async fn with_a_stop<T>(&self, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        let mut pause = pin!(self.host.background.sleep(SHOWN_AFTER));
+        let mut is_short = true;
+        std::future::poll_fn(|cx| {
+            if let Poll::Ready(done) = work.as_mut().poll(cx) {
+                return Poll::Ready(done);
+            }
+            if is_short && pause.as_mut().poll(cx).is_ready() {
+                is_short = false;
+                self.show_the_stop();
+            }
+            Poll::Pending
+        })
+        .await
+    }
+
+    /// The operation asks a question from now on before it stops: the item says so, if it is there.
+    fn stop_is_another(&self) {
+        if self.branching.operations.has_a_stop() {
+            self.show_the_stop();
+        }
+    }
+
+    /// The item that stops the operation. What runs is said beside it by the indicator of the operations ([`Self::report`]):
+    /// the item has no words about it, so that they do not stand twice in the bar.
+    fn show_the_stop(&self) {
+        self.branching.operations.got_a_stop();
         // Every operation may be stopped: one that changes the files after a question (review A, finding 13).
-        let tooltip = match self.branching.operations.is_cancellable_now() {
-            true => "progress.cancel-tooltip",
-            false => "progress.stop-tooltip",
+        let (text, tooltip) = match self.branching.operations.is_cancellable_now() {
+            true => ("progress.cancel", "progress.cancel-tooltip"),
+            false => ("progress.stop", "progress.stop-tooltip"),
         };
         let status = Status {
-            text,
+            text: Message::new(text),
             tooltip: Some(Message::new(tooltip)),
-            level: StatusLevel::Busy,
+            level: StatusLevel::Normal,
             command: Some(CANCEL.to_owned()),
             icon: None,
         };
@@ -735,7 +747,7 @@ impl Git {
         }));
     }
 
-    fn hide_progress(&self) {
+    fn hide_the_stop(&self) {
         let _ = self.host.status_bar.update(OPERATION_ITEM.into(), None);
     }
 
@@ -796,9 +808,6 @@ impl Git {
                 return;
             }
             shown = Some(now);
-            if let Some(text) = operation.with_progress(&record) {
-                self.show_progress(operation, text);
-            }
             // The indicator of operations: the phase `git` prints and how far it is in it (UI-10).
             self.report(operation, Some(&record));
         };
@@ -1118,7 +1127,7 @@ impl Git {
                 }
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
-                self.show_progress(operation, operation.message());
+                self.stop_is_another();
                 let configured = self.rebase_mode(&branch).await;
                 let mode = match how {
                     None => configured,
@@ -1149,7 +1158,7 @@ impl Git {
             None => {
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
-                self.show_progress(operation, operation.message());
+                self.stop_is_another();
                 let mut arguments = vec!["pull", "--no-edit", "--progress"];
                 arguments.extend(how.map(|how| match how {
                     How::Merge => "--no-rebase",
