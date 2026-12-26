@@ -213,7 +213,10 @@ fn nav2_the_provider_has_the_language_and_the_feature() {
     let error = calls.prepare_rename(&document(), AT).err().unwrap();
     assert_eq!(error.code, "languages.no-provider");
     assert_eq!(error.place, "document a.ts");
-    assert!(error.message.contains("Rename"), "{error}");
+    // A person reads the message: the feature of the contract is in what a plugin has to have.
+    assert!(error.message.contains("`typescript`"), "{error}");
+    assert!(!error.message.contains("Rename"), "{error}");
+    assert!(error.expected.contains("Rename"), "{error}");
     for error in [
         calls.rename("c.ts", &document(), AT, "x").err().unwrap(),
         calls
