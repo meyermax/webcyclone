@@ -26,7 +26,7 @@ use webcyclone_ui::{
     State,
     editor::changes_view::{SHOW_DIFF, bar_key},
     shell::status_bar::item_key,
-    testing::{TestProject, click, element, open_file},
+    testing::{TestProject, click, element, open_file, settle},
 };
 
 use crate::git_views::{
@@ -255,6 +255,13 @@ fn g29_gt185_a_comment_at_a_line_of_the_difference() {
     let now = json!([{"id": "d9", "individual_note": false, "notes": [note]}]);
     server.answer(&format!("GET {REVIEW}/discussions?"), 200, &now);
     server.answer(&format!("POST {REVIEW}/discussions"), 201, &json!({}));
+    // The page may be closed by then: the difference reads itself what the server has.
+    let mut views = rt.state.editor.views.iter();
+    let page = views.find(|tab| tab.title() == "!12 Pay by card");
+    let page = page.expect("the page").id;
+    rt.update(|s, _| webcyclone_ui::editor::ask_to_close(&mut s.editor, page));
+    settle(&mut rt, 2);
+    assert!(!rt.state.editor.views.iter().any(|tab| tab.id == page));
     click(&mut rt, SAY_AT_A_LINE);
     wait_for(&mut rt, "the conversation under the line", |rt| {
         has(rt, &talk_key("d9")) && !has(rt, AT_A_LINE)
