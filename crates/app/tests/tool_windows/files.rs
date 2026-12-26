@@ -1854,3 +1854,18 @@ fn u11_a_directory_expands_under_a_drag() {
     window.rt.pointer_up(to.0, to.1);
     wait_until(&mut window.rt, "the dialog Move", is_asked);
 }
+
+/// RS-12: the name of a file that is wider than the window Project is told whole to a pointer over it; one that is seen
+/// whole is not said twice.
+#[test]
+fn rs12_a_name_that_is_cut_is_whole_under_the_pointer() {
+    let long =
+        "a-name-that-is-much-longer-than-the-window-with-the-files-of-the-project-is-wide.txt";
+    let mut window = window_of(support::project().file(long, "").file("b.txt", ""));
+    for (path, expected) in [(long, Some(long)), ("b.txt", None)] {
+        let label = format!("{}/label", row_key(TREE, path));
+        webcyclone_ui::testing::words_under_pointer(&mut window.rt, &label);
+        let told = window.rt.help_tooltip().map(|(words, _)| words);
+        assert_eq!(told, expected, "{path}");
+    }
+}

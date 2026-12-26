@@ -19,7 +19,7 @@ use webcyclone_core::{
 
 use super::{
     cli,
-    things::{NOTE, Things},
+    things::{self, NOTE, Things},
 };
 use crate::{bell::Bell, editor::services::plugin as services};
 
@@ -85,7 +85,7 @@ impl Parts {
         }
         let known = self.lock();
         match (&known.error, known.is_read) {
-            (Some(reason), _) => vec![TreeNode::new(NOTE, reason.as_str())],
+            (Some(reason), _) => things::why(reason),
             (None, false) => vec![TreeNode::new(NOTE, t!("editor.docker.asking").into_owned())],
             (None, true) => known.things.nodes(parent),
         }
