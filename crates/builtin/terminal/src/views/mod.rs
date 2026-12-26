@@ -2569,7 +2569,7 @@ impl Terminal {
         let columns = tab.map_or(self.size, |tab| tab.size).columns;
         let wide = self
             .is_wide()
-            .then(|| LEFT + columns as f32 * self.metrics.cell.0);
+            .then_some(LEFT + columns as f32 * self.metrics.cell.0);
         let screen = self.screen(index, slot, look, palette, state);
         let screen = screen.h(height).sticky_top(0.);
         let lines = col()
