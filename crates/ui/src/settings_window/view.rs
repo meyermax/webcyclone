@@ -575,7 +575,8 @@ fn setting(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
                         .font(SMALL)
                         .color(look.muted())
                         .truncate()
-                        .shrink(),
+                        // The value gives its room up before the name does.
+                        .shrink_by(0.01),
                 )
                 .child(small(default.into_owned()).truncate().shrink())
                 .children(mark),
@@ -719,7 +720,8 @@ fn control(s: &State, open: &Open, found: &SettingRow, kit: &Kit, lists: &mut Ve
             .py(3.)
             .scroll_xy()
             .child(input);
-        let field = small_field(look, is_wrong).h(height).px(0.);
+        // Not over the border.
+        let field = small_field(look, is_wrong).h(height).px(1.).py(1.);
         return field
             .w(CONTROL_WIDTH)
             .child(scroll_bars::both(place, 0., look));
