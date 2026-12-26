@@ -146,29 +146,20 @@ impl ProjectHandler for Filtered<dyn ProjectHandler> {
                     }
                     ProjectEvent::FilesChanged(kept)
                 }
+                // It names no file, and is about the trust too: what the plugin missed, also while it was being loaded
+                // (docs/decisions/0090). A plugin that may read nothing hears it as well.
+                ProjectEvent::Rescan(paths) if paths.is_empty() => ProjectEvent::Rescan(paths),
                 ProjectEvent::Rescan(paths) => {
-                    // Empty is the whole project: its root.
-                    let asked = match paths.is_empty() {
-                        true => vec![String::new()],
-                        false => paths.clone(),
-                    };
-                    let readable = self.filter.caller.readable(asked).await;
-                    if paths.is_empty() {
-                        match readable.first() {
-                            Some(true) => ProjectEvent::Rescan(paths),
-                            _ => return Ok(()),
-                        }
-                    } else {
-                        let kept: Vec<String> = paths
-                            .into_iter()
-                            .zip(readable)
-                            .filter_map(|(path, readable)| readable.then_some(path))
-                            .collect();
-                        if kept.is_empty() {
-                            return Ok(());
-                        }
-                        ProjectEvent::Rescan(kept)
+                    let readable = self.filter.caller.readable(paths.clone()).await;
+                    let kept: Vec<String> = paths
+                        .into_iter()
+                        .zip(readable)
+                        .filter_map(|(path, readable)| readable.then_some(path))
+                        .collect();
+                    if kept.is_empty() {
+                        return Ok(());
                     }
+                    ProjectEvent::Rescan(kept)
                 }
             };
             self.inner.event(event).await
