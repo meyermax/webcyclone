@@ -114,6 +114,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("build", None),
     ("debugger", Some("build")),
     ("languages", None),
+    ("data-files", Some("languages")),
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
     ("eslint", Some("languages")),
@@ -173,6 +174,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "build" => t!("settings_pages.build"),
         "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
+        "data-files" => t!("settings_pages.data_files"),
         "eslint" => t!("settings_pages.eslint"),
         "stylelint" => t!("settings_pages.stylelint"),
         "prettier" => t!("settings_pages.prettier"),
@@ -727,6 +729,10 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     (
+        "data-files",
+        &[("", &["data-files.schemas-from-the-network"])],
+    ),
+    (
         "markdown",
         &[(
             "",
@@ -917,6 +923,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 const ONLY_YOURS: &[&str] = &[
     "app.reopen-projects",
     "app.control-api",
+    "data-files.schemas-from-the-network",
     "ui.quiet-notifications",
 ];
 

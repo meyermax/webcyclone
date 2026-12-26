@@ -292,6 +292,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "project-tree.follow-editor" => t!("settings_names.project_tree_follow_editor"),
         "project-tree.file-nesting" => t!("settings_names.project_tree_file_nesting"),
+        "data-files.schemas-from-the-network" => t!("settings_names.data_files_network"),
         "project-tree.ignored" => t!("settings_names.project_tree_ignored"),
         "project-tree.nesting-rules" => t!("settings_names.project_tree_nesting_rules"),
         "search.excluded" => t!("settings_names.search_excluded"),

@@ -99,6 +99,7 @@ fn pl2_the_reserved_names_are_the_ones_of_the_product() {
         "navigation",
         "editor",
         "app",
+        "data-files",
         "external-tools",
         "file-types",
         "packages",

@@ -14,8 +14,7 @@ mod menu;
 mod restored;
 #[cfg(feature = "builtin-terminal")]
 mod running;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use rune::Runtime;
 #[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]

@@ -2,8 +2,7 @@
 //! process, so its test has a process of its own: in a binary of several tests a window of another test would show the
 //! card, and a write of another test would take the refusal away.
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use webcyclone_core::writes;
 use webcyclone_ui::{

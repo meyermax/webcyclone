@@ -10,16 +10,12 @@
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
 mod files;
-// The tests of the terminal use the rest of it.
 #[cfg(feature = "builtin-terminal")]
-#[allow(dead_code)]
-#[path = "../terminal/played.rs"]
-mod played;
+use crate::terminal::played;
 // The compiler of the test is a script of the shell.
 #[cfg(all(unix, feature = "builtin-lsp"))]
 mod problems;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 mod tabs;
 
 use std::{path::Path, process::Command as Process};
