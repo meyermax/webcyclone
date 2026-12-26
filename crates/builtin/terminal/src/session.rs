@@ -577,11 +577,6 @@ impl Session {
         self.shared.reads.load(Ordering::Acquire)
     }
 
-    /// The line goes to the shell: until its next prompt whatever is typed may be for a program.
-    pub fn line_is_done(&self) {
-        self.shared.reads.store(false, Ordering::Release);
-    }
-
     /// The number of the command that a row of the screen is of, when the model is free.
     pub fn command_at(&self, line: usize) -> Option<u32> {
         let term = self.model.try_lock_unfair()?;
@@ -612,6 +607,11 @@ impl Session {
     pub fn write(&self, bytes: Vec<u8>) -> Result<(), ApiError> {
         if bytes.is_empty() {
             return Ok(());
+        }
+        // The line goes to the shell: until its next prompt whatever is typed may be for a program. Written down before the
+        // shell has the line: a quick one shows that prompt before this thread goes on.
+        if bytes.contains(&b'\r') {
+            self.shared.reads.store(false, Ordering::Release);
         }
         self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
@@ -1417,8 +1417,14 @@ mod tests {
 
     use super::*;
 
-    /// A process that wrote everything already: its output, what it was given, how often it was killed.
-    struct Written(Mutex<VecDeque<ProcessOutput>>, Mutex<Vec<u8>>, Mutex<usize>);
+    /// A process that wrote everything already: its output, what it was given, how often it was killed, and the session
+    /// that it shows a new prompt as soon as it has a line.
+    struct Written(
+        Mutex<VecDeque<ProcessOutput>>,
+        Mutex<Vec<u8>>,
+        Mutex<usize>,
+        OnceLock<Arc<SessionShared>>,
+    );
 
     impl Processes for Written {
         fn start(&self, _: String, _: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
@@ -1426,6 +1432,9 @@ mod tests {
         }
 
         fn write(&self, _: u32, data: Vec<u8>) -> Result<(), ApiError> {
+            if let Some(quick) = self.3.get() {
+                quick.reads.store(true, Ordering::Release);
+            }
             lock(&self.1).extend(data);
             Ok(())
         }
@@ -1479,6 +1488,7 @@ mod tests {
             Mutex::new(parts.collect()),
             Mutex::default(),
             Mutex::default(),
+            OnceLock::new(),
         ));
         let size = GridSize {
             columns: 20,
@@ -1633,6 +1643,7 @@ mod tests {
             Mutex::default(),
             Mutex::default(),
             Mutex::default(),
+            OnceLock::new(),
         ));
         let size = GridSize {
             columns: 20,
@@ -1648,6 +1659,18 @@ mod tests {
         assert_eq!(lock(&written.1).as_slice(), b"ls\r");
     }
 
+    /// U29, UI-150: a shell that shows its next prompt at once reads a line again, and may be asked for the completions.
+    #[test]
+    fn u29_ui150_a_quick_shell_reads_the_next_line() {
+        let (session, written) = session(&[b"$ "]);
+        session.shared.reads.store(true, Ordering::Release);
+        session.write(b"true\r".to_vec()).unwrap();
+        assert!(!session.reads_a_line(), "it has the line");
+        assert!(written.3.set(session.shared().clone()).is_ok());
+        session.write(b"true\r".to_vec()).unwrap();
+        assert!(session.reads_a_line(), "its prompt was there already");
+    }
+
     /// PL-12: a run that is stopped before its program started ends it as soon as it starts.
     #[test]
     fn pl12_a_stop_before_the_start_ends_the_program_at_its_start() {
@@ -1655,6 +1678,7 @@ mod tests {
             Mutex::default(),
             Mutex::default(),
             Mutex::default(),
+            OnceLock::new(),
         ));
         let size = GridSize {
             columns: 20,
@@ -1788,6 +1812,7 @@ mod tests {
             ])),
             Mutex::default(),
             Mutex::default(),
+            OnceLock::new(),
         ));
         let session = Session::new(
             written.clone(),
