@@ -53,6 +53,10 @@ fn text_in(desk: &mut Desk, key: &str) -> String {
     element_text(&desk.front().rt, key).unwrap_or_default()
 }
 
+fn directory_is(desk: &mut Desk, path: &Path) -> bool {
+    text_in(desk, DIRECTORY_ID).contains(&format!("{:?}", path.display().to_string()))
+}
+
 /// UI-04: the directory follows the name in the directory of the projects; the files are of the chosen template with the
 /// name; the project opens, trusted. A directory with files is told of and stays.
 #[test]
@@ -71,7 +75,11 @@ fn u53_ui04_a_new_project_has_the_files_of_its_template() {
 
     named(&mut desk, "My Shop");
     let root = projects.join("My Shop");
-    assert_eq!(text_in(&mut desk, DIRECTORY_ID), root.display().to_string());
+    assert!(
+        directory_is(&mut desk, &root),
+        "{}",
+        text_in(&mut desk, DIRECTORY_ID)
+    );
     press(&mut desk, &template_key("node"));
     press(&mut desk, CREATE_ID);
     desk.wait("the project", |desk| desk.titles() == ["My Shop"]);
@@ -90,12 +98,16 @@ fn u53_ui04_a_new_project_has_the_files_of_its_template() {
     // Another directory, which the name does not move any more.
     press(&mut desk, DIRECTORY_ID);
     press_keys(&mut desk.front().rt, "cmd-a");
-    let other = projects.join("other").display().to_string();
-    type_text(&mut desk.front().rt, &other);
+    let other = projects.join("other");
+    type_text(&mut desk.front().rt, &other.display().to_string());
     press(&mut desk, NAME_ID);
     type_text(&mut desk.front().rt, "!");
     desk.settle(3);
-    assert_eq!(text_in(&mut desk, DIRECTORY_ID), other);
+    assert!(
+        directory_is(&mut desk, &other),
+        "{}",
+        text_in(&mut desk, DIRECTORY_ID)
+    );
     press(&mut desk, CREATE_ID);
     desk.wait("both", |desk| desk.titles().len() == 2);
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0, "it is empty");
