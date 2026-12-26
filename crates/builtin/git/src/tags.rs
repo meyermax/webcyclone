@@ -40,7 +40,7 @@ use crate::{
     push::Order,
     report::{Pushed, push_report},
     repository::ReadError,
-    run::Access,
+    run::{Access, GitRun, Target},
 };
 
 /// New Tag…, and the answers of its three fields.
@@ -784,11 +784,12 @@ impl Git {
         Ok(about(name, id).with("remote", remote))
     }
 
-    /// After the push of a branch: the tags that the setting sends with it. The branch is on the server already, so what
-    /// goes wrong with them is told apart from it.
+    /// After the push of a branch of the repository `here`: the tags that the setting sends with it. The branch is on the
+    /// server already, so what goes wrong with them is told apart from it.
     pub(crate) async fn push_the_tags_too(
         &self,
         operation: &Operation,
+        here: &Target,
         order: &Order,
         target: &PushTarget,
     ) {
@@ -810,8 +811,10 @@ impl Git {
             "all" => ["push", "--porcelain", "--progress", "--tags", remote],
             _ => return,
         };
-        match self.run_words(operation, Access::Network, &words).await {
-            Ok(report) => {
+        let run = GitRun::new(Access::Network, words);
+        match self.run_git_in(here, operation, run).await {
+            Ok(output) => {
+                let report = String::from_utf8_lossy(&output.stdout);
                 let sent = push_report(&report).into_iter();
                 let sent = sent.filter(|(reference, pushed)| {
                     reference.starts_with(TAG) && *pushed == Pushed::Created

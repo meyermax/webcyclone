@@ -138,6 +138,8 @@ impl Git {
                     let name = roots::name(&opened.location);
                     let (branch, target) = (&order.branch, &order.target.shown);
                     others.updated.push(format!("{name} ({branch} → {target})"));
+                    self.push_the_tags_too(operation, &opened.target(), order, &order.target)
+                        .await;
                 }
                 Err(failure) => others.failed(opened, &failure),
             }

@@ -691,6 +691,7 @@ fn list(core: &Rc<Core>, look: &Look) -> El {
         label: given.text("shelf.list"),
         contexts: vec![SHELF_KEY],
         place: &core.entries,
+        look,
     };
     let list = list.draw(
         rows.len(),

@@ -68,6 +68,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "git.fetch-every" => t!("settings_names.git_fetch_every"),
         "git.fetch-tags" => t!("settings_names.git_fetch_tags"),
         "git.push-tags" => t!("settings_names.git_push_tags"),
+        "git.worktree-setup" => t!("settings_names.git_worktree_setup"),
         "git.repositories-inside" => t!("settings_names.git_repositories_inside"),
         "editor.highlight-changes" => t!("settings_names.editor_highlight_changes"),
         "editor.highlight-whitespace-changes" => {

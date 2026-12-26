@@ -181,6 +181,8 @@ pub enum Operation {
     History(crate::history::Step),
     /// A tag is made, moved, deleted, sent or brought back (G46, `crate::tags`).
     Tag(Box<crate::tags::Step>),
+    /// A working tree is made, deleted or locked (G26, `crate::worktrees`).
+    Worktree(Box<crate::worktrees::Step>),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -257,6 +259,7 @@ impl Operation {
             Self::Stash(stash) => stash.changes_the_work_tree(),
             Self::Shelf(what) => what.changes_the_work_tree(),
             Self::Changes(step) => step.changes_the_work_tree(),
+            Self::Worktree(step) => step.changes_the_work_tree(),
             Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
@@ -298,6 +301,7 @@ impl Operation {
             Self::Delete { branch } => with_branch("progress.delete", branch),
             Self::Deleting(step) => step.message(),
             Self::Tag(step) => step.message(),
+            Self::Worktree(step) => step.message(),
             Self::Merge { branch } => with_branch("progress.merge", branch),
             Self::Rebase { branch } => with_branch("progress.rebase", branch),
             Self::CheckoutAndRebase { branch, onto } => {
@@ -845,6 +849,7 @@ impl Git {
             Operation::Delete { branch } => self.delete_branch(operation, branch, None).await,
             Operation::Deleting(step) => self.delete_step(operation, step).await,
             Operation::Tag(step) => Some(self.tags_operate(operation, step).await),
+            Operation::Worktree(step) => self.worktree_step(operation, step).await,
             Operation::CheckoutAndRebase { branch, onto } => {
                 let arguments = strings(&["rebase", "--autostash", onto, short(branch)]);
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -1338,7 +1343,10 @@ impl Git {
                 target.shown = format!("{}/{short}", target.remote);
             }
         }
-        self.push_the_tags_too(operation, order, &target).await;
+        if let Some(here) = self.target() {
+            self.push_the_tags_too(operation, &here, order, &target)
+                .await;
+        }
         let pushed = pushed
             .into_iter()
             .find(|(reference, _)| *reference == target.branch);
@@ -1475,8 +1483,20 @@ impl Git {
         let arguments = arguments.chain(self.tags_option());
         let arguments = arguments.chain([remote.as_str(), refspec.as_str()]);
         let arguments = arguments.map(str::to_owned).collect();
-        if let Err(failure) = self.run_git(operation, Access::Network, arguments).await {
-            if failure.text.contains("non-fast-forward") || failure.text.contains("[rejected]") {
+        let mut ran = self.run_git(operation, Access::Network, arguments).await;
+        // Another working tree has the branch: it moves there, with the files (GT-178).
+        if let Err(failure) = &ran
+            && let Some(there) = crate::worktrees::that_has_the_branch(&failure.text)
+            && let Some(target) = self.target_at(there)
+        {
+            let pull = GitRun::new(Access::Network, ["pull", "--ff-only", "--progress"]);
+            ran = self.run_git_in(&target, operation, pull).await;
+        }
+        if let Err(failure) = ran {
+            if failure.text.contains("non-fast-forward")
+                || failure.text.contains("[rejected]")
+                || failure.reason == Reason::Diverged
+            {
                 return Some(
                     Told::new("git.failed.update-diverged")
                         .with("branch", name)
@@ -1559,6 +1579,7 @@ impl Git {
 
     /// The notification of a failure, with what the user can do about it.
     pub(crate) fn failed(&self, failure: &Failure, operation: &Operation) -> Told {
+        self.remember_the_tree(failure, operation);
         if let Reason::LocalChanges { files } = &failure.reason
             && crate::smart::can_go_on(operation)
         {

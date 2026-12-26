@@ -25,7 +25,7 @@ use crate::{
     shelf::commands as shelf,
     smart, stash, tags,
     tasks::commands as tasks,
-    ways,
+    ways, worktrees,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -110,6 +110,14 @@ pub const WRITES: &[&str] = &[
     tree::DELETE,
     tree::PUSH_TAG,
     tree::DELETE_TAG_THERE,
+    tree::NEW_TREE,
+    worktrees::NEW,
+    worktrees::MAKE,
+    worktrees::LOCK,
+    worktrees::UNLOCK,
+    worktrees::PRUNE,
+    worktrees::DELETE_CONFIRMED,
+    worktrees::CHECKOUT_ANYWAY,
     tags::NEW,
     tags::MAKE,
     tags::PUSH,

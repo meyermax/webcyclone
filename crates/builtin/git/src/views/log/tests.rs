@@ -1908,6 +1908,54 @@ fn rs5_ui24_the_tree_filters_the_log_and_opens_its_folders() {
     assert!(!is_selected(&window.rt, &branch_key(MAIN)));
 }
 
+/// G32, GT-17: Cmd selects one more branch or leaves it out, Shift the ones between and goes over folders; the log shows the
+/// commits of all of them, and the menu is about all of them. A press selects one again.
+#[test]
+fn g32_gt17_several_branches_are_selected() {
+    const FIX: &str = "refs/remotes/origin/fix";
+    const THEIRS: &str = "refs/remotes/origin/main";
+    let mut window = open_with(5, (1200., 700.), false);
+    let state = window.source.state.clone();
+    let branch = || state.filter().branch;
+    let press = |window: &mut Opened, mods: Mods, id: &str| {
+        window.rt.physical_input(PhysicalInput::Modifiers(mods));
+        window.click(&branch_key(id));
+        let none = PhysicalInput::Modifiers(Mods::default());
+        window.rt.physical_input(none);
+    };
+    let selected = |window: &Opened| {
+        let all = [MAIN, FIX, THEIRS].into_iter();
+        all.filter(|id| is_selected(&window.rt, &branch_key(id)))
+            .collect::<Vec<_>>()
+    };
+    window.click(&branch_key(MAIN));
+    press(&mut window, also(), THEIRS);
+    assert_eq!(selected(&window), [MAIN, THEIRS]);
+    assert_eq!(branch(), Some(format!("{MAIN} {THEIRS}")));
+    press(&mut window, also(), THEIRS);
+    assert_eq!(selected(&window), [MAIN]);
+    assert_eq!(branch().as_deref(), Some(MAIN));
+    press(&mut window, SHIFT, THEIRS);
+    assert_eq!(selected(&window), [MAIN, FIX, THEIRS]);
+    let (x, y) = window.rt.find(&branch_key(FIX)).unwrap();
+    window.rt.secondary_down(x, y);
+    window.rt.secondary_up(x, y);
+    window.settle();
+    assert_eq!(selected(&window).len(), 3, "the menu keeps them");
+    let menu = format!("{:?}", window.host.take_menu_lines());
+    assert!(
+        menu.contains("Delete 3") && menu.contains("Copy Names"),
+        "{menu}"
+    );
+    window.click(&branch_key(MAIN));
+    assert_eq!(selected(&window), [MAIN]);
+    // The group Remote and the node of the remote are between them.
+    window.press_shift(Key::Down);
+    assert_eq!(selected(&window), [MAIN, FIX]);
+    window.press_shift(Key::Up);
+    assert_eq!(selected(&window), [MAIN]);
+}
+
 /// UI-24: a branch that is chosen in the list of the filter is selected in the tree and in sight, in a closed folder too; a
 /// folder that the person closes over it afterwards stays closed.
 #[test]

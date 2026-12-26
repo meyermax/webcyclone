@@ -3,8 +3,9 @@
 //! of the core.
 //!
 //! A press on a row, the arrows and Home and End select it, and the log shows its commits; Left and Right close and open
-//! the nodes; Enter and a double click open a node or filter by a branch again; a press with Cmd on the selected row
-//! shows every branch. The right button opens the menu of the actions of the branch, each a command of the registry that
+//! the nodes; Enter and a double click open a node or filter by a branch again; a press with Cmd selects one more branch or
+//! leaves it out, one with Shift the ones between, and the log shows the commits of all of them (GT-17); without the last
+//! one it shows every branch. The right button opens the menu of the actions of the branch, each a command of the registry that
 //! gets the branch as its `element`.
 
 use std::rc::Rc;
@@ -21,18 +22,19 @@ use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE};
 
 use super::{
     super::{
-        parts::Given,
+        parts::{Given, bar_height},
         rows::{Arrow, List, Row as Drawn},
     },
     BAR, BRANCHES_EDGE, Log, Spot, bar,
     branch_state::counts_text,
-    button, glyph, icon,
+    button, glyph, icon, switch,
 };
 use crate::{
     actions::FETCH,
     branch_actions::{self as actions, COLLAPSE_ALL, COMPARE, DELETE, EXPAND_ALL, NEW, TOGGLE},
     branch_list::STAR,
     branch_tree::{Group, RefKind, Row, RowKind, shown_name},
+    branches_together::{self, SHOW_MINE},
 };
 
 /// The key of the tree: it takes the focus.
@@ -153,8 +155,19 @@ pub(super) fn strip(log: &Rc<Log>, given: &Given, look: &Look) -> El {
             Some(Spot::Branches),
         )
     };
+    let shows_mine = refs.tree.refs().mine.is_some();
+    let mine = switch(
+        log,
+        given,
+        look,
+        &strip_key(SHOW_MINE),
+        (SHOW_MINE, "branches-panel.buttons.mine"),
+        (icon(ActionIcon::Branch), can.repository),
+        shows_mine,
+    );
     strip = strip
         .children(of_a_branch.map(draw))
+        .child(mine)
         .child(el().w(16.).h(1.).shrink_by(0.).fill(look.border()));
     strip.children(of_the_tree.map(draw))
 }
@@ -225,7 +238,7 @@ fn field(log: &Rc<Log>, given: &Given, search: &TextEdit, look: &Look) -> El {
     }
     row()
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(6.)
         .center_y()
@@ -241,6 +254,7 @@ fn tree(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         label: given.text("branches-panel.tree"),
         contexts: vec![CONTEXT],
         place: &refs.place,
+        look,
     };
     let keys = log.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| on_key(&keys, event, tx);
@@ -287,10 +301,18 @@ fn tree(log: &Rc<Log>, given: &Given, look: &Look) -> El {
 }
 
 fn on_key(log: &Rc<Log>, event: &KeyEvent, _tx: &mut Tx) -> bool {
-    if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
         return false;
     }
     let mut refs = log.refs.borrow_mut();
+    if event.mods.shift {
+        match &event.key {
+            Key::Up => refs.extend_by(-1),
+            Key::Down => refs.extend_by(1),
+            _ => return false,
+        }
+        return true;
+    }
     let page = refs.place.page();
     match &event.key {
         Key::Up => refs.move_by(-1),
@@ -398,12 +420,16 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
         color: look.text(),
         strong: matches!(shown.kind, RowKind::Group(_) | RowKind::Head),
         counts,
-        selected: refs.selected.as_deref() == Some(id.as_str()),
+        selected: refs.is_selected(&id),
         ..Drawn::default()
     };
-    let (press, deselect, menu_log) = (log.clone(), log.clone(), log.clone());
+    let (press, also, up_to, menu_log) = (log.clone(), log.clone(), log.clone(), log.clone());
     let with_cmd = Mods {
         cmd: true,
+        ..Mods::default()
+    };
+    let with_shift = Mods {
+        shift: true,
         ..Mods::default()
     };
     drawn
@@ -419,16 +445,26 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
         .on_press_with(
             with_cmd,
             TxHandler::any(move |tx: &mut Tx| {
-                deselect.go_to(Spot::Branches, tx);
-                let mut refs = deselect.refs.borrow_mut();
-                match refs.selected_row() == Some(index) {
-                    true => refs.deselect(),
-                    false => refs.choose(index),
-                }
+                also.go_to(Spot::Branches, tx);
+                also.refs.borrow_mut().choose_also(index);
+            }),
+        )
+        .on_press_with(
+            with_shift,
+            TxHandler::any(move |tx: &mut Tx| {
+                up_to.go_to(Spot::Branches, tx);
+                up_to.refs.borrow_mut().choose_up_to(index);
             }),
         )
         .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
-            menu_log.refs.borrow_mut().choose(index);
+            // On one of several selected branches the menu is about all of them.
+            let mut refs = menu_log.refs.borrow_mut();
+            let row = refs.tree.rows().get(index);
+            let is_one = row.is_some_and(|row| refs.is_selected(&row.id));
+            if !is_one || refs.elements().is_empty() {
+                refs.choose(index);
+            }
+            drop(refs);
             let at = press.window();
             menu_log.open_menu(Spot::Branches, (at.x, at.y), menu(&menu_log), tx);
         }))
@@ -439,12 +475,14 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
 fn menu(log: &Log) -> Vec<MenuLine> {
     let given = log.given.borrow();
     let refs = log.refs.borrow();
+    let several = refs.several().map(branches_together::menu);
     let lines = match (refs.menu_of_selected(), refs.remote_of_selected()) {
+        _ if several.is_some() => several.unwrap_or_default(),
         (Some((of, name, current)), _) => actions::menu(of, &name, &current),
         (None, Some(is_a_remote)) => crate::remotes::menu(is_a_remote),
         (None, None) => return Vec::new(),
     };
-    let is_favorite = refs.is_favorite();
+    let (is_favorite, is_several) = (refs.is_favorite(), refs.several().is_some());
     let lines = lines.into_iter().map(|line| match line {
         actions::Line::Separator => MenuLine::Separator,
         actions::Line::Item {
@@ -452,7 +490,7 @@ fn menu(log: &Log) -> Vec<MenuLine> {
             message,
             available,
         } => MenuLine::Item {
-            title: match command == actions::FAVORITE && is_favorite {
+            title: match command == actions::FAVORITE && is_favorite && !is_several {
                 true => given.text(actions::NO_FAVORITE_KEY),
                 false => given.message(&message),
             },
