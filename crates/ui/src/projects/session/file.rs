@@ -323,6 +323,12 @@ fn marks(value: Option<&Value>) -> Vec<(PathBuf, Mark)> {
         let mark = Mark {
             color: color.and_then(Mark::color_named),
             picture: table.get("picture").and_then(absolute),
+            name: table
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
         };
         let is_known = marks.iter().any(|(known, _)| *known == root);
         if marks.len() < REMEMBERED && !is_known && !mark.is_empty() {
@@ -461,6 +467,9 @@ fn whole_text(saved: &Saved) -> String {
             }
             if let Some(picture) = mark.picture.as_deref().and_then(path_value) {
                 table.insert("picture".into(), picture);
+            }
+            if let Some(name) = &mark.name {
+                table.insert("name".into(), Value::String(name.clone()));
             }
             Some(Value::Table(table))
         });
@@ -1621,6 +1630,7 @@ mod tests {
         let mark = |color: Option<&str>, picture: Option<&str>| Mark {
             color: color.and_then(Mark::color_named),
             picture: picture.map(PathBuf::from),
+            name: None,
         };
         let marks = vec![
             (
@@ -1629,6 +1639,15 @@ mod tests {
             ),
             ("/work/b".into(), mark(None, Some("/pictures/b.png"))),
         ];
+        let named = Mark {
+            name: Some("The Shop".into()),
+            ..Mark::default()
+        };
+        let with_a_name = Saved {
+            marks: vec![("/work/c".into(), named)],
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&with_a_name)), Read::Saved(with_a_name));
         let saved = Saved {
             marks: marks.clone(),
             ..Saved::default()

@@ -83,7 +83,7 @@ pub(super) const PART: Part = Part {
     asked_for: preview::asked_for,
     closed,
     came_to_the_front: |editor, _| editor.parts.tabs.room.reveal.extend(editor.front),
-    overlay: |s, _| overlay::view(s).into_iter().collect(),
+    overlay: |s, cx| overlay::view(s, cx).into_iter().collect(),
     ..Part::NONE
 };
 

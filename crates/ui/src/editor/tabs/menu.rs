@@ -12,7 +12,7 @@ use rust_i18n::t;
 use webcyclone_core::api::commands::{Argument, Command};
 
 use super::{
-    pins,
+    overlay, pins,
     popup::{Item, Popup},
     preview,
     room::Bar,
@@ -39,7 +39,7 @@ use crate::{
     menus::{
         self, Line, Place,
         model::{Added, Theme, arranged},
-        view::Whose,
+        view::{Names, Whose},
     },
     navigation,
     plugin::{SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_RIGHT},
@@ -164,6 +164,12 @@ pub(super) const WHOSE: Whose = Whose {
         }
     },
     close,
+    names: |_| Names {
+        menu: overlay::MENU.into(),
+        submenu: overlay::SUBMENU.into(),
+        item: overlay::item_key(""),
+        theme: overlay::submenu_key(""),
+    },
     is_modal: true,
 };
 

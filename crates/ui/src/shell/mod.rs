@@ -237,7 +237,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let layers = [
         cards::overlay(s, cx),
         status_bar::overlay(s, cx),
-        title_menu::overlay(s),
+        title_menu::overlay(s, cx),
     ];
     let layers: Vec<El> = layers.into_iter().flatten().collect();
     if layers.is_empty() {

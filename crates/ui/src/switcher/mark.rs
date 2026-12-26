@@ -42,6 +42,8 @@ pub(crate) struct Mark {
     pub color: Option<&'static str>,
     /// The file of the picture that stands in place of the letters.
     pub picture: Option<PathBuf>,
+    /// What the person calls the project (UI-10); `None`: the name of its directory.
+    pub name: Option<String>,
 }
 
 impl Mark {
@@ -162,7 +164,7 @@ mod tests {
         for (name, color) in NAMES.into_iter().zip(COLORS) {
             let mark = Mark {
                 color: Mark::color_named(name),
-                picture: None,
+                ..Mark::default()
             };
             assert_eq!(mark.color_of("web-cyclone"), color, "{name}");
             assert!(!mark.is_empty());

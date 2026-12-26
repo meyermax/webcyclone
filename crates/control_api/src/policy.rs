@@ -1062,6 +1062,23 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("app.recent-projects", CHOOSE, ASK),
     asks(
+        "app.new-project",
+        TYPE,
+        "make the files yourself, then ask the person to open the directory",
+    ),
+    asks("app.save-as-template", TYPE, ASK),
+    asks(
+        "app.save-as-template-called",
+        "makes a template of the project in the settings of the person",
+        ASK,
+    ),
+    asks("app.rename-project", TYPE, ASK),
+    asks(
+        "app.rename-project-to",
+        "changes what the person calls the project",
+        ASK,
+    ),
+    asks(
         "app.clone-repository",
         TYPE,
         "run `git clone` yourself, then ask the person to open the directory",
@@ -1139,6 +1156,16 @@ pub const CLOSED: &[Closed] = &[
         "ui.open-settings-file",
         "opens the settings file of the user in the editor for a person, making it if there is none",
         "settings.set, or edit the file yourself and call changes.commit",
+    ),
+    asks(
+        "ui.show-changed-settings",
+        "opens the settings window for a person",
+        "settings.list says which layer a value comes from",
+    ),
+    asks(
+        "ui.keymap-sheet",
+        "opens the browser of the person",
+        "commands.list says the keys of every command",
     ),
     asks(
         "ui.open-keymap-file",

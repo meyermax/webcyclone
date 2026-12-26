@@ -47,6 +47,7 @@ struct MadeOf {
     is_full_screen: bool,
     has_others: bool,
     recent: Vec<PathBuf>,
+    names: Vec<(PathBuf, String)>,
     now: [bool; 5],
 }
 
@@ -58,6 +59,7 @@ impl MadeOf {
             && (self.is_full_screen, self.has_others) == (other.is_full_screen, other.has_others)
             && self.now == other.now
             && self.recent == other.recent
+            && self.names == other.names
     }
 }
 
@@ -167,6 +169,7 @@ pub(in crate::projects) fn follow(s: &mut State, program: &Program, tx: &Tx) {
         context: &made_of.context,
         marks: &marks(s, made_of.now),
         recent: &made_of.recent,
+        names: &made_of.names,
         own: &s
             .project
             .as_ref()
@@ -222,6 +225,7 @@ fn look(s: &State, program: &Program, tx: &Tx) -> MadeOf {
         is_full_screen: program.0.windows.is_full_screen(key),
         has_others: open.iter().any(|open| open.key != *key),
         recent,
+        names: program.names(),
         now: now(s),
     }
 }

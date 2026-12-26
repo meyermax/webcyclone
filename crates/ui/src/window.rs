@@ -371,7 +371,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(editor::language::view::overlay(s, cx))
         .children(editor::parts::overlay(s, cx))
         .children(find_in_files::overlay(s, cx))
-        .children(navigation_bar::overlay(s))
+        .children(navigation_bar::overlay(s, cx))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
         .children(settings_window::exchange::overlay(s))
