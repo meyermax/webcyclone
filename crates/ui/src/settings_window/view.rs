@@ -24,12 +24,13 @@ use webcyclone_core::{
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
 use super::{
-    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SCOPES,
-    SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID,
-    SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
-    choose_scope, close, commit, content_key, error_key, exchange, field_focused, field_key,
-    fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key,
-    reset_key, setting_key, show_page, tested, toggle,
+    KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, KEYMAP_SECTIONS_ID, KeymapLine, Open, PROBLEMS_ONLY_ID,
+    Page, PageRow, SCOPES, SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID,
+    SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow,
+    browse, browse_key, chevron_key, choose_scope, close, commit, content_key, error_key, exchange,
+    field_focused, field_key, fields, go, keymap_page::KeymapRow, keymap_row_key,
+    keymap_section_key, link_key, page_key, pages_key, problem_key, reset_key, setting_key,
+    show_page, tested, toggle,
 };
 use crate::{
     color_schemes,
@@ -88,7 +89,7 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     // The lists of choices that are open lie over the dialog.
     let mut lists = Vec::new();
     let page = match open.shows_keymap() {
-        true => keymap_page(s, open),
+        true => keymap_page(s, open, &mut lists),
         false => settings_page(s, open, &mut lists),
     };
     let page = col()
@@ -752,9 +753,15 @@ fn browse_button(found: &SettingRow, look: &Look) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| browse(s, &setting, tx))
 }
 
-/// The page of the keymap: the search, only what is wrong, the button of the file, the bindings.
-fn keymap_page(s: &State, open: &Open) -> El {
+/// The page of the keymap: which one it is (UI-134), the search, only what is wrong, by the menus or in one list, the button
+/// of the file, the bindings.
+fn keymap_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     let look = &s.look;
+    let kit = surface::kit(look);
+    let settings = open.settings().into_iter();
+    let settings: Vec<El> = settings
+        .map(|found| setting(s, open, found, &kit, lists))
+        .collect();
     let problems_only = t!("settings_window.keymap.problems_only").into_owned();
     let mut only =
         welcome::small_button(s, PROBLEMS_ONLY_ID, problems_only, Face::Plain, |s, _| {
@@ -766,6 +773,20 @@ fn keymap_page(s: &State, open: &Open) -> El {
         .says_checked(open.problems_only);
     if open.problems_only {
         only = only
+            .fill(look.selected_row())
+            .hover_fill(look.selected_row());
+    }
+    let by_menus = t!("settings_window.keymap.by_menus").into_owned();
+    let mut sections =
+        welcome::small_button(s, KEYMAP_SECTIONS_ID, by_menus, Face::Plain, |s, _| {
+            if let Some(open) = &mut s.settings_window.open {
+                open.is_one_list = !open.is_one_list;
+            }
+        })
+        .role("checkbox")
+        .says_checked(!open.is_one_list);
+    if !open.is_one_list {
+        sections = sections
             .fill(look.selected_row())
             .hover_fill(look.selected_row());
     }
@@ -783,6 +804,7 @@ fn keymap_page(s: &State, open: &Open) -> El {
             |open| &mut open.keymap_search,
         ))
         .child(only)
+        .child(sections)
         .child(el().grow(1.))
         .child(command_button(s, OPEN_KEYMAP_FILE, title.clone()));
     let column = |title: String| text(title).font(SMALL).color(look.muted());
@@ -801,17 +823,18 @@ fn keymap_page(s: &State, open: &Open) -> El {
         content = content.child(problem_list(s, problems, OPEN_KEYMAP_FILE, title));
     }
     let content = content
+        .children(settings)
         .child(toolbar)
         .child(titles)
-        .child(keymap_rows(open.bindings()));
+        .child(keymap_rows(open.keymap_lines()));
     scrolled(open, content, look)
 }
 
-/// The rows of the keymap with these numbers: only the ones in sight are built.
-fn keymap_rows(shown: Vec<usize>) -> El {
+/// The lines of the keymap: only the ones in sight are built.
+fn keymap_rows(shown: Vec<KeymapLine>) -> El {
     let count = shown.len();
     let shown = std::rc::Rc::new(shown);
-    let of_height = shown.clone();
+    let (of_height, of_key) = (shown.clone(), shown.clone());
     let row_at = |s: &State, at: usize| {
         let open = s.settings_window.open.as_ref()?;
         open.model.keymap.get(at).cloned()
@@ -825,18 +848,64 @@ fn keymap_rows(shown: Vec<usize>) -> El {
         .virtual_rows(
             count,
             KEYMAP_ROW,
-            |_: &State, index| keymap_row_key(index).into(),
-            move |s: &State, index| {
-                let found = shown.get(index).and_then(|at| row_at(s, *at));
-                found.map_or_else(el, |found| keymap_row(index, &found, &s.look))
+            move |_: &State, index| match of_key.get(index) {
+                Some(KeymapLine::Section { number, .. }) => keymap_section_key(*number).into(),
+                Some(KeymapLine::Binding { number, .. }) => keymap_row_key(*number).into(),
+                None => keymap_row_key(index).into(),
+            },
+            move |s: &State, index| match shown.get(index) {
+                Some(KeymapLine::Section {
+                    number,
+                    title,
+                    is_folded,
+                }) => keymap_section(*number, title, *is_folded, &s.look),
+                Some(KeymapLine::Binding { number, at }) => {
+                    let found = row_at(s, *at);
+                    found.map_or_else(el, |found| keymap_row(*number, &found, &s.look))
+                }
+                None => el(),
             },
         )
         .virtual_row_heights(move |s: &State, index| {
-            let found = of_height.get(index).and_then(|at| row_at(s, *at));
+            let found = match of_height.get(index) {
+                Some(KeymapLine::Binding { at, .. }) => row_at(s, *at),
+                _ => None,
+            };
             let lines = found.map_or(0, |found| found.issues.len());
             KEYMAP_ROW + lines as f32 * ISSUE_LINE
         })
         .virtual_rows_version(count)
+}
+
+/// The heading of a menu, or of a plugin (UI-135); a press folds what is under it.
+fn keymap_section(number: usize, title: &str, is_folded: bool, look: &Look) -> El {
+    let folded = title.to_owned();
+    row()
+        .key(keymap_section_key(number))
+        .role("button")
+        .label(title.to_owned())
+        .expanded(!is_folded)
+        .w_full()
+        .h(KEYMAP_ROW)
+        .px(4.)
+        .gap(4.)
+        .center_y()
+        .hover(look.hover())
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            if let Some(open) = &mut s.settings_window.open
+                && !open.folded.remove(&folded)
+            {
+                open.folded.insert(folded.clone());
+            }
+        })
+        .child(icons::chevron(!is_folded).element(look.dark, CHEVRON, None))
+        .child(
+            text(title.to_owned())
+                .truncate()
+                .font(HEADING)
+                .color(look.text())
+                .a11y_hidden(),
+        )
 }
 
 /// A binding: the action, the keys, where they work, where they come from; what is wrong with them below, a line each.

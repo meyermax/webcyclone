@@ -189,6 +189,8 @@ compact_mode = "Compact Mode: lower rows, bars and titles, smaller buttons and g
 system_notifications = "Whether the system shows a notification when work that took longer than 10 seconds ends while WebCyclone is not in front"
 quiet_notifications = "The kinds of notifications that are no cards: `git.pushed: window` is only in the window Notifications, `git.pushed: off` nowhere. The tab Kinds of that window chooses it too"
 hidden_status_widgets = "What the status bar does not show: `caret`, `line-breaks`, `encoding`, `indentation`, `lock`, and the ids of the items of plugins. A press of the right button on the bar chooses it too"
+keymap = "The keys that the commands have before you change any: the ones of WebCyclone, or the best known ones of another editor over them. Your own keys stay over all of them"
+abbreviations = "Short words that bring an action to the top of Find Action and Search Everywhere: `gp = git.push; pl = git.pull`. The window that gives an action its keys, a double click on its row here, has a field for them"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
 recent_files_first = "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type"
 text_in_search_everywhere = "Look for the text in the files too when Search Everywhere finds little else: its lines are at the end of the tab All"
@@ -488,6 +490,12 @@ hidden = "Don't Show"
 nothing = "Nothing here"
 
 # Where a project opens (U53, UI-06).
+# The ready keymaps (U59, UI-134).
+[keymaps]
+default = "WebCyclone"
+vscode = "VS Code"
+sublime = "Sublime Text"
+
 [where_to_open]
 question = "Where should “%{name}” open?"
 detail = "Settings | Project | Open projects in keeps the answer."
@@ -957,6 +965,7 @@ conflicts_other = "%{count} conflicts"
 title = "Keymap"
 search_placeholder = "Search by action or shortcut"
 problems_only = "Only problems"
+by_menus = "By menus"
 action = "Action"
 shortcut = "Shortcut"
 context = "Where"
@@ -984,6 +993,8 @@ none = "No shortcut yet"
 yours = "Yours"
 remove = "Remove %{keys}"
 field = "Press the new shortcut, or click with a modifier held"
+abbreviation = "Abbreviation"
+abbreviation_hint = "Finds the action at once in Search Everywhere"
 second = "Second keystroke"
 bound = "These keys run the command already."
 taken = "Now they run: %{commands}."

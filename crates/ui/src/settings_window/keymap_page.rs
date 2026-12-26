@@ -1,20 +1,23 @@
 //! The page of the keymap (UI-1): every action with the keys that run it, where and from which layer, and
 //! what is wrong with the keys: a conflict with another binding, a shortcut of the system, typing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rust_i18n::t;
 use webcyclone_core::{
     Binding, CommandCatalog, ContextKeys, Keymap, Keys, Reserved, Source, SystemShortcut,
 };
 
-use crate::palettes::keys::label;
+use crate::{palettes::keys::label, projects::menu::table};
 
 /// A row: one binding, or an action without any.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct KeymapRow {
     pub(super) title: String,
     pub(super) command: String,
+    /// The menu that the action is in, else its plugin (UI-135), and the place of it among the others.
+    pub(super) section: String,
+    order: usize,
     pub(super) keys: Option<Keys>,
     /// When the binding works, as it is written.
     pub(super) context: Option<String>,
@@ -104,11 +107,27 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Puts rows in the order of their sections: the menus in their order, then the plugins by their names. The rows of a
+/// section stay in the order they have.
+pub(super) fn by_sections(rows: &[KeymapRow], shown: &mut [usize]) {
+    // A menu is where its first command is; the ones of a plugin have no number.
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for row in rows {
+        let place = places.entry(&row.section).or_insert(row.order);
+        *place = row.order.min(*place);
+    }
+    shown.sort_by_cached_key(|at| {
+        let section = rows[*at].section.as_str();
+        (places.get(section).copied(), section.to_lowercase())
+    });
+}
+
 /// The rows of a keymap: the actions in the order of their titles, each with its bindings, the strongest
-/// first. `plugin_name` gives the name of a plugin for the source of a binding.
+/// first. `plugin_name` gives the name of a plugin for the source of a binding, `plugin_of` the plugin of a command.
 pub(super) fn rows(
     keymap: &Keymap,
     catalog: &CommandCatalog,
+    plugin_of: impl Fn(&str) -> Option<String>,
     plugin_name: impl Fn(&str) -> String,
     locale: &str,
 ) -> Vec<KeymapRow> {
@@ -122,6 +141,15 @@ pub(super) fn rows(
             .get(command)
             .map_or(command, |title| title)
             .to_owned()
+    };
+
+    let menus = table::places();
+    let section = |command: &str| match menus.get(command) {
+        Some((order, menu)) => (*order, menu.clone()),
+        None => {
+            let plugin = plugin_of(command).map(|plugin| plugin_name(&plugin));
+            (usize::MAX, plugin.unwrap_or_default())
+        }
     };
 
     let bindings = keymap.bindings();
@@ -154,9 +182,12 @@ pub(super) fn rows(
             }
             Source::User { line } => t!("settings_window.keymap.user", line = line).into_owned(),
         };
+        let (order, section) = section(&binding.command);
         rows.push(KeymapRow {
             title: title(&binding.command),
             command: binding.command.clone(),
+            section,
+            order,
             keys: Some(binding.keys.clone()),
             context: binding.context.as_ref().map(ToString::to_string),
             source: Some(binding.source.clone()),
@@ -166,9 +197,12 @@ pub(super) fn rows(
     }
     for action in &actions {
         if !rows.iter().any(|row| row.command == action.id) {
+            let (order, section) = section(&action.id);
             rows.push(KeymapRow {
                 title: action.title.clone(),
                 command: action.id.clone(),
+                section,
+                order,
                 keys: None,
                 context: None,
                 source: None,

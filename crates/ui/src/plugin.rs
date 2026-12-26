@@ -184,6 +184,8 @@ pub fn plugin(
                 program: false,
             }
             .into(),
+            crate::keymap::setting().into(),
+            crate::abbreviations::setting().into(),
             Setting {
                 key: RECENT_FILES_FIRST_SETTING.into(),
                 kind: ValueKind::Boolean,

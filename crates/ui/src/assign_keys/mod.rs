@@ -9,7 +9,7 @@ mod tests;
 mod view;
 
 use async_channel::{Receiver, Sender};
-use rune::{El, PhysicalInput, PhysicalKeyCode, Tx};
+use rune::{El, PhysicalInput, PhysicalKeyCode, TextEdit, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
     Call, Keymap, Keys, Keystroke, Source, Trial, api::commands::Command, api::errors::ApiError,
@@ -33,6 +33,8 @@ pub const COMMAND_ID: &str = "assign-keys-command";
 pub const FIELD_ID: &str = "assign-keys-field";
 /// The box that lets a second keystroke follow the first one.
 pub const SECOND_ID: &str = "assign-keys-second";
+/// The field with the abbreviations of the command (UI-133).
+pub const ABBREVIATION_ID: &str = "assign-keys-abbreviation";
 /// The box that takes the keys away from the commands that have them.
 pub const TAKE_ID: &str = "assign-keys-take";
 /// What the person has to know of the new keys.
@@ -76,6 +78,9 @@ struct Open {
     bound: Vec<(Keys, Source)>,
     /// The keymap file says something of the command.
     is_changed: bool,
+    /// The abbreviations of the command (UI-133), as they are and as they are typed.
+    abbreviation: String,
+    typed: TextEdit,
     /// The keystrokes that were pressed: one, or two.
     pressed: Vec<Keystroke>,
     /// A second keystroke may follow.
@@ -115,6 +120,8 @@ impl Open {
             title,
             bound: Vec::new(),
             is_changed: false,
+            abbreviation: String::new(),
+            typed: TextEdit::new(""),
             pressed: Vec::new(),
             has_second: false,
             keys: None,
@@ -147,6 +154,17 @@ impl Open {
         self.keys.is_some() && !self.trial.is_bound && !self.is_writing
     }
 
+    /// Whether there are other abbreviations to keep.
+    fn is_called_otherwise(&self) -> bool {
+        self.typed.text.trim() != self.abbreviation
+    }
+
+    /// Whether the main button has something to do: new keys that nobody has yet, or new abbreviations alone.
+    fn can_finish(&self) -> bool {
+        let is_without_keys = self.keys.is_none() && !self.is_writing;
+        self.can_assign() || (is_without_keys && self.is_called_otherwise())
+    }
+
     fn forget(&mut self) {
         self.pressed.clear();
         self.keys = None;
@@ -168,6 +186,8 @@ pub fn open(s: &mut State, command: &str, return_to: Option<String>, tx: &mut Tx
         .text(entry.plugin.as_str(), &entry.value.title_key, "en");
     let mut open = Open::of(command, title, return_to);
     open.follow(&project.keymap.keymap(), project.keymap.is_changed(command));
+    open.abbreviation = crate::abbreviations::of(&project.settings, command);
+    open.typed = TextEdit::new(open.abbreviation.as_str());
     s.assign_keys.open = Some(open);
     tx.focus(FIELD_ID, false);
     tx.animated();
@@ -233,7 +253,7 @@ fn pressed(s: &mut State, input: &PhysicalInput, tx: &mut Tx) -> bool {
                     return false;
                 }
                 PhysicalKeyCode::Enter | PhysicalKeyCode::NumpadEnter if is_plain => {
-                    assign(s, tx);
+                    finish(s, tx);
                 }
                 PhysicalKeyCode::Backspace if is_plain => open.forget(),
                 _ => typed(s, keystroke),
@@ -342,6 +362,22 @@ fn assign(s: &mut State, _tx: &mut Tx) {
     }
     let call = project.keymap.assign_written(&open.command, keys, &from);
     write(s, call, true);
+}
+
+/// The main button and Return: the abbreviations are kept, the new keys are written.
+fn finish(s: &mut State, tx: &mut Tx) {
+    let Some(open) = s.assign_keys.open.as_mut().filter(|it| it.can_finish()) else {
+        return;
+    };
+    if open.is_called_otherwise() {
+        open.abbreviation = open.typed.text.trim().to_owned();
+        let (command, words) = (open.command.clone(), open.abbreviation.clone());
+        crate::abbreviations::give(s, &command, &words);
+    }
+    match s.assign_keys.open.as_ref().is_some_and(Open::can_assign) {
+        true => assign(s, tx),
+        false => leave(s),
+    }
 }
 
 /// Takes the keys number `index` away from the command.

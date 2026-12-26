@@ -931,6 +931,88 @@ fn rs3_ui1_keys_of_the_system_and_of_typing_are_seen() {
     );
 }
 
+/// UI-135: the actions are under their menus, a press on a heading folds them, a search shows the folded ones too; in one list
+/// there are no headings.
+#[test]
+fn u59_ui135_the_actions_are_under_their_menus() {
+    let mut window = Window::over(TestProject::new());
+    window.open();
+    window.page("Keymap");
+    let lines = |window: &Window| {
+        let open = window.view().open.as_ref().unwrap();
+        open.keymap_lines()
+    };
+    let is_section = |line: &KeymapLine| matches!(line, KeymapLine::Section { .. });
+    let all = lines(&window);
+    let KeymapLine::Section { title, .. } = &all[0] else {
+        panic!("{:?}", all[0]);
+    };
+    assert_eq!(title, "File", "the menus have their order");
+    let sections = all.iter().filter(|line| is_section(line)).count();
+    assert!(sections > 5, "{sections}");
+    assert_eq!(all.len() - sections, window.view().bindings().len());
+    let of_the_file = all[1..].iter().take_while(|line| !is_section(line)).count();
+    assert!(of_the_file > 0);
+
+    let key = keymap_section_key(0);
+    let press = |window: &mut Window, key: &str| {
+        let shown = key.to_owned();
+        window.rt.update(move |_, tx| tx.scroll_into_view(shown));
+        settle(&mut window.rt, 3);
+        click(&mut window.rt, key);
+        settle(&mut window.rt, 2);
+    };
+    press(&mut window, &key);
+    assert_eq!(lines(&window).len(), all.len() - of_the_file);
+    window.search_in(KEYMAP_SEARCH_ID, "open project");
+    let found = lines(&window);
+    assert!(found.iter().any(|line| !is_section(line)), "{found:?}");
+    window.search_in(KEYMAP_SEARCH_ID, "");
+    press(&mut window, &key);
+    assert_eq!(lines(&window), all);
+    press(&mut window, KEYMAP_SECTIONS_ID);
+    assert_eq!(lines(&window).len(), window.view().bindings().len());
+    assert!(window.rt.find(&key).is_none());
+}
+
+/// UI-134: the keymap is chosen on its page, from then on its keys run the commands; the keys of the person stay over it.
+#[test]
+fn u59_ui134_a_ready_keymap_is_chosen_on_the_page() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f1", OPEN_SETTINGS));
+    std::fs::write(project.paths().settings(), "[ui]\nkeymap = \"vscode\"\n").unwrap();
+    let mut window = Window::over(project);
+    let keys = |window: &Window, command: &str| {
+        let keymap = window.core().keymap.keymap();
+        let keys = keymap.shortcuts(command).iter();
+        keys.map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let shift = if cfg!(target_os = "macos") {
+        "cmd-shift-p"
+    } else {
+        "ctrl-shift-p"
+    };
+    crate::testing::wait_until(&mut window.rt, "the keys of the setting", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        let keys = keymap.shortcuts(FIND_ACTION).iter();
+        keys.map(ToString::to_string).any(|keys| keys == shift)
+    });
+    assert!(!keys(&window, FIND_ACTION).contains(&"f1".to_owned()));
+    assert!(keys(&window, OPEN_SETTINGS).contains(&"f1".to_owned()));
+    window.open();
+    window.page("Keymap");
+    window.wait("the row of the setting", |view| {
+        let open = view.open.as_ref().unwrap();
+        open.settings().iter().any(|row| row.key == "ui.keymap")
+    });
+    click(&mut window.rt, &reset_key("ui.keymap"));
+    crate::testing::wait_until(&mut window.rt, "the default keys", |s| {
+        let keymap = s.project.as_ref().unwrap().keymap.keymap();
+        let mut keys = keymap.shortcuts(FIND_ACTION).iter();
+        keys.all(|keys| keys.to_string() != shift)
+    });
+}
+
 /// UI-1, UI-6: the keymap page finds by the action and by the keys, and so does the search of the window.
 #[test]
 fn rs3_ui1_ui6_the_keys_are_found_by_action_and_by_keys() {

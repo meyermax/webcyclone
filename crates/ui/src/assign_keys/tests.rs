@@ -1,7 +1,7 @@
 //! U15, UI-130: the window that gives a command its keys, over the page Keymap on `rune::Runtime` without a screen.
 
 use rune::{PointerButton, Runtime, physical_key_from_dom};
-use webcyclone_core::{TrustLevel, testing as core_testing};
+use webcyclone_core::{ContextKeys, TrustLevel, testing as core_testing};
 
 use super::*;
 use crate::{
@@ -308,4 +308,50 @@ fn u15_ag6_a_file_with_an_error_is_not_changed() {
     let shown = element_text(&window.rt, WINDOW_ID).unwrap();
     assert!(shown.contains("Not saved"), "{shown}");
     assert_eq!(window.file(), broken);
+}
+
+/// UI-133: the window has the abbreviations of the action, the main button keeps them without new keys, and the action of a
+/// word is above every other one in Find Action.
+#[test]
+fn u59_ui133_an_abbreviation_finds_its_action() {
+    let mut window = Window::of("", "acme.two");
+    click(&mut window.rt, ABBREVIATION_ID);
+    type_text(&mut window.rt, "set");
+    settle(&mut window.rt, 2);
+    click(&mut window.rt, ASSIGN_ID);
+    window.until_closed();
+    let settings = window.rt.state.project.as_ref().unwrap().settings.clone();
+    wait_until(&mut window.rt, "the abbreviation", |_| {
+        crate::abbreviations::of(&settings, "acme.two") == "set"
+    });
+    let project = window.rt.state.project.clone().unwrap();
+    let found = crate::palettes::find_actions("set", &project, &ContextKeys::default());
+    let is_ours = |row: &crate::palettes::Row| {
+        row.target == crate::palettes::Target::Action("acme.two".into())
+    };
+    assert!(!found.iter().any(is_ours), "its title has no such word");
+    window.rt.update(settings_window::close);
+    settle(&mut window.rt, 5);
+    press_keys(&mut window.rt, "cmd-shift-a");
+    wait_until(&mut window.rt, "Find Action", |s| s.palettes.open.is_some());
+    type_text(&mut window.rt, "set");
+    settle(&mut window.rt, 5);
+    let labels = crate::palettes::labels(&window.rt.state);
+    let title = project.registry.text("acme", "title", "en");
+    assert!(labels.len() > 1, "{labels:?}");
+    assert_eq!(labels[0], title, "{labels:?}");
+
+    let mut window = Window::of("", "acme.two");
+    assert_eq!(
+        window
+            .rt
+            .state
+            .assign_keys
+            .open
+            .as_ref()
+            .unwrap()
+            .typed
+            .text,
+        ""
+    );
 }

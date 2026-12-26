@@ -112,6 +112,13 @@ pub fn keymap_row_key(index: usize) -> String {
     format!("keymap-row-{index}")
 }
 
+/// The heading of a section of the keymap, by its number among the ones that are shown (UI-135).
+pub fn keymap_section_key(index: usize) -> String {
+    format!("keymap-section-{index}")
+}
+/// Shows the actions by the menus they are in, or all in one list.
+pub const KEYMAP_SECTIONS_ID: &str = "keymap-sections";
+
 /// Opens a file of the person for editing; `project` is the directory whose programs it never runs. Called on a thread
 /// that may wait.
 pub type OpenFile = Arc<dyn Fn(&Path, Option<&Path>) + Send + Sync>;
@@ -251,6 +258,9 @@ struct Open {
     keymap_search: TextEdit,
     /// The keymap page shows only the bindings with something wrong.
     problems_only: bool,
+    /// The keymap page is one list, not the sections of the menus (UI-135), and the sections that are folded.
+    is_one_list: bool,
+    folded: HashSet<String>,
     /// The texts of the fields, by the key of the setting.
     fields: HashMap<String, TextEdit>,
     /// The setting whose field has the focus: a change from elsewhere leaves its text alone.
@@ -358,6 +368,18 @@ impl SettingsWindow {
     }
 }
 
+/// A line of the page of the keymap, by its number among the ones of its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum KeymapLine {
+    Section {
+        number: usize,
+        title: String,
+        is_folded: bool,
+    },
+    /// `at`: its place in the model.
+    Binding { number: usize, at: usize },
+}
+
 impl Open {
     fn query(&self) -> &str {
         self.search.text.trim()
@@ -387,7 +409,8 @@ impl Open {
         if *page == Page::KEYMAP {
             let rows = self.model.keymap.iter();
             let found = rows.filter(|row| row.keys.is_some() && row.matches(query));
-            return found.count();
+            let own = self.found().into_iter().filter(|row| row.page == *page);
+            return found.count() + own.count();
         }
         if *page == Page::TRUSTED {
             return usize::from(trust::page::matches(query));
@@ -441,6 +464,45 @@ impl Open {
                 && (!self.problems_only || row.has_issues())
         });
         shown.map(|(at, _)| at).collect()
+    }
+
+    /// The lines of the page of the keymap: the bindings under the headings of their sections. What is looked for is shown in
+    /// the folded ones too.
+    fn keymap_lines(&self) -> Vec<KeymapLine> {
+        let mut shown = self.bindings();
+        if self.is_one_list {
+            let lines = shown.into_iter().enumerate();
+            return lines
+                .map(|(number, at)| KeymapLine::Binding { number, at })
+                .collect();
+        }
+        keymap_page::by_sections(&self.model.keymap, &mut shown);
+        let is_searched = !self.query().is_empty()
+            || !self.keymap_search.text.trim().is_empty()
+            || self.problems_only;
+        let (mut lines, mut sections, mut bindings) = (Vec::new(), 0, 0);
+        let mut last: Option<&str> = None;
+        for at in shown {
+            let section = self.model.keymap[at].section.as_str();
+            let is_folded = !is_searched && self.folded.contains(section);
+            if last != Some(section) {
+                last = Some(section);
+                lines.push(KeymapLine::Section {
+                    number: sections,
+                    title: section.to_owned(),
+                    is_folded,
+                });
+                sections += 1;
+            }
+            if !is_folded {
+                lines.push(KeymapLine::Binding {
+                    number: bindings,
+                    at,
+                });
+                bindings += 1;
+            }
+        }
+        lines
     }
 
     /// The query is another one: the page stays when something is found on it, else the first page with something is
@@ -537,6 +599,8 @@ fn show(s: &mut State) {
         scope: SettingsLayer::User,
         keymap_search: TextEdit::new(""),
         problems_only: false,
+        is_one_list: false,
+        folded: HashSet::new(),
         fields: HashMap::new(),
         editing: None,
         errors: HashMap::new(),

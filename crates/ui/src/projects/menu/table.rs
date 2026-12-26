@@ -2,7 +2,7 @@
 //! command by its id: its title is the one the command is registered with, its keys the ones of the keymap. A command
 //! nobody registered has no item, so a plugin that is turned off takes its items along.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 
@@ -573,6 +573,43 @@ pub fn commands() -> Vec<&'static str> {
     let mut all = Vec::new();
     for (_, entries) in MENUS {
         add(entries, &mut all);
+    }
+    all
+}
+
+/// Where every command of the menus is, as [`place_of`] says it, with its number in the order of the menus; the ones right in
+/// the menu of the application are not here.
+pub(crate) fn places() -> HashMap<&'static str, (usize, String)> {
+    fn add(
+        way: &str,
+        entries: &[Entry],
+        number: &mut usize,
+        all: &mut HashMap<&'static str, (usize, String)>,
+    ) {
+        for entry in entries {
+            match entry {
+                Do(id) | Named(id, _) if !way.is_empty() => {
+                    *number += 1;
+                    all.entry(id).or_insert_with(|| (*number, way.to_owned()));
+                }
+                Under(title, entries) => {
+                    let way = match way {
+                        "" => title().into_owned(),
+                        way => format!("{way} > {}", title()),
+                    };
+                    add(&way, entries, number, all);
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut all, mut number) = (HashMap::new(), 0);
+    for (place, entries) in MENUS {
+        let menu = match place {
+            Place::Application => "",
+            place => native::id_of(*place),
+        };
+        add(menu, entries, &mut number, &mut all);
     }
     all
 }

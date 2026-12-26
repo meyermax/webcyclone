@@ -280,6 +280,7 @@ const PLACES: &[(&str, &[Group])] = &[
             ),
         ],
     ),
+    ("keymap", &[("", &["ui.keymap", "ui.abbreviations"])]),
     (
         "search-everywhere",
         &[(

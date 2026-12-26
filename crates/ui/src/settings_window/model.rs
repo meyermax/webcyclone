@@ -1,11 +1,12 @@
 //! What the settings window shows, read from the stores of the project: when it opens and when they change.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 use webcyclone_core::{
     Change, ExtensionPoint, SettingsLayer, SettingsSeverity,
     api::{
+        commands::Command,
         errors::ApiError,
         settings::{Setting, Settings as _},
         values::{Value, ValueKind},
@@ -184,10 +185,16 @@ impl Model {
             .filter(|found| found.severity == SettingsSeverity::Error)
             .map(|found| found.error);
         let keymap = project.keymap.keymap();
+        let catalog = project.runner.catalog();
+        let commands = registry.all::<Command>().into_iter();
+        let plugins: HashMap<String, String> = commands
+            .map(|entry| (entry.value.id, entry.plugin.to_string()))
+            .collect();
+        let plugin_of = |command: &str| plugins.get(command).cloned();
         Self {
             pages,
             rows,
-            keymap: keymap_page::rows(&keymap, project.runner.catalog(), name, locale),
+            keymap: keymap_page::rows(&keymap, catalog, plugin_of, name, locale),
             conflicts: keymap.conflicts().len(),
             problems: problems.collect(),
             keymap_problems: keymap.problems().to_vec(),
