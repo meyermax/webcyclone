@@ -406,7 +406,7 @@ mod tests {
                 ],
                 remote: vec![remote("alpha"), remote("feature/login")],
                 remotes: vec!["origin".into()],
-                tags: vec!["v1.10".into(), "v1.9".into()],
+                tags: ["v1.10", "v1.2", "v1.9"].map(str::to_owned).into(),
                 mine: None,
                 favorites: [
                     "refs/heads/zeta",
@@ -421,7 +421,7 @@ mod tests {
     }
 
     /// G1, G32: the actions first; then the groups, each branch with its upstream; the tags at the end. The favorite ones
-    /// are the first of their groups, after the current branch.
+    /// are the first of their groups, after the current branch; the other tags go from the newest version.
     #[test]
     fn g1_the_list_has_the_actions_the_recent_branches_all_of_them_and_the_tags() {
         let items = items(&shown(), Vec::new());
@@ -458,6 +458,7 @@ mod tests {
                 "branches.remote origin/feature/login  -> refs/remotes/origin/feature/login",
                 "branches.tags v1.9 ★ -> refs/tags/v1.9",
                 "branches.tags v1.10  -> refs/tags/v1.10",
+                "branches.tags v1.2  -> refs/tags/v1.2",
             ]
         );
     }
