@@ -65,6 +65,11 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    /// Whether it is a name that the provider may know too (L24).
+    pub(crate) fn is_a_name(&self) -> bool {
+        matches!(self.own, Some(Own::Name(_)))
+    }
+
     /// Whether it is a method of a parent, whole (E46).
     pub(crate) fn is_a_method(&self) -> bool {
         matches!(self.own, Some(Own::Method(_)))
