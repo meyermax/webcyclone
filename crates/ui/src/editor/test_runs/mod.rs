@@ -353,19 +353,26 @@ pub(super) fn tests_at(tab: &super::Tab, line: usize) -> Option<(String, Tests)>
     if !own.has_marks() {
         return None;
     }
-    let path = tab.name.clone();
-    let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
-    Some(match at_line(&own.found, line) {
+    Some(among(&tab.name, &own.found, Some(line)))
+}
+
+/// The same of a text without a tab (L13); without a line the tests of the whole file.
+pub(super) fn tests_in(path: &str, text: &str, line: Option<usize>) -> Option<(String, Tests)> {
+    let found = tests_of(text);
+    (!found.is_empty()).then(|| among(path, &found, line))
+}
+
+fn among(path: &str, found: &[Found], line: Option<usize>) -> (String, Tests) {
+    let file = path.rsplit('/').next().unwrap_or(path).to_owned();
+    let path = path.to_owned();
+    match line.and_then(|line| at_line(found, line)) {
         Some(at) => {
             let tests = Tests {
                 path,
-                names: names(&own.found, at)
-                    .iter()
-                    .map(|name| name_of(name))
-                    .collect(),
-                is_suite: own.found[at].kind == webcyclone_core::test_runs::Kind::Suite,
+                names: names(found, at).iter().map(|name| name_of(name)).collect(),
+                is_suite: found[at].kind == webcyclone_core::test_runs::Kind::Suite,
             };
-            (own.found[at].title(), tests)
+            (found[at].title(), tests)
         }
         None => {
             let tests = Tests {
@@ -374,7 +381,23 @@ pub(super) fn tests_at(tab: &super::Tab, line: usize) -> Option<(String, Tests)>
             };
             (file, tests)
         }
-    })
+    }
+}
+
+/// The program that the tests of a run would start (L13), with [`runs::RESULTS`] in the place of the folder of its results.
+/// Reads the disk.
+pub(super) async fn described(
+    parts: &Parts,
+    tests: Tests,
+    environment: Vec<(String, String)>,
+) -> Result<webcyclone_core::api::processes::ProcessCommand, ApiError> {
+    let wanted = Wanted::Configured {
+        tests,
+        environment,
+        how: How::Run,
+    };
+    let asked = plan(parts, wanted)?;
+    runs::described(parts, &asked.what).await
 }
 
 /// The window is there and comes in sight: before the tests of a run start on another thread.

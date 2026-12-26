@@ -17,6 +17,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
     errors::invalid_params,
+    methods::diagnostics::FileDiagnostics,
     table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
     types::Range,
 };
@@ -205,6 +206,32 @@ pub struct CodeFormatAnswer {
     pub unsaved: Vec<String>,
     /// The files that stay as they were, with the reason. The rest was formatted already.
     pub failed: Vec<NotFormatted>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeCheckInput {
+    /// Files of the project, relative to its root with `/`, or absolute; 100 at most.
+    #[schemars(length(min = 1, max = 100))]
+    pub paths: Vec<String>,
+}
+
+/// A linter that did not look at the files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotChecked {
+    /// The command of the plugin that runs it, such as `lsp.inspect-code`.
+    pub by: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CodeCheckAnswer {
+    /// By path, then by provider: only files with problems.
+    pub files: Vec<FileDiagnostics>,
+    /// The size of the answer cut the list.
+    pub truncated: bool,
+    /// The linters that did not look, with the reason.
+    pub failed: Vec<NotChecked>,
 }
 
 /// The new name as it is written into the code: one word. What the language does not take the server refuses.
@@ -452,6 +479,27 @@ methods! {
         example: Example {
             input: r#"{"paths":["src/cart.ts","src/total.ts"]}"#,
             output: r#"{"changed":["src/cart.ts"],"unsaved":[],"failed":[]}"#,
+        },
+        errors: CHANGES,
+        since: "0.13.0",
+    }
+
+    CodeCheck(CodeCheckInput) -> CodeCheckAnswer {
+        name: "code.check",
+        summary: "Runs the linters of the project over files and gives what is wrong there, after the person agrees.",
+        text: "ESLint of the project looks through the files as they are on the disk; the answer has what the language servers \
+               know of them too. WebCyclone shows the person the names of the files and waits for the answer up to four \
+               minutes, each time: tell the person before you call. Nothing runs without it: \
+               `control.person-refused`, `control.person-silent`. What is known already diagnostics.list says without a \
+               question. `failed` names a linter that did not look, such as in a project without ESLint. The project \
+               has to be trusted.",
+        kind: Kind::Act(&[Effect::Program]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 64 * KIB, output: 4 * MIB, time: Duration::from_secs(600) },
+        example: Example {
+            input: r#"{"paths":["src/cart.ts"]}"#,
+            output: r#"{"files":[{"path":"src/cart.ts","provider":"lsp.eslint","diagnostics":[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":9}},"severity":"warning","message":"'total' is never used","code":"no-unused-vars","source":"eslint"}]}],"truncated":false,"failed":[]}"#,
         },
         errors: CHANGES,
         since: "0.13.0",

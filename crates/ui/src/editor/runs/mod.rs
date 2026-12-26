@@ -4,6 +4,7 @@
 //! - [`plugin`]: the commands with their keys, the settings.
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
 //! - [`anything`]: the field that runs everything.
+//! - [`by_an_agent`]: what an agent runs with the consent of the person.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
 //! - [`commit`]: what runs before a commit.
 //! - [`launch`]: the one start of them all, and what goes on.
@@ -15,6 +16,7 @@
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
 pub mod anything;
+pub mod by_an_agent;
 pub mod code;
 pub mod commit;
 pub mod kept;

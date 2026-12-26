@@ -14,6 +14,7 @@ pub mod keymap;
 pub mod notifications;
 pub mod plugins;
 pub mod recording;
+pub mod runs;
 pub mod search;
 pub mod settings;
 pub mod status_bar;
@@ -24,7 +25,7 @@ use crate::table::Method;
 
 /// Every group, in the order of the reference: the process and the documentation first, then reading a project — what
 /// the person sees of the plugins after the plugins —, then acting.
-pub const GROUPS: [&[Method]; 17] = [
+pub const GROUPS: [&[Method]; 18] = [
     app::METHODS,
     docs::METHODS,
     contract::METHODS,
@@ -42,4 +43,5 @@ pub const GROUPS: [&[Method]; 17] = [
     keymap::METHODS,
     changes::METHODS,
     recording::METHODS,
+    runs::METHODS,
 ];

@@ -222,6 +222,10 @@ const THE_QUICK_LISTS: &str = "settings.set of `ui.quick-lists`";
 /// What the commands of the runs do.
 const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
 
+/// What Inspect Code does.
+const RUNS_A_LINTER: &str = "runs the linters of the project in the window of the person";
+const CHECK_THE_FILES: &str = "call code.check with the files: the person is asked first";
+
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
 const DEBUGS: &str = "works with the program that the person debugs";
@@ -2204,9 +2208,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.inspect-code",
         "opens a menu where a person chooses what is inspected",
-        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
-         editor.inspect-scope",
+        CHECK_THE_FILES,
     ),
+    // The linters are programs of the project: the person is asked about each run (L13, docs/decisions/0212).
+    asks("editor.inspect-project", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-uncommitted", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-directory", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-file", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-scope", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-again", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("lsp.inspect-code", RUNS_A_LINTER, CHECK_THE_FILES),
     asks(
         "editor.problems-view-options",
         "opens a menu where a person chooses what the window Problems shows",
