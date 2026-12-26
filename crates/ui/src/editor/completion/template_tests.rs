@@ -5,7 +5,7 @@ use std::{path::Path, sync::Arc};
 use rune::{Key, Runtime};
 use webcyclone_core::api::{
     commands::Argument,
-    languages::{CompletionItem, HoverText, Location, SymbolKind, Target},
+    languages::{CompletionDetails, CompletionItem, HoverText, Location, SymbolKind, Target},
     text::{Position, Range},
 };
 
@@ -526,6 +526,139 @@ fn e46_a_closed_list_stays_closed() {
     answered(&mut rt);
     settle(&mut rt, 5);
     assert_eq!(labels(&rt), [""; 0]);
+}
+
+/// The labels that stay after Type-Matching Completion at the end of the code, in a project with `zoo.ts`.
+fn that_fit(code: &str, answers: Answers) -> Vec<String> {
+    let project = TestProject::new().file("zoo.ts", ZOO);
+    let (_project, mut rt, _language) = window_of(project, code, answers);
+    run(&rt, TYPE_MATCHING, Vec::new());
+    wait_until(&mut rt, "the names that fit, or the note", |s| {
+        !s.editor.language.completion_labels().is_empty()
+            || s.editor.language.tools.note().is_some()
+    });
+    labels(&rt)
+}
+
+const ZOO: &str = "export class Animal {}\nexport interface Keeps<T> { it: T }\n\
+                   export class Dog extends Animal {}\nexport class Puppy extends Dog implements Keeps<string> {}\n";
+
+fn said(words: &str) -> HoverText {
+    HoverText {
+        contents: format!("```ts\n{words}\n```"),
+        range: None,
+    }
+}
+
+fn known(label: &str, detail: &str) -> CompletionItem {
+    CompletionItem {
+        detail: Some(detail.into()),
+        ..of(label, SymbolKind::Constant)
+    }
+}
+
+/// E44: a member after a dot is known from the details that the provider has of the item.
+#[test]
+fn e44_the_members_after_a_dot_are_asked_for_their_details() {
+    let member = |label: &str, kind| CompletionItem {
+        data: label.into(),
+        ..of(label, kind)
+    };
+    let details = |(label, detail): (&str, &str)| {
+        let details = CompletionDetails {
+            detail: Some(detail.into()),
+            documentation: None,
+            additional_edits: Vec::new(),
+        };
+        (label.to_owned(), details)
+    };
+    let answers = Answers {
+        completion: vec![
+            member("name", SymbolKind::Property),
+            member("age", SymbolKind::Property),
+            member("say", SymbolKind::Method),
+            member("other", SymbolKind::Property),
+        ],
+        details: [
+            ("name", "(property) User.name: string"),
+            ("age", "(property) User.age: number"),
+            ("say", "(method) User.say(): string"),
+        ]
+        .map(details)
+        .into(),
+        // Of the name in the text, not of the member.
+        hover: Some(said("const name: number")),
+        ..Answers::default()
+    };
+    let code = "const name = 1;\nconst a: string = user?.pet.";
+    assert_eq!(that_fit(code, answers), ["name", "say"]);
+}
+
+/// E44: an alias is what it stands for, at the place and at the name.
+#[test]
+fn e44_an_alias_is_what_it_stands_for() {
+    let answers = |completion, at: &str| Answers {
+        completion,
+        hover_at: [(at.to_owned(), said("type Id = string | number"))].into(),
+        ..Answers::default()
+    };
+    let items = vec![
+        known("title", "const title: string"),
+        known("key", "const key: Id"),
+        known("flag", "const flag: boolean"),
+    ];
+    let fit = that_fit("const a: Id = ", answers(items.clone(), "0:9"));
+    assert_eq!(fit, ["key", "title"]);
+    let code = "let id: Id;\nconst a: string | number | null = ";
+    assert_eq!(that_fit(code, answers(items, "0:8")), ["key", "title"]);
+}
+
+/// E44: a class and an interface fit where a parent of theirs is expected, whichever file declares them: the place of the
+/// type of a name, or of the name of the type, comes from the provider.
+#[test]
+fn e44_a_child_fits_where_its_parent_is_expected() {
+    let at = |line, name: &str| {
+        let text = ZOO.lines().nth(line).expect("a line");
+        let character = u32::try_from(text.find(name).expect("the name")).expect("short");
+        let start = Position::new(u32::try_from(line).expect("short"), character);
+        vec![Location {
+            path: "zoo.ts".into(),
+            range: Range { start, end: start },
+        }]
+    };
+    let answers = |target, places| Answers {
+        completion: vec![
+            of("rex", SymbolKind::Constant),
+            known("cat", "const cat: Cat"),
+            known("nobody", "const nobody: Animal | undefined"),
+        ],
+        hover_at: [("1:6".to_owned(), said("const rex: Puppy"))].into(),
+        places: vec![(target, places)],
+        ..Answers::default()
+    };
+    let make = "import { make } from './zoo';\nconst rex = make();\n";
+    for expected in ["Animal", "Dog | null", "Keeps<string>", "Puppy"] {
+        let code = format!("{make}const a: {expected} = ");
+        let fit = that_fit(&code, answers(Target::TypeDefinition, at(3, "Puppy")));
+        let fit: Vec<_> = fit.iter().map(String::as_str).collect();
+        assert_eq!(fit, ["rex"], "{expected}");
+    }
+    for expected in ["Keeps<number>", "Cat[]"] {
+        let code = format!("{make}const a: {expected} = ");
+        let fit = that_fit(&code, answers(Target::TypeDefinition, at(3, "Puppy")));
+        assert_eq!(fit, [""; 0], "{expected}");
+    }
+    // The type is not where the name of it is said to be.
+    let code = format!("{make}const a: Animal = ");
+    let fit = that_fit(&code, answers(Target::TypeDefinition, at(2, "Dog")));
+    assert_eq!(fit, [""; 0]);
+    // The provider does not know the place of a type of a name, but the name of the type is in the text.
+    let code = "import { Puppy } from './zoo';\nlet rex: Puppy;\nconst a: Animal = ";
+    let answers = Answers {
+        hover_at: [("1:4".to_owned(), said("let rex: Puppy"))].into(),
+        ..answers(Target::Declaration, at(3, "Puppy"))
+    };
+    assert_eq!(that_fit(code, answers), ["rex"]);
 }
 
 /// E44: the names of the type that the place expects stay: by their type, by what a function gives, by the words of the
