@@ -503,20 +503,18 @@ fn r23_rn77_the_other_runs_stay() {
     }
 }
 
-/// RN-68: two tests of one line have one arrow.
+/// RN-68: two tests of one line have one arrow, the one of the first of them.
 #[test]
 fn r13_rn68_a_line_has_one_arrow() {
     let project = project().file(
         "shop.test.ts",
         "it('one', () => {}); it('two', () => {});\nit('three', () => {});\n",
     );
-    let rt = window(&project, true);
-    let count = |line: usize| {
-        let elements = rt.elements().into_iter();
-        let marks = elements.filter(|it| it.key.as_deref() == Some(&*mark_key(line)));
-        marks.count()
-    };
-    assert_eq!([count(0), count(1)], [1, 1]);
+    let mut rt = window(&project, true);
+    let says = element(&rt, &mark_key(0)).label.unwrap_or_default();
+    assert!(says.contains("one"), "{says}");
+    click(&mut rt, &mark_key(0));
+    assert_eq!(until_over(&mut rt, 0).title, "one", "what the arrow says");
 }
 
 /// RN-82: the lines have a strip each after a run with coverage; an edit takes them away, as nobody knows them any more.
