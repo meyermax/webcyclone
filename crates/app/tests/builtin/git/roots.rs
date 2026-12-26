@@ -514,13 +514,20 @@ fn g51_gt179_a_commit_that_is_gone_does_not_take_the_log() {
         .join(".git/objects")
         .join(&gone[..2])
         .join(&gone[2..]);
-    std::fs::remove_file(object).unwrap();
+    let aside = fixture.path("aside");
+    std::fs::rename(&object, &aside).unwrap();
     let running = start_in(&fixture, &root, Start::default());
     running.settled();
     let (rows, _) = logged(&running, &Filter::default());
     let of_the_root: Vec<_> = rows.iter().filter(|row| row.starts_with("shop ")).collect();
     assert_eq!(of_the_root, ["shop one", "shop first"], "{rows:?}");
     assert!(!rows.contains(&"ui two".to_owned()), "{rows:?}");
+    // With the graph of git the walk begins, and finds only on its way that the commit is gone.
+    std::fs::rename(&aside, &object).unwrap();
+    fixture.git(&library, &["commit-graph", "write", "--reachable"]);
+    std::fs::rename(&object, &aside).unwrap();
+    let (rows, _) = logged(&running, &Filter::default());
+    assert_eq!(rows, ["ui three", "shop one", "shop first"]);
 }
 
 /// GT-179: what is done with a commit of the log is done in its repository, which the window works with from then on;

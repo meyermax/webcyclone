@@ -531,11 +531,30 @@ mod tests {
         assert_eq!(offered(&rt.state.editor), None);
     }
 
+    /// L9, LG-119: nobody is asked in the middle of a code; the signs that close something may stand behind the caret.
+    #[test]
+    fn l9_lg119_only_closing_signs_stand_behind() {
+        let project = TestProject::new().file("a.ts", "load();\n");
+        let (mut rt, source) = started(&project, &["st user"]);
+        typed(&mut rt, "con");
+        // The pause is over, and no question is on its way.
+        settle(&mut rt, 60);
+        let own = &rt.state.editor.parts.grey;
+        assert!(!own.is_changed && own.due.is_none());
+        assert!(own.asking.is_none() && own.shown.is_none());
+        assert!(source.asked.lock().unwrap().is_empty());
+
+        let project = TestProject::new().file("a.ts", "\"));\n");
+        let (mut rt, _source) = started(&project, &["st user"]);
+        typed(&mut rt, "con");
+        wait_until(&mut rt, "the suggestion", |s| is_offered(s, "st user"));
+    }
+
     /// L9, LG-120: another suggestion of the same answer; Escape and other letters put it away, and Tab is Tab again.
     #[test]
     fn l9_lg120_another_suggestion_and_none() {
         let project = TestProject::new().file("a.ts", "\n");
-        let (mut rt, _source) = started(&project, &["one\n  two", "three"]);
+        let (mut rt, _source) = started(&project, &["one\n  two", "three", "four"]);
         run_command(&rt, SHOW, Vec::new());
         wait_until(&mut rt, "the suggestion", |s| is_offered(s, "one\n  two"));
         settle(&mut rt, 2);
