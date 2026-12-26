@@ -10,8 +10,8 @@ use webcyclone_builtin_git::{
     },
     diff::commands::{NEXT_FILE, PREVIOUS_FILE},
     views::commit::{
-        AMEND, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, MESSAGE, SAID, SHELF, change_key, check_key,
-        shelf_key,
+        AMEND, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, MESSAGE, SAID, SHELF, WRITE, change_key,
+        check_key, shelf_key,
     },
 };
 use webcyclone_ui::{
@@ -677,6 +677,98 @@ fn rs2_git2_a_commit_and_an_amend_from_the_window() {
     assert_eq!(git(project.root(), &["status", "--short"]), "");
     let commits = git(project.root(), &["log", "--format=%s"]);
     assert_eq!(commits.trim(), "Second\nfirst", "the commit was replaced");
+}
+
+/// A program in the place of Claude Code: it keeps its arguments and its input, and answers with `says`.
+#[cfg(unix)]
+pub fn with_an_agent(says: &str) -> (TestProject, tempfile::TempDir) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = tempfile::tempdir().expect("a directory");
+    let place = directory.path().display();
+    let program = directory.path().join("claude");
+    let script = format!(
+        "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done > '{place}/arguments'\ncat > '{place}/input.tmp'\n\
+         mv '{place}/input.tmp' '{place}/input'\n{says}\n"
+    );
+    std::fs::write(&program, script).expect("written");
+    let executable = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&program, executable).expect("a program");
+    let settings = format!(
+        "[agent]\nclaude-path = {:?}\n",
+        program.display().to_string()
+    );
+    let project = repository().settings(&settings);
+    trusted(&project);
+    write(&project, FILE, &HEAD.replace("let a;", "let A;"));
+    write(&project, ".env", "TOKEN=of-the-test\n");
+    (project, directory)
+}
+
+/// LG-127, GT-45 (L36): the button gives the agent the chosen changes and the last messages, and its answer stands in the
+/// field; nothing is committed. A file with secrets is named only, and what is given is not among the arguments.
+#[test]
+#[cfg(unix)]
+fn l36_lg127_an_agent_writes_the_message() {
+    let (project, agent) = with_an_agent("printf 'Rename a\\n\\nIt was lower\\n'");
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    execute(&mut rt, "git.include-all-in-commit", Vec::new());
+    wait_for(&mut rt, "the secret among the changes", |rt| {
+        has(rt, &row_of(".env"))
+    });
+    click(&mut rt, WRITE);
+    wait_for(&mut rt, "the message", |rt| {
+        element(rt, MESSAGE).text.as_deref() == Some("Rename a\n\nIt was lower")
+    });
+    let kept = |name: &str| {
+        std::fs::read_to_string(agent.path().join(name)).expect("the agent has kept it")
+    };
+    let input = kept("input");
+    for words in ["first\n", "-let a;", "+let A;", ".env"] {
+        assert!(input.contains(words), "{words}: {input}");
+    }
+    assert!(!input.contains("of-the-test"), "{input}");
+    let arguments = kept("arguments");
+    assert!(
+        arguments.starts_with("[-p][") && arguments.contains("[--tools][]"),
+        "{arguments}"
+    );
+    assert!(!arguments.contains("let A"), "{arguments}");
+    assert_eq!(head_of(&project), "first", "nothing is committed");
+}
+
+/// L36: what the program could not do is said, and the message stays; a second press stops it.
+#[test]
+#[cfg(unix)]
+fn l36_lg127_an_agent_that_does_not_write() {
+    let (project, _agent) = with_an_agent("echo 'Not logged in' >&2; exit 1");
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    execute(&mut rt, "git.include-all-in-commit", Vec::new());
+    click(&mut rt, WRITE);
+    wait_for(&mut rt, "why", |rt| {
+        webcyclone_ui::testing::tree_text(rt).contains("was not written: Not logged in")
+    });
+    assert_eq!(element(&rt, MESSAGE).text.unwrap_or_default(), "");
+    drop(rt);
+
+    let (project, agent) = with_an_agent("sleep 60; echo Late");
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    execute(&mut rt, "git.include-all-in-commit", Vec::new());
+    click(&mut rt, WRITE);
+    wait_for(&mut rt, "the agent has the changes", |_| {
+        agent.path().join("input").exists()
+    });
+    assert_eq!(
+        words(&rt, WRITE).as_deref(),
+        Some("Stop Writing the Message")
+    );
+    click(&mut rt, WRITE);
+    wait_for(&mut rt, "the end", |rt| {
+        words(rt, WRITE).as_deref() == Some("Write with AI")
+    });
+    assert_eq!(element(&rt, MESSAGE).text.unwrap_or_default(), "");
 }
 
 /// G7, GT-40, GT-41: the keys of Commit… bring the person from the editor into the message, and commit from there; so do

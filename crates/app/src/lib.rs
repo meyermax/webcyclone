@@ -2,6 +2,7 @@
 //! (docs/decisions/0155, 0164).
 
 pub mod agent_changes;
+mod agent_edits;
 mod agent_session;
 mod builtin;
 pub mod cli;

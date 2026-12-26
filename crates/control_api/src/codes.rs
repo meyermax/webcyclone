@@ -292,6 +292,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "terminal.not-one-line",
+        from: From::BuiltIn,
+        meaning: "the text for the program of a tab has a line break or another control character, which would do more than write",
+        fix: "take the control characters out of the text",
+    },
+    OtherCode {
         code: "terminal.unexpected-call",
         from: From::BuiltIn,
         meaning: "the built-in plugin Terminal was called for a command it does not have",

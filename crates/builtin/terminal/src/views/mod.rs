@@ -76,8 +76,8 @@ use crate::{
     NEXT_COMMAND, NEXT_FRAME, NEXT_PANE, NEXT_TAB, OF_THE_TERMINAL, OPEN_AS_EDITOR_TAB, PASTE,
     PAUSE, PIN, PREVIOUS_COMMAND, PREVIOUS_FRAME, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER,
     RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW, RUN, RUN_WINDOW,
-    Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SHOW_RUN, SPLIT_DOWN, SPLIT_RIGHT, STOP_PROGRAM,
-    Shared, Signal, UNSPLIT, WINDOW,
+    Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, STOP_PROGRAM, Shared,
+    Signal, UNSPLIT, WINDOW,
     blocks::Which,
     frames, integration,
     kept::{self, Kept},
@@ -678,17 +678,6 @@ impl NativeView for TerminalView {
     }
 
     fn run(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
-        if command == SHOW_RUN {
-            let run = args.iter().find_map(|argument| match argument.value {
-                Value::Integer(run) if argument.name == RUN => u32::try_from(run).ok(),
-                _ => None,
-            });
-            let is_here = self.guarded(false, |terminal| terminal.show_the_run(run));
-            return match is_here {
-                true => Ok(()),
-                false => Err(not_open(command)),
-            };
-        }
         let known = [
             NEW_TAB,
             CLOSE_TAB,
@@ -1296,6 +1285,9 @@ impl Terminal {
                         }
                     }
                 }
+                Request::Ring(run) => self.is_rung(run),
+                Request::ShowRun(run) => self.go_to_the_run(run, None),
+                Request::TypeIntoRun(run, text) => self.go_to_the_run(run, Some(text)),
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
                 Request::ShellIn(directory) => {
@@ -1314,18 +1306,60 @@ impl Terminal {
         asked
     }
 
-    /// Brings the tab of a run to the front with its window. `false`: this view has no such run.
-    fn show_the_run(&mut self, run: Option<u32>) -> bool {
-        let mut tabs = self.tabs.iter();
-        let Some(tab) = tabs.find(|tab| tab.run.is_some() && tab.run == run) else {
+    /// The tab of a run gets the mark of a bell, here or among the editors (L38).
+    fn is_rung(&mut self, run: u32) {
+        let is_wanted = self.shared.settings().bell;
+        let marks = |tabs: &mut [Tab]| {
+            let of_the_run = tabs.iter_mut().find(|tab| tab.run == Some(run));
+            of_the_run.is_some_and(|tab| {
+                tab.rang |= is_wanted;
+                true
+            })
+        };
+        if marks(&mut self.tabs) {
+            self.changed = true;
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            if let Ok(mut editor) = editor.try_borrow_mut()
+                && marks(&mut editor.tabs)
+            {
+                editor.changed = true;
+                return;
+            }
+        }
+    }
+
+    /// The tab of a run comes to the front with its window, here or among the editors, and its program gets the text (L10,
+    /// R20).
+    fn go_to_the_run(&mut self, run: u32, text: Option<String>) {
+        if self.take_to_the_run(run, text.as_deref()) {
+            let _ = (self.host.tool_windows).show(self.window_id().into(), true);
+            return;
+        }
+        for editor in self.common.editor_tabs() {
+            let Ok(mut editor) = editor.try_borrow_mut() else {
+                continue;
+            };
+            if editor.take_to_the_run(run, text.as_deref()) {
+                if let Home::Editor(key) = editor.home.clone() {
+                    let _ = (self.host.native_views).open(EDITOR_TAB.into(), key, true);
+                }
+                return;
+            }
+        }
+    }
+
+    /// `false`: the run is not in this view, or it is over and cannot take the text.
+    fn take_to_the_run(&mut self, run: u32, text: Option<&str>) -> bool {
+        let of_the_run =
+            |tab: &&Tab| tab.run == Some(run) && (text.is_none() || tab.ended.is_none());
+        let Some(id) = self.tabs.iter().find(of_the_run).map(|tab| tab.id) else {
             return false;
         };
-        let id = tab.id;
         self.bring(id);
-        self.changed = true;
-        self.background.inbox.ring();
-        if !self.is_in_the_editors() {
-            let _ = self.host.tool_windows.show(self.window_id().into(), true);
+        if let Some(text) = text {
+            self.pasted(text.to_owned());
         }
         true
     }

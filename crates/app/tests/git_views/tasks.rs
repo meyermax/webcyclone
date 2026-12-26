@@ -145,6 +145,16 @@ fn r33_gt203_an_issue_becomes_a_branch_with_its_number() {
     wait_for(&mut rt, "the words again", |rt| message(rt) == pay);
 }
 
+/// The rows of the list of the tasks: they come after the list itself.
+fn tasks_to_switch(rt: &mut Runtime<State>) -> Vec<String> {
+    execute(rt, SWITCH, Vec::new());
+    dialog(rt, Kind::PickList, "Switch Task");
+    wait_for(rt, "the tasks", |rt| {
+        !webcyclone_ui::palettes::labels(&rt.state).is_empty()
+    });
+    webcyclone_ui::palettes::labels(&rt.state)
+}
+
 /// RN-116: Switch Task checks out the branch of another task, and the words go with it; Close Task leaves the branch without
 /// a task. The tasks are there in the next window.
 #[test]
@@ -169,12 +179,7 @@ fn r33_rn116_one_task_after_another() {
     wait_for(&mut rt, "the task of the branch", |rt| {
         has(rt, MESSAGE) && message(rt) == sum
     });
-    execute(&mut rt, SWITCH, Vec::new());
-    // The list is there before its rows are read.
-    wait_for(&mut rt, "the tasks", |rt| {
-        webcyclone_ui::palettes::labels(&rt.state).len() >= 3
-    });
-    let labels = dialog(&mut rt, Kind::PickList, "Switch Task");
+    let labels = tasks_to_switch(&mut rt);
     assert_eq!(labels[..3], [sum, pay, "Open Task…"]);
     answer(&mut rt, pay);
     on_the_branch(&mut rt, &project, "SHOP-12");
@@ -184,8 +189,7 @@ fn r33_rn116_one_task_after_another() {
     // The branch is still the one of the task: its number stays, as before any other task (G39).
     wait_for(&mut rt, "no words", |rt| message(rt).trim() == "SHOP-12:");
     assert_eq!(branch_now(&project), "SHOP-12");
-    execute(&mut rt, SWITCH, Vec::new());
-    let labels = dialog(&mut rt, Kind::PickList, "Switch Task");
+    let labels = tasks_to_switch(&mut rt);
     assert_eq!(labels, [sum, "Open Task…"]);
 }
 

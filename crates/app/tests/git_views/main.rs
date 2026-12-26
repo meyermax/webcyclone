@@ -18,6 +18,8 @@ mod commits;
 mod compact;
 mod compare;
 mod diff;
+#[cfg(all(unix, feature = "builtin-agent"))]
+mod edit_here;
 mod files;
 mod history;
 mod hosting;

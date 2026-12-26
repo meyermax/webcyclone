@@ -134,9 +134,11 @@ fn r6_rn31_the_lines_are_not_wrapped() {
     assert!(width(&rt) > room * 2., "{} of {room}", width(&rt));
     let long = "x".repeat(300);
     played().say(&format!("{long}\r\nnext\r\n"));
-    until(&mut rt, "a line in one", |rt| {
-        screen_of(rt, &of_the_runs(SCREEN)).starts_with(&format!("{long}\nnext"))
+    until(&mut rt, "the output", |rt| {
+        screen_of(rt, &of_the_runs(SCREEN)).contains("next")
     });
+    let shown = screen_of(&rt, &of_the_runs(SCREEN));
+    assert_eq!(shown, format!("{long}\nnext"), "a line in one");
 
     write(true);
     until(&mut rt, "the width of the window", |_| {
