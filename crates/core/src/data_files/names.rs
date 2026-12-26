@@ -329,7 +329,8 @@ mod tests {
     #[test]
     fn g53_gt194_the_places_of_a_part() {
         let text = "stages: [lint, 'ship']\n.base:\n  script: [a]\none:\n  stage: ship\n  extends: .base\n\
-                    two:\n  needs:\n    - \"one\"\n    - job: one\n  script: !reference [.base, script]\n";
+                    two:\n  needs:\n    - \"one\"\n    - job: one\n  script: !reference [.base, script]\n  \
+                    after_script: !reference [.base, two]\n";
         let tree = yaml::parse(text).documents.remove(0).tree;
         let places = |what: &str, forward: usize| -> Vec<(usize, &str)> {
             let at = text.find(what).unwrap() + forward;
@@ -346,10 +347,23 @@ mod tests {
         let ship = [text.find("ship'").unwrap(), text.find("ship\n").unwrap()];
         assert_eq!(places("ship'", 1), ship.map(|at| (at, "ship")));
         assert_eq!(places("ship\n", 1).len(), 2);
-        assert_eq!(places(".base:", 1).len(), 3, "with `!reference`");
+        assert_eq!(places(".base:", 1).len(), 4, "with `!reference`");
+        // The second word of a reference is a key of the job, whatever else has its name.
         assert_eq!(places("two:", 1).len(), 1, "nobody names it");
         assert_eq!(places("stages", 1), []);
         assert_eq!(places("script: [a]", 1), []);
+    }
+
+    /// GT-194: what `<<` brings to several objects stands at one place.
+    #[test]
+    fn g53_gt194_a_place_that_is_brought_is_one() {
+        let text = "services:\n  db:\n    image: x\n  a:\n    depends_on: &all\n      db: {condition: ready}\n  \
+                    b:\n    depends_on:\n      <<: *all\n";
+        let tree = yaml::parse(text).documents.remove(0).tree;
+        let own = text.find("db:").unwrap();
+        let places = places_of("compose.yaml", text, &tree, own + 1).into_iter();
+        let starts: Vec<usize> = places.map(|place| place.start).collect();
+        assert_eq!(starts, [own, text.rfind("db:").unwrap()]);
     }
 
     #[test]
