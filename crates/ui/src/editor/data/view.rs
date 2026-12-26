@@ -89,7 +89,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
         Some(reason) => words::of_a_reason(reason),
         None => t!("editor.data.schema.not_here").into_owned(),
     };
-    // The words are cut where the window is narrow: whole they are under the pointer.
+    // Words longer than the window are cut: whole they are under the pointer.
     let help = match &failed {
         Some(_) => words.clone(),
         None => t!("editor.data.schema.not_here_help").into_owned(),
@@ -104,24 +104,10 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
     let never = t!("editor.data.schema.never").into_owned();
     let hide = t!("editor.data.schema.hide").into_owned();
     let (of_one, of_all, path) = (address.clone(), address.clone(), tab.name.clone());
-    let bar = row()
-        .key(BAR)
-        .w_full()
-        .h(28.)
-        .px(6.)
+    let buttons = row()
+        .key("schema-buttons")
         .gap(4.)
         .center_y()
-        .child(
-            text(words)
-                .key("schema-says")
-                .role("status")
-                .help(help)
-                .truncate()
-                .min_w(0.)
-                .shrink()
-                .color(color),
-        )
-        .child(el().grow(1.))
         .child(button(
             DOWNLOAD_ID,
             download,
@@ -149,6 +135,29 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
                 }
             }),
         ));
+    // Where the window is narrow the buttons go under the words: both are whole.
+    let bar = row()
+        .key(BAR)
+        .w_full()
+        .min_h(28.)
+        .py(3.)
+        .px(6.)
+        .gap(4.)
+        .flex_wrap()
+        .center_y()
+        .child(
+            text(words)
+                .key("schema-says")
+                .role("status")
+                .help(help)
+                .truncate()
+                .max_w_full()
+                .min_w(0.)
+                .grow(1.)
+                .shrink()
+                .color(color),
+        )
+        .child(buttons);
     Some(bar)
 }
 

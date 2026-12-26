@@ -266,7 +266,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
     );
 }
 
-/// LG-062: in a narrow window the words of the bar give way, and its buttons are whole beside them.
+/// LG-062: in a narrow window the buttons of the bar go under its words, and both are whole.
 #[test]
 fn l3_lg062_the_bar_in_a_narrow_window() {
     // Nobody asks the network before a press.
@@ -283,22 +283,18 @@ fn l3_lg062_the_bar_in_a_narrow_window() {
             schemas.wanted("a.json").is_some()
         });
         settle(&mut rt, 3);
-        let ends = |key: &str| {
-            let place = rect(&rt, key);
-            (place[0], place[0] + place[2])
-        };
-        let says = ends("schema-says");
-        assert!(says.1 - says.0 > 60., "{width}: what the buttons are about");
-        let mut last = says.1;
-        for key in [DOWNLOAD_ID, ALWAYS_ID, NEVER_ID, HIDE_ID] {
-            let (start, end) = ends(key);
-            assert!(start + 0.5 >= last && end - start > 30., "{width}: {key}");
-            last = end;
+        let says = rect(&rt, "schema-says");
+        let bar = rect(&rt, BAR);
+        let buttons = [DOWNLOAD_ID, ALWAYS_ID, NEVER_ID, HIDE_ID].map(|key| rect(&rt, key));
+        let is_beside = buttons[0][1] < says[1] + says[3];
+        assert_eq!(is_beside, width > 1000., "{width}: {says:?} {buttons:?}");
+        assert!(says[2] > 200., "{width}: the words are whole, {says:?}");
+        let mut last = if is_beside { says[0] + says[2] } else { bar[0] };
+        for button in buttons {
+            assert!(button[0] + 0.5 >= last && button[2] > 30., "{width}");
+            last = button[0] + button[2];
         }
-        assert!(
-            last <= ends(BAR).1 + 0.5,
-            "{width}: the last one is in the bar"
-        );
+        assert!(last <= bar[0] + bar[2] + 0.5, "{width}: the last one");
     }
 }
 
