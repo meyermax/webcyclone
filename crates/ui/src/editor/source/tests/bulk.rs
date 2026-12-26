@@ -302,6 +302,13 @@ fn n52_stop_writes_nothing() {
     assert_eq!(desk.with(BEFORE).len(), FILES.len() + OTHERS.len());
 }
 
+/// Whether a line of the window starts with these words.
+fn named(desk: &Desk, said: &str) -> bool {
+    let elements = desk.rt.elements().into_iter();
+    let mut texts = elements.filter_map(|element| element.text);
+    texts.any(|text| text.starts_with(said))
+}
+
 /// N52: a file that is another one by the time it is written, or that its provider refuses, stays, and the window names it
 /// with the reason. A file of the tree is done without the window, which opens only for a refusal.
 #[test]
@@ -320,11 +327,6 @@ fn n52_the_files_that_stay_are_named() {
     desk.language.release();
     desk.until("Files changed: 0 of 1");
     assert_eq!(desk.on_disk("lib/d.ts"), other);
-    let named = |desk: &Desk, said: &str| {
-        let elements = desk.rt.elements().into_iter();
-        let mut texts = elements.filter_map(|element| element.text);
-        texts.any(|text| text.starts_with(said))
-    };
     assert!(named(&desk, "lib/d.ts: the file changed"));
     press(&mut desk.rt, Key::Enter);
     settle(&mut desk.rt, 30);
@@ -374,6 +376,7 @@ fn l8_prettier_formats_the_files_of_a_directory() {
     assert!(desk.rt.find(IMPORTS).is_none());
     click(&mut desk.rt, RUN);
     desk.until("Files changed: 2 of 3");
+    assert!(!named(&desk, "src/deep/run.sh:"));
     assert_eq!(std::fs::read_to_string(&yaml).unwrap(), FORMATTED);
     assert_eq!(std::fs::read_to_string(&script).unwrap(), BEFORE);
     assert_eq!(desk.with(FORMATTED), ["src/deep/c.ts"]);

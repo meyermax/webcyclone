@@ -409,6 +409,20 @@ fn u29_the_list_goes_with_its_line() {
     rt.state.execute(PREVIOUS_TAB, Vec::new());
     wait(&mut rt, "the first tab", |rt| tabs(rt)[0] == "Local*");
     assert_eq!(list(&rt), None, "it does not come back");
+
+    // Also when both shells read a line.
+    rt.state.execute(NEXT_TAB, Vec::new());
+    wait(&mut rt, "the second tab", |rt| tabs(rt)[1] == "Local (2)*");
+    played().say("\r");
+    played().say(&prompt());
+    wait_for_screen(&mut rt, "$");
+    type_text(&mut rt, "c");
+    opens(&mut rt);
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the first tab", |rt| tabs(rt)[0] == "Local*");
+    rt.state.execute(NEXT_TAB, Vec::new());
+    wait(&mut rt, "the second tab", |rt| tabs(rt)[1] == "Local (2)*");
+    assert_eq!(list(&rt), None, "it does not come back");
 }
 
 /// U29, UI-151: what is cleared has no commands any more; the next ones have their lines.
