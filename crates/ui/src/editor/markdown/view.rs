@@ -301,11 +301,12 @@ fn style(look: &Look, size: f32, column: Option<f32>) -> MarkdownStyle {
     let gap = (size * 0.8).round();
     let ground = look.color(ColorRole::MutedBackground);
     let border = look.color(ColorRole::Border);
+    // The border of the windows cannot be seen on this ground in a dark theme.
+    let edge = look.muted().alpha(0.5);
     let mut style = prose::style(look, size)
-        // The border of the windows cannot be seen on this ground in a dark theme.
-        .diagram(look.editor_card(), look.muted().alpha(0.5), look.muted())
+        .diagram(look.editor_card(), edge, look.muted())
         .diagram_surface(ground, border, look.editor_card())
-        .diagram_note(ground, border)
+        .diagram_note(ground, edge)
         .diagram_font(TextStyle::new(size - 1., 400.))
         .diagram_max_width(width_of_a_diagram(column))
         .diagram_min_scale(0.)
