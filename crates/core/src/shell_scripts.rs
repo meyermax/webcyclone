@@ -188,6 +188,9 @@ mod tests {
             [("bar", 1, before), ("foo", 2, before)],
             [("bar", 2, after), ("foo", 1, before)],
             [("foo", 2, before), ("bar", 1, after)],
+            // The precedence counts, not the place in the answer.
+            [("bar", 2, after), ("foo", 1, after)],
+            [("foo", 2, before), ("bar", 1, before)],
             // Of one precedence.
             [("foo", 1, after), ("bar", 1, after)],
             [("bar", 1, before), ("foo", 1, before)],

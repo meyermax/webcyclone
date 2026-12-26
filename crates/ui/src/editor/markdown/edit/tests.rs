@@ -310,13 +310,20 @@ fn l27_lg079_a_menu_lies_over_the_handles() {
 /// L27, LG-079: a handle says what it is for under the pointer, and not over the menu that a press opens.
 #[test]
 fn l27_lg079_the_words_of_a_handle_go_when_its_menu_comes() {
-    let (_project, mut rt) = with("a.md", "| a | b |\n|---|---|\n| c‸ | d |\n", "");
+    const TABLE: &str = "| a | b |\n|---|---|\n| c‸ | d |\n";
     let says = |rt: &mut Runtime<State>| {
         let words = words_under_pointer(rt, handles::ROW);
         words.iter().any(|words| words.contains("press for what"))
     };
+    let (_project, mut rt) = with("a.md", TABLE, "");
     assert!(says(&mut rt));
+
+    // Pressed before the words came, Rune would show them after the press; and again when the pointer comes back.
+    let (_project, mut rt) = with("a.md", TABLE, "");
     click(&mut rt, handles::ROW);
+    assert!(!says(&mut rt));
+    rt.pointer_move(2., 2.);
+    rt.frame(1. / 60.);
     assert!(!says(&mut rt));
     assert!(menu::opened(&rt.state).is_some(), "the menu is still there");
 }
