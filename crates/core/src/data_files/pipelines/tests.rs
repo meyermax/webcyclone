@@ -85,7 +85,7 @@ jobs:
       - id: meta
         run: |
           echo \"version=1\" >> \"$GITHUB_OUTPUT\"
-      - run: echo HERE
+      - run: echo IN_BUILD
         env:
           OWN: ${{ secrets.TOKEN }}
   lint:
@@ -96,7 +96,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - run: THERE
+      - run: IN_SHIP
 ";
 
 /// GT-200: an expression has the contexts and the functions; behind a context are its own names, as the job and the step
@@ -104,11 +104,11 @@ jobs:
 #[test]
 fn g53_gt200_the_names_of_an_expression() {
     let here = |typed: &str| {
-        let marked = WORKFLOW.replace("HERE", &format!("${{{{ {typed} }}}}"));
+        let marked = WORKFLOW.replace("IN_BUILD", &format!("${{{{ {typed} }}}}"));
         own(Kind::Workflow, &marked)
     };
     let there = |typed: &str| {
-        let marked = WORKFLOW.replace("THERE", &format!("${{{{ {typed} }}}}"));
+        let marked = WORKFLOW.replace("IN_SHIP", &format!("${{{{ {typed} }}}}"));
         own(Kind::Workflow, &marked)
     };
     assert_eq!(here("steps.¦"), ["meta"]);
@@ -125,7 +125,7 @@ fn g53_gt200_the_names_of_an_expression() {
     assert_eq!(here("a 'steps.¦'"), [""; 0], "in a text");
 
     let known = |typed: &str| -> Vec<String> {
-        let marked = WORKFLOW.replace("HERE", typed);
+        let marked = WORKFLOW.replace("IN_BUILD", typed);
         let names = all(Kind::Workflow, &marked).into_iter();
         names.map(|name| name.name).collect()
     };
@@ -133,7 +133,7 @@ fn g53_gt200_the_names_of_an_expression() {
         known("${{ ¦").contains(&"github".to_owned()),
         "not closed yet"
     );
-    let functions = all(Kind::Workflow, &WORKFLOW.replace("HERE", "${{ ¦"));
+    let functions = all(Kind::Workflow, &WORKFLOW.replace("IN_BUILD", "${{ ¦"));
     assert!(
         functions
             .iter()
@@ -158,7 +158,7 @@ fn g53_gt200_the_names_of_an_expression() {
 #[test]
 fn g53_gt200_a_name_leads_to_its_place() {
     let text = WORKFLOW.replace(
-        "THERE",
+        "IN_SHIP",
         "a ${{ needs.build.outputs.version }} ${{ github.sha }} ${{ env.LEVEL }}",
     );
     let tree = tree(&text);
@@ -253,8 +253,8 @@ fn g53_jobs_that_wait_for_each_other() {
 fn g53_gt200_what_is_wrong_in_a_workflow() {
     assert_eq!(faults(Kind::Workflow, WORKFLOW), []);
     let text = WORKFLOW
-        .replace("HERE", "${{ steps.gone.outputs.a }} ${{ matrix.os }} ${{ matrix.node }} ${{ inputs.no }}")
-        .replace("THERE", "${{ needs.lint.result }} ${{ needs.no.result }} ${{ format('{0} steps.x', needs.build.result) }}")
+        .replace("IN_BUILD", "${{ steps.gone.outputs.a }} ${{ matrix.os }} ${{ matrix.node }} ${{ inputs.no }}")
+        .replace("IN_SHIP", "${{ needs.lint.result }} ${{ needs.no.result }} ${{ format('{0} steps.x', needs.build.result) }}")
         .replace("needs: [build]", "needs: [build, nobody]")
         .replace("if: github.ref", "if: steps.late.outcome == 'a' && github.ref")
         .replace("  lint:\n    runs-on: ubuntu-latest\n", "  lint:\n");
@@ -272,7 +272,7 @@ fn g53_gt200_what_is_wrong_in_a_workflow() {
             said("no", Fault::NoJob),
         ]
     );
-    let twice = WORKFLOW.replace("- run: echo HERE", "- id: meta\n        run: a");
+    let twice = WORKFLOW.replace("- run: echo IN_BUILD", "- id: meta\n        run: a");
     assert_eq!(
         faults(Kind::Workflow, &twice),
         [said("meta", Fault::SameStep)]

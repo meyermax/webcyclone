@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Id, Step, Tree, Value, known::fits, pipelines::Kind, yaml::without_quotes};
+use super::{Id, Step, Tree, Value, pipelines::Kind, yaml::without_quotes};
 
 /// A part with its name and the place of it.
 #[derive(Clone, Debug, PartialEq, Eq)]

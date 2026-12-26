@@ -309,7 +309,9 @@ fn chains(text: &str, range: Range<usize>) -> Vec<Vec<Range<usize>>> {
         let is_called = text[end..range.end].trim_start().starts_with('(');
         match found.last_mut().filter(|_| goes_on) {
             Some(chain) => chain.push(at..end),
-            None if !is_called && !sign.is_ascii_digit() => found.push(vec![at..end]),
+            None if !is_called && !sign.is_ascii_digit() => {
+                found.push(std::iter::once(at..end).collect())
+            }
             None => {}
         }
         goes_on = false;
