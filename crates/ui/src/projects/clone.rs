@@ -113,7 +113,8 @@ impl Running {
 
 #[derive(Default)]
 pub(crate) struct State {
-    open: Option<Open>,
+    /// In a box: the states of the windows are in one value, which the tests keep on the stack.
+    open: Option<Box<Open>>,
 }
 
 struct Open {
@@ -241,7 +242,7 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
     });
     let program = s.program.clone();
     let asking = program.and_then(|program| program.own_repositories(say));
-    s.projects.clone.open = Some(Open {
+    s.projects.clone.open = Some(Box::new(Open {
         address: TextEdit::new(""),
         directory: TextEdit::new(""),
         commits: TextEdit::new("1"),
@@ -257,7 +258,7 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
             query: TextEdit::new(""),
             is_ssh: false,
         },
-    });
+    }));
 }
 
 /// What the servers said since the last frame. Whether the window changed.
@@ -308,7 +309,7 @@ fn turn_ssh(s: &mut Window) {
 /// Escape and a press outside: nothing while git works.
 fn close(s: &mut Window) {
     let is_running = |open: &Open| open.running.is_some();
-    if !s.projects.clone.open.as_ref().is_some_and(is_running) {
+    if !s.projects.clone.open.as_deref().is_some_and(is_running) {
         s.projects.clone.open = None;
     }
 }
@@ -578,7 +579,7 @@ fn field(
         .disabled(open.running.is_some())
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
-        .on_edit_opt(move |s: &mut Window| s.projects.clone.open.as_mut().map(edit))
+        .on_edit_opt(move |s: &mut Window| s.projects.clone.open.as_deref_mut().map(edit))
         .on_submit(begin)
 }
 

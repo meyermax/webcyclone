@@ -77,7 +77,8 @@ pub(crate) struct Begin {
 
 #[derive(Default)]
 pub(crate) struct State {
-    open: Option<Open>,
+    /// In a box: the states of the windows are in one value, which the tests keep on the stack.
+    open: Option<Box<Open>>,
     /// What the project of this window, which is new, does once it is trusted.
     begin: Option<Begin>,
 }
@@ -152,7 +153,7 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
     };
     crate::palettes::close(s, tx);
     read_the_templates(&program, &s.projects.key);
-    s.projects.new.open = Some(Open {
+    s.projects.new.open = Some(Box::new(Open {
         name: TextEdit::new(""),
         directory: TextEdit::new(""),
         parent: clone::where_projects_are(s),
@@ -162,7 +163,7 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         has_repository: true,
         is_working: false,
         error: None,
-    });
+    }));
 }
 
 /// Escape, a press outside and Cancel: nothing while the files are written.
@@ -587,7 +588,7 @@ fn field(
         .disabled(open.is_working)
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
-        .on_edit_opt(move |s: &mut Window| s.projects.new.open.as_mut().map(edit))
+        .on_edit_opt(move |s: &mut Window| s.projects.new.open.as_deref_mut().map(edit))
         .on_submit(create)
 }
 

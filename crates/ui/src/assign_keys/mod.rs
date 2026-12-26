@@ -51,7 +51,8 @@ pub fn remove_key(index: usize) -> String {
 
 /// The window, open or not, and what the tasks that write the file have to say.
 pub struct AssignKeys {
-    open: Option<Open>,
+    /// In a box: the states of the windows are in one value, which the tests keep on the stack.
+    open: Option<Box<Open>>,
     answers: (Sender<Answer>, Receiver<Answer>),
 }
 
@@ -188,7 +189,7 @@ pub fn open(s: &mut State, command: &str, return_to: Option<String>, tx: &mut Tx
     open.follow(&project.keymap.keymap(), project.keymap.is_changed(command));
     open.abbreviation = crate::abbreviations::of(&project.settings, command);
     open.typed = TextEdit::new(open.abbreviation.as_str());
-    s.assign_keys.open = Some(open);
+    s.assign_keys.open = Some(Box::new(open));
     tx.focus(FIELD_ID, false);
     tx.animated();
 }
@@ -374,7 +375,7 @@ fn finish(s: &mut State, tx: &mut Tx) {
         let (command, words) = (open.command.clone(), open.abbreviation.clone());
         crate::abbreviations::give(s, &command, &words);
     }
-    match s.assign_keys.open.as_ref().is_some_and(Open::can_assign) {
+    match s.assign_keys.open.as_deref().is_some_and(Open::can_assign) {
         true => assign(s, tx),
         false => leave(s),
     }
@@ -469,13 +470,13 @@ pub fn overlay(s: &State) -> Option<El> {
 /// The scenes: the keys of a command, new keys that others have.
 pub const SCENES: &[Scene] = &[
     ("u15-assign-keys", |s| {
-        s.assign_keys.open = scene(s, None);
+        s.assign_keys.open = scene(s, None).map(Box::new);
     }),
     ("u15-assign-keys-taken", |s| {
-        s.assign_keys.open = scene(s, Some("cmd-d"));
+        s.assign_keys.open = scene(s, Some("cmd-d")).map(Box::new);
     }),
     ("u15-assign-keys-taken-dark", |s| {
-        s.assign_keys.open = scene(s, Some("cmd-d"));
+        s.assign_keys.open = scene(s, Some("cmd-d")).map(Box::new);
         crate::window::set_dark(s, true);
     }),
 ];
