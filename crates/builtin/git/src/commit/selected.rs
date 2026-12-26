@@ -77,7 +77,7 @@ fn difference_of(change: &Change) -> Option<DiffKey> {
 
 impl State {
     /// The one file or directory of the selected row that the last commit has.
-    pub fn path_with_a_history(&self) -> Option<String> {
+    pub fn path_with_a_history(&mut self) -> Option<String> {
         let is_known = |change: &Change| {
             matches!(
                 change.kind,
