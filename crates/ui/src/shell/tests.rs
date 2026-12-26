@@ -455,6 +455,13 @@ fn ru3_ui11_the_button_of_a_window_has_three_looks() {
     });
     settle(&mut rt, 60);
     assert_eq!(fill(&rt, "t.left"), look.accent(), "with the focus");
+    let left = stripes::button_key("t.left");
+    let (x, y) = rt.find(&left).unwrap();
+    rt.pointer_move(x, y);
+    settle(&mut rt, 60);
+    let ground = element(&rt, &left).effective_fill;
+    assert_eq!(ground, Some(look.accent()), "under the pointer too");
+    rt.pointer_move(600., 500.);
     assert_eq!(
         fill(&rt, "t.right"),
         look.selected_row(),
