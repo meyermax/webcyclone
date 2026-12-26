@@ -12,7 +12,11 @@ use rune::Runtime;
 use webcyclone_core::{
     SettingsLayer,
     api::{
-        documents::Documents as _, languages::RenameAnswer, settings::Settings as _, values::Value,
+        documents::Documents as _,
+        languages::{RenameAnswer, Target},
+        settings::Settings as _,
+        text::Position,
+        values::Value,
     },
     data_files::store::{ALWAYS, NETWORK, NEVER},
 };
@@ -238,7 +242,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
 
     let calls = rt.state.project.as_ref().unwrap().calls.clone();
     let document = documents(&rt).open_documents().remove(0);
-    let at = webcyclone_core::api::text::Position::new(2, 4);
+    let at = Position::new(2, 4);
     let said = calls.hover(&document, at).expect("a provider");
     let said = crate::editor::tests::answer_of(&mut rt, said)
         .unwrap()
@@ -424,10 +428,14 @@ fn l4_lg064_a_file_of_gitlab_ci() {
         .file("ci.json", CI_SCHEMA);
     let mut rt = window(&project);
     open(&mut rt, ".gitlab-ci.yml");
-    wait_until(&mut rt, "what is wrong", |s| problems(s).len() == 3);
+    wait_until(&mut rt, "what is wrong", |s| problems(s).len() == 4);
+    let mut said = problems(&rt.state);
+    said.sort_unstable();
     assert_eq!(
-        problems(&rt.state),
+        said,
         [
+            // Of the pipeline itself, without a schema (G53).
+            "The job two has nothing to do: it needs script, trigger or extends",
             "The property script is missing",
             "The value has to be of the type: string",
             "There is no property extra here",
@@ -489,7 +497,7 @@ fn l4_lg063_the_anchors_of_a_file() {
         |what: &str| webcyclone_core::api::positions::position(text, text.find(what).unwrap() + 1);
     let calls = rt.state.project.as_ref().unwrap().calls.clone();
     let document = documents(&rt).open_documents().remove(0);
-    let target = webcyclone_core::api::languages::Target::Declaration;
+    let target = Target::Declaration;
     let found = calls
         .locate(&document, at("*one"), target)
         .expect("a provider");
@@ -687,7 +695,7 @@ fn l24_lg070_a_code_knows_the_variables_of_the_project() {
     assert!(offered(&rt, 0).is_empty());
 
     let calls = rt.state.project.as_ref().unwrap().calls.clone();
-    let target = webcyclone_core::api::languages::Target::Declaration;
+    let target = Target::Declaration;
     let leads = |rt: &mut Runtime<State>, path: &str, text: &str, at: usize| -> Vec<String> {
         let open = documents(rt).open_documents().into_iter();
         let document = open
@@ -750,4 +758,148 @@ fn l23_lg066_structure_of_the_files_beside_the_code() {
         let names: Vec<String> = symbols.map(|symbol| symbol.name).collect();
         assert_eq!(names, expected, "{path}");
     }
+}
+
+/// The places that a byte of the document in front leads to: the file, the line and the column.
+fn leads_to(rt: &mut Runtime<State>, target: Target, at: usize) -> Vec<String> {
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let tab = rt.state.editor.front().unwrap();
+    let (name, text) = (tab.name.clone(), tab.snapshot.clone());
+    let mut open = documents(rt).open_documents().into_iter();
+    let document = open.find(|document| document.path == name).unwrap();
+    let place = webcyclone_core::api::positions::position(&text, at);
+    let found = calls.locate(&document, place, target).expect("a provider");
+    let found = crate::editor::tests::answer_of(rt, found).unwrap();
+    let found = found.map(|found| found.value).unwrap_or_default();
+    let found = found.into_iter().map(|place| {
+        let start = place.range.start;
+        format!("{}:{}:{}", place.path, start.line, start.character)
+    });
+    found.collect()
+}
+
+/// GT-194: a file of GitLab CI without a schema: the variables behind `$`, the jobs and the stages of the files it takes in,
+/// the ways to a job, a variable and a file, the new name of a job everywhere, and a name that leads nowhere.
+#[test]
+fn g53_gt194_the_names_of_gitlab_ci() {
+    let text = "include:\n  - local: /ci/base.yml\nvariables:\n  IMAGE: node\none:\n  extends: .base\n  \
+                script: [echo $IMAGE $CI_JOB_ID]\ntwo:\n  needs: [one]\n  script: [echo $]\n";
+    let base = "stages: [lint, ship]\n.base:\n  image: a\ninclude: ci/more.yml\n";
+    let project = TestProject::new()
+        .file(".gitlab-ci.yml", text)
+        .file("ci/base.yml", base)
+        .file("ci/more.yml", "far:\n  script: [a]\n")
+        .file(
+            "alone.gitlab-ci.yml",
+            "one:\n  needs: [gone]\n  script: [a]\n",
+        );
+    let mut rt = window(&project);
+    open(&mut rt, "alone.gitlab-ci.yml");
+    wait_until(&mut rt, "the name that leads nowhere", |s| {
+        problems(s) == ["There is no job gone in this file"]
+    });
+    open(&mut rt, ".gitlab-ci.yml");
+    settle(&mut rt, 3);
+    assert!(problems(&rt.state).is_empty(), "a name may be elsewhere");
+    let at = |what: &str| text.find(what).unwrap();
+    let mut way = |what: &str, forward: usize| {
+        let found = leads_to(&mut rt, Target::Declaration, at(what) + forward);
+        found.join(" ")
+    };
+    assert_eq!(way("/ci/base", 3), "ci/base.yml:0:0");
+    assert_eq!(way(".base\n", 2), "ci/base.yml:1:0", "in the other file");
+    assert_eq!(way("$IMAGE", 3), ".gitlab-ci.yml:3:2");
+    assert_eq!(way("[one]", 2), ".gitlab-ci.yml:4:0");
+    assert_eq!(way("$CI_JOB", 3), "");
+    let usages = leads_to(&mut rt, Target::Usages, at("one:") + 1);
+    assert_eq!(usages, [".gitlab-ci.yml:4:0", ".gitlab-ci.yml:8:10"]);
+
+    put_caret(&mut rt, at("$]") + 1);
+    typed(&mut rt, "IM");
+    run(&rt, "editor.complete", Vec::new());
+    wait_until(&mut rt, "the variables", |s| {
+        let labels = s.editor.language.completion_labels();
+        labels.first().is_some_and(|label| label == "IMAGE")
+            && labels.iter().any(|label| label == "CI_JOB_IMAGE")
+    });
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert!(
+        front_text(&rt).contains("[echo $IMAGE]\n"),
+        "{}",
+        front_text(&rt)
+    );
+
+    // The jobs of the files that are taken in, and of the ones that they take in.
+    let needs = front_text(&rt).find("[one]").unwrap() + 4;
+    put_caret(&mut rt, needs);
+    typed(&mut rt, ", ");
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["one", "far"]);
+    press_keys(&mut rt, "escape");
+
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let mut documents = documents(&rt).open_documents().into_iter();
+    let document = documents.find(|document| document.path == ".gitlab-ci.yml");
+    let document = document.unwrap();
+    let said = calls
+        .hover(&document, Position::new(6, 26))
+        .expect("a provider");
+    let said = crate::editor::tests::answer_of(&mut rt, said).unwrap();
+    let said = said.expect("the words").value.contents;
+    assert!(said.contains("The number of the job"), "{said}");
+    let renamed = calls.rename(
+        "data-files.documents",
+        &document,
+        Position::new(4, 1),
+        "first",
+    );
+    let renamed = renamed.expect("a provider");
+    let renamed = crate::editor::tests::answer_of(&mut rt, renamed).unwrap();
+    let RenameAnswer::Edits(edits) = renamed else {
+        panic!("{renamed:?}");
+    };
+    assert_eq!(edits[0].edits.len(), 2);
+}
+
+/// GT-200: a workflow of GitHub has the names of its expressions with their words, leads to a step, a job and a file, and
+/// says what is not there.
+#[test]
+fn g53_gt200_the_names_of_a_workflow() {
+    let text = "jobs:\n  build:\n    runs-on: x\n    steps:\n      - id: meta\n        uses: ./ci/meta\n      \
+                - run: echo ${{ steps.meta.outcome }}\n      - run: echo ${{ steps.gone.outcome }}\n  ship:\n    \
+                runs-on: x\n    needs: build\n    steps:\n      - run: echo ${{ needs.build.result }} HERE\n";
+    let path = ".github/workflows/a.yml";
+    let project = TestProject::new().file(path, text).file(
+        "ci/meta/action.yaml",
+        "runs: {using: composite, steps: []}\n",
+    );
+    let mut rt = window(&project);
+    open(&mut rt, path);
+    wait_until(&mut rt, "the step that is not there", |s| {
+        problems(s) == ["No step of the job has the id gone"]
+    });
+    let at = |what: &str| text.find(what).unwrap();
+    let mut way = |what: &str, forward: usize| {
+        let found = leads_to(&mut rt, Target::Declaration, at(what) + forward);
+        found.join(" ")
+    };
+    assert_eq!(way("steps.meta", 8), format!("{path}:4:12"));
+    assert_eq!(way("needs.build", 8), format!("{path}:1:2"));
+    assert_eq!(way("needs: build", 8), format!("{path}:1:2"));
+    assert_eq!(way("./ci/meta", 4), "ci/meta/action.yaml:0:0");
+
+    let here = at("HERE");
+    put_caret(&mut rt, here);
+    typed(&mut rt, "${{ needs.");
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["build"]);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    typed(&mut rt, ".");
+    run(&rt, "editor.complete", Vec::new());
+    lists(&mut rt, &["outputs", "result"]);
+    press_keys(&mut rt, "escape");
+    let made = front_text(&rt);
+    assert_eq!(made.matches("${{ needs.build.").count(), 2, "{made}");
 }

@@ -907,6 +907,40 @@ pub struct Place {
     pub quote: Option<char>,
     /// The column of the word: what goes on the lines below stands deeper.
     pub column: usize,
+    /// The list in brackets that a new item is typed into: `needs: [a, |]`.
+    pub list: Option<Id>,
+}
+
+/// A place in the brackets of a list: a word of it, or where one may begin.
+fn in_brackets(text: &str, tree: &Tree, at: usize) -> Option<Place> {
+    let id = tree.at(at)?;
+    let node = &tree.nodes[id];
+    let is_one = |id: Id| {
+        let list = &tree.nodes[id];
+        matches!(list.value, Value::Array(_)) && text[list.range.start..].starts_with('[')
+    };
+    let line = text[..at].rfind('\n').map_or(0, |feed| feed + 1);
+    let place = |values: Option<Id>, list: Option<Id>, written, quote| Place {
+        keys: None,
+        values,
+        written,
+        quote,
+        column: at - line,
+        list,
+    };
+    match &node.value {
+        Value::Array(_) if is_one(id) && node.range.start < at => {
+            let is_free = text[..at].trim_end().ends_with(['[', ',']);
+            let is_inside = at < node.range.end || !text[..node.range.end].ends_with(']');
+            (is_free && is_inside).then(|| place(None, Some(id), at..at, None))
+        }
+        Value::Object(_) | Value::Array(_) => None,
+        _ if node.range.is_empty() || !node.parent.is_some_and(is_one) => None,
+        _ => {
+            let (written, quote) = without_quotes(text, &node.range);
+            Some(place(Some(id), None, written, quote))
+        }
+    }
 }
 
 /// What may be written at a byte; `None`: nothing, such as in a comment.
@@ -918,6 +952,9 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
     let before = &text[line_start..at];
     if before.trim_start().starts_with('#') || before.contains(" #") {
         return None;
+    }
+    if let Some(place) = in_brackets(text, tree, at) {
+        return Some(place);
     }
     // Over the dashes of the items that begin on the line.
     let mut start =
@@ -958,6 +995,7 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
                 written,
                 quote,
                 column,
+                list: None,
             });
         }
         let value = &tree.nodes[property.value];
@@ -980,6 +1018,7 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
             written,
             quote,
             column,
+            list: None,
         });
     }
     // A word that is no key yet: the value of a key above it or an item, and maybe the first key of an object.
@@ -995,6 +1034,7 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
             written,
             quote,
             column,
+            list: None,
         });
     }
     if !text[start.min(at)..line_end].trim().is_empty() {
@@ -1006,6 +1046,7 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
         written: at..at,
         quote: None,
         column,
+        list: None,
     };
     if let Some(dash) = dash {
         // The value behind a dash that has none.
@@ -1108,7 +1149,7 @@ pub fn expanded(text: &str, at: usize, pasted: &str) -> Option<String> {
     Some(lines.collect::<Vec<_>>().join("\n"))
 }
 
-fn without_quotes(text: &str, range: &Range<usize>) -> (Range<usize>, Option<char>) {
+pub(super) fn without_quotes(text: &str, range: &Range<usize>) -> (Range<usize>, Option<char>) {
     let own = &text[range.clone()];
     let quote = own
         .chars()
