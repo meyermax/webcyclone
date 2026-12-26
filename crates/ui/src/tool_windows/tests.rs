@@ -1188,25 +1188,39 @@ fn rs12_the_mark_of_a_check_box_can_be_seen_on_the_accent() {
     }
 }
 
-/// An empty check box is drawn as a field is, in both themes: in the dark one the line between two parts of a window can
-/// hardly be seen.
+/// An empty check box has the border of a field, which a theme makes stronger than the line between two parts of a window.
 #[test]
 fn rs12_an_empty_check_box_can_be_seen() {
-    for dark in [false, true] {
-        let look = crate::theme::Look::standard(dark);
-        assert!(!dark || look.field_border() != look.border());
-        let view = |dark: &bool, _: &mut rune::Cx<bool>| {
-            let look = crate::theme::Look::standard(*dark);
-            rune::row().child(super::view::check_box(false, &look).key("check"))
+    use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme, ThemeColor};
+    for (dark, appearance) in [(false, Appearance::Light), (true, Appearance::Dark)] {
+        let color = Color {
+            red: 10,
+            green: 120,
+            blue: 200,
+            alpha: 255,
         };
-        let mut rt = Runtime::new(dark, view, (100., 100.), rune::Env::new(dark, 1.0));
+        let look = crate::theme::Look::of(&Theme {
+            id: "themes.of-the-test".into(),
+            name_key: String::new(),
+            appearance,
+            colors: vec![ThemeColor {
+                role: ColorRole::InputBorder,
+                color,
+            }],
+        });
+        assert_ne!(look.field_border(), look.border(), "dark: {dark}");
+        let expected = look.field_border();
+        let view = |look: &crate::theme::Look, _: &mut rune::Cx<crate::theme::Look>| {
+            rune::row().child(super::view::check_box(false, look).key("check"))
+        };
+        let mut rt = Runtime::new(look, view, (100., 100.), rune::Env::new(dark, 1.0));
         rt.frame(0.);
         let elements = rt.elements();
         let check = elements
             .iter()
             .find(|it| it.key.as_deref() == Some("check"));
         let border = check.expect("the box").border_color;
-        assert_eq!(border, Some(look.field_border()), "dark: {dark}");
+        assert_eq!(border, Some(expected), "dark: {dark}");
     }
 }
 
