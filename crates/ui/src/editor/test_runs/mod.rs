@@ -37,7 +37,7 @@ use webcyclone_core::{
     },
     run_configurations::{Configuration, Kind, Tests},
     test_runs::{
-        Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
+        Attachment, Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
         coverage::Coverage, framework_of, frameworks::is_named_as_tests, names, own_place,
         tests_of,
     },
@@ -671,12 +671,61 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
                 open_written(s, &place);
             }
         }
+        plugin::SHOW_REPORT => {
+            let report = run.report.as_ref().map(|report| report.path());
+            drop((list, shown));
+            if let Some(report) = report {
+                playwright_shows(s, parts, &what, "show-report", &report);
+            }
+        }
+        plugin::SHOW_TRACE => {
+            let trace = selected.and_then(|at| {
+                let mut files = results.node(at)?.attachments.iter();
+                files.find(|file| file.is_trace()).cloned()
+            });
+            drop((list, shown));
+            if let Some(trace) = trace {
+                playwright_shows(s, parts, &what, "show-trace", &trace.path);
+            }
+        }
         plugin::SHOW_DIFFERENCE => {
             drop((list, shown));
             if let Some(node) = selected {
                 show_difference(s, node, 0);
             }
         }
+        _ => {}
+    }
+}
+
+/// A command of Playwright that shows something in a browser of its own, in the window Run, where the person ends it.
+fn playwright_shows(s: &mut State, parts: &Parts, what: &What, command: &str, file: &Path) {
+    let Some(program) = what.package.program(what.framework, &parts.root()) else {
+        return;
+    };
+    let quoted = |path: &Path| {
+        let path = path.to_string_lossy();
+        match cfg!(windows) {
+            true => format!("\"{path}\""),
+            false => format!("'{}'", path.replace('\'', "'\\''")),
+        }
+    };
+    let line = format!("{} {command} {}", quoted(&program), quoted(file));
+    crate::editor::runs::once(s, format!("playwright {command}"), line);
+}
+
+/// Shows a file that a test left behind: a trace by Playwright, anything else in the editor.
+pub(super) fn show_attached(s: &mut State, file: &Attachment) {
+    let Some(parts) = parts(s).cloned() else {
+        return;
+    };
+    let what = {
+        let list = parts.runs.lock();
+        list.shown().map(|run| run.what.clone())
+    };
+    match (file.is_trace(), what, &s.project) {
+        (true, Some(what), _) => playwright_shows(s, &parts, &what, "show-trace", &file.path),
+        (false, _, Some(project)) => open_place(project, &file.path, 1, None),
         _ => {}
     }
 }

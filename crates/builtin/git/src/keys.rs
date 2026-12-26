@@ -32,14 +32,14 @@ use crate::{
 /// line, and in the window Commit the same keys show the difference of the selected change, as the data
 /// says (`keyWhen` of `vcs.showDiff`: not in a text editor, a difference or the changes of the log). In the window Tests
 /// they show what a test wanted and what it got (R14, docs/decisions/0204).
-const SHOW_DIFF_WHERE: &str = "!editor && !view && tool-window != git.commit-window && tool-window != git.log && tool-window != tests.window";
+const SHOW_DIFF_WHERE: &str = "!editor && !view && tool-window != git.commit-window && tool-window != git.log && tool-window != tests.window && (tool-window != project-tree.project || project-element != file)";
 
 /// The tab Commit of the window Commit, where Cmd+D shows the difference of its selected change.
 const IN_THE_COMMIT_WINDOW: &str =
     "tool-window == git.commit-window && tool-window-tab == commit && !editor";
 
 /// The list of the changes of the tab Commit (UI-27): the keys of its rows, not in the field of the message.
-const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view";
+const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view && !terminal";
 /// The rows of the window Project.
 const IN_THE_PROJECT: &str = "tool-window == project-tree.project && !editor && !view";
 /// The text of an editor and the rows of the window Project.
@@ -244,7 +244,7 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
 const IN_A_DIFFERENCE: &str =
-    "(view == git.diff || view == git.all-diffs) && !editor && !tool-window";
+    "(view == git.diff || view == git.all-diffs) && !editor && !tool-window && !terminal";
 /// A difference opened from a list, with a file before the one it shows, or after it (UI-28); the tab with all the files.
 const WITH_A_PREVIOUS_FILE: &str = "(view == git.all-diffs || view == git.diff && git-diff-previous-file) && !editor && !tool-window";
 const WITH_A_NEXT_FILE: &str =

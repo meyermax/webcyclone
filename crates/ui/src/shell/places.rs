@@ -263,6 +263,12 @@ pub struct Places {
     modes: Vec<Shown>,
     /// The tool window that has all the room, while it is shown (U3): not kept for the next run.
     maximized: Option<String>,
+    /// Whether the person works in the tool window: the focus is there, or in a menu or a palette over it.
+    pub fn is_used(&self, id: &str) -> bool {
+        self.has_focus(id)
+            || self.focus == Focus::Elsewhere && self.left_for_elsewhere.as_deref() == Some(id)
+    }
+
     /// The tool window that had the focus last.
     last: Option<String>,
     /// Where the focus is.

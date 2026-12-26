@@ -57,6 +57,27 @@ impl Folder {
         self.path.join("coverage")
     }
 
+    /// Where Playwright puts its report (R24): beside the results, not in the project.
+    fn report(&self) -> PathBuf {
+        self.path.join("report")
+    }
+
+    /// Takes the report of Playwright out of the folder, when there is one: a person looks at it once the run is over.
+    pub fn take_the_report(&self) -> Option<Report> {
+        let report = self.report();
+        if !report.join("index.html").is_file() {
+            return None;
+        }
+        let mut name = self.path.file_name()?.to_owned();
+        name.push("-report");
+        let taken = Report {
+            holder: self.path.with_file_name(name),
+        };
+        writes::create_dir_all(&taken.holder, Some(0o700)).ok()?;
+        writes::rename(&report, &taken.path()).ok()?;
+        Some(taken)
+    }
+
     /// What the reporters write to.
     fn events(&self) -> PathBuf {
         self.path.join(EVENTS)
@@ -65,8 +86,13 @@ impl Folder {
     /// The variables of a run: where the events go. The output is read, not drawn on a terminal, so it has no colors.
     pub fn environment(&self) -> Vec<(String, String)> {
         let events = self.events().to_string_lossy().into_owned();
+        let report = self.report().to_string_lossy().into_owned();
         let own = [
             ("WEBCYCLONE_TESTS", events.as_str()),
+            // The report of Playwright, by its name of today and the one before; it opens when the person wants it.
+            ("PLAYWRIGHT_HTML_OUTPUT_DIR", report.as_str()),
+            ("PLAYWRIGHT_HTML_REPORT", report.as_str()),
+            ("PLAYWRIGHT_HTML_OPEN", "never"),
             ("NO_COLOR", "1"),
             ("FORCE_COLOR", "0"),
         ];
@@ -86,6 +112,25 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The report of a run of Playwright: the directory that `playwright show-report` takes. It goes with the tab of the run.
+#[derive(Debug)]
+pub struct Report {
+    /// Nobody else sees into it.
+    holder: PathBuf,
+}
+
+impl Report {
+    pub fn path(&self) -> PathBuf {
+        self.holder.join("report")
+    }
+}
+
+impl Drop for Report {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.holder);
     }
 }
 
@@ -314,5 +359,25 @@ mod tests {
         let settings = write(root, "test/jest-e2e.json", "{}");
         assert_eq!(near(&e2e), Some(settings));
         assert_eq!(settings_near(Framework::Vitest, &e2e, root), None);
+    }
+    /// RN-71: the report of Playwright outlives the folder of its run, and goes when nobody shows it any more.
+    #[test]
+    fn r24_rn71_the_report_outlives_the_folder() {
+        let folder = Folder::new().unwrap();
+        assert!(folder.take_the_report().is_none());
+        let variables = folder.environment();
+        let said = variables
+            .iter()
+            .find(|(name, _)| name == "PLAYWRIGHT_HTML_OUTPUT_DIR");
+        write(Path::new(&said.unwrap().1), "index.html", "hi");
+        let report = folder.take_the_report().unwrap();
+        drop(folder);
+        assert_eq!(
+            fs::read_to_string(report.path().join("index.html")).unwrap(),
+            "hi"
+        );
+        let holder = report.holder.clone();
+        drop(report);
+        assert!(!holder.exists());
     }
 }

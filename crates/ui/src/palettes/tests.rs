@@ -1464,7 +1464,19 @@ fn ru6_git4_a_list_of_a_plugin_loads_filters_and_runs_what_is_chosen() {
         labels(&rt.state),
         ["Add a fruit…", "apple", "pear", "lemon", "lime"]
     );
+    // A long name without a detail has the room of the whole row, and one with a detail leaves it some.
+    let long = "A fruit with a name that is as long as the subject of a commit may be, and longer";
+    rt.update(|s, _| {
+        let rows = &mut s.palettes.open.as_mut().unwrap().rows;
+        assert!(rows[0].detail.is_none() && rows[3].detail.is_some());
+        for row in [0, 3] {
+            rows[row].label = long.into();
+        }
+    });
     settle(&mut rt, 2);
+    let [whole, beside] =
+        [0, 3].map(|at| crate::testing::rect(&rt, &format!("palette-row-{at}-name"))[2]);
+    assert!(whole > 400. && beside <= 300., "{whole} {beside}");
     type_text(&mut rt, "zzz");
     assert_eq!(labels(&rt.state), ["Add a fruit…"]);
     assert_eq!(

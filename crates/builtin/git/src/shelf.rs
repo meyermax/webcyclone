@@ -31,7 +31,7 @@ use crate::{
 
 pub mod commands;
 pub(crate) mod kept;
-mod making;
+pub(crate) mod making;
 
 use commands::ShelfOperation;
 

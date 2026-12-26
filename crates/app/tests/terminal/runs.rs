@@ -7,7 +7,9 @@ use webcyclone_builtin_terminal::{
 };
 use webcyclone_ui::{
     State,
-    testing::{open_file, press_keys, settle},
+    editor::services::{plugin as services, rows::Row},
+    testing::{element_text, open_file, press_keys, settle},
+    tool_windows::{action_key, menu_item_key, row_key},
 };
 
 use super::{
@@ -36,6 +38,78 @@ fn until_runs(rt: &mut Runtime<State>, expected: &[&str], programs: usize) {
 fn press(rt: &mut Runtime<State>, key: &str) {
     webcyclone_ui::testing::click(rt, key);
     settle(rt, 2);
+}
+
+fn is_shown(rt: &Runtime<State>, window: &str) -> bool {
+    rt.state.shell.shown.iter().any(|id| id == window)
+}
+
+/// RN-36: what starts in Services leaves its tree in sight, which says how it goes, also the first time, when the window Run has
+/// not been there yet; Enter shows the output. A run that starts from elsewhere brings the window Run.
+#[test]
+fn r20_rn36_a_start_in_services_leaves_the_tree_in_sight() {
+    let run = "kind = \"command\"\ncommand = \"serve\"\n";
+    let project = project().file("main.js", "1;\n").file(
+        ".webcyclone/runs/api.toml",
+        &format!("name = \"api\"\n{run}"),
+    );
+    let mut rt = window(&project);
+    let shells = played().running().len();
+    open_file(&mut rt, "main.js");
+    execute(&rt, services::TOGGLE_WINDOW, Vec::new());
+    let row = row_key(services::WINDOW, &Row::Run("api".into()).id());
+    until(&mut rt, "the run in Services", |rt| rt.find(&row).is_some());
+    settle(&mut rt, 5);
+    press(&mut rt, &row);
+    press(&mut rt, &action_key(services::WINDOW, services::START));
+    until(&mut rt, "the program", |rt| {
+        let says = element_text(rt, &row).unwrap_or_default();
+        played().running().len() == shells + 1 && says.contains("running")
+    });
+    settle(&mut rt, 30);
+    assert!(
+        is_shown(&rt, services::WINDOW),
+        "{:?}",
+        rt.state.shell.shown
+    );
+    assert!(!is_shown(&rt, RUN_WINDOW), "{:?}", rt.state.shell.shown);
+    assert!(rt.state.shell.places.has_focus(services::WINDOW));
+
+    press_keys(&mut rt, "enter");
+    until_runs(&mut rt, &["api*"], shells + 1);
+    assert!(is_shown(&rt, RUN_WINDOW));
+    open_file(&mut rt, "main.js");
+    execute(&rt, services::TOGGLE_WINDOW, Vec::new());
+    until(&mut rt, "Services again", |rt| rt.find(&row).is_some());
+    played().exit(Some(3));
+    until(&mut rt, "the end of the program", |rt| {
+        let says = element_text(rt, &row).unwrap_or_default();
+        says.contains("failed with code 3")
+    });
+
+    // From the menu of the row, which has the focus while it is open.
+    let (x, y) = rt.find(&row).expect("the row");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    let item = menu_item_key(services::WINDOW, services::START);
+    until(&mut rt, "the menu", |rt| rt.find(&item).is_some());
+    settle(&mut rt, 30);
+    press(&mut rt, &item);
+    until(&mut rt, "the program again", |rt| {
+        let says = element_text(rt, &row).unwrap_or_default();
+        played().running().len() == shells + 1 && says.contains("running")
+    });
+    settle(&mut rt, 30);
+    assert!(
+        is_shown(&rt, services::WINDOW),
+        "{:?}",
+        rt.state.shell.shown
+    );
+
+    // From the editor.
+    open_file(&mut rt, "main.js");
+    execute(&rt, "runs.run", Vec::new());
+    until(&mut rt, "the window Run", |rt| is_shown(rt, RUN_WINDOW));
 }
 
 /// RN-28, RN-29: a run has a tab in the window Run and none in Terminal; Rerun takes the same tab when the program is over,

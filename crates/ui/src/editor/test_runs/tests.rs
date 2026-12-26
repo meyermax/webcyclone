@@ -728,3 +728,67 @@ fn g40_rn81_the_tests_before_a_commit() {
     let failed = check(&mut rt, &["notes.md"]);
     assert_eq!(failed, [":0 There is no run “shop”"]);
 }
+
+/// RN-71: what Playwright leaves behind is under what the test says; its report and its trace are shown by Playwright itself, in
+/// the window Run, when the person asks for them.
+#[test]
+fn r24_rn71_the_report_and_the_trace_of_playwright() {
+    const TEXT: &str =
+        "import { test } from '@playwright/test';\ntest('buys', async ({ page }) => {});\n";
+    let project = TestProject::new()
+        .file(
+            "package.json",
+            r#"{ "devDependencies": { "@playwright/test": "1" } }"#,
+        )
+        .file("shop.test.ts", TEXT)
+        .with_plugins(with_a_terminal, |_, _| Default::default());
+    let failed = r#"{"is":"test","file":"ROOT/shop.test.ts","names":["buys"],"state":"failed","ms":5,"line":2,"failures":[{"message":"no button","stack":"Error: no button\n    at step click (ROOT/shop.test.ts:2:7)"}],"attachments":[{"name":"trace","path":"ROOT/results/trace.zip"},{"name":"screenshot","path":"ROOT/results/page.png"}]}"#;
+    let rest = "[ \"$1\" = test ] || exit 0\nmkdir -p \"$PLAYWRIGHT_HTML_OUTPUT_DIR\"\necho hi > \"$PLAYWRIGHT_HTML_OUTPUT_DIR/index.html\"\nexit 1\n";
+    plays(project.root(), "playwright", &[failed], rest);
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::RUN_FILE);
+    let over = until_over(&mut rt, 0);
+    let report = over.report.clone().expect("the report");
+    assert!(report.path().join("index.html").is_file());
+    assert!(
+        asked(&project)[0].contains(",html "),
+        "{:?}",
+        asked(&project)
+    );
+    let attached: Vec<String> = {
+        let own = rt.state.editor.parts.test_runs.shown.borrow();
+        let lines = own.lines.iter().filter_map(|line| match line {
+            Line::Attached(file) => Some(file.name.clone()),
+            _ => None,
+        });
+        lines.collect()
+    };
+    assert_eq!(
+        attached,
+        ["trace", "screenshot"],
+        "the first failed test is chosen"
+    );
+
+    let is_asked = |project: &TestProject, words: &str| {
+        let last = asked(project).pop().unwrap_or_default();
+        last.starts_with(words)
+    };
+    run(&mut rt, plugin::SHOW_REPORT);
+    wait_until(&mut rt, "the report", |_| {
+        is_asked(&project, "show-report /")
+    });
+    run(&mut rt, plugin::SHOW_TRACE);
+    wait_until(&mut rt, "the trace", |_| is_asked(&project, "show-trace /"));
+    assert!(
+        asked(&project)
+            .pop()
+            .unwrap()
+            .ends_with("results/trace.zip")
+    );
+
+    // The report goes with the tab of its run.
+    let path = report.path();
+    drop((over, report));
+    run(&mut rt, plugin::CLOSE_TAB);
+    assert!(!path.exists());
+}

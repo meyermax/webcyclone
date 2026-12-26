@@ -53,12 +53,13 @@ use super::{
     code_view::settings,
     follow_the_front,
     plugin::SAVE_ALL,
+    services,
     test_runs::{self, runs::How},
 };
 use crate::{
     bell::{Bell, Inbox, answer_of, forward},
     project::Project,
-    shell,
+    shell, tool_windows,
     window::State,
 };
 
@@ -119,6 +120,7 @@ pub fn desk(s: &State) -> Option<Desk> {
         bell: s.bell.clone(),
         messages: project.messages.clone(),
         prompt: String::new(),
+        is_behind: false,
     })
 }
 
@@ -228,7 +230,13 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     let Some(desk) = desk(s) else {
         return;
     };
-    let desk = Desk { prompt, ..desk };
+    // Services says itself how each goes: the output comes when the person asks for it.
+    let is_behind = s.shell.places.is_used(services::plugin::WINDOW);
+    let desk = Desk {
+        prompt,
+        is_behind,
+        ..desk
+    };
     let fills = match &wanted {
         Wanted::Named(name) => Fills::of(&desk.parts.runs.lock().list, name),
         Wanted::Own(run) => {
@@ -237,10 +245,16 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
         }
     };
     if fills.tests {
-        test_runs::show_the_window(s);
+        match is_behind {
+            true => drop(test_runs::add_window(s)),
+            false => test_runs::show_the_window(s),
+        }
     }
     if fills.run {
         has_the_window(s);
+        if is_behind {
+            tool_windows::make_behind(s, WINDOW);
+        }
     }
     let Some(project) = &s.project else {
         return;
@@ -280,6 +294,13 @@ pub fn again(s: &mut State, before: &Launch, how: How) {
     }
     let run = Box::new((*before.run).clone());
     begin(s, Wanted::Own(run), how, String::new());
+}
+
+/// Runs a line of the program itself, such as the report of Playwright, in a tab of the window Run with this name. It comes into
+/// no list; a second one with the name takes its place.
+pub fn once(s: &mut State, name: String, line: String) {
+    let run = Configuration::new(name, Kind::Command { line });
+    begin(s, Wanted::Own(Box::new(run)), How::Run, String::new());
 }
 
 /// Starts the run of the code: it is one of the list from now on, and the selected one.

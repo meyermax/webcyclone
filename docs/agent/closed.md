@@ -236,6 +236,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `tests.debug-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.toggle-auto-test` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.show-report` | opens the browser of the person | ask the person to do it in WebCyclone |
+| `tests.show-trace` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `tests.stop` | stops the tests that the person runs | ask the person to do it in WebCyclone |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |

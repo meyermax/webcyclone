@@ -8,7 +8,7 @@ use std::{
 };
 
 use super::{
-    events::{About, Event, Failure, State},
+    events::{About, Attachment, Event, Failure, State},
     frameworks::Chosen,
     source::Part,
 };
@@ -27,6 +27,7 @@ pub struct Node {
     pub line: Option<u32>,
     pub failures: Vec<Failure>,
     pub output: String,
+    pub attachments: Vec<Attachment>,
     pub snapshots: u32,
 }
 
@@ -154,6 +155,9 @@ impl Results {
         if !event.output.is_empty() {
             node.output = event.output;
         }
+        if !event.attachments.is_empty() || event.is_again {
+            node.attachments = event.attachments;
+        }
         node.snapshots = event.snapshots;
     }
 
@@ -190,6 +194,7 @@ impl Results {
             line: None,
             failures: Vec::new(),
             output: String::new(),
+            attachments: Vec::new(),
             snapshots: 0,
         });
         match parent {

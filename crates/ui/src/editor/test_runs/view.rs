@@ -18,7 +18,7 @@ use webcyclone_core::{
         icons::{ActionIcon, Icon},
         themes::ColorRole,
     },
-    test_runs::{Counts, Order, Results, Row, State as Went, place_in},
+    test_runs::{Attachment, Counts, Order, Results, Row, State as Went, place_in},
 };
 use webcyclone_view_api::{
     ContentTab, ContentTabs, Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost,
@@ -284,6 +284,18 @@ impl View {
                 icons::sort_by_time(),
                 shows.order == Order::Duration,
             ));
+        let buttons = match run.report {
+            Some(_) => {
+                let picture = icons::file_picture("report.html");
+                let key = button_key(plugin::SHOW_REPORT);
+                let (title, shows) = (title(plugin::SHOW_REPORT), command(plugin::SHOW_REPORT));
+                let button = picture_button(&key, title, None, picture, look, shows);
+                buttons
+                    .child(line_between(look))
+                    .child(button.help(self.tooltip(plugin::SHOW_REPORT)))
+            }
+            None => buttons,
+        };
         let words = status_words(run);
         // How long it took is only shown: a reader of the screen says how the tests went.
         let shown = match run.is_over() {
@@ -559,7 +571,16 @@ fn open_menu(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
         plugin::OPEN_FAILURE,
         plugin::SHOW_DIFFERENCE,
     ];
-    let lines = items.map(|id| menu::command(title(id), id)).into();
+    let mut lines: Vec<_> = items.map(|id| menu::command(title(id), id)).into();
+    let has_a_trace = s.project.as_ref().is_some_and(|project| {
+        let list = project.tests.runs.lock();
+        let selected = s.editor.parts.test_runs.shown.borrow().selected;
+        let node = selected.and_then(|at| list.shown()?.results.node(at));
+        node.is_some_and(|node| node.attachments.iter().any(Attachment::is_trace))
+    });
+    if has_a_trace {
+        lines.push(menu::command(title(plugin::SHOW_TRACE), plugin::SHOW_TRACE));
+    }
     let menu = Menu::new(Place::At(x, y), lines);
     menu::open_of_window(s, WINDOW, menu, tx);
 }
@@ -586,6 +607,8 @@ fn title(command: &str) -> String {
         plugin::OPEN_SOURCE => t!("editor.tests.commands.open_source"),
         plugin::OPEN_FAILURE => t!("editor.tests.commands.open_failure"),
         plugin::CLOSE_TAB => t!("editor.tests.commands.close_tab"),
+        plugin::SHOW_REPORT => t!("editor.tests.commands.show_report"),
+        plugin::SHOW_TRACE => t!("editor.tests.commands.show_trace"),
         _ => t!("editor.tests.commands.show_difference"),
     }
     .into_owned()
@@ -675,6 +698,9 @@ fn output(shown: &Shown, look: &Look) -> El {
     let widest = lines.iter().map(|line| match line {
         Line::Plain(words) => words.chars().count(),
         Line::Title(words) | Line::Message(words) => words.chars().count(),
+        Line::Attached(file) => {
+            file.name.chars().count() + 2 + file.path.to_string_lossy().chars().count()
+        }
         _ => 0,
     });
     let widest = widest.max().unwrap_or(0).min(LONGEST) as f32;
@@ -748,6 +774,15 @@ fn output_line(at: usize, line: &Line, style: TextStyle, look: &Look) -> El {
             let line = linked(words(&title, look.panel_text()), 0..title.len());
             shown.child(line.on_link(move |s: &mut State, _, _: &mut Tx| {
                 super::show_difference(s, node, failure);
+            }))
+        }
+        Line::Attached(file) => {
+            let title = format!("{}: {}", file.name, file.path.display());
+            let from = file.name.len() + 2;
+            let line = linked(words(&title, look.panel_text()), from..title.len());
+            let file = file.clone();
+            shown.child(line.on_link(move |s: &mut State, _, _: &mut Tx| {
+                super::show_attached(s, &file);
             }))
         }
         Line::Snapshot(node) => {
