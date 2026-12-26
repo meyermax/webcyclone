@@ -5,6 +5,8 @@
 /// with the place in bytes, `-` for a group that took no part.
 pub const FOUND: &[(&str, &str, &str, &str)] = &[
     ("a+b", "", "xaab aab", "1:aab"),
+    ("[[](a)\\1", "", "[aa", "0:[aa|1:a"),
+    ("\\400", "", " 0", "0: 0"),
     ("a+b", "g", "xaab aab", "1:aab / 5:aab"),
     ("a+?", "g", "aaa", "0:a / 1:a / 2:a"),
     ("^\\d{3}-\\d{2,}$", "", "123-4567", "0:123-4567"),

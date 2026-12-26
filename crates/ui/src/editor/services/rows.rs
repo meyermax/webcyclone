@@ -475,6 +475,21 @@ mod tests {
         assert!(known.under(&Row::Runs)[3].busy);
     }
 
+    /// RN-36: what ended well is finished; what is in no list stands in the order it started.
+    #[test]
+    fn r20_rn36_the_starts_of_no_list() {
+        let mut known = known();
+        assert_eq!(State::of(&known.launches[0]), State::Finished);
+        let later = Launch {
+            id: 5,
+            name: "a.js".into(),
+            ..known.launches[3].clone()
+        };
+        known.launches.push(later);
+        let rows = said(&known.under(&Row::Runs));
+        assert_eq!(rows[3..], ["main.js | starting", "a.js | starting"]);
+    }
+
     /// RN-36: a group stands for everything in it, each once; of a compound the runs in it are stopped.
     #[test]
     fn r20_rn36_what_is_done_with_several() {

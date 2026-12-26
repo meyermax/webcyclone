@@ -120,6 +120,17 @@ fn u16_ui137_an_action_is_found_with_a_slip_of_the_hand() {
     assert_eq!(labels(&rt.state)[0], "Test.orchard");
 }
 
+/// UI-137: what is nearer to the words of the person is above, whatever the order of the titles is.
+#[test]
+fn u16_ui137_the_nearest_action_is_the_first() {
+    let project = TestProject::new();
+    let mut rt = window(&project);
+    let commands = ["test.orcaestxa", "test.orchestrx"].map(|id| command(id, None));
+    register(&mut rt, commands.into(), &Log::default());
+    find(&mut rt, "orchestra");
+    assert_eq!(labels(&rt.state), ["Test.orchestrx", "Test.orcaestxa"]);
+}
+
 /// The actions that ran from the list are the first ones the next time, the last one on top.
 #[test]
 fn u16_the_last_actions_are_on_top() {

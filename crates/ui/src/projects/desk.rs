@@ -558,6 +558,11 @@ impl Desk {
         menus.get(key).cloned().unwrap_or_default()
     }
 
+    /// As if the system had no menu of the window: the next one is seen when it is set.
+    pub fn forget_the_menu(&self, key: &str) {
+        self.asked.menus.borrow_mut().remove(key);
+    }
+
     /// The person chooses the item of a command in the menu of the window in front.
     pub fn choose_in_the_menu(&mut self, command: &str) {
         let key = self.front().key.clone();

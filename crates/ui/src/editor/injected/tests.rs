@@ -55,6 +55,7 @@ fn l45_lg085_a_comment_says_the_language() {
             vec!["GraphQL: query { b }"],
         ),
         ("// HTML\na = 'b';", vec![]),
+        ("a('language=CSS', 'b');", vec![]),
         ("// language=SQL\n\na = 'b';", vec![]),
         ("/* language=SQL */ a(b); c = 'd';", vec![]),
         ("/* language=Nothing */ a = 'b';", vec![]),

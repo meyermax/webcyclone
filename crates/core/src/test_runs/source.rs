@@ -692,6 +692,16 @@ mod tests {
         all.collect()
     }
 
+    /// RN-68: a slash after a bracket divides, and one in a class of a regular expression does not end it: the test behind them
+    /// is found.
+    #[test]
+    fn r13_rn68_a_slash_divides_or_begins_an_expression() {
+        let divided = "const a = (b) / 2; test('one', () => {}); const c = 1 / 2;\n";
+        assert_eq!(read(divided), ["1-1 test one"]);
+        let in_a_class = "const a = /[/\"]/; test('two', () => {});\n";
+        assert_eq!(read(in_a_class), ["1-1 test two"]);
+    }
+
     /// RN-68: suites in suites with the tests in them, whatever the quotes; the words in comments, in strings and after a
     /// dot declare nothing.
     #[test]

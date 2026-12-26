@@ -484,6 +484,11 @@ mod tests {
             shell(r#"<option name="SCRIPT_TEXT" value="ls &amp;&amp; pwd" />"#),
             "ls && pwd"
         );
+        // A sign of the markup between the quotes is a letter.
+        assert_eq!(
+            shell(r#"<option name="SCRIPT_TEXT" value="ls > a.txt" />"#),
+            "ls > a.txt"
+        );
         let file = r#"<option name="SCRIPT_TEXT" value="" /><option name="SCRIPT_PATH" value="$PROJECT_DIR$/a.sh" />
                       <option name="SCRIPT_OPTIONS" value="-x" />"#;
         assert_eq!(shell(file), "sh 'a.sh' -x");
@@ -500,6 +505,7 @@ mod tests {
               <configuration name="dev" type="js.build_tools.npm"><scripts><script value="dev" /></scripts></configuration>
               <configuration name="temporary" type="js.build_tools.npm" temporary="true" />
               <configuration default="true" type="js.build_tools.npm" />
+              <configuration default="true" name="a template" type="js.build_tools.npm" />
               <configuration name="page" type="JavascriptDebugType" uri="http://localhost" />
             </component>
           </project>"#;
@@ -510,5 +516,6 @@ mod tests {
         }
         let deep = "<a>".repeat(100_000);
         assert_eq!(read(&deep), []);
+        assert_eq!(read(&(deep + &"</a>".repeat(100_000))), []);
     }
 }

@@ -471,6 +471,24 @@ mod tests {
         assert_eq!(names(&list), ["kept", "c", "d", "e", "f", "c (1)"]);
     }
 
+    /// RN-07: another file of Node.js is another run, whatever else is alike.
+    #[test]
+    fn r16_rn07_each_file_has_a_run() {
+        let node = |file: &str| {
+            let kind = Kind::Node {
+                file: file.into(),
+                options: String::new(),
+                arguments: String::new(),
+            };
+            Configuration::new(file, kind)
+        };
+        let mut list = List::default();
+        for name in ["a.js", "b.js", "a.js"] {
+            assert_eq!(list.of_the_code(node(name)), name);
+        }
+        assert_eq!(names(&list), ["a.js", "b.js"]);
+    }
+
     /// RN-17: a compound starts each of its runs once, also the ones of another compound in it; a name that is gone is told.
     #[test]
     fn r17_rn17_what_a_compound_starts() {

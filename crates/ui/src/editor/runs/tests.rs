@@ -14,7 +14,10 @@ use crate::{
         self,
         code_view::menu::{self, Line},
         menu::view as text_menu,
-        test_runs::tests::{plays_at, with_a_terminal},
+        test_runs::{
+            runs::How,
+            tests::{plays_at, with_a_terminal},
+        },
     },
     palettes,
     shell::title_menu,
@@ -513,6 +516,43 @@ fn r3_rn09_the_window_of_the_runs() {
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     assert_eq!(names(&rt.state), ["one", "start:devx"]);
+}
+
+/// RN-11, RN-17: a run that gets another name keeps its place in the compound; only tests are measured, and nothing debugs a
+/// line of the shell.
+#[test]
+fn r17_rn17_a_compound_follows_the_name_of_a_run() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    let both = Kind::Compound {
+        runs: vec!["one".into()],
+    };
+    let runs = vec![command("one", "exit 0"), Configuration::new("all", both)];
+    add(&mut rt, runs);
+    run(&mut rt, plugin::EDIT, Vec::new());
+    click(&mut rt, &configurations::row_key(0));
+    settle(&mut rt, 2);
+    rt.click(&configurations::field_key("name"));
+    settle(&mut rt, 1);
+    type_text(&mut rt, "x");
+    settle(&mut rt, 1);
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    let list = {
+        let runs = rt.state.project.as_ref().unwrap().runs.runs.lock();
+        runs.list.clone()
+    };
+    assert_eq!(names(&rt.state), ["onex", "all"]);
+    let all = &list.all[1].kind;
+    assert!(
+        matches!(all, Kind::Compound { runs } if runs == &["onex"]),
+        "{all:?}"
+    );
+
+    use super::margin::Does;
+    let line = &list.all[0].kind;
+    assert!(Does::Start(How::Run).fits(line) && Does::Modify.fits(line));
+    assert!(!Does::Start(How::Debug).fits(line) && !Does::Start(How::Cover).fits(line));
 }
 
 /// RN-25: a script has an arrow: a press runs it, its color says how it went, the right button has the rest; an edit moves it.

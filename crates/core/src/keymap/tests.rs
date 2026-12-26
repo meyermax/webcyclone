@@ -1422,6 +1422,8 @@ fn u59_ui134_a_ready_keymap_takes_its_keys() {
     let mut expected = kept[..4].to_vec();
     expected.push("cmd-p a.four");
     assert_eq!(list(&keymap), expected);
+    // Taken away, they are still the ones the person may have back.
+    assert!(keymap.is_below("a.three", &Keys::parse("cmd-k cmd-s").unwrap()));
 }
 
 /// UI-134: the ready keymaps are read whole, and none of their bindings takes the keys of another one of its own.

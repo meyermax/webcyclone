@@ -205,6 +205,13 @@ fn g49_gt144_the_tab_goes_to_a_file() {
     assert_eq!(place(&rt, 1, 0), 0.);
     run(&mut rt, NEXT_DIFFERENCE);
     assert_eq!(view.summary(), "a.ts -/1, b.ts 1/1, c.ts -/1, d.ts -/1");
+    // Also when a difference was the current one before; the lines above it are of the file before.
+    for _ in 0..3 {
+        run(&mut rt, NEXT_FILE);
+        settle(&mut rt, 3);
+    }
+    run(&mut rt, NEXT_DIFFERENCE);
+    assert_eq!(view.summary(), "a.ts -/1, b.ts -/1, c.ts -/1, d.ts 1/1");
 }
 
 /// GT-144, GIT-2, GIT-3: a flag and an arrow are about the change of their file, and the command after a press is about
@@ -238,6 +245,12 @@ fn g49_gt144_a_press_is_about_its_file() {
         ("src/two.ts", 0..1, "a\n")
     );
     assert_eq!(reverts.len(), 1);
+    drop(reverts);
+
+    // The arrow alone brings the keys into the tab too.
+    let (mut rt, _, _) = open_all(&source, &keys[0]);
+    click_in(&mut rt, (0, 1), &group_key(0));
+    assert!(element(&rt, all::ROOT).focused);
 }
 
 /// GT-144, AR-4: only the file that changed is read again. The list of a tab of a commit follows the window Commit, and

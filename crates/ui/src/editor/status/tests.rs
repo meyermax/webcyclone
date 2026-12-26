@@ -261,6 +261,56 @@ fn u39_ui82_the_line_breaks_of_a_directory_change_after_a_question() {
     assert!(rt.state.editor.parts.status.directory.said().is_none());
 }
 
+/// UI-82, ED-155: a file of a library is not among the ones that change with others, and its own command asks as any edit of it
+/// does; a file with several kinds of line breaks changes on the disk too, also to the one it is said to have.
+#[test]
+fn u39_ui82_the_files_of_a_library_stay() {
+    let library = "node_modules/x/c.txt";
+    let project = project()
+        .file("src/a.txt", "a\r\nb\r\n")
+        .file("src/mixed.txt", "one\ntwo\r\nthree\n")
+        .file(library, "c\r\nd\r\n");
+    let mut rt = window(&project);
+    let rows = ["src/a.txt", library].map(str::to_owned);
+    let rows = vec![
+        Argument::new(ELEMENT, "src/a.txt"),
+        Argument::new(ELEMENTS, Vec::from(rows)),
+    ];
+    runs(&mut rt, LF, rows);
+    wait_until(&mut rt, "the card", |s| {
+        s.editor.parts.status.directory.said().is_some()
+    });
+    settle(&mut rt, 30);
+    click(&mut rt, CHANGE);
+    let root = project.root().to_owned();
+    let has = |name: &str, text: &str| fs::read_to_string(root.join(name)).unwrap() == text;
+    wait_until(&mut rt, "the file of the project", |_| {
+        has("src/a.txt", "a\nb\n")
+    });
+    settle(&mut rt, 30);
+    assert!(has(library, "c\r\nd\r\n"));
+
+    // The answer about the directory comes when another one is asked for already: nobody waits for it.
+    rt.update(|s, tx| {
+        for path in ["src", "src/mixed.txt"] {
+            let ran = run_command(s, LF, vec![Argument::new(ELEMENT, path)], tx);
+            assert_eq!(ran, Ok(()));
+        }
+    });
+    wait_until(&mut rt, "one kind of line breaks", |_| {
+        has("src/mixed.txt", "one\ntwo\nthree\n")
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    settle(&mut rt, 5);
+    assert!(rt.state.editor.parts.status.directory.said().is_none());
+
+    open(&mut rt, library);
+    runs(&mut rt, LF, Vec::new());
+    settle(&mut rt, 10);
+    assert_eq!(label(&rt, LINE_BREAKS_KEY), "CRLF");
+    assert!(has(library, "c\r\nd\r\n"));
+}
+
 fn from(rt: &Runtime<State>) -> From {
     rt.state.editor.front().unwrap().parts.status.from
 }
