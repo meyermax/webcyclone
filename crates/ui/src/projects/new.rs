@@ -66,7 +66,7 @@ const CREATE_REPOSITORY: &str = "git.create-repository";
 
 /// What a new project does once it is open and trusted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Begin {
+pub(crate) struct Begin {
     has_repository: bool,
     line: Option<String>,
 }
@@ -117,7 +117,7 @@ impl Open {
 }
 
 /// What a window hears of the work aside.
-pub(super) enum Heard {
+pub(crate) enum Heard {
     Templates(Vec<Own>),
     /// The files are there, or why they are not.
     Made(Result<(PathBuf, Begin), String>),

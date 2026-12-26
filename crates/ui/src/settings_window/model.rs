@@ -193,7 +193,7 @@ impl Model {
         let catalog = project.runner.catalog();
         let commands = registry.all::<Command>().into_iter();
         let plugins: HashMap<String, String> = commands
-            .map(|entry| (entry.value.id, entry.plugin.to_string()))
+            .map(|entry| (entry.value.id.clone(), entry.plugin.to_string()))
             .collect();
         let plugin_of = |command: &str| plugins.get(command).cloned();
         Self {

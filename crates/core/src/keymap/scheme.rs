@@ -3,7 +3,7 @@
 //! every command below that works in the same place, so that it leaves no conflicts. What it does not name stays. The file
 //! of the person is over all of them, whichever is chosen.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use super::{
     Binding,
@@ -60,7 +60,7 @@ impl Scheme {
 pub(super) fn takes(
     over: &Binding,
     below: &Binding,
-    commands: &HashMap<String, Entry<Command>>,
+    commands: &HashMap<String, Arc<Entry<Command>>>,
 ) -> bool {
     if !(over.keys.starts_with(&below.keys) || below.keys.starts_with(&over.keys)) {
         return false;
@@ -68,7 +68,7 @@ pub(super) fn takes(
     let Some(command) = commands.get(&over.command) else {
         return false;
     };
-    let of = |command: &Entry<Command>| {
+    let of = |command: &Arc<Entry<Command>>| {
         let condition = command.value.condition.as_deref()?;
         Condition::parse(condition).ok()
     };
