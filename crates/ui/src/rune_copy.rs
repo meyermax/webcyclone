@@ -159,16 +159,25 @@ fn is_pending(rt: &Runtime<State>) -> bool {
 }
 
 /// AR-4, RS-11: the next step of the lexer shares the build of the view with the key that is pressed meanwhile, so a key
-/// typed while the lexer works is not two frames of work.
+/// typed while the lexer works is not two frames of work. The window has other news too: the tree of the project comes
+/// once, in a second or so after the project is open, and builds the view between two keys. So the keys are typed in rows,
+/// and one row that costs a build for each key is enough: a step that asks for a build of its own spoils every row.
 #[test]
 fn ar4_rs11_a_key_while_the_lexer_works_builds_the_view_once() {
-    let project = TestProject::new().file("src/large.ts", &typescript(LINES));
+    let project = TestProject::new().file("src/large.ts", &typescript(3 * LINES));
     let mut rt = window(&project);
     settle(&mut rt, 1);
-    let before = rt.present_view_commits();
-    typed(&mut rt, "abcdef");
-    assert_eq!(rt.present_view_commits() - before, 6);
-    assert!(is_pending(&rt), "the lexer still works");
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        let before = rt.present_view_commits();
+        typed(&mut rt, "abcdef");
+        assert!(is_pending(&rt), "the lexer still works");
+        match rt.present_view_commits() - before {
+            6 => return,
+            other => seen.push(other),
+        }
+    }
+    panic!("the builds of the view for each row of six keys: {seen:?}");
 }
 
 /// The quickest of a number of keys, each with its frame: what the key costs, not what the machine was busy with.

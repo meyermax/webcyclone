@@ -10,10 +10,14 @@
 //! The memory and the time of the processor are what `/bin/ps` says of each process of the group, ten times a second:
 //! without the rights of an administrator, the program of the system at its path. Shared pages of libraries count once
 //! for each process, so the sum is the most it can be. The time of a process that ended is the last one seen of it.
+//!
+//! An application that is killed looks at nothing any more, so the group is led by a guard, a shell of the system that
+//! ends the group when the application is gone ([`Guard`]).
 
 use std::{
     collections::BTreeMap,
     io::Read,
+    os::unix::process::CommandExt as _,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc, LazyLock, Mutex,
@@ -79,6 +83,50 @@ struct StopInner {
     by_person: AtomicBool,
     /// The group, once it runs; 0 before.
     group: AtomicU64,
+}
+
+/// What ends a build when the application cannot: `SIGKILL`, a crash. The shell leads the group and waits for the end of
+/// its input, which the system closes together with the application. The application has a group of its own, so whoever
+/// ends that one does not end the guard.
+struct Guard<'a> {
+    shell: Child,
+    stop: &'a Stop,
+}
+
+/// Its name is what a person sees in the list of the processes.
+const GUARD: [&str; 3] = [
+    "-c",
+    r#"trap "" HUP INT TERM; read -r line; kill -KILL 0"#,
+    "webcyclone-build-guard",
+];
+
+impl<'a> Guard<'a> {
+    fn start(stop: &'a Stop) -> std::io::Result<Self> {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(GUARD)
+            .env_clear()
+            .current_dir("/")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let shell = command.spawn()?;
+        Ok(Self { shell, stop })
+    }
+
+    fn group(&self) -> u32 {
+        self.shell.id()
+    }
+}
+
+impl Drop for Guard<'_> {
+    /// The number of the group is nobody else's until its leader is waited for.
+    fn drop(&mut self) {
+        self.stop.0.group.store(0, Ordering::SeqCst);
+        kill_group(u64::from(self.group()));
+        let _ = self.shell.wait();
+    }
 }
 
 impl Stop {
@@ -166,15 +214,13 @@ pub(super) struct Watched {
     pub(super) peak_memory: u64,
     /// The most processes of the group at a look.
     pub(super) most_processes: usize,
-    /// The processes of the group after its end: none expected.
+    /// The processes of the group after its end, without the guard: none expected.
     pub(super) left: usize,
 }
 
-/// Runs `command` in a process group of its own until it ends or is stopped; reads its output on threads of its own.
-/// Blocks: for a thread that may wait.
+/// Runs `command` in the process group of a [`Guard`] until it ends or is stopped; reads its output on threads of its
+/// own. Blocks: for a thread that may wait.
 pub(super) fn watch(mut command: Command, limits: Limits, stop: &Stop) -> std::io::Result<Watched> {
-    use std::os::unix::process::CommandExt as _;
-
     let number = {
         let mut running = lock(&RUNNING);
         if running.quitting {
@@ -186,14 +232,15 @@ pub(super) fn watch(mut command: Command, limits: Limits, stop: &Stop) -> std::i
         number
     };
     let _registered = Unregister(number);
+    let guard = Guard::start(stop)?;
+    let group = guard.group();
     command
-        .process_group(0)
+        .process_group(i32::try_from(group).map_err(std::io::Error::other)?)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let started = Instant::now();
     let mut child = command.spawn()?;
-    let group = child.id();
     stop.0.group.store(u64::from(group), Ordering::SeqCst);
     // Stopped before the group was known: it is ended now.
     if stop.is_stopped() {
@@ -329,7 +376,8 @@ pub(super) struct Look {
     pub(super) times: Vec<(u32, Duration)>,
 }
 
-/// The processes of the group, their memory and the time of the processor of each, as `/bin/ps` says.
+/// The processes of the group, their memory and the time of the processor of each, as `/bin/ps` says. Its leader is the
+/// guard, not the build.
 pub(super) fn group_look(group: u32) -> Look {
     let Ok(listed) = Command::new("/bin/ps")
         .args(["-axo", "pid=,pgid=,rss=,stat=,time="])
@@ -349,7 +397,7 @@ pub(super) fn group_look(group: u32) -> Look {
             continue;
         };
         // A zombie has ended: it waits only for its parent to read its end.
-        if pgid.parse() != Ok(group) || stat.starts_with('Z') {
+        if pgid.parse() != Ok(group) || pid.parse() == Ok(group) || stat.starts_with('Z') {
             continue;
         }
         look.processes += 1;

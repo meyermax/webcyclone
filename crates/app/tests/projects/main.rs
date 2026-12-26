@@ -6,7 +6,7 @@
 //!
 //! A binary of its own: it measures the memory of its process, which other tests would change.
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use webcyclone_app::{
     program::{PluginStartup, Program, ProgramStartup},
@@ -127,20 +127,38 @@ fn rs3_ui8_rel1_a_hundred_projects_opened_and_closed_leave_no_memory_and_no_thre
     let mut desk = Desk::start_as(&person, Some(first.root()), making);
     desk.wait("the first project", |desk| desk.built() == [true]);
     // The first ones make what a process makes once: caches, the pools of threads.
-    for _ in 0..20 {
+    for _ in 0..25 {
         open_and_close(&mut desk, &second);
     }
-    let (held, running) = (resident(), threads());
-    for _ in 0..90 {
-        open_and_close(&mut desk, &second);
+    // What a closed project leaves is there after each row of them. What the process makes once, and what the system brings
+    // back into the memory after a sleep, is there after one row: the least of them counts.
+    const ROWS: usize = 3;
+    const PROJECTS: usize = 25;
+    let running = threads();
+    let mut held = vec![resident()];
+    for _ in 0..ROWS {
+        for _ in 0..PROJECTS {
+            open_and_close(&mut desk, &second);
+        }
+        held.push(resident());
     }
-    let (held_after, running_after) = (resident(), threads());
-    let grown = held_after.saturating_sub(held);
-    println!("resident {held} → {held_after} KiB, threads {running} → {running_after}");
-    // The limit of `main`. What a closed project kept for half a minute (docs/decisions/0171) was 11 MiB here.
+    let rows = held.windows(2).map(|it| it[1].saturating_sub(it[0]));
+    let grown = rows.min().expect("a row") * 90 / PROJECTS;
+    // A thread of a pool ends a little after its work.
+    let mut running_after = threads();
+    for _ in 0..50 {
+        if running_after <= running + 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        running_after = threads();
+    }
+    println!("resident {held:?} KiB, threads {running} → {running_after}");
+    // The limit of `main`, for 90 projects. What a closed project kept for half a minute (docs/decisions/0171) was 11 MiB
+    // here.
     assert!(
         grown < 4 * 1024,
-        "90 more projects opened and closed: the process holds {grown} KiB more ({held} → {held_after})"
+        "90 projects opened and closed hold {grown} KiB more at least: {held:?}"
     );
     assert!(
         running_after <= running + 2,

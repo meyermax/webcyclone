@@ -511,8 +511,10 @@ fn rs13_ui13_new_makes_a_file_or_a_directory() {
     window.answer("new/one.ts");
     window.until_selected("lib/new/one.ts");
     assert_eq!(window.read("lib/new/one.ts"), "");
-    let front = window.rt.state.editor.front().map(|tab| tab.name.clone());
-    assert_eq!(front.as_deref(), Some("lib/new/one.ts"));
+    window.until("its tab", |window| {
+        let front = window.rt.state.editor.front();
+        front.is_some_and(|tab| tab.name == "lib/new/one.ts")
+    });
 
     window.choose("lib", "project-tree.new");
     window.answer("empty/");
@@ -833,7 +835,11 @@ fn u34_undo_moves_several_files_back_at_once() {
     press_keys(&mut window.rt, "f6");
     window.answer_the_dialog("lib");
     window.until_read("lib/uses.ts", "import './deep';\nimport './two';\n");
-    window.until_row("deep.ts");
+    // The tree goes with the files, and only then stays where the person goes.
+    window.until("the tree is where the files went", |window| {
+        let selected = window.rt.state.tool_windows.selected_element(TREE);
+        selected.is_some_and(|row| row.starts_with("lib/"))
+    });
     window.select("lib");
     window.undo_until("both files are back", |window| {
         window.exists("src/a/deep.ts") && window.exists("src/a/two.ts")

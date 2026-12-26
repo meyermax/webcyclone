@@ -401,8 +401,9 @@ fn g14_a_file_of_a_commit_in_the_window() {
     dialog(&mut rt, Kind::Confirm, "Get from Revision");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "let mine;\n");
     answer(&mut rt, "Get");
+    // Git takes the file away before it writes the other one.
     wait_for(&mut rt, "the file", |_| {
-        std::fs::read_to_string(&path).unwrap() == before
+        std::fs::read_to_string(&path).is_ok_and(|text| text == before)
     });
 }
 

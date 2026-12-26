@@ -798,6 +798,56 @@ fn rel1_quitting_ends_the_builds_that_run_and_starts_none() {
     assert!(watchdog::watch(Command::new("/bin/echo"), LIMITS, &Stop::new()).is_ok());
 }
 
+/// REL-1: an application that is killed stops nothing itself, and nothing of its build is left. The application is this
+/// test in a process of its own.
+#[test]
+fn rel1_the_build_of_a_killed_application_ends() {
+    const NAME: &str = "rust_build::tests::rel1_the_build_of_a_killed_application_ends";
+    const CHILD: &str = "WEBCYCLONE_TEST_BUILD_KILLED";
+    if let Some(numbers) = std::env::var_os(CHILD) {
+        let mut command = Command::new("/bin/sh");
+        let build = "/bin/sleep 60 & echo $$ $! $PPID > \"$0\"; wait";
+        command.args(["-c", build]).arg(numbers);
+        let ended = watchdog::watch(command, LIMITS, &Stop::new());
+        panic!("nobody has killed the application: {ended:?}");
+    }
+    let fixture = Fixture::new("killed");
+    let file = fixture.dir.join("numbers");
+    let mut application = Command::new(std::env::current_exe().unwrap())
+        .args([NAME, "--exact", "--nocapture"])
+        .env(CHILD, &file)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let within = |seconds: u64| started.elapsed() < Duration::from_secs(seconds);
+    let numbers = loop {
+        let said = fs::read_to_string(&file).unwrap_or_default();
+        if said.ends_with('\n') {
+            break said;
+        }
+        assert!(within(20), "the build did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let numbers: Vec<&str> = numbers.split_whitespace().collect();
+    let [shell, sleep, parent] = numbers[..] else {
+        panic!("{numbers:?}");
+    };
+    assert_eq!(parent, application.id().to_string());
+    let is_alive = |number: &str| {
+        let number = rustix::process::Pid::from_raw(number.parse().unwrap()).unwrap();
+        rustix::process::test_kill_process(number).is_ok()
+    };
+    assert!(is_alive(shell) && is_alive(sleep));
+    application.kill().unwrap();
+    application.wait().unwrap();
+    while is_alive(shell) || is_alive(sleep) {
+        assert!(within(40), "the build goes on without the application");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 // On a real toolchain.
 
 /// AG-13, SEC-1: a build under the sandbox, where there is no network, gives the module with the text of the sources

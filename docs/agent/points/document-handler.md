@@ -224,6 +224,13 @@ export default {
         count(event.val.path);
       } else if (event.tag === "changed") {
         count(event.val.path);
+      } else if (event.tag === "lost") {
+        // Some events did not come, such as the one that woke the plugin and did not wait until it was loaded.
+        const open = documents.openDocuments().filter((document) => document.language === "markdown");
+        const last = open.at(-1);
+        if (last !== undefined) {
+          count(last.path);
+        }
       }
     },
   },

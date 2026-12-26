@@ -176,6 +176,29 @@ fn r3_the_name_of_a_test_in_a_run() {
     }
 }
 
+/// RN-68, RN-37: the arrow stands after the number of its line, so a press on the number sets a breakpoint there and runs
+/// nothing.
+#[test]
+fn r13_rn68_the_arrow_of_a_test_stands_after_the_number() {
+    let project = project();
+    let mut rt = window(&project, true);
+    let id = rt.state.editor.front().unwrap().id;
+    let [left, ..] = rect(&rt, &format!("editor-gutter-{id}"));
+    let digits = 3. * rune::text::advance("0", rt.state.code_font.style());
+    let [arrow, top, _, height] = rect(&rt, &mark_key(1));
+    assert!(arrow > left + digits, "{arrow} {left} {digits}");
+    let (x, y) = (left + digits - 4., top + height / 2.);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    let debugger = &rt.state.project.as_ref().unwrap().debugger;
+    let lines: Vec<u32> = (debugger.breakpoints.lock().all().iter())
+        .map(|it| it.line)
+        .collect();
+    assert_eq!(lines, [1]);
+    assert!(!project.root().join("arguments.log").exists());
+}
+
 /// RN-68: a press on the arrow of a test runs it alone, by its names; then the arrows say how the tests went. The keys run
 /// the one at the caret.
 #[test]

@@ -432,6 +432,17 @@ fn rs5_ui24_the_tree_is_kept_for_the_next_start() {
     assert!((rect(&again, TREE)[2] - before - 60.).abs() < 1.5);
 }
 
+/// The field of the search has the focus and its whole text is selected: the command comes to the log after the palette is
+/// closed, and what is typed before that goes behind the old text.
+fn search_again(rt: &mut Runtime<State>) {
+    find_action(rt, "Search Git Log by Text or Hash");
+    wait_for(rt, "the text of the field is selected", |rt| {
+        let tree = rt.accessibility_tree();
+        let mut selections = tree.nodes.iter().filter_map(|(_, it)| it.text_selection());
+        selections.any(|it| it.anchor != it.focus)
+    });
+}
+
 /// UI-26, UI-4, UI-1: every action of the bar of the filters runs from its button, from Find Action and by its keys: the
 /// focus into the field, typing filters at once, `.*` and `Cc`, the lists of the four filters, their "×" only while they
 /// are chosen.
@@ -462,14 +473,14 @@ fn rs5_ui26_the_filters_from_find_action_the_keys_and_the_buttons() {
     wait_for(&mut rt, "the case is off", |rt| subjects(rt) == with_login);
     // `.*`: a dot is any character. The search again selects what the field has: typing replaces it.
     click(&mut rt, TOGGLE_REGEX);
-    find_action(&mut rt, "Search Git Log by Text or Hash");
+    search_again(&mut rt);
     type_text(&mut rt, "l.g.n");
     wait_for(&mut rt, "the commits of the expression", |rt| {
         subjects(rt) == with_login
     });
     find_action(&mut rt, "Regex in Git Log Search");
     wait_for(&mut rt, "the dot is a dot", |rt| status(rt) == "0 commits");
-    find_action(&mut rt, "Search Git Log by Text or Hash");
+    search_again(&mut rt);
     press(&mut rt, Key::Backspace, Mods::NONE);
     wait_for_commits(&mut rt, 6);
 
