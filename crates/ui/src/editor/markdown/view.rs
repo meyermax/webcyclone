@@ -233,6 +233,10 @@ fn preview(s: &State, cx: &Cx<State>, tab: &Tab) -> El {
         return place.child(words.padding(PAD));
     }
     read_places(cx, tab, shown);
+    // As wide as the column was in the last frame.
+    let column = cx
+        .layout(&scroll_key(id))
+        .map(|[_, _, width, _]| width - 2. * PAD);
     let size = settings_of(&s.editor).map_or(UI_TEXT_SIZE, size_of);
     let viewport = col()
         .key(scroll_key(id))
@@ -246,13 +250,13 @@ fn preview(s: &State, cx: &Cx<State>, tab: &Tab) -> El {
             col()
                 .w_full()
                 .padding(PAD)
-                .child(page(tab, shown, size, look)),
+                .child(page(tab, shown, size, column, look)),
         );
     place.child(scroll_bars::down(viewport, look))
 }
 
 /// The blocks of the text.
-fn page(tab: &Tab, shown: &Shown, size: f32, look: &Look) -> El {
+fn page(tab: &Tab, shown: &Shown, size: f32, column: Option<f32>, look: &Look) -> El {
     let id = tab.id;
     let pictures = shown.pictures.clone();
     Markdown::new(shown.body())
@@ -278,24 +282,33 @@ fn page(tab: &Tab, shown: &Shown, size: f32, look: &Look) -> El {
         .on_task_tx(move |s: &mut State, _, at, is_checked, _: &mut Tx| {
             super::check(s, id, at, is_checked);
         })
-        .render(&style(look, size))
+        .render(&style(look, size, column))
+}
+
+/// How wide the diagrams are at most in a column so wide. A wider one is drawn smaller, however small, as in the reference:
+/// all of it is seen. In steps: a diagram is laid out again for another width, and the edge of the preview is dragged.
+fn width_of_a_diagram(column: Option<f32>) -> f32 {
+    const MOST: f32 = 900.;
+    const STEP: f32 = 20.;
+    let column = column.unwrap_or(MOST).min(MOST);
+    (column / STEP).floor() * STEP
 }
 
 /// The letters and the gaps of a page: the ones of the documentation, with the headings bigger.
-fn style(look: &Look, size: f32) -> MarkdownStyle {
+fn style(look: &Look, size: f32, column: Option<f32>) -> MarkdownStyle {
     /// How much bigger the letters of a heading are, from the first level.
     const HEADINGS: [f32; 6] = [2., 1.5, 1.25, 1.1, 1., 0.9];
-    /// How wide a diagram is at most; a wider one is drawn smaller.
-    const DIAGRAM: f32 = 900.;
     let gap = (size * 0.8).round();
     let ground = look.color(ColorRole::MutedBackground);
     let border = look.color(ColorRole::Border);
     let mut style = prose::style(look, size)
-        .diagram(look.editor_card(), border, look.muted())
+        // The border of the windows cannot be seen on this ground in a dark theme.
+        .diagram(look.editor_card(), look.muted().alpha(0.5), look.muted())
         .diagram_surface(ground, border, look.editor_card())
         .diagram_note(ground, border)
         .diagram_font(TextStyle::new(size - 1., 400.))
-        .diagram_max_width(DIAGRAM)
+        .diagram_max_width(width_of_a_diagram(column))
+        .diagram_min_scale(0.)
         .paragraph_margin(gap, gap)
         .image_margin(gap, gap)
         .code_margin(gap, gap)
