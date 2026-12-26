@@ -327,12 +327,13 @@ fn n30_the_hints_go_with_the_edits_and_the_folds() {
     settle(&mut rt, 2);
     let moved = owned(&[(path, "path:"), (mode, "mode:"), (width + 1, "width:")]);
     assert_eq!(shown(&rt.state), moved);
-    let rooms = |rt: &Runtime<State>| {
-        let tab = rt.state.editor.front().unwrap();
+    let rooms_of = |s: &State| {
+        let tab = s.editor.front().unwrap();
         let shown = tab.edit.replacements().iter();
         let shown = shown.map(|(hidden, shown)| (hidden.start, shown.trim_start().to_owned()));
         shown.collect::<Vec<_>>()
     };
+    let rooms = |rt: &Runtime<State>| rooms_of(&rt.state);
     let expected = [(path, "\""), (mode, "1"), (width + 1, "1")];
     assert_eq!(rooms(&rt), owned(&expected));
 
@@ -351,9 +352,10 @@ fn n30_the_hints_go_with_the_edits_and_the_folds() {
         }
     });
     type_text(&mut rt, "\n");
-    settle(&mut rt, 2);
     let folded = owned(&[(path + 1, "\""), (mode + 1, "1"), (block + 1, "{...}")]);
-    assert_eq!(rooms(&rt), folded);
+    // An answer to the question before this edit may come between: the next one puts it right.
+    wait_until(&mut rt, "the hints a line below", |s| rooms_of(s) == folded);
+    settle(&mut rt, 2);
     click(&mut rt, &arrow_key(2));
     settle(&mut rt, 2);
     assert_eq!(rooms(&rt).len(), 3);
