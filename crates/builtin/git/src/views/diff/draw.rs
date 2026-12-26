@@ -38,8 +38,8 @@ use crate::{
         three::THREE_SIDES,
     },
     views::parts::{
-        self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, button_color,
-        separator, small,
+        self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, bar_height,
+        button_color, separator, small,
     },
 };
 
@@ -254,7 +254,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("diff.toolbar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(8.)
         .gap(2.)
         .center_y()

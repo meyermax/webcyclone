@@ -407,6 +407,7 @@ mod tests {
                 remote: vec![remote("alpha"), remote("feature/login")],
                 remotes: vec!["origin".into()],
                 tags: vec!["v1.10".into(), "v1.9".into()],
+                mine: None,
                 favorites: [
                     "refs/heads/zeta",
                     "refs/remotes/origin/alpha",

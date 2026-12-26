@@ -12,7 +12,7 @@ use rune::{
 use webcyclone_plugin_api::{icons::Icon, themes::ColorRole};
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
-use super::parts::{Given, PICTURE};
+use super::parts::{Given, PICTURE, row_height};
 
 /// The height of a row of the trees of the core (`crates/ui/src/look.rs`), and the room at the ends of a row.
 pub(super) const ROW: f32 = 24.;
@@ -70,8 +70,9 @@ enum Go {
 
 /// Where a list is scrolled to, as Rune said last, and whether the focus is in it.
 pub(super) struct Place {
-    /// The height of a row.
-    row: f32,
+    /// The height of a row, and the one in Compact Mode when that is on (U14).
+    own: f32,
+    row: Cell<f32>,
     offset: Cell<f32>,
     viewport: Cell<f32>,
     focused: Cell<bool>,
@@ -88,12 +89,19 @@ impl Place {
     /// The place of a list whose rows are so high.
     pub(super) fn of_rows(row: f32) -> Self {
         Self {
-            row,
+            own: row,
+            row: Cell::new(row),
             offset: Cell::default(),
             viewport: Cell::default(),
             focused: Cell::default(),
             go: Cell::default(),
         }
+    }
+
+    /// The height of a row in this look.
+    fn fit(&self, look: &Look) -> f32 {
+        self.row.set(row_height(look, self.own));
+        self.row.get()
     }
 
     /// Brings a row into sight in the next frame.
@@ -109,7 +117,7 @@ impl Place {
     /// Brings a row to the top in the next frame, so much of it above the top ([`Place::top`]): what was read again
     /// keeps its place so.
     pub(super) fn scroll_to(&self, row: usize, within: f32) {
-        let offset = row as f32 * self.row + within;
+        let offset = row as f32 * self.row.get() + within;
         self.offset.set(offset);
         self.go.set(Some(Go::Offset(offset)));
     }
@@ -124,8 +132,8 @@ impl Place {
     /// The row at the top of the list and how much of it is above the top.
     pub(super) fn top(&self) -> (usize, f32) {
         let offset = self.offset.get().max(0.);
-        let row = (offset / self.row).floor();
-        (row as usize, offset - row * self.row)
+        let row = (offset / self.row.get()).floor();
+        (row as usize, offset - row * self.row.get())
     }
 
     pub(super) fn set_focused(&self, focused: bool) {
@@ -144,7 +152,7 @@ impl Place {
     /// How many rows Page Up and Page Down go: the ones in sight but one.
     pub(super) fn page(&self) -> isize {
         let in_sight = match self.viewport.get() {
-            height if height > 0. => (height / self.row) as usize,
+            height if height > 0. => (height / self.row.get()) as usize,
             _ => PAGE,
         };
         in_sight.saturating_sub(1).max(1) as isize
@@ -159,17 +167,17 @@ impl Place {
         let Some(go) = self.go.take() else {
             return;
         };
-        let offset = self.offset.get();
+        let (offset, high) = (self.offset.get(), self.row.get());
         let y = match go {
             Go::Nearest(row) => {
-                let top = row as f32 * self.row;
+                let top = row as f32 * high;
                 match top {
                     top if top < offset => top,
-                    top if top + self.row > offset + height => top + self.row - height,
+                    top if top + high > offset + height => top + high - height,
                     _ => return,
                 }
             }
-            Go::Center(row) => row as f32 * self.row - (height - self.row) / 2.,
+            Go::Center(row) => row as f32 * high - (height - high) / 2.,
             Go::Offset(offset) => offset,
         };
         tx.scroll_to_y(key, y.max(0.));
@@ -185,6 +193,7 @@ pub(super) struct List<'a> {
     /// What the conditions of the keys of its rows ask for (`crate::keys`).
     pub(super) contexts: Vec<&'static str>,
     pub(super) place: &'a Rc<Place>,
+    pub(super) look: &'a Look,
 }
 
 impl List<'_> {
@@ -198,17 +207,18 @@ impl List<'_> {
         on_key: impl Fn(&KeyEvent, &mut Tx) -> bool + 'static,
     ) -> El {
         let focused = self.place.focused.get();
+        let height = self.place.fit(self.look);
         let rows = col()
             .key(format!("{}-rows", self.key))
             .w_full()
             .growth(GrowthSpec::default())
             .virtual_rows_erased(
                 count,
-                self.place.row,
+                height,
                 move |_, index| Cow::Owned(keys(index)),
                 move |_, index| build(index, focused),
             )
-            .virtual_rows_version((focused, version));
+            .virtual_rows_version((focused, height.to_bits(), version));
         self.around(rows, on_key)
     }
 
@@ -321,7 +331,9 @@ impl Row {
     /// The row; the one who draws it adds what a press does.
     pub(super) fn draw(self, given: &Given, look: &Look, focused: bool) -> El {
         let form = self.form;
-        let mut arrow = row().size(form.arrow, form.height).shrink_by(0.).center_y();
+        let height = row_height(look, form.height);
+        let indent = form.indent.min(look.measures().indent);
+        let mut arrow = row().size(form.arrow, height).shrink_by(0.).center_y();
         let expanded = self.arrow.as_ref().map(|arrow| arrow.expanded);
         if let Some(Arrow {
             key,
@@ -363,7 +375,7 @@ impl Row {
             .min_w(0.)
             .center_y()
             .radius(form.radius)
-            .pl(form.padding + form.indent * self.depth as f32)
+            .pl(form.padding + indent * self.depth as f32)
             .pr(PADDING)
             .child(arrow)
             .children(self.flag);
@@ -400,7 +412,7 @@ impl Row {
             .level(self.depth as u32 + 1)
             .says_selected(self.selected)
             .w_full()
-            .h(form.height)
+            .h(height)
             .px(form.margin)
             .child(plate);
         if let Some(description) = self.description {

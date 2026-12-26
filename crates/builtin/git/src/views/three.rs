@@ -29,7 +29,7 @@ use webcyclone_view_api::{
 
 use super::{
     diff::{LINE_TINT, Text, kinds_of, spans},
-    parts::{Given, Picture, Tool, separator, small},
+    parts::{Given, Picture, Tool, bar_height, separator, small},
     shared::Shared,
 };
 use crate::diff::{
@@ -460,7 +460,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("diff.toolbar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(8.)
         .gap(2.)
         .center_y()

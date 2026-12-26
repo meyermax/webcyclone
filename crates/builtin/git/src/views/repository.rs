@@ -21,7 +21,7 @@ use webcyclone_view_api::{Look, MenuLine, UI_TEXT_SIZE, not_open};
 
 use super::{
     alarm::Alarm,
-    parts::{Given, Picture, Tool, small},
+    parts::{Given, Picture, Tool, bar_height, small},
     rows::{Arrow, List, Place, Row},
 };
 use crate::{
@@ -427,7 +427,7 @@ impl RepositoryTab {
             .role("toolbar")
             .label(given.text("history.repository.bar"))
             .w_full()
-            .h(BAR)
+            .h(bar_height(look, BAR))
             .shrink_by(0.)
             .px(8.)
             .center_y()
@@ -448,6 +448,7 @@ impl RepositoryTab {
                 None => Vec::new(),
             },
             place: &self.place,
+            look,
         };
         let keys = self.clone();
         let on_key = move |event: &KeyEvent, _tx: &mut Tx| keys.on_key(event);
