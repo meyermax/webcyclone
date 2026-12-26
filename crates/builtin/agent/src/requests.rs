@@ -74,6 +74,32 @@ pub fn filled(words: &str, code: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+/// Of a long output so many characters of its beginning and of its end are given: what failed is said at the end.
+const FIRST: usize = 1500;
+const LAST: usize = 4500;
+
+/// The request to explain an output of the terminal (LG-126), on one line: `⏎` is where a line of it ends.
+pub fn explain_output(output: &str) -> String {
+    let lines = output.lines().map(str::trim_end);
+    let lines: Vec<String> = lines
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().filter(|sign| !sign.is_control()).collect())
+        .collect();
+    let said = lines.join(" ⏎ ");
+    let count = said.chars().count();
+    let said = match count > FIRST + LAST {
+        true => {
+            let first: String = said.chars().take(FIRST).collect();
+            let last: String = said.chars().skip(count - LAST).collect();
+            format!("{first} … (the middle is left out) … {last}")
+        }
+        false => said,
+    };
+    format!(
+        "Explain this output of the terminal, and how to fix what failed in it. ⏎ stands for the end of a line: {said}"
+    )
+}
+
 /// The request to fix a problem that the editor shows.
 pub fn fix(problem: &str, code: &str) -> String {
     filled(
@@ -116,6 +142,20 @@ mod tests {
         for nothing in ["", "  ", "Title ::", ":: words"] {
             assert_eq!(own(nothing), None, "{nothing}");
         }
+    }
+
+    #[test]
+    fn l35_lg126_an_output_to_explain() {
+        let said = explain_output("$ npm test\r\n\n\u{1b}[31mFAIL\tsum.test.ts  \n  expected 2\n");
+        assert!(
+            said.ends_with(": $ npm test ⏎ [31mFAILsum.test.ts ⏎   expected 2"),
+            "{said}"
+        );
+        assert!(!said.contains(['\n', '\r', '\u{1b}']));
+        let long = format!("begins\n{}\nends", "строка\n".repeat(4000));
+        let cut = explain_output(&long);
+        assert!(cut.contains(": begins ⏎ строка") && cut.ends_with("строка ⏎ ends"));
+        assert!(cut.contains("the middle is left out") && cut.chars().count() < FIRST + LAST + 250);
     }
 
     #[test]

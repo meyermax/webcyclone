@@ -100,6 +100,10 @@ pub const ACTIONS: &str = "agent.actions";
 pub const ASK: &str = "agent.ask";
 /// The argument of [`ASK`]: without it the field is shown. `{code}` in it is the place of the code.
 pub const REQUEST: &str = "request";
+/// Asks about an output of the terminal: [`TEXT`], as it is there (the plugin `terminal`).
+pub const EXPLAIN_OUTPUT: &str = "agent.explain-output";
+/// Claude Code was not there: it starts, and the person asks again.
+pub const ASK_AGAIN: &str = "agent.ask-again";
 const ASK_WORDS: &str = "agent.ask-words";
 /// Says the words of the argument [`TEXT`] as they are: the notes of the person about the changes (L37, the plugin git).
 pub const TELL: &str = "agent.tell";
@@ -490,6 +494,19 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         Command {
+            id: EXPLAIN_OUTPUT.into(),
+            title_key: "commands.explain-output".into(),
+            condition: None,
+            parameters: vec![parameter(TEXT, ValueKind::Text, true)],
+        }
+        .into(),
+        card(
+            ASK_AGAIN,
+            Severity::Information,
+            "notifications.ask-again",
+            Vec::new(),
+        ),
+        Command {
             id: TELL.into(),
             title_key: "commands.tell".into(),
             condition: None,
@@ -647,6 +664,18 @@ impl Agent {
             .map(|active| requests::code_at(&active.path, active.selection, active.caret));
         self.say(requests::filled(words, &code.unwrap_or_default()))
             .await
+    }
+
+    /// An output may have passwords in it, and other programs see the arguments of a program: it goes only to the session that
+    /// runs. Without one it is started, and the person asks again.
+    async fn explain(&self, output: &str) -> Result<(), ApiError> {
+        if self.watch.last().is_some() {
+            return self.say(requests::explain_output(output)).await;
+        }
+        if self.host.project.is_trusted() {
+            self.tell(ASK_AGAIN, Vec::new())?;
+        }
+        self.start(None).await
     }
 
     async fn fix(&self, problem: &str, line: u32) -> Result<(), ApiError> {
@@ -926,6 +955,10 @@ impl CommandHandler for Agent {
                         let dialogs = &self.host.dialogs;
                         dialogs.ask_text(ASK_WORDS.into(), String::new(), None, Vec::new())
                     }
+                },
+                EXPLAIN_OUTPUT => match text(TEXT) {
+                    Some(output) => self.explain(&output).await,
+                    None => Ok(()),
                 },
                 TELL => match text(TEXT) {
                     Some(words) => self.say(words).await,
