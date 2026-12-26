@@ -202,6 +202,7 @@ impl ProjectPlugins {
             fall_backs: Arc::default(),
         });
         let (jobs, received) = async_channel::unbounded();
+        let since = SystemTime::now();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
             let opened = weak.clone();
             let languages = LanguageWatch::new(
@@ -228,7 +229,7 @@ impl ProjectPlugins {
                 asked: AtomicBool::new(false),
                 told: Mutex::default(),
                 looks: AtomicU64::new(0),
-                since: SystemTime::now(),
+                since,
             }
         });
 
@@ -303,7 +304,9 @@ impl ProjectPlugins {
             let to_files = jobs.clone();
             runtime.spawn(Box::pin(async move {
                 while let Some(changed) = changes.next().await {
-                    if changed.begins && to_files.try_send(Job::Watched).is_err() {
+                    // Watched since before the first reading, it told of everything.
+                    let is_late = changed.begins.is_some_and(|begins| begins >= since);
+                    if is_late && to_files.try_send(Job::Watched).is_err() {
                         return;
                     }
                     let mut paths: Vec<String> =

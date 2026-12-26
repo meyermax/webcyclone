@@ -439,7 +439,7 @@ async fn heard(shared: &Arc<Shared>, changes: &ProjectChanges) {
         }
     }
     let has_new_rules = lock(&shared.kept).old_rules.is_some();
-    if changes.everything || changes.begins || has_new_rules {
+    if changes.everything || changes.begins.is_some() || has_new_rules {
         return look_everywhere(shared).await;
     }
     let paths = files.map(|file| file.path.clone());
