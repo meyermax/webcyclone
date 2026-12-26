@@ -50,7 +50,7 @@ use rune::{
 };
 use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
-    texts::Message, values::Value,
+    texts::Message,
 };
 use webcyclone_view_api::{
     Dropped, Glyph, Look, NativeView, NativeViews, OVERLAYS, Says as _, UI_TEXT_SIZE, ViewHost,
@@ -75,9 +75,9 @@ use crate::{
     FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB,
     NEXT_COMMAND, NEXT_FRAME, NEXT_PANE, NEXT_TAB, OF_THE_TERMINAL, OPEN_AS_EDITOR_TAB, PASTE,
     PAUSE, PIN, PREVIOUS_COMMAND, PREVIOUS_FRAME, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER,
-    RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW, RUN, RUN_WINDOW,
-    Request, SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, STOP_PROGRAM, Shared,
-    Signal, UNSPLIT, WINDOW,
+    RENAME_TAB, RENAME_TAB_TO, RERUN, RERUN_OF_THE_CORE, RETURN_TO_WINDOW, RUN_WINDOW, Request,
+    SCROLL_TO_END, SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, STOP_PROGRAM, Shared, Signal,
+    UNSPLIT, WINDOW,
     blocks::Which,
     frames, integration,
     kept::{self, Kept},

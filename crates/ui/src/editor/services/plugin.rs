@@ -27,19 +27,20 @@ use webcyclone_view_api::MainThreadCommands;
 use super::rows::{Known, Row};
 use crate::editor::{docker, runs};
 
-pub const PLUGIN: &str = "services";
+/// Not `services`: the plugin of the languages has words of its own that begin so.
+pub const PLUGIN: &str = "service-tree";
 /// The tool window: it is there from the first time that a person asks for it.
-pub const WINDOW: &str = "services.window";
-pub const TOGGLE_WINDOW: &str = "services.toggle-window";
+pub const WINDOW: &str = "service-tree.window";
+pub const TOGGLE_WINDOW: &str = "service-tree.toggle-window";
 /// What is done with the selected rows.
-pub const START: &str = "services.start";
-pub const DEBUG: &str = "services.debug";
-pub const STOP: &str = "services.stop";
-pub const RESTART: &str = "services.restart";
+pub const START: &str = "service-tree.start";
+pub const DEBUG: &str = "service-tree.debug";
+pub const STOP: &str = "service-tree.stop";
+pub const RESTART: &str = "service-tree.restart";
 /// The tab with the output of the selected row.
-pub const SHOW: &str = "services.show-output";
+pub const SHOW: &str = "service-tree.show-output";
 /// The run in Run/Debug Configurations.
-pub const EDIT: &str = "services.edit-configuration";
+pub const EDIT: &str = "service-tree.edit-configuration";
 
 const IN_WINDOW: &str = "tool-window == services.window";
 
@@ -318,7 +319,7 @@ impl ToolWindowHandler for Handler {
 
 fn not_a_tree() -> ApiError {
     ApiError {
-        code: "services.unexpected-call".into(),
+        code: "service-tree.unexpected-call".into(),
         place: WINDOW.into(),
         message: "the window is a tree".into(),
         expected: "a command or a window of the manifest".into(),

@@ -545,7 +545,7 @@ mod tests {
             title: "test".into(),
             ended: None,
         };
-        assert_eq!(known, [running.clone()]);
+        assert_eq!(known, std::slice::from_ref(&running));
         assert_eq!(f.service.version(), version);
         f.service
             .ended("term.terminal".into(), run, Some(1))
