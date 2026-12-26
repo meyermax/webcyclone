@@ -23,7 +23,7 @@ use webcyclone_view_api::{
 
 use super::{
     alarm::Alarm,
-    parts::{Given, SMALL_TEXT, small},
+    parts::{Given, SMALL_TEXT, ring, small},
 };
 use crate::{
     review::server::Trouble,
@@ -387,6 +387,7 @@ impl TaskPage {
             .radius(controls::RADIUS)
             .fill(look.field())
             .border(1., look.field_border())
+            .focus_within_ring(2., 0., ring(look))
             .child(input.grow(1.).min_w(0.))
     }
 

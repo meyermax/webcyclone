@@ -1,0 +1,23 @@
+# The window with everything that runs for the project (R20, docs/decisions/0202).
+[editor.services]
+title = "Services"
+runs = "Run Configurations"
+agents = "Agents"
+programs = "Other Programs"
+running_of = "%{count} of %{all} running"
+
+[editor.services.states]
+starting = "starting"
+running = "running"
+finished = "finished"
+failed = "failed with code %{code}"
+killed = "did not start or was killed"
+stopped = "stopped"
+
+[editor.services.commands]
+start = "Run"
+debug = "Debug"
+stop = "Stop"
+restart = "Restart"
+show = "Show Output"
+edit = "Edit Configuration…"

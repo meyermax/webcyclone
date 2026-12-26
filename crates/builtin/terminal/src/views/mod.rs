@@ -1348,9 +1348,11 @@ impl Terminal {
         }
     }
 
-    /// The tab of a run comes to the front, here or among the editors, and its program gets the text (L10).
+    /// The tab of a run comes to the front with its window, here or among the editors, and its program gets the text (L10,
+    /// R20).
     fn go_to_the_run(&mut self, run: u32, text: Option<String>) {
         if self.take_to_the_run(run, text.as_deref()) {
+            let _ = (self.host.tool_windows).show(self.window_id().into(), true);
             return;
         }
         for editor in self.common.editor_tabs() {
@@ -1366,9 +1368,10 @@ impl Terminal {
         }
     }
 
-    /// `false`: the run is not in this view, or it is over.
+    /// `false`: the run is not in this view, or it is over and cannot take the text.
     fn take_to_the_run(&mut self, run: u32, text: Option<&str>) -> bool {
-        let of_the_run = |tab: &&Tab| tab.run == Some(run) && tab.ended.is_none();
+        let of_the_run =
+            |tab: &&Tab| tab.run == Some(run) && (text.is_none() || tab.ended.is_none());
         let Some(id) = self.tabs.iter().find(of_the_run).map(|tab| tab.id) else {
             return false;
         };

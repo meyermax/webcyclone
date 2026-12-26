@@ -219,6 +219,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `runs.choose-runtime` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `runs.use-runtime` | says which program runs the files of the person | ask the person to do it in WebCyclone |
 | `runs.use-manager` | says which program runs the scripts of the person | ask the person to do it in WebCyclone |
+| `service-tree.start` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `service-tree.debug` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `service-tree.restart` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `service-tree.stop` | ends a program that the person runs | ask the person to do it in WebCyclone |
+| `service-tree.edit-configuration` | opens a field where a person types | write a file into `.webcyclone/runs` of the project |
 | `tests.run-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-file` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-all` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
@@ -231,6 +236,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `tests.debug-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.toggle-auto-test` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.show-report` | opens the browser of the person | ask the person to do it in WebCyclone |
+| `tests.show-trace` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `tests.stop` | stops the tests that the person runs | ask the person to do it in WebCyclone |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |

@@ -730,6 +730,19 @@ pub const CLOSED: &[Closed] = &[
         "says which program runs the scripts of the person",
         ASK,
     ),
+    asks("service-tree.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("service-tree.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("service-tree.restart", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks(
+        "service-tree.stop",
+        "ends a program that the person runs",
+        ASK,
+    ),
+    asks(
+        "service-tree.edit-configuration",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
     asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
@@ -742,6 +755,8 @@ pub const CLOSED: &[Closed] = &[
     asks("tests.debug-selected", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.show-report", "opens the browser of the person", ASK),
+    asks("tests.show-trace", "opens the browser of the person", ASK),
     asks("tests.stop", "stops the tests that the person runs", ASK),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),

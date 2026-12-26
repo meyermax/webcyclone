@@ -31,6 +31,7 @@ pub mod refactor;
 pub mod regexp;
 pub mod runs;
 pub mod scopes;
+pub mod services;
 pub mod source;
 pub mod spelling;
 pub mod splits;
@@ -169,6 +170,7 @@ pub const PARTS: &[Part] = &[
     injected::PART,
     test_runs::PART,
     runs::PART,
+    services::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -202,6 +204,7 @@ pub struct OfWindow {
     pub refactor: refactor::InWindow,
     pub regexp: regexp::InWindow,
     pub runs: runs::InWindow,
+    pub services: services::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub spelling: spelling::InWindow,

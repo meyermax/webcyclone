@@ -21,7 +21,7 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE, controls};
 use super::{
     super::{
         log::write_date,
-        parts::{Given, SMALL_TEXT, bar_height, row_height, small},
+        parts::{Given, SMALL_TEXT, bar_height, ring, row_height, small},
         rows::{List, PADDING},
     },
     Core, Wants, login,
@@ -202,6 +202,7 @@ fn field(core: &Rc<Core>, given: &Given, search: &TextEdit, look: &Look) -> El {
         .radius(controls::RADIUS)
         .fill(look.field())
         .border(1., look.field_border())
+        .focus_within_ring(2., 0., ring(look))
         .child(row().shrink_by(0.).child(picture).a11y_hidden())
         .child(row().grow(1.).min_w(0.).child(input.grow(1.).min_w(0.)));
     if !core.source.state().filter().text.is_empty() {

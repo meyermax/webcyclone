@@ -28,7 +28,9 @@ use crate::{
     glob::Glob,
     imports::Imports,
     locate::Program,
+    package_servers::Look,
     status::Shown,
+    style::Style,
     uri,
 };
 
@@ -75,14 +77,19 @@ struct Ticks {
 impl Lsp {
     pub(crate) async fn conversation(&self) -> Result<(), ApiError> {
         let result = self.serve().await;
-        let waiting = {
+        let (waiting, is_missed) = {
             let mut state = self.state();
             state.is_talking = false;
             // The end of the task gives the turn back by itself.
             state.holds_turn = false;
-            forget(&mut state)
+            // A document that was opened while the project seemed not to use the package was not looked at.
+            let is_missed = state.shown == Shown::Nothing && state.package.is_opened;
+            (forget(&mut state), is_missed)
         };
         wake(waiting);
+        if is_missed && self.own().is_some() {
+            self.talk()?;
+        }
         result
     }
 
@@ -91,7 +98,26 @@ impl Lsp {
             // Turned off while it ran: a restart that was asked for ends it instead (docs/decisions/0120).
             if self.is_off() {
                 self.end_turn();
-                return self.show(Shown::Off);
+                self.state().package.is_opened = false;
+                return match self.own() {
+                    Some(_) => self.say_nothing(),
+                    None => self.show(Shown::Off),
+                };
+            }
+            // The projects that do not use a package see nothing of its server.
+            if let Some(own) = self.own() {
+                let looked = self.look_for(own).await;
+                match looked {
+                    Look::Found(_) => {}
+                    Look::Nothing => {
+                        self.end_turn();
+                        return self.say_nothing();
+                    }
+                    Look::TooOld(version) => {
+                        self.end_turn();
+                        return self.tell_too_old(own, &version);
+                    }
+                }
             }
             // One server of the process starts at a time, only for a project on the screen or one somebody waits for
             // (docs/decisions/0119). Meanwhile nothing goes on, and the indicator of operations shows nothing (UI-10).
@@ -143,6 +169,12 @@ impl Lsp {
                 .sleep(FIRST_PAUSE << (failures - 1))
                 .await;
         }
+    }
+
+    /// The server of a package does not run: neither its item nor its problems are there.
+    fn say_nothing(&self) -> Result<(), ApiError> {
+        self.take_back_the_problems();
+        self.show(Shown::Nothing)
     }
 
     /// One process of the server, from its start to its end.
@@ -527,6 +559,7 @@ impl Lsp {
         let told = Told {
             indentation: self.current_indentation(),
             imports: Imports::of(&self.host),
+            style: Style::of(&self.host),
             with_libraries: self.state().looks_in_libraries(),
         };
         let settings = settings(&told);
@@ -929,6 +962,7 @@ pub(crate) fn text_edit(value: &Value) -> Option<TextEdit> {
 pub(crate) struct Told {
     pub(crate) indentation: Indentation,
     pub(crate) imports: Imports,
+    pub(crate) style: Style,
     /// The symbols of the libraries are among the ones of the project (N34, NV-59).
     pub(crate) with_libraries: bool,
 }
@@ -941,12 +975,13 @@ pub(crate) fn settings(told: &Told) -> Value {
         "tabSize": size,
         "indentSize": size,
         "convertTabsToSpaces": !tabs,
+        "semicolons": told.style.semicolons,
     });
     let mut preferences = json!({
         "includeCompletionsForModuleExports": true,
         "includeCompletionsWithInsertText": true,
         "includeAutomaticOptionalChainCompletions": true,
-        "quotePreference": "auto",
+        "quoteStyle": told.style.quotes,
         // Step 7: with aliases a rename from a usage gives `greet as salute`.
         "useAliasesForRenames": false,
         // `name=""` or `name={}` with a place inside (docs/decisions/0194): without a word the name goes in alone.

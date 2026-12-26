@@ -286,6 +286,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "open the project with the newer version",
     },
     OtherCode {
+        code: "service-tree.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the built-in window Services was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "terminal.not-one-line",
         from: From::BuiltIn,
         meaning: "the text for the program of a tab has a line break or another control character, which would do more than write",
@@ -554,6 +560,12 @@ pub const OTHER: &[OtherCode] = &[
         from: From::BuiltIn,
         meaning: "ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted",
         fix: "do what the message names; `lsp.node` names the program node",
+    },
+    OtherCode {
+        code: "lsp.too-old",
+        from: From::BuiltIn,
+        meaning: "the package of a linter of the project is of a version that is not a language server yet",
+        fix: "update the package that the message names",
     },
     OtherCode {
         code: "debugger.not-trusted",

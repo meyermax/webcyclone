@@ -1,7 +1,10 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{cell::RefCell, path::Path};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{
@@ -73,6 +76,9 @@ pub struct Here {
     pub(super) branch_tabs: branch_tabs::BranchTabs,
     /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
     files: Vec<Outside>,
+    /// The files that tasks of this window make, such as the one of the scopes: each opens in it once it is there. `None`: it
+    /// could not be made, and the person was told.
+    pub(crate) made: Vec<Inbox<Option<PathBuf>>>,
     /// Who waits until the project closes (U49).
     visits: Vec<Visit>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
@@ -107,6 +113,7 @@ impl Default for Here {
             more_tabs: None,
             branch_tabs: branch_tabs::BranchTabs::default(),
             files: Vec::new(),
+            made: Vec::new(),
             visits: Vec::new(),
             kept: Vec::new(),
             look_at: None,
@@ -366,14 +373,37 @@ fn look_at(editor: &mut editor::Editor, id: u64, place: &TabPlace) {
     }
 }
 
+/// Opens the files that the tasks of this window have made ([`Here::made`]): the person asked for them here.
+fn open_the_made(s: &mut State) -> bool {
+    let mut found = Vec::new();
+    s.projects.made.retain(|made| {
+        let answers = made.drain();
+        let is_waiting = answers.is_empty();
+        found.extend(answers.into_iter().flatten());
+        is_waiting
+    });
+    let Some(project) = &s.project else {
+        return false;
+    };
+    for path in &found {
+        single::stands_alone(&mut s.editor, project, path);
+        let (path, how) = (path.to_string_lossy(), visits::How::Alone(None));
+        if let Err(error) = visits::open(&s.editor, &project.runner, &path, how, None) {
+            project.messages.command_failed(error);
+        }
+    }
+    !found.is_empty()
+}
+
 /// The start of a frame: what the program told the window, what the background found for any window, and what the
 /// program has to know of this one.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let has_opened = open_the_made(s);
     let Some(program) = s.projects.program.clone() else {
-        return false;
+        return has_opened;
     };
     program.hear();
-    let mut changed = program.do_jobs(s, tx);
+    let mut changed = program.do_jobs(s, tx) | has_opened;
     for mail in program.mail(&s.projects.key) {
         changed = true;
         read_mail(s, mail, &program, tx);

@@ -560,6 +560,12 @@ impl Places {
         self.focus == Focus::ToolWindow(id.to_owned())
     }
 
+    /// Whether the person works in the tool window: the focus is there, or in a menu or a palette over it.
+    pub fn is_used(&self, id: &str) -> bool {
+        self.has_focus(id)
+            || self.focus == Focus::Elsewhere && self.left_for_elsewhere.as_deref() == Some(id)
+    }
+
     /// The tool window that had the focus last.
     pub fn last(&self) -> Option<&str> {
         self.last.as_deref()

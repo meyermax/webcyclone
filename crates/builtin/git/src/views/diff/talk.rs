@@ -45,7 +45,7 @@ use crate::{
     views::{
         alarm::Alarm,
         log::write_date,
-        parts::{Given, small},
+        parts::{Given, ring, small},
         review::{plate, pressed},
     },
 };
@@ -840,6 +840,7 @@ impl Drawing<'_> {
             .clip_rounded(controls::RADIUS)
             .fill(look.field())
             .border(1., look.field_border())
+            .focus_within_ring(2., 0., ring(look))
             .scroll(ScrollSpec::default())
             .child(input.on_input_key_handler(KeyHandler::any(on_key)));
         col()

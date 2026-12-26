@@ -193,7 +193,10 @@ mod tests {
     use webcyclone_plugin_api::documents::Indentation;
 
     use super::*;
-    use crate::conversation::{Told, settings};
+    use crate::{
+        conversation::{Told, settings},
+        style::Style,
+    };
 
     /// N25: the settings are the preferences of the server by its own names; without a word of the person they are the
     /// ones it has itself.
@@ -242,6 +245,10 @@ mod tests {
                 paths: "relative".into(),
                 ..Imports::default()
             },
+            style: Style {
+                quotes: "single".into(),
+                semicolons: "remove".into(),
+            },
             with_libraries: false,
         };
         let settings = settings(&told);
@@ -252,6 +259,10 @@ mod tests {
                 "{section}"
             );
             assert_eq!(preferences["useAliasesForRenames"], false, "{section}");
+            // L46: the names that TypeScript 7 reads, not the ones of its API.
+            assert_eq!(preferences["quoteStyle"], "single", "{section}");
+            let semicolons = &settings[section]["format"]["semicolons"];
+            assert_eq!(semicolons, "remove", "{section}");
         }
     }
 }

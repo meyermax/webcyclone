@@ -136,7 +136,10 @@ fn ids(source: &str) -> BTreeSet<&str> {
         signs.next().is_some_and(|sign| sign.is_ascii_lowercase())
             && signs.all(|sign| sign.is_ascii_lowercase() || sign.is_ascii_digit() || sign == '-')
     };
+    // The name of a file looks the same: `biome.json` is no command of the plugin `biome`.
+    let is_a_file = |text: &str| text.ends_with(".json") || text.ends_with(".jsonc");
     quoted
+        .filter(|text| !is_a_file(text))
         .filter(|text| {
             let parts = text.split_once('.');
             parts.is_some_and(|(plugin, name)| is_part(plugin) && is_part(name))

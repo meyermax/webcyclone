@@ -381,6 +381,88 @@ fn u29_the_list_follows_what_is_typed() {
     wait_for_list(&mut rt, None);
 }
 
+/// U29: the list is of the line that a person writes: another tab in front takes it away, and so does the focus that goes to
+/// the field of the search.
+#[test]
+fn u29_the_list_goes_with_its_line() {
+    let _scripts = with_scripts();
+    let project = with_settings("");
+    let mut rt = opened(&project);
+    let opens = |rt: &mut Runtime<Host>| {
+        ask(rt);
+        answer("c", "c", "w,cat,;w,cot,");
+        wait_for_list(rt, Some(&["*cat, argument", "cot, argument"]));
+    };
+    type_text(&mut rt, "c");
+    opens(&mut rt);
+    run(&mut rt, webcyclone_builtin_terminal::FIND);
+    wait_for_list(&mut rt, None);
+    press(&mut rt, "escape");
+    focus(&mut rt);
+
+    opens(&mut rt);
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "two tabs", |rt| {
+        tabs(rt) == ["Local", "Local (2)*"]
+    });
+    wait_for_list(&mut rt, None);
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the first tab", |rt| tabs(rt)[0] == "Local*");
+    assert_eq!(list(&rt), None, "it does not come back");
+}
+
+/// U29, UI-151: what is cleared has no commands any more; the next ones have their lines.
+#[test]
+fn u29_ui151_what_is_cleared_has_no_commands() {
+    let _scripts = with_scripts();
+    let project = with_settings("");
+    let mut rt = opened(&project);
+    assert_eq!(borders(&rt).len(), 2);
+    run(&mut rt, CLEAR);
+    wait(&mut rt, "no line", |rt| borders(rt).is_empty());
+    played().say(&runs("seq 3", "1\r\n2\r\n3\r\n"));
+    wait_for_screen(&mut rt, "1\n2\n3");
+    let lines = borders(&rt).len();
+    assert!(lines > 0, "the next commands are marked");
+}
+
+/// U29, UI-151: without the setting an open tab has no commands either: the folded output is whole again, and what the shell
+/// marks from then on is not heard.
+#[test]
+fn u29_ui151_the_setting_takes_the_commands_away() {
+    let _scripts = with_scripts();
+    let project = with_settings("");
+    let mut rt = opened(&project);
+    let whole = screen(&rt);
+    press_right(&mut rt, 2);
+    run(&mut rt, FOLD_OUTPUT);
+    wait(&mut rt, "it is folded", |rt| {
+        screen(rt).contains("⋯ 3 lines")
+    });
+    let without = "[terminal]\nshell-path = \"/bin/zsh\"\nshell-integration = false\n";
+    std::fs::write(project.paths().settings(), without).unwrap();
+    wait(&mut rt, "it is whole", |rt| screen(rt) == whole);
+    wait(&mut rt, "no line", |rt| borders(rt).is_empty());
+    played().say("ls\r\n\x1b]133;C\x07file\r\n\x1b]133;A\x07$ later");
+    wait_for_screen(&mut rt, "$ later");
+    assert!(borders(&rt).is_empty());
+}
+
+/// U29, UI-151: the menu of a tab is not about the command that was under the pointer before.
+#[test]
+fn u29_ui151_the_menu_of_a_tab_is_of_no_command() {
+    let _scripts = with_scripts();
+    let project = with_settings("");
+    let mut rt = opened(&project);
+    let menu = press_right(&mut rt, 2);
+    assert!(menu.contains(&COPY_OUTPUT.to_owned()));
+    let [x, y, ..] = rect(&rt, &tab_key(0));
+    rt.button_down(x + 12., y + 8., rune::PointerButton::Secondary);
+    rt.button_up(x + 12., y + 8., rune::PointerButton::Secondary);
+    rt.frame(1. / 60.);
+    assert_eq!(copied(&mut rt, COPY_OUTPUT), "/work", "of the last command");
+}
+
 /// U29: the key is the program's while the shell reads no line, and a mark without the token of the tab says nothing.
 #[test]
 fn u29_the_key_of_the_list_is_the_program_s_too() {

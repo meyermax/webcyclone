@@ -8,6 +8,7 @@ services = "Language Services…"
 restart-checks = "Restart ESLint, Prettier and the Other Linters"
 check-project = "Check the Whole Project for Errors"
 inspect-code = "Inspect Code with ESLint of the Project"
+take-code-style = "Apply ESLint Code Style Rules"
 
 [status]
 waiting = "TypeScript: waiting to start"
@@ -47,6 +48,7 @@ prettier = "Prettier"
 restart = "Restart"
 restart-version = "Restart %{version}"
 open = "Open %{file}"
+take-code-style = "Apply Code Style Rules"
 settings = "Settings…"
 settings-off = "Settings… (it is off)"
 failed = "Failed: %{reason}"
@@ -59,6 +61,9 @@ no-typescript-package = "The folder %{folder} has no TypeScript 7 for this compu
 crashed = "The TypeScript language server stopped %{count} times and is not started again: %{reason}"
 download-failed = "TypeScript %{version} cannot be downloaded: %{reason}"
 message = "TypeScript: %{message}"
+code-style-taken = "The settings of the project have the code style of ESLint now. Its rules: indent %{indent}, quotes %{quotes}, semi %{semi}"
+no-code-style = "ESLint of the project has no code style: its rules indent, quotes and semi are off"
+no-eslint = "ESLint of the project has no code style: there is no package eslint or no configuration of it"
 
 [actions]
 download = "Download"
@@ -111,7 +116,19 @@ import-types = "Add a name that is used only as a type with the word type"
 import-not-from = "The modules nothing is imported from by itself, such as “lodash”; * is any part of a name"
 import-order = "Whether capital letters count when Optimize Imports and Sort Imports put the names in order; automatic follows the order of the file"
 import-type-order = "Where the names with the word type stand among the other names of an import when the imports are sorted"
-node = "The program node that runs ESLint and Prettier of the project; empty means the one found in PATH"
+node = "The program node that runs ESLint, Prettier, Biome and Oxlint of the project; empty means the one found in PATH"
+quotes = "The quotes of the imports and of the names with quotes that completion adds"
+semicolons = "What Reformat Code does with the semicolons at the ends of the statements, where TypeScript formats"
+
+[choices.quotes]
+auto = "As in the file"
+single = "Single"
+double = "Double"
+
+[choices.semicolons]
+ignore = "Leave them as they are"
+insert = "Add them"
+remove = "Remove them"
 
 [choices.which]
 project = "Of the project"

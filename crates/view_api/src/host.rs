@@ -52,6 +52,8 @@ pub enum Glyph {
     Rerun,
     Stop,
     Pin,
+    /// What was before, the latest first: the messages of the commits made here.
+    Recent,
 }
 
 /// The window as a view of a plugin sees it. Everything is called on the main thread, but [`CodeColors::kinds`].

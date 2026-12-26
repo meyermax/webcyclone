@@ -12,7 +12,11 @@ use webcyclone_view_api::{
     controls::{self, Face},
 };
 
-use super::{super::parts::Given, Core, LIST, Wants, draw::Fields};
+use super::{
+    super::parts::{Given, ring},
+    Core, LIST, Wants,
+    draw::Fields,
+};
 use crate::review::{commands::MAKE_TOKEN, said};
 
 /// The fields of the login: the address of the server and the token.
@@ -159,5 +163,6 @@ fn field(core: &Rc<Core>, given: &Given, key: &'static str, own: &TextEdit, look
         .radius(controls::RADIUS)
         .fill(look.field())
         .border(1., look.field_border())
+        .focus_within_ring(2., 0., ring(look))
         .child(input.grow(1.).min_w(0.))
 }

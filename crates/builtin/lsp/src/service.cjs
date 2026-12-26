@@ -78,7 +78,7 @@ function configuration({ file, root }, names, has) {
 const FLAT = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `eslint.config.${extension}`);
 const OLD = ['', '.js', '.cjs', '.yaml', '.yml', '.json'].map((extension) => `.eslintrc${extension}`);
 
-async function eslint(asked) {
+async function checkerOf(asked) {
   const { found, version, major, load } = packageOf('eslint', asked);
   // It works in the directory of its configuration.
   const own = configuration(asked, [...FLAT, ...OLD], (project) => project.eslintConfig);
@@ -101,6 +101,11 @@ async function eslint(asked) {
     });
   });
   process.chdir(directory);
+  return { checker, version, config };
+}
+
+async function eslint(asked) {
+  const { checker, version, config } = await checkerOf(asked);
   const results = await checker.lintText(asked.text, { filePath: asked.file, warnIgnored: false }).catch((error) => {
     throw failed('failed', String(error?.message ?? error), { version, config });
   });
@@ -109,6 +114,33 @@ async function eslint(asked) {
   const urls = {};
   for (const { ruleId } of messages) if (rules[ruleId]?.docs?.url) urls[ruleId] = rules[ruleId].docs.url;
   return { messages, urls, output: results[0]?.output, version, config };
+}
+
+// The rules about the format, by the plugins they have moved to since ESLint gave them up.
+const OF_THE_STYLE = ['', '@stylistic/', '@stylistic/ts/', '@stylistic/js/', '@typescript-eslint/', 'style/', 'ts/'];
+
+// What the rules say about the indent, the quotes and the semicolons, in the words of the settings of the program.
+async function style(asked) {
+  const { checker, version, config } = await checkerOf(asked);
+  const { rules = {} } = (await checker.calculateConfigForFile(asked.file)) ?? {};
+  // The first option of the rule, or what it is without one; nothing when it is off.
+  const option = (name, otherwise) => {
+    for (const start of OF_THE_STYLE) {
+      const [severity, first] = [rules[start + name] ?? 0].flat();
+      if (![0, '0', 'off'].includes(severity)) return first ?? otherwise;
+    }
+  };
+  const [indent, quotes, semi] = [option('indent', 4), option('quotes', 'double'), option('semi', 'always')];
+  const said = Object.entries({ indent, quotes, semi }).filter(([, value]) => value !== undefined);
+  return {
+    indent: Number.isInteger(indent) ? indent : undefined,
+    tabs: indent === undefined ? undefined : indent === 'tab',
+    quotes,
+    semicolons: { always: 'insert', never: 'remove' }[semi],
+    said: Object.fromEntries(said.map(([name, value]) => [name, String(value)])),
+    version,
+    config,
+  };
 }
 
 // The parsers whose files are formatted in part; the others format nothing of a range.
@@ -272,7 +304,7 @@ async function jshint(asked) {
   return { messages, version, config };
 }
 
-const tools = { eslint, prettier, stylelint, standard, tslint, jshint };
+const tools = { eslint, style, prettier, stylelint, standard, tslint, jshint };
 
 async function answer(line) {
   const asked = JSON.parse(line);

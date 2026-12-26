@@ -322,6 +322,11 @@ impl CodeInsightHandler for Lsp {
                 };
             }
             self.the_server(&provider)?;
+            if let Some(own) = self.own()
+                && let Some(shown) = self.package_action(own, &document, &data).await
+            {
+                return shown.map(|edits| Some(edits).filter(|edits| !edits.is_empty()));
+            }
             self.preview_of_action(document, data).await
         })
     }

@@ -16,9 +16,12 @@ use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     TrustLevel,
     api::{
-        Handlers, Plugin, VERSION,
+        BoxFuture, Handlers, Plugin, VERSION,
+        command_handler::CommandHandler,
+        commands::{Argument, Command, Parameter},
         diagnostics::Severity,
         documents::Document,
+        errors::ApiError,
         languages::{CodeAction, CodeActionKind, Feature},
         manifest::{Manifest, StringResource},
         project::{ChangeKind, FileChange, ProjectEvent},
@@ -28,7 +31,7 @@ use webcyclone_core::{
         texts::Label,
         values::{Value as SettingValue, ValueKind},
     },
-    testing::{TestHost, eventually, wait},
+    testing::{TestHost, command, eventually, plugin, wait},
 };
 
 use crate::lsp::host;
@@ -631,6 +634,7 @@ fn l17_the_services_of_the_status_bar() {
         "eslint restart-version 9.1.0 (node_modules/eslint) > lsp.restart-checks",
         "eslint open eslint.config.js (packages/api/eslint.config.js) > editor.open-file \
          packages/api/eslint.config.js",
+        "eslint take-code-style > lsp.eslint-code-style",
         "eslint settings > ui.open-settings eslint",
     ];
     eventually(|| services(&played) == [&of_eslint[..], &of_prettier[..]].concat());
@@ -667,6 +671,84 @@ fn l17_the_services_of_the_status_bar() {
         services(&played)[0],
         "eslint settings-off > ui.open-settings eslint"
     );
+}
+
+/// L46, LG-104: the indent, the quotes and the semicolons that ESLint wants go to the command that writes them into the settings
+/// of the project, and the person reads the words of the rules; without ESLint nothing is written.
+#[test]
+fn l46_lg104_the_code_style_of_eslint() {
+    let played = Played::new(|question| match question["tool"].as_str().unwrap() {
+        "style" => json!({"version": "9.1.0", "indent": 2, "tabs": false, "quotes": "single",
+            "semicolons": "remove", "said": {"indent": "2", "quotes": "single"}}),
+        _ => json!({"error": "no configuration", "code": "no-config"}),
+    });
+    let taken = Arc::<Mutex<Vec<Argument>>>::default();
+    let parameter = |name: &str, kind| Parameter {
+        name: name.into(),
+        kind,
+        required: false,
+    };
+    let write = Command {
+        parameters: vec![
+            parameter("from", ValueKind::Text),
+            parameter("indent-size", ValueKind::Number),
+            parameter("indent-with-tabs", ValueKind::Boolean),
+            parameter("quotes", ValueKind::Text),
+            parameter("semicolons", ValueKind::Text),
+        ],
+        ..command("editor.take-code-style")
+    };
+    let mut editor = plugin("editor", vec![write.into()]);
+    editor.handlers.command_handler = Some(Arc::new(Taking(taken.clone())));
+    let registry = &played.host.registry;
+    // The one of the tests knows other commands.
+    registry.unregister("editor").unwrap();
+    registry.register(editor, TrustLevel::BuiltIn).unwrap();
+    let ask = || {
+        let calls = &played.host.calls;
+        wait(
+            calls
+                .run_command("lsp.eslint-code-style", Vec::new())
+                .unwrap(),
+        )
+    };
+    let told = |id: &str| {
+        let shown = played.host.services.notifications.shown("en").into_iter();
+        let mut shown = shown.filter(|shown| shown.id == id);
+        shown.next().map(|shown| shown.text)
+    };
+    played.host.trust.set(true);
+    ask().unwrap();
+    eventually(|| !taken.lock().unwrap().is_empty());
+    let expected = [
+        Argument::new("indent-with-tabs", false),
+        Argument::new("indent-size", 2.),
+        Argument::new("quotes", "single"),
+        Argument::new("semicolons", "remove"),
+        Argument::new("from", "ESLint"),
+    ];
+    assert_eq!(*taken.lock().unwrap(), expected);
+    let words = told("lsp.code-style-taken").expect("a word about it");
+    assert!(words.contains("indent 2, quotes single, semi —"), "{words}");
+
+    taken.lock().unwrap().clear();
+    played
+        .host
+        .documents
+        .delete_file("node_modules/eslint/package.json");
+    ask().unwrap();
+    assert!(told("lsp.no-eslint").is_some());
+    assert!(taken.lock().unwrap().is_empty());
+}
+
+/// Keeps what the command was run with.
+struct Taking(Arc<Mutex<Vec<Argument>>>);
+
+impl CommandHandler for Taking {
+    fn run(&self, _: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        self.0.lock().unwrap().extend(args);
+        Box::pin(std::future::ready(Ok(())))
+    }
 }
 
 /// L6: another setting of ESLint is one at once: turned off it takes its problems with it, turned on it looks again.

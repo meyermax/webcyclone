@@ -72,7 +72,7 @@ use webcyclone_plugin_api::{
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
-use webcyclone_view_api::{MainThreadCommands, NativeViews, OF_A_RUN};
+use webcyclone_view_api::{BEHIND, MainThreadCommands, NativeViews, OF_A_RUN};
 
 use sessions::Runs;
 pub use signal::Signal;
@@ -495,10 +495,13 @@ impl CommandHandler for Handler {
                     if text.chars().any(char::is_control) {
                         return Err(not_one_line());
                     }
-                    self.shared.ask(match command == SHOW_RUN {
-                        true => Request::ShowRun(run),
-                        false => Request::TypeIntoRun(run, text),
-                    });
+                    // Its tab is in the window Terminal or in the window Run: the one that has it shows itself.
+                    if command == SHOW_RUN {
+                        self.shared.ask_the_runs(Request::ShowRun(run));
+                        self.shared.ask(Request::ShowRun(run));
+                        return Ok(());
+                    }
+                    self.shared.ask(Request::TypeIntoRun(run, text));
                     self.host.tool_windows.show(WINDOW.into(), true)
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
@@ -598,10 +601,17 @@ impl TerminalHandler for Handler {
         Box::pin(async move {
             // What a person runs has a window of its own (R5). The mark is for the terminal, not for the program.
             let is_a_run = |variable: &EnvironmentVariable| variable.name == OF_A_RUN;
-            let is_marked = command.environment.iter().any(is_a_run);
+            let mark = command.environment.iter().find(|it| is_a_run(it));
+            let mark = mark.map(|mark| mark.value.clone().unwrap_or_default());
             command.environment.retain(|variable| !is_a_run(variable));
             let windows = &self.host.tool_windows;
-            if is_marked && windows.show(RUN_WINDOW.into(), false).is_ok() {
+            let is_of_the_runs = match mark.as_deref() {
+                None => false,
+                // Who started it has made the view.
+                Some(BEHIND) => true,
+                Some(_) => windows.show(RUN_WINDOW.into(), false).is_ok(),
+            };
+            if is_of_the_runs {
                 self.shared.ask_the_runs(Request::Run {
                     run,
                     title,
@@ -1004,7 +1014,7 @@ mod tests {
                 START_SSH_SESSION,
                 NEW_SHELL_SESSION,
                 NEW_SSH_SESSION,
-                // Of the plugin that ran the program (L10).
+                // Of the plugin that ran the program (L10), and of the window Services (R20).
                 SHOW_RUN,
                 TYPE_INTO_RUN,
                 RING_RUN,

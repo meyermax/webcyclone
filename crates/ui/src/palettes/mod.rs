@@ -684,6 +684,7 @@ pub fn is_window_command(command: &str) -> bool {
         || crate::editor::bookmarks::plugin::is_window_command(command)
         || crate::editor::test_runs::plugin::is_window_command(command)
         || crate::editor::runs::plugin::is_window_command(command)
+        || crate::editor::services::plugin::is_window_command(command)
         || crate::editor::debugger::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
         // It is about the text that is selected in the keystroke (U47).
