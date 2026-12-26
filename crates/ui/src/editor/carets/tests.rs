@@ -1,7 +1,7 @@
 //! Several carets in the window of a project (E10, E11, E12, E32, E33, E42; docs/decisions/0179): the commands, the keys
 //! and the text. Where the carets go is tested next to the functions that say it.
 
-use rune::{Caret, Ime, Key, KeyEvent, Mods, Runtime};
+use rune::{Caret, Ime, Key, KeyEvent, Mods, PointerButton, Runtime};
 use webcyclone_core::api::{
     languages::{Signature, SignatureHelp, SignatureParameter, SymbolKind},
     text::Span,
@@ -408,6 +408,44 @@ fn e33_ed63_one_more_rectangle() {
     drag(&mut rt, Mods::ALT, &[(2, 0), (3, 1)]);
     drag(&mut rt, one_more, &[(0, 2), (1, 4)]);
     assert_eq!(selections(&rt), "cd\ngh\ni\nm");
+}
+
+/// Drags the middle button from one place to the next ones.
+fn drag_the_middle(rt: &mut Runtime<State>, places: &[(usize, usize)]) {
+    let (x, y) = point(rt, places[0].0, places[0].1);
+    rt.pointer_move(x, y);
+    rt.button_down(x, y, PointerButton::Middle);
+    rt.frame(1. / 60.);
+    let mut last = (x, y);
+    for (line, column) in &places[1..] {
+        last = point(rt, *line, *column);
+        rt.pointer_move(last.0, last.1);
+        rt.frame(1. / 60.);
+    }
+    rt.button_up(last.0, last.1, PointerButton::Middle);
+    rt.frame(1.);
+}
+
+/// E33, ED-63: a drag with the middle button selects a rectangle, which follows the pointer; a click with it leaves the
+/// carets, and the main button selects the text as ever after it.
+#[test]
+fn e33_ed63_the_middle_button_selects_a_rectangle() {
+    let (_project, mut rt) = opened("abcd\nefgh\nijkl\nmnop\n");
+    drag_the_middle(&mut rt, &[(0, 1), (3, 4), (2, 3)]);
+    assert_eq!(selections(&rt), "bc\nfg\njk");
+    assert_eq!(carets(&rt)[0], (11, 13), "the caret is at the pointer");
+    drag_the_middle(&mut rt, &[(3, 1)]);
+    drag_the_middle(&mut rt, &[(3, 1), (3, 1)]);
+    assert_eq!(selections(&rt), "bc\nfg\njk", "a click changes nothing");
+    drag_the_middle(&mut rt, &[(3, 1), (2, 0)]);
+    assert_eq!(selections(&rt), "i\nm", "to the left and up");
+    drag_the_middle(&mut rt, &[(0, 1), (1, 3), (0, 1)]);
+    assert_eq!(carets(&rt), [(1, 1)], "back at the place of the press");
+    type_text(&mut rt, "+");
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "a+bcd\nefgh\nijkl\nmnop\n");
+    drag(&mut rt, Mods::NONE, &[(1, 1), (2, 2)]);
+    assert_eq!(selections(&rt), "fgh\nij");
 }
 
 /// E33: a hand is not as exact as the test: a click with Alt that moves by a point adds a caret, and a drag that begins

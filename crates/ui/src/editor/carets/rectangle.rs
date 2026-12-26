@@ -1,17 +1,22 @@
 //! The selection by columns with the pointer and the keys (E33): Column Selection Mode, where a drag and Shift with an
-//! arrow select a rectangle, and Alt with a drag, which does without the mode.
+//! arrow select a rectangle, and Alt with a drag or a drag with the middle button, which do without the mode.
 //!
 //! The field of Rune drags as ever, from the place of the press to the pointer; at each step the rectangle between the two
 //! takes the place of what it selected ([`dragged`]). Its drag has an anchor of its own, which the carets do not change.
+//! The middle button never comes to the field: the element around it hears the drag, and Rune is asked what letter is
+//! under the pointer ([`with_the_middle_button`]).
 
-use rune::{Caret, InputPress, Key, KeyEvent, Mods};
+use rune::{Caret, Drag as Dragged, El, InputPress, Key, KeyEvent, Mods, Phase, PointerButton, Tx};
 
 use super::{
     MOST,
     columns::{Place, Step, block},
     occurrences::Carets,
 };
-use crate::editor::{Editor, Tab, sight};
+use crate::{
+    editor::{Editor, Tab, sight, splits, view::text_key},
+    window::State,
+};
 
 /// What a tab remembers of its rectangle.
 #[derive(Debug, Default)]
@@ -21,6 +26,16 @@ pub struct Rectangle {
     /// The rectangle the last key or drag made: it has columns that short lines do not.
     corners: Option<Corners>,
     drag: Option<Drag>,
+    middle: Option<Middle>,
+}
+
+/// The middle button while it is held.
+#[derive(Clone, Copy, Debug)]
+struct Middle {
+    /// The byte where it went down.
+    from: usize,
+    /// Whether it was dragged: a hand that shakes over one letter does not.
+    is_drag: bool,
 }
 
 #[derive(Debug)]
@@ -145,11 +160,68 @@ pub fn dragged(editor: &mut Editor) {
     tab.parts.carets.rectangle.drag = Some(drag);
 }
 
+/// The field of a tab with the drag of the middle button (ED-63). A click with it changes nothing.
+pub fn with_the_middle_button(field: El, id: u64) -> El {
+    field.pointer_buttons([PointerButton::Middle]).on_drag(
+        move |s: &mut State, drag: &mut Dragged, tx: &mut Tx| {
+            // The drags with the main button are the ones of the field inside.
+            if tx.button() != PointerButton::Middle {
+                return;
+            }
+            let phase = drag.phase;
+            if phase == Phase::Up {
+                if let Some(tab) = s.editor.tab_mut(id) {
+                    tab.parts.carets.rectangle.middle = None;
+                }
+                return;
+            }
+            let [x, y] = drag.window_point();
+            tx.text_at_in(text_key(id), x, y, true, move |s: &mut State, hit, _| {
+                if let Some(hit) = hit {
+                    dragged_by_the_middle(&mut s.editor, id, hit.offset(), phase == Phase::Down);
+                }
+            });
+        },
+    )
+}
+
+/// The middle button went down at a byte, or was dragged to it: the rectangle is between the two.
+fn dragged_by_the_middle(editor: &mut Editor, id: u64, at: usize, begins: bool) {
+    let Some(tab) = editor.tab_mut(id).filter(|tab| !tab.is_composing()) else {
+        return;
+    };
+    let rectangle = &mut tab.parts.carets.rectangle;
+    if begins {
+        rectangle.drag = None;
+        rectangle.middle = Some(Middle {
+            from: at,
+            is_drag: false,
+        });
+        return;
+    }
+    let text = &tab.edit.text;
+    let Some(middle) = rectangle.middle.as_mut() else {
+        return;
+    };
+    middle.is_drag |= middle.from != at;
+    let from = middle.from;
+    if !middle.is_drag || !text.is_char_boundary(from) {
+        return;
+    }
+    let tab_size = tab.indentation.size as usize;
+    let place = |at| Place::of(text, at, tab_size);
+    let (anchor, head) = (place(from), place(at));
+    select(tab, anchor, head, &Vec::new());
+    splits::view::enter_tab(editor, id);
+    editor.touched();
+}
+
 /// A key came: the drag is over, and what the field does with the key is no rectangle.
 pub fn let_go(editor: &mut Editor) {
     if let Some(tab) = editor.front_mut() {
         click_in(tab);
-        tab.parts.carets.rectangle.drag = None;
+        let rectangle = &mut tab.parts.carets.rectangle;
+        (rectangle.drag, rectangle.middle) = (None, None);
     }
 }
 
