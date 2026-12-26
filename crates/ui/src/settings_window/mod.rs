@@ -461,13 +461,23 @@ impl Open {
         pages.filter(move |row| row.page.parent().as_ref() == Some(page))
     }
 
+    /// What the search of the window looks for among the actions. Words that no action has, such as the name of the page or of
+    /// a setting on it, hide none of them.
+    fn query_of_the_keys(&self) -> &str {
+        let query = self.query();
+        let mut rows = self.model.keymap.iter();
+        let is_of_an_action =
+            query.contains(CHANGED) || rows.any(|row| row.keys.is_some() && row.matches(query));
+        if is_of_an_action { query } else { "" }
+    }
+
     /// The numbers of the bindings that are shown: by the search of the window and by the one of the page.
     fn bindings(&self) -> Vec<usize> {
         if !self.shows_keymap() {
             return Vec::new();
         }
         let rows = self.model.keymap.iter().enumerate();
-        let query = self.query();
+        let query = self.query_of_the_keys();
         let shown = rows.filter(|(_, row)| {
             (query.is_empty() || row.keys.is_some() && row.matches(query))
                 && row.matches(&self.keymap_search.text)
@@ -487,7 +497,7 @@ impl Open {
                 .collect();
         }
         keymap_page::by_sections(&self.model.keymap, &mut shown);
-        let is_searched = !self.query().is_empty()
+        let is_searched = !self.query_of_the_keys().is_empty()
             || !self.keymap_search.text.trim().is_empty()
             || self.problems_only;
         let (mut lines, mut sections, mut bindings) = (Vec::new(), 0, 0);

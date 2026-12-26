@@ -106,6 +106,7 @@ const OWN: &[(&str, &str)] = &[
         MUTE_BREAKPOINTS,
         include_str!("../assets/icons/mute-breakpoints.svg"),
     ),
+    (COMPOUND, include_str!("../assets/icons/compound.svg")),
     (DEBUG, include_str!("../assets/icons/debug.svg")),
     (MORE, include_str!("../assets/icons/more.svg")),
     (RERUN, include_str!("../assets/icons/rerun.svg")),
@@ -176,6 +177,11 @@ const STEP_OUT: &str = "webcyclone/icons/step-out.svg";
 const RESUME: &str = "webcyclone/icons/resume.svg";
 const PAUSE: &str = "webcyclone/icons/pause.svg";
 const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
+// Several runs that start together (docs/decisions/0201): the contract has no such picture.
+const COMPOUND: &str = "webcyclone/icons/compound.svg";
+/// The name of a file that has the picture of several runs that start together: a row of a tree and of a palette take their pictures
+/// from the contract.
+pub const OF_A_COMPOUND: &str = "webcyclone.compound-run";
 // Debug beside Run, and what else can be done with a run (docs/decisions/0201).
 const DEBUG: &str = "webcyclone/icons/debug.svg";
 const MORE: &str = "webcyclone/icons/more.svg";
@@ -628,6 +634,7 @@ pub fn file_picture(name: &str) -> Picture {
         ".gitignore" | ".npmignore" | ".dockerignore" | ".prettierignore" | ".eslintignore"
         | ".stylelintignore" => return colors!("fileTypes/ignored"),
         ".editorconfig" => return colors!("fileTypes/editorConfig"),
+        OF_A_COMPOUND => return Picture::mask(COMPOUND, Tone::Plain),
         ".npmrc" | ".yarnrc" | ".nvmrc" | ".prettierrc" | ".eslintrc" | ".babelrc"
         | ".browserslistrc" | ".stylelintrc" | ".gitattributes" | ".env" => {
             return colors!("fileTypes/config");

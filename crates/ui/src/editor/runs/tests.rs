@@ -401,6 +401,36 @@ fn r1_rn01_the_widget_of_the_title_bar() {
     assert_eq!(names(&rt.state), ["one", "api"]);
 }
 
+/// RN-09: in the smallest window of the program the dialog is whole, its buttons too.
+#[test]
+fn r3_rn09_the_window_of_the_runs_fits_a_small_window() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    let (width, height) = crate::window::MIN_SIZE;
+    rt.set_viewport((width, height), 2.);
+    add(&mut rt, vec![command("one", "exit 0")]);
+    run(&mut rt, plugin::EDIT, Vec::new());
+    settle(&mut rt, 60);
+    let card = element(&rt, configurations::CARD).rect;
+    assert!(card[0] > 0. && card[0] + card[2] < width, "{card:?}");
+    assert!(card[1] > 0. && card[1] + card[3] < height, "{card:?}");
+    for key in [
+        configurations::OK,
+        configurations::CANCEL,
+        configurations::TEMPLATES,
+    ] {
+        let button = element(&rt, key).rect;
+        assert!(
+            button[0] >= card[0] && button[0] + button[2] <= card[0] + card[2],
+            "{key}: {button:?}"
+        );
+        assert!(
+            button[1] >= card[1] && button[1] + button[3] <= card[1] + card[3],
+            "{key}: {button:?}"
+        );
+    }
+}
+
 /// RN-09–RN-12: a run is made in the window: its kind, a script of the `package.json`, variables, a step before it; Cancel
 /// forgets what was typed, OK keeps it, and a name that two runs have is told.
 #[test]

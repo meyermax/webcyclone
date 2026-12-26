@@ -13,6 +13,7 @@ or file format is used.
 | `pin.svg` | A tab that is pinned (stage E, `docs/decisions/0176`): in the place of its cross, takes the pin out; a mask |
 | `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `step-over.svg`, `step-into.svg`, `step-out.svg`, `resume.svg`, `pause.svg`, `mute-breakpoints.svg` | The buttons of the window Debug (stage E, `docs/decisions/0203`); masks |
+| `compound.svg` | Several runs that start together (stage R, `docs/decisions/0201`): a folder would be the same picture as the folders the runs lie in; a mask |
 | `debug.svg`, `more.svg`, `rerun.svg` | The runs (stage R, `docs/decisions/0201`): Debug beside Run in the title bar, a beetle, and three dots for the rest; in the window Run, a program that is started again; masks |
 | `services.svg`, `services@20x20.svg` | The window Services on the stripe, a program that runs in a housing (stage E, `docs/decisions/0202`): the contract has no such picture; masks |
 | `tests.svg`, `tests@20x20.svg` | The window Tests on the stripe, a flask (stage E, `docs/decisions/0204`): the contract has no such picture, and the triangle is of the window Run; masks |
