@@ -106,6 +106,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `control.answer-too-large`: the answer is longer than the limit of the method. Where: any method: its answer. Fix: ask for less: a `limit`, a `path`, a `prefix`, a narrower filter.
 - `control.batch`: batches of JSON-RPC are not taken. Where: the socket: a JSON array. Fix: send the requests one per line: they run at once anyway.
 - `control.cancelled`: the method ended without an answer; what had not started is not done. Where: any method: cancelled by `rpc.cancel` or by closing the connection. Fix: call it again if you still need it.
+- `control.changed-meanwhile`: what the person agreed to is not what is there now: a file or a command changed after the question, so nothing was done. Where: a method that asks the person first, such as code.rename. Fix: call again: the person is asked about how it is now.
 - `control.clipboard`: the command, or the plugin in a command an agent started, reads or writes the clipboard of the system, which the control API does not touch. Where: commands.execute: `command`; a call of the clipboard by a plugin in a command an agent started. Fix: change texts with the files or the commands of the editor instead.
 - `control.disconnected`: the connection ended before the answer came: the process quit or crashed. Where: `ctl`, the bridge of MCP. Fix: check with app.info that WebCyclone runs, then call again.
 - `control.duplicate-id`: a request in flight on this connection has the same id. Where: the socket: `id`. Fix: give every request its own id.
@@ -115,10 +116,13 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `control.invalid-message`: the line is not JSON, or not a request of JSON-RPC 2.0. Where: the socket: any message. Fix: send one request per line; the connection keeps working.
 - `control.invalid-params`: the parameters are not an object, lack a required field, have a field the method does not know or a value of another type. Where: any method: `params`. Fix: read the schema in `webcyclone ctl <method> --help`, the tool of MCP or the page methods.md (`docs.get`).
 - `control.many-processes`: several WebCyclone processes run and none was named. Where: `ctl`, the bridge of MCP. Fix: add --pid or --project; the message lists the processes with their projects.
+- `control.name-taken`: the new name meets another thing with this name, and the code would mean something else. Where: code.rename: `to`. Fix: choose another name.
 - `control.no-such-process`: no running WebCyclone has this id or this project open. Where: `ctl --pid`, `ctl --project`. Fix: run `webcyclone ctl app.info` without them to see the processes.
 - `control.not-running`: no WebCyclone of this user runs; `ctl` starts nothing. Where: `ctl`, the bridge of MCP. Fix: ask the person to start WebCyclone.
 - `control.path-too-long`: no path for the socket fits the 103 bytes of the system. Where: WebCyclone at start. Fix: set WEBCYCLONE_CONFIG_DIR to a shorter path.
 - `control.person-only`: the command or the setting gives or takes permissions or the trust, turns plugins or the control API on or off, answers or rolls back for the person; or a plugin reached its secrets in a command an agent started: only a person does it. Where: commands.execute: `command`; settings.set, settings.reset: `key`; a call of the secrets by a plugin in a command an agent started. Fix: ask the person to do it in WebCyclone; no setting allows it through the API.
+- `control.person-refused`: the person read the question in WebCyclone and pressed Deny: nothing was changed or run. Where: a method that asks the person first, such as code.rename. Fix: do not call again with the same input; ask the person in words what should be done instead.
+- `control.person-silent`: nobody answered the question in WebCyclone in time: nothing was changed or run. Where: a method that asks the person first, such as code.rename. Fix: tell the person that WebCyclone will ask, then call again when they are there.
 - `control.project-plugin`: the plugin is a plugin of a project: its folder is in the repository of the project, not of the configuration, and a change there would not roll back. Where: methods that change a plugin: `plugin`. Fix: change a plugin of a project with your own tools in the project; or create a global one with plugins.create.
 - `control.safe-mode`: WebCyclone runs with --safe-mode: the control API only reads. Where: any method that acts. Fix: ask the person to start WebCyclone without --safe-mode.
 - `control.socket-unavailable`: the socket of the control API could not be made or reached. Where: WebCyclone at start, `ctl`. Fix: see the message; the rest of WebCyclone works without the API.
@@ -425,6 +429,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `project.opening`: the project is being put together: the documents of a project of the last run are opening again, or its language servers are starting, one at a time in WebCyclone. Where: documents.list, documents.text, diagnostics.list: `project`. Fix: call again in a moment.
 - `project.outside-root`: the path, or the real path of the document, leads out of the root of the project. Fix: name a file inside the project; documents.list and diagnostics.list name the ones there are.
 - `project.unreadable`: the system cannot read the directory, or cannot show the dialog that asks for a project. Fix: check the disk the directory is on; ask the person to open the project by its path.
+- `project.untrusted`: the person has not said that they trust the project, so nothing of it is run or changed for an agent. Where: the methods that change or run the code of a project: `project`. Fix: ask the person to trust the project in WebCyclone.
 
 ## `project-tree` — The project tree
 
