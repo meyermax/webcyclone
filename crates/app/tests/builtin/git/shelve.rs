@@ -228,6 +228,38 @@ fn g41_ui27_shelve_puts_away_a_deletion_that_is_staged() {
     }
 }
 
+/// UI-27, G41: when git puts nothing away, what was staged is staged as before: the deletions came back into the index
+/// for a moment only.
+#[test]
+fn g41_ui27_a_shelve_that_fails_leaves_the_index_as_it_was() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shelve-fails");
+    fixture.commit(&root, "b.txt", "b\n", "b");
+    fixture.commit(&root, "c.txt", "c\nc\nc\n", "c");
+    fixture.git(&root, &["rm", "-q", "b.txt"]);
+    fixture.git(&root, &["mv", "c.txt", "d.txt"]);
+    write(&root.join("a.txt"), "one\nTWO\nthree\n");
+    // Somebody else writes the stash: git makes the entry and cannot keep it.
+    write(&root.join(".git/refs/stash.lock"), "");
+    let index = || fixture.git(&root, &["ls-files", "--stage"]);
+    let staged = index();
+    let running = start_in(&fixture, &root, Start::default());
+    let all = [
+        "a.txt Modified",
+        "b.txt Deleted",
+        "d.txt Renamed { from: \"c.txt\" }",
+    ];
+    changes_become(&running, &all);
+    running.git.commit().set_message("The staged".into());
+    running.command(SHELVE, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.failed"), "{told}");
+    running.settled();
+    assert_eq!(index(), staged);
+    changes_become(&running, &all);
+    assert_eq!(in_the_stash(&running), 0);
+}
+
 /// UI-27 (decision 56): the actions of the selected entry of the shelf: Unshelve applies it and keeps it, Unshelve and
 /// Drop applies it and drops it, Drop asks first and drops it; a row of a file shows its difference against the commit
 /// it was shelved on; without a row nothing is done. A conflict of an apply is told as Unstash tells it.
