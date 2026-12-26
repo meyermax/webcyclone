@@ -515,8 +515,10 @@ fn u29_ui150_the_list_opens_by_itself() {
     let mut rt = opened(&project);
     type_text(&mut rt, "g");
     wait_for_typed(&mut rt, &format!("g{ASK}"));
-    answer("g", "g", "c,git,");
+    // Before the answer: whoever answers between two letters is asked after the first of them.
     type_text(&mut rt, "it ");
+    wait_for_typed(&mut rt, "it ");
+    answer("g", "g", "c,git,");
     wait_for_typed(&mut rt, &format!("it {ASK}"));
     answer("git ", "", "w,push,;w,pull,;h,git push,");
     wait_for_list(&mut rt, Some(&["pull, argument", "push, argument"]));
