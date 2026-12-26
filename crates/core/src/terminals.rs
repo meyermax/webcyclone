@@ -547,6 +547,7 @@ mod tests {
         };
         assert_eq!(known, std::slice::from_ref(&running));
         assert_eq!(f.service.version(), version);
+        assert!(version > 0, "a start is news");
         f.service
             .ended("term.terminal".into(), run, Some(1))
             .unwrap();

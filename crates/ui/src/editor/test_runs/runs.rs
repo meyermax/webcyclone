@@ -696,6 +696,27 @@ mod tests {
         assert_eq!(runs.lock().shown().unwrap().title, "6.test.ts");
     }
 
+    /// RN-73, RN-82: a run that starts again keeps what was measured until it is measured anew; the program of one that is over is
+    /// not stopped: the number may be of another one now.
+    #[test]
+    fn r14_rn73_what_a_run_leaves_to_the_next_one() {
+        let runs = Runs::default();
+        let begin = || {
+            let of = what(Scope::File("/p/shop/a.test.ts".into()));
+            let title = of.title().unwrap();
+            runs.lock().begin(title, of, false)
+        };
+        let (first, _) = begin();
+        runs.change(first, |run| {
+            run.program = Some(Program::Process(7));
+            run.phase = Phase::Over(Some(0));
+            run.coverage = Some(Arc::default());
+        });
+        let (_, before) = begin();
+        assert_eq!(before, None);
+        assert!(runs.lock().shown().unwrap().coverage.is_some());
+    }
+
     /// RN-68: what a tab is called.
     #[test]
     fn r13_rn68_the_name_of_a_run() {

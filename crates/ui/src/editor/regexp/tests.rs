@@ -227,7 +227,7 @@ fn l29_lg088_the_parts_have_kinds() {
 /// its own.
 #[test]
 fn l29_lg088_the_colors_in_the_code() {
-    let code = "const a = /(\\d+)x/g;\nconst b = 4 / 2 / 1;\n";
+    let code = "const a = /(\\d+)x/g;\nconst b = 4 / 2 / 1;\nconst c = /\\w/;\n";
     let in_the_editor = crate::editor::code::other_kinds("typescript", code);
     let of = |word: &str| {
         let at = code.find(word).unwrap();
@@ -239,6 +239,7 @@ fn l29_lg088_the_colors_in_the_code() {
     assert_eq!(of("+)"), Some((Syntax::Regex, Syntax::Function)));
     assert_eq!(of("x/g"), None, "as Rune has it");
     assert_eq!(of("4 /"), None);
+    assert_eq!(of("\\w"), Some((Syntax::Regex, Syntax::Keyword)));
     let kinds = crate::editor::code::kinds_of("typescript", code);
     let number = |word: &str| {
         let at = code.find(word).unwrap();
@@ -415,6 +416,21 @@ fn l29_lg088_a_mistake_has_a_wave() {
         let (_, flaw) = &tab.parts.regexp.flaws[0];
         flaw.range.clone()
     };
+    assert_eq!(
+        place(&rt),
+        text.find("(e").unwrap()..text.find("e/").unwrap()
+    );
+    // An edit behind it leaves it where it is.
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        let end = text.len();
+        let change = super::Change {
+            replaced: end..end,
+            inserted: 1,
+            lines: 0,
+        };
+        super::edited(tab, &change);
+    });
     assert_eq!(
         place(&rt),
         text.find("(e").unwrap()..text.find("e/").unwrap()

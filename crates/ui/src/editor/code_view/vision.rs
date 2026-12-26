@@ -381,15 +381,18 @@ fn said(tab: &Tab, of: &Counted) -> Vec<(What, String)> {
         let words = words_of(count, target == Target::Implementation);
         (What::Places(target), words)
     });
-    let authors = blame::authors(tab, of.line..of.line + of.lines);
-    let author = authors.first().map(|first| {
-        let words = match authors.len() {
-            1 => (*first).to_owned(),
-            count => t!("editor.blame.authors", author = first, others = count - 1).into_owned(),
-        };
-        (What::Author, words)
-    });
+    let author = named(&blame::authors(tab, of.line..of.line + of.lines));
+    let author = author.map(|words| (What::Author, words));
     counts.chain(author).collect()
+}
+
+/// The first author, and how many others there are.
+fn named(authors: &[&str]) -> Option<String> {
+    let first = authors.first()?;
+    Some(match authors.len() {
+        1 => (*first).to_owned(),
+        count => t!("editor.blame.authors", author = first, others = count - 1).into_owned(),
+    })
 }
 
 /// How much the words after a line take, with the room before them.
@@ -492,6 +495,17 @@ if (a) { function h() {} }
         let found = declared(&structure, content, from..content.len(), 3);
         let lines: Vec<_> = found.iter().map(|of| of.line).collect();
         assert_eq!(lines, [3, 4, 6]);
+    }
+
+    /// G17: who wrote a declaration alone is only named.
+    #[test]
+    fn g17_the_authors_in_words() {
+        assert_eq!(named(&[]), None);
+        assert_eq!(named(&["Anna"]).as_deref(), Some("Anna"));
+        assert_eq!(
+            named(&["Anna", "Boris", "Vera"]).as_deref(),
+            Some("Anna +2")
+        );
     }
 
     /// N31: the counts go with their names; the one whose name is edited goes.

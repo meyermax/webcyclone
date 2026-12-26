@@ -163,21 +163,55 @@ fn g21_gt151_the_result_of_a_merge_goes_into_the_file() {
     );
 }
 
+/// GT-150: a name with brackets is a name, no pattern: a side for `[id].txt` leaves `i.txt`, which the person changes, as it is.
+#[test]
+fn g20_gt150_a_name_with_brackets_is_no_pattern() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("brackets");
+    fixture.commit(&root, "[id].txt", "one\n", "a page");
+    fixture.commit(&root, "i.txt", "one\n", "another file");
+    fixture.git(&root, &["switch", "-q", "-c", "side"]);
+    fixture.commit(&root, "[id].txt", "side\n", "side");
+    fixture.git(&root, &["switch", "-q", "main"]);
+    fixture.commit(&root, "[id].txt", "main\n", "main");
+    let running = on_the_disk(&fixture, &root);
+    merge_the_side(&running);
+    write(&root.join("i.txt"), "of the person\n");
+    accept(&running, "[id].txt", Side::Theirs);
+    assert_eq!(read(&root, "[id].txt"), "side\n");
+    assert_eq!(read(&root, "i.txt"), "of the person\n");
+    let status = fixture.git(&root, &["status", "--porcelain"]);
+    assert!(status.contains(" M i.txt"), "{status}");
+}
+
 /// GT-150, GT-151: in a rebase, and when a stash comes back, git calls the person's own work "theirs"; here it is Yours.
 #[test]
 fn g20_gt150_yours_is_the_own_work_in_a_rebase_and_of_a_stash() {
     let fixture = Fixture::new();
     let root = fixture.repository("reversed");
+    fixture.commit(&root, "gone.txt", "old\n", "a file");
     fixture.git(&root, &["switch", "-q", "-c", "topic"]);
-    fixture.commit(&root, "a.txt", "one\ntopic\nthree\n", "topic");
+    write(&root.join("a.txt"), "one\ntopic\nthree\n");
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    fixture.git(&root, &["add", "-A"]);
+    fixture.git(&root, &["commit", "-q", "-m", "topic"]);
     fixture.git(&root, &["switch", "-q", "main"]);
+    write(&root.join("gone.txt"), "of main\n");
     fixture.commit(&root, "a.txt", "one\nmain\nthree\n", "main");
+    fixture.git(&root, &["add", "-A"]);
+    fixture.git(&root, &["commit", "-q", "--amend", "--no-edit"]);
     fixture.git(&root, &["switch", "-q", "topic"]);
     let running = on_the_disk(&fixture, &root);
     let onto = vec![Argument::new("branch", "refs/heads/main")];
     running.command("git.rebase", onto).unwrap();
     running.told();
     assert_eq!(conflicts(&running).waits, Some(Operation::Rebase));
+    assert_eq!(
+        files(&running),
+        ["a.txt Modified Modified", "gone.txt Deleted Modified"]
+    );
+    accept(&running, "gone.txt", Side::Yours);
+    assert_eq!(read(&root, "gone.txt"), "absent");
     let of = versions(&running, "a.txt").unwrap();
     assert_eq!(
         [&of.yours, &of.theirs],

@@ -32,6 +32,7 @@ use crate::testing::{
 
 const SHOW: &str = "samplevcs.show-commit";
 const TEXT: &str = "one\ntwo\nthree\nfour\nfive\n";
+const CODE: &str = "function a() {\n  one();\n}\ntwo();\n";
 /// 2026-12-20 and 2026-12-24, at noon in UTC.
 const OLD: i64 = 1_797_768_000;
 const NEW: i64 = 1_798_113_600;
@@ -101,8 +102,13 @@ impl Sample {
 
 impl VcsHandler for Sample {
     fn base(&self, _: String, path: String) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
-        let base = (path == "a.txt").then(|| FileBase {
-            content: TEXT.into(),
+        let content = match path.as_str() {
+            "a.txt" => Some(TEXT),
+            "code.ts" => Some(CODE),
+            _ => None,
+        };
+        let base = content.map(|content| FileBase {
+            content: content.into(),
             revision: "bbb2".into(),
         });
         Box::pin(async { Ok(base) })
@@ -142,8 +148,15 @@ impl CommandHandler for Sample {
 
 /// A window with `a.txt`, which the provider knows, in front.
 fn window(sample: &Sample) -> (TestProject, Runtime<State>) {
+    window_with(sample, "")
+}
+
+/// The same with these settings of the person.
+fn window_with(sample: &Sample, settings: &str) -> (TestProject, Runtime<State>) {
     let project = TestProject::new()
+        .settings(settings)
         .file("a.txt", TEXT)
+        .file("code.ts", CODE)
         .file("new.txt", "new\n");
     let mut rt = headless(State::opening(project.startup(), None), false);
     until_open(&mut rt);
@@ -200,6 +213,10 @@ fn g16_git6_the_commit_of_a_line_of_the_base() {
     assert_eq!(blamed.authors(0..5), ["Anna", "Boris"]);
     assert_eq!(blamed.authors(3..4), ["Boris"]);
     assert!(blamed.authors(7..9).is_empty());
+    // The one of the most lines, not the one of the first line.
+    let mut later = annotations().split_off(1);
+    later[1].lines.end.line = 9;
+    assert_eq!(Blamed::of(later).authors(3..9), ["Anna", "Boris"]);
     assert!(Blamed::default().at(0).is_none());
     let only = Blamed::of(annotations().split_off(2));
     assert_eq!(only.at(4).unwrap().newness, 1., "the only one is new");
@@ -348,6 +365,37 @@ fn g17_ui22_the_words_after_the_line_of_the_caret() {
     });
     settle(&mut rt, 2);
     assert_eq!(words(&rt), None);
+}
+
+/// G17: the end of a line that begins a fold is in the fold: no words stand there.
+#[test]
+fn g17_the_words_are_not_behind_a_fold() {
+    let sample = Sample::default();
+    let (_project, mut rt) = window(&sample);
+    open_file(&mut rt, "code.ts");
+    until_blamed(&mut rt);
+    assert!(words(&rt).is_some());
+    run(&mut rt, "editor.toggle-fold");
+    assert_eq!(words(&rt), None);
+    run(&mut rt, "editor.toggle-fold");
+    assert!(words(&rt).is_some());
+}
+
+/// G17: only for a file that is seen git is asked, not for each open one.
+#[test]
+fn g17_a_file_behind_is_asked_about_when_it_comes() {
+    let sample = Sample::default();
+    let (_project, mut rt) = window_with(&sample, &format!("\"{INLINE}\" = false\n"));
+    open_file(&mut rt, "new.txt");
+    run(&mut rt, TOGGLE_INLINE);
+    wait_until(&mut rt, "the setting", |s| {
+        is_on(&s.editor.link.as_ref().unwrap().settings, INLINE)
+    });
+    settle(&mut rt, 30);
+    assert_eq!(sample.asked(), 0);
+    open_file(&mut rt, "a.txt");
+    until_blamed(&mut rt);
+    assert_eq!(sample.asked(), 1);
 }
 
 /// G17: a file that version control does not have has no words, and nobody is asked.
