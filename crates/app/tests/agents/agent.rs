@@ -595,6 +595,106 @@ fn ag18_ui8_the_session_of_another_project_has_its_own_folder_and_root() {
     let _ = std::fs::remove_dir_all(home());
 }
 
+/// L38, LG-140: the person asks for a session in a new worktree and names the branch. Git makes the tree, it opens as a project
+/// of its own, and Claude Code starts there once the person trusts it; the project it was asked in has none.
+#[cfg(feature = "builtin-git")]
+#[test]
+fn l38_lg140_a_session_begins_in_a_new_worktree() {
+    use webcyclone_builtin_agent::START_IN_WORKTREE;
+    let fake = Fake::new();
+    let person = Person::new().settings(&fake.settings(&[]));
+    let shop = Directory::new("shop").file("f.ts", "let a;\n");
+    let git = |arguments: &[&str]| {
+        let output = Command::new("/usr/bin/git")
+            .args([
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=tester@example.org",
+            ])
+            .args(arguments)
+            .current_dir(shop.root())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {arguments:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    let config = person.paths().settings().parent().unwrap().to_owned();
+    let together = Together::start_with(&person, Some(&shop), |startup| {
+        startup.making.with_views = with_real_processes;
+        startup.plugins.agent = AgentStartup {
+            executable: Some(BINARY.into()),
+            config_dir_variable: Some(config),
+        };
+    });
+    let app = together.app(&shop);
+    app.trust.set(true);
+    together.until("the repository", |_| {
+        let items = app.services.status_items.items("en").into_iter();
+        items.map(|item| item.id).any(|id| id == "git.branch")
+    });
+    let ran = app
+        .runner
+        .execute_by_person(START_IN_WORKTREE.into(), Vec::new());
+    ran.unwrap();
+    // The branch, then the directory, which is offered.
+    for typed in ["card", ""] {
+        let is_asked = |together: &Together| {
+            let mut desk = together.desk();
+            let open = &desk.front().rt.state.palettes.open;
+            open.as_ref()
+                .is_some_and(|open| open.query.text.is_empty() == !typed.is_empty())
+        };
+        together.until("the field", is_asked);
+        let mut desk = together.desk();
+        let rt = &mut desk.front().rt;
+        webcyclone_ui::testing::type_text(rt, typed);
+        webcyclone_ui::testing::press_keys(rt, "enter");
+    }
+    together.until("the project of the tree", |together| {
+        together.desk().titles().len() == 2
+    });
+    let trees = git(&["worktree", "list", "--porcelain"]);
+    let of_the_tree = trees
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "));
+    let tree = of_the_tree.last().unwrap().to_owned();
+    assert!(tree.ends_with(".worktrees/card"), "{trees}");
+    // It is not trusted yet: nothing has started.
+    let of_the_window = |together: &Together| {
+        let desk = together.desk();
+        let mut projects = desk
+            .windows
+            .iter()
+            .filter_map(|window| window.rt.state.project.clone());
+        projects.find(|project| {
+            project
+                .root
+                .canonicalize()
+                .is_ok_and(|root| root == Path::new(&tree))
+        })
+    };
+    together.until("the card", |together| {
+        of_the_window(together).is_some_and(|project| {
+            let shown = project.services.notifications.shown("en").into_iter();
+            shown.map(|shown| shown.id).any(|id| id == UNTRUSTED)
+        })
+    });
+    let runs = std::fs::read_dir(fake.dir.path().join("runs")).unwrap();
+    assert_eq!(runs.count(), 0, "nothing has started");
+    let project = of_the_window(&together).unwrap();
+    project.trust.set(true);
+    let session = fake.wait_as(1, || together.settle(), Vec::new).remove(0);
+    assert_eq!(session.directory, tree);
+    together.until("the session ends", |_| project.own.leaving.is_empty());
+    let _ = std::fs::remove_dir_all(home());
+}
+
 /// AG-18, SEC-2, AR-1: what keeps Claude Code from starting is a card that says what to do, and nothing is written
 /// before it could start: a project that is not trusted (with Trust Project…), the control API that does not run, a
 /// folder the disk refuses; the program by its name goes through the login shell of the person, and its end at once
