@@ -138,7 +138,8 @@ fn r6_rn31_the_lines_are_not_wrapped() {
         screen_of(rt, &of_the_runs(SCREEN)).contains("next")
     });
     let shown = screen_of(&rt, &of_the_runs(SCREEN));
-    assert_eq!(shown, format!("{long}\nnext"), "a line in one");
+    // The played program begins with `$ `, as every shell of these tests.
+    assert_eq!(shown, format!("$ {long}\nnext"), "a line in one");
 
     write(true);
     until(&mut rt, "the width of the window", |_| {
