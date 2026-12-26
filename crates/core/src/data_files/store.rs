@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     SettingsLayer, SettingsStore,
-    api::{Host, values::Value},
+    api::{Host, settings::Settings as _, values::Value},
     http::{self, Outgoing},
     write_whole,
 };
@@ -33,6 +33,9 @@ pub const NETWORK: &str = "data-files.schemas-from-the-network";
 pub const ASK: &str = "ask";
 pub const ALWAYS: &str = "always";
 pub const NEVER: &str = "never";
+
+/// The schemas that the person gives files: lines such as `config/*.json = ./schemas/config.json`.
+pub const SCHEMAS: &str = "data-files.schemas";
 
 /// Among the files of the program.
 const DIRECTORY: &str = "schemas";
@@ -73,6 +76,8 @@ struct Known {
     is_catalog_asked: bool,
     /// The open files whose schemas are not on this computer, with their addresses.
     wanted: BTreeMap<String, String>,
+    /// The schemas of the open files, for the status bar.
+    used: BTreeMap<String, String>,
     /// The files the person does not want to be asked about.
     put_off: BTreeSet<String>,
     /// Why the last schema a person asked for did not come, by its address.
@@ -170,6 +175,11 @@ impl Schemas {
     /// The address of the schema of a document of a file: the one it names itself, the one its name is known by, the one of
     /// the list. `named`: the one that a comment of YAML has.
     pub fn address_of(&self, path: &str, tree: &Tree, named: Option<&str>) -> Option<String> {
+        if let Some(own) = known::mapped(&self.of_the_person(), path) {
+            // From the root of the project.
+            let root = format!("{}/", self.0.root.display());
+            return (own != known::NONE).then(|| as_https(&join(&root, own)));
+        }
         if let Some(own) = named.or_else(|| known::named_in(tree)) {
             let file = self.0.root.join(path);
             return Some(as_https(&join(&file.to_string_lossy(), own)));
@@ -194,6 +204,14 @@ impl Schemas {
             .map(|tree| self.address_of(path, tree, named))
             .collect();
         let mut known = self.lock();
+        let used = addresses.iter().flatten().next();
+        if known.used.get(path) != used {
+            known.version += 1;
+            match used {
+                Some(address) => known.used.insert(path.to_owned(), address.clone()),
+                None => known.used.remove(path),
+            };
+        }
         let mut found = Vec::with_capacity(addresses.len());
         let mut unread = BTreeSet::new();
         let mut wanted = None;
@@ -231,9 +249,27 @@ impl Schemas {
         found
     }
 
+    /// The lines of [`SCHEMAS`].
+    pub fn of_the_person(&self) -> Vec<String> {
+        match self.0.settings.get(SCHEMAS.into()) {
+            Ok(Value::Texts(lines)) => lines,
+            _ => Vec::new(),
+        }
+    }
+
+    /// The schema of an open file, and whether it is here.
+    pub fn of_an_open_file(&self, path: &str) -> Option<(String, bool)> {
+        let known = self.lock();
+        let address = known.used.get(path)?;
+        let is_here = matches!(known.libraries.get(address), Some(Kept::Read(_)));
+        Some((address.clone(), is_here))
+    }
+
     /// The file is closed: nobody asks about it.
     pub fn closed(&self, path: &str) {
-        self.lock().wanted.remove(path);
+        let mut known = self.lock();
+        known.wanted.remove(path);
+        known.used.remove(path);
     }
 
     /// The person lets the schema come from the network.

@@ -9,6 +9,7 @@ pub mod known;
 pub mod names;
 pub mod schema;
 pub mod store;
+pub mod typing;
 pub mod yaml;
 
 use std::ops::Range;

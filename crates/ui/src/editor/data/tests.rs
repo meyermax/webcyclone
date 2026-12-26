@@ -490,3 +490,123 @@ fn l4_lg063_the_anchors_of_a_file() {
         front_text(&rt)
     );
 }
+
+/// ED-48, LG-064: a name of JSON gets its quotes with the colon, Enter behind a value brings the comma, a pasted piece has
+/// the commas around it, and the line below a key of YAML stands deeper. The setting turns it off.
+#[test]
+fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
+    let project = TestProject::new()
+        .file("a.json", "{}\n")
+        .file("a.yaml", "a:\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.json");
+    put_caret(&mut rt, 1);
+    typed(&mut rt, "\nname:1");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1\n}\n");
+    typed(&mut rt, "\n");
+    typed(&mut rt, "b:");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1,\n    \"b\": \n}\n");
+    let paste = |rt: &mut Runtime<State>, content: &'static str| {
+        rt.update(move |s, _| {
+            let id = s.editor.front.unwrap();
+            assert!(crate::editor::typing::copying::paste(
+                &mut s.editor,
+                id,
+                content
+            ));
+        });
+        settle(rt, 2);
+    };
+    paste(&mut rt, "2");
+    put_caret(&mut rt, 6);
+    paste(&mut rt, "\"c\": 3");
+    assert_eq!(
+        front_text(&rt),
+        "{\n    \"c\": 3,\"name\": 1,\n    \"b\": 2\n}\n"
+    );
+
+    open(&mut rt, "a.yaml");
+    put_caret(&mut rt, 2);
+    typed(&mut rt, "\nb");
+    assert_eq!(front_text(&rt), "a:\n  b\n");
+
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let off = settings.set(
+        SettingsLayer::User,
+        super::plugin::SMART_TYPING,
+        Value::Boolean(false),
+    );
+    off.expect("the setting is known").detach();
+    open(&mut rt, "a.json");
+    put_caret(&mut rt, 1);
+    typed(&mut rt, "x:");
+    assert!(front_text(&rt).starts_with("{x:\n"), "{}", front_text(&rt));
+}
+
+/// LG-069: Copy Reference on a key says the way to it.
+#[test]
+fn l22_lg069_the_reference_of_a_key() {
+    let text = "{\"scripts\": {\"build\": \"x\"}}\n";
+    let project = TestProject::new()
+        .file("package.json", text)
+        .file("a.yaml", "a:\n  - b: 1\n")
+        .file("a.ts", "let a;\n");
+    let mut rt = window(&project);
+    let way = |rt: &mut Runtime<State>, path: &str, at: usize| {
+        open(rt, path);
+        put_caret(rt, at);
+        super::way_in(rt.state.editor.front().unwrap())
+    };
+    let at = text.find("build").unwrap();
+    assert_eq!(
+        way(&mut rt, "package.json", at).as_deref(),
+        Some("scripts.build")
+    );
+    assert_eq!(way(&mut rt, "a.yaml", 7).as_deref(), Some("a[0].b"));
+    assert_eq!(way(&mut rt, "a.ts", 1), None);
+}
+
+/// LG-063: the status bar says the schema of the file; another one that is chosen, or none, is written into the settings
+/// of the project and holds at once.
+#[test]
+fn l22_lg063_the_schema_of_a_file_is_chosen() {
+    let project = TestProject::new()
+        .file(
+            "schemas/a.json",
+            MAIN.replace("ports.json", "#/properties/mode").as_str(),
+        )
+        .file("config/b.json", "{\"mode\": \"x\"}\n")
+        .file("a.ts", "let a;\n");
+    let mut rt = window(&project);
+    let says = |rt: &Runtime<State>| super::view::status(&rt.state).map(|(name, _)| name);
+    open(&mut rt, "a.ts");
+    assert_eq!(says(&rt), None);
+    open(&mut rt, "config/b.json");
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let of_the_person = vec!["config/*.json = schemas/a.json".to_owned()];
+    let set = settings.set(
+        SettingsLayer::User,
+        "data-files.schemas",
+        Value::Texts(of_the_person),
+    );
+    set.expect("the setting is known").detach();
+    wait_until(&mut rt, "what is wrong by the schema", |s| {
+        problems(s).len() == 1
+    });
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("a.json"));
+
+    click(&mut rt, crate::shell::status_bar::SCHEMA_KEY);
+    settle(&mut rt, 3);
+    click(&mut rt, &crate::editor::menu::view::item_key("no-schema"));
+    wait_until(&mut rt, "nothing is wrong without a schema", |s| {
+        problems(s).is_empty()
+    });
+    settle(&mut rt, 3);
+    assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
+    let written = std::fs::read_to_string(project.root().join(".webcyclone/settings.toml"));
+    let written = written.unwrap_or_default();
+    assert!(written.contains("/config/b.json = none"), "{written}");
+}
