@@ -790,7 +790,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         plugin::QUIT => tx.request_quit(),
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => {
-            let key = Some(s.projects.key.clone()).filter(|_| s.project.is_some());
+            let key = s.project.is_some().then(|| s.projects.key.clone());
             ask_for_directory(s.projects.program.clone(), key, tx);
         }
         plugin::OPEN_DIRECTORY => {

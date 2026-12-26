@@ -341,7 +341,7 @@ fn u59_ui133_an_abbreviation_finds_its_action() {
     assert!(labels.len() > 1, "{labels:?}");
     assert_eq!(labels[0], title, "{labels:?}");
 
-    let mut window = Window::of("", "acme.two");
+    let window = Window::of("", "acme.two");
     assert_eq!(
         window
             .rt
