@@ -179,7 +179,8 @@ pub(crate) fn stage_of(
             }
             changed
         }),
-        ..AppSpec::without_init("test", size, |stage: &Stage, _: &mut Cx<Stage>| {
+        ..AppSpec::without_init("test", size, |stage: &Stage, cx: &mut Cx<Stage>| {
+            cx.foreground(stage.look.text());
             stage.view.view(&stage.look)
         })
     };
