@@ -541,7 +541,8 @@ fn that_fit(code: &str, answers: Answers) -> Vec<String> {
 }
 
 const ZOO: &str = "export class Animal {}\nexport interface Keeps<T> { it: T }\n\
-                   export class Dog extends Animal {}\nexport class Puppy extends Dog implements Keeps<string> {}\n";
+                   export class Dog extends Animal {}\nexport class Puppy extends Dog implements Keeps<string> {}\n\
+                   export class Box<T> implements Keeps<T> {}\n";
 
 fn said(words: &str) -> HoverText {
     HoverText {
@@ -675,6 +676,17 @@ fn e44_a_child_fits_where_its_parent_is_expected() {
         ..answers(Target::Declaration, at(3, "Puppy"))
     };
     assert_eq!(that_fit(code, answers), ["afar", "rex"]);
+    // The arguments of the child are the ones of the parent.
+    for (expected, does) in [("Keeps<string>", true), ("Keeps<number>", false)] {
+        let import = "import { Box } from './zoo';\nlet box: Box<string>;\n";
+        let answers = Answers {
+            completion: vec![known("box", "let box: Box<string>")],
+            places: vec![(Target::Declaration, at(4, "Box"))],
+            ..Answers::default()
+        };
+        let fit = that_fit(&format!("{import}const a: {expected} = "), answers);
+        assert_eq!(fit.len(), usize::from(does), "{expected}");
+    }
 }
 
 /// E44: the names of the type that the place expects stay: by their type, by what a function gives, by the words of the
