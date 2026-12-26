@@ -1023,6 +1023,17 @@
                                       "actions": [
                                         "click"
                                       ],
+                                      "states": [
+                                        "unchecked"
+                                      ],
+                                      "key": "code-beside-button-editor.problems",
+                                      "name": "Show Code Preview",
+                                      "role": "switch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
                                       "role": "button",
                                       "children": [
                                         {
@@ -1032,17 +1043,6 @@
                                       ],
                                       "key": "tool-window-options-editor.problems",
                                       "name": "Options"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "states": [
-                                        "unchecked"
-                                      ],
-                                      "key": "code-beside-button-editor.problems",
-                                      "name": "Show Code Preview",
-                                      "role": "switch"
                                     },
                                     {
                                       "actions": [

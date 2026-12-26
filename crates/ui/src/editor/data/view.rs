@@ -1,7 +1,7 @@
 //! The bar over a file whose schema is not on this computer (L3, docs/decisions/0207): the person lets it come from the
 //! network, for this file or for all of them, or does not.
 
-use rune::{Cursor, El, Tx, row, text};
+use rune::{Cursor, El, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsLayer,
@@ -135,7 +135,8 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
                 }
             }),
         ));
-    // Where the window is narrow the buttons go under the words: both are whole.
+    // Where the window is narrow the buttons go under the words: both are whole. The words do not grow, or their own width
+    // would not count and nothing would go to the next line.
     let bar = row()
         .key(BAR)
         .w_full()
@@ -153,10 +154,10 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
                 .truncate()
                 .max_w_full()
                 .min_w(0.)
-                .grow(1.)
                 .shrink()
                 .color(color),
         )
+        .child(el().grow(1.))
         .child(buttons);
     Some(bar)
 }
