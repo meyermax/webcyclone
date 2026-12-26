@@ -1544,6 +1544,32 @@ mod tests {
         );
     }
 
+    /// UI-144: the cells that the search found are marked in the picture of the screen.
+    #[test]
+    fn u4_ui144_the_picture_has_what_was_found() {
+        let (session, _) = session(&[b"one two\r\ntwo"]);
+        let query = Some(Query {
+            text: "two".into(),
+            match_case: false,
+        });
+        session.change(Change::Find { query, goes: false });
+        let snapshot = session.snapshot().unwrap();
+        let found = snapshot.rows.iter().map(|row| {
+            let found = row.iter().filter(|cell| cell.found);
+            found.map(|cell| cell.c).collect::<String>()
+        });
+        assert_eq!(found.collect::<Vec<_>>(), ["two", "two", "", ""]);
+    }
+
+    /// U29, RU-7: the model keeps the number of a command as a link, and for the person it is none.
+    #[test]
+    fn u29_ru7_the_number_of_a_command_is_no_link() {
+        let (session, _) = session(&[b"\x1b]133;A\x07$ ls\r\nhttps://a.io/b"]);
+        assert_eq!(session.command_at(0), Some(1));
+        assert_eq!(session.link_at(0, 0), None);
+        assert!(session.link_at(1, 0).is_some());
+    }
+
     /// LG-126: what is explained is the selection, else the end of what a program has written; a program that draws the whole
     /// screen itself has written nothing. The output of a command is in the tests of `blocks`.
     #[test]
