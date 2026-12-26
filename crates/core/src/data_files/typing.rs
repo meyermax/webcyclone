@@ -310,6 +310,8 @@ mod tests {
             &[
                 ("[|\n  {}]", Some("[{|},\n  {}]")),
                 ("{|\n  \"b\": 2}", None),
+                ("[|{}]", None),
+                ("{\"a\":|{\"b\": 1}}", None),
             ],
             brace,
         );
@@ -333,6 +335,7 @@ mod tests {
         assert_eq!(paste("{\"a\": |}", "{\"b\": 1}"), None);
         assert_eq!(paste("{\"a\": \"|\"}", "1,"), None, "in a string");
         assert_eq!(paste("[|]", "\"a"), None, "not whole");
+        assert_eq!(paste("[1, |3]", "\"a"), None, "not whole before a value");
         assert_eq!(paste("|", "{\"a\": 1}"), None);
         assert_eq!(paste("[1, |]", "words"), None);
     }

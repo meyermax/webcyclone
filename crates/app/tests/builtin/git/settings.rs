@@ -126,6 +126,10 @@ fn g56_gt174_the_program_of_a_repository_waits_for_trust() {
     let signed = signed(&fixture, &root, "good");
     wait(log::source(&running.git).signatures(vec![signed]));
     assert!(!ran.exists());
+    // The same question in a trusted project starts it.
+    let running = start_in(&fixture, &root, Start::default());
+    wait(log::source(&running.git).signatures(vec![signed]));
+    assert!(ran.exists());
 }
 
 /// GT-174: git says what each signature is worth; a commit without one is not in the answer.
