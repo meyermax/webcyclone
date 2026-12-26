@@ -57,8 +57,10 @@ const FIELD_HEIGHT: f32 = 24.;
 /// The widest the name of what was chosen gets, and the least that is left of a button.
 const FILTER: f32 = 220.;
 const FILTER_LEAST: f32 = 40.;
-/// How much more of its width the field gives up than the buttons: a part of a point is enough to cut a word.
-const FIELD_YIELDS: f32 = 1000.;
+/// How much more of their width give up the field, and after it a filter with a value, than the names of the others: a
+/// part of a point is enough to cut a word, and a long range of commits says enough by its start.
+const FIELD_YIELDS: f32 = 1_000_000.;
+const VALUE_YIELDS: f32 = 1000.;
 
 pub(super) fn view(
     log: &Rc<Log>,
@@ -380,7 +382,7 @@ impl Chosen {
         let mut plate = row()
             .min_w(FILTER_LEAST)
             .max_w(FILTER)
-            .shrink()
+            .shrink_by(if is_chosen { VALUE_YIELDS } else { 1. })
             .center_y()
             .radius(6.)
             .child(choose);

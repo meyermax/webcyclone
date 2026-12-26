@@ -2281,6 +2281,39 @@ fn rs5_ui26_nothing_is_over_another_in_a_low_and_in_a_narrow_window() {
     }
 }
 
+/// UI-26, G22: in a narrow bar the field gives its room first, then the filter with a long value, the names of the others
+/// last: Update Info opens the log with a range of commits.
+#[test]
+fn g22_ui26_a_long_filter_gives_way_to_the_names_of_the_others() {
+    let mut only_the_value = 0;
+    for width in [1100., 1000., 920., 860., 800.] {
+        let mut window = open_with(20, (width, 500.), false);
+        let branch = "refs/remotes/origin/some-branch";
+        window.source.state.set_branch(Some(branch.into()));
+        window.settle();
+        let is_cut = |command: &str| {
+            let button = element(&window.rt, &filter_key(command));
+            let inside = window.rt.elements().into_iter();
+            let mut words = inside.filter(|element| element.path.starts_with(&button.path));
+            words
+                .find(|element| element.text.is_some())
+                .unwrap()
+                .text_cut
+        };
+        let field = window.rect("git-log-search-place")[2];
+        let value = window.rect(&filter_key(CHOOSE_BRANCH))[2];
+        let value_is_cut = is_cut(CHOOSE_BRANCH);
+        let name_is_cut = [CHOOSE_USER, CHOOSE_DATE, CHOOSE_PATHS]
+            .into_iter()
+            .any(is_cut);
+        let of = format!("{width}: the field {field}, the value {value}");
+        assert!(!value_is_cut || field <= 120.5, "{of}");
+        assert!(!name_is_cut || value <= 19., "{of}");
+        only_the_value += usize::from(value_is_cut && !name_is_cut);
+    }
+    assert!(only_the_value > 0);
+}
+
 /// RS-5, UI-24, UI-26: the look of the window as in the reference: the ground of the editor under both tabs; the commits and
 /// the files are lines of 22 and 20 points over the whole width, the selected one a rectangle that stays as it is when the
 /// focus goes elsewhere; the branches are plates of 24 points with their icons, HEAD and the groups bold; the files are
