@@ -623,6 +623,6 @@ fn way(entries: &[Entry], command: &str) -> Option<Vec<String>> {
             inside.insert(0, title().into_owned());
             Some(inside)
         }
-        Line | OfWindow(_) | ToolWindows | RecentProjects => None,
+        Line | OfWindow(_) | ToolWindows | RecentProjects | QuickLists => None,
     })
 }

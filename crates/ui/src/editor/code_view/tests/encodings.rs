@@ -5,7 +5,7 @@ use std::fs;
 use rune::Runtime;
 use webcyclone_core::{
     SettingsLayer,
-    api::{commands::Argument, documents::Documents as _, settings::Settings as _, values::Value},
+    api::{commands::Argument, settings::Settings as _, values::Value},
     documents::text_file::{Encoding, OneByte},
 };
 

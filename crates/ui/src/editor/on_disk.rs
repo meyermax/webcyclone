@@ -125,7 +125,7 @@ mod tests {
         std::fs::write(root.path().join("inside.txt"), "inside\n").unwrap();
         let file = root.path().join("a.txt");
         std::os::unix::fs::symlink(outside.path().join("id_rsa"), &file).unwrap();
-        match look(&file, "a.txt", None) {
+        match look(&file, "a.txt", None, Wanted::default()) {
             Now::NotText(unreadable) => assert!(
                 unreadable.error.message.contains("out of the project"),
                 "{}",
@@ -136,7 +136,10 @@ mod tests {
         let linked = root.path().join("b.txt");
         std::os::unix::fs::symlink(root.path().join("inside.txt"), &linked).unwrap();
         assert!(
-            matches!(look(&linked, "b.txt", None), Now::Changed(_)),
+            matches!(
+                look(&linked, "b.txt", None, Wanted::default()),
+                Now::Changed(_)
+            ),
             "a link inside the project is read"
         );
     }
