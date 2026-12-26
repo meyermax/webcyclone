@@ -312,6 +312,31 @@ fn l37_lg142_the_last_turn_of_an_agent() {
     assert_eq!(details_of(&rt)[0], "A message to the agent");
 }
 
+/// L37, LG-142: a file that got another name since the message has the old one back by its own row; the others stay.
+#[test]
+fn l37_lg142_one_renamed_file_of_the_turn() {
+    let trash = tempfile::tempdir().unwrap();
+    let _trashed = writes::trash_into(trash.path());
+    let project = TestProject::new().file("a.ts", "a").file("old.ts", "old");
+    let mut rt = window(&project);
+    run(&mut rt, BEGIN_TURN, &[(TEXT, "Rename it")]);
+    write(&mut rt, &project, "a.ts", Some("first"));
+    let root = project.root();
+    fs::rename(root.join("old.ts"), root.join("other.ts")).unwrap();
+    run(&mut rt, SHOW_TURN, &[]);
+    until_rows(&mut rt, 2);
+    let turn = history(&rt).last_turn().unwrap().number;
+    let renamed = row(Node::Since(turn, "other.ts".into()));
+    run(&mut rt, REVERT, &[(ELEMENT, &renamed)]);
+    until_asked(&mut rt);
+    agree(&mut rt);
+    wait_until(&mut rt, "the old name", |_| {
+        on_the_disk(&project, "old.ts").as_deref() == Some("old")
+            && on_the_disk(&project, "other.ts").is_none()
+    });
+    assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("first"));
+}
+
 /// UI-159: the history of the selected lines has only the states in which they changed.
 #[test]
 fn u18_ui159_the_history_of_a_selection() {

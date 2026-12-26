@@ -10,7 +10,7 @@ use webcyclone_ui::{
 };
 
 use crate::git_views::{
-    commit::with_an_agent,
+    commit::{LONG, until_it_is_over, with_an_agent},
     diff::wait_for_differences,
     kit::{FILE, HEAD, dialog, document, execute, press, type_text, wait_for, window},
 };
@@ -146,14 +146,16 @@ fn l34_lg124_the_program_that_does_not_answer() {
     });
     drop(rt);
 
-    let (project, agent) = with_an_agent("sleep 60; printf 'const b;'");
+    let (project, agent) = with_an_agent(&format!("{LONG}; printf 'const b;'"));
     let mut rt = window(&project);
     select_the_second_line(&mut rt);
     ask(&mut rt, EDIT_HERE, "", "Make it a constant");
     wait_for(&mut rt, "the program has the code", |rt| {
-        agent.path().join("input").exists() && works(rt)
+        let number = std::fs::read_to_string(agent.path().join("number"));
+        number.is_ok_and(|number| number.ends_with('\n')) && works(rt)
     });
     execute(&mut rt, STOP, Vec::new());
     wait_for(&mut rt, "the end", |rt| !works(rt));
+    until_it_is_over(&mut rt, &agent);
     assert!(!is_told(&rt, PROPOSES) && !is_told(&rt, "was not written"));
 }
