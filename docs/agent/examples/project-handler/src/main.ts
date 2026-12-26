@@ -15,6 +15,9 @@ export default {
     event(event) {
       if (event.tag === "trust-changed") {
         show(event.val);
+      } else if (event.tag === "rescan") {
+        // Some events did not come, such as one while the plugin was being loaded: the state is read again.
+        show(project.isTrusted());
       }
     },
   },

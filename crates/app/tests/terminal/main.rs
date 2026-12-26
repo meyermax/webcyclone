@@ -536,6 +536,8 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
     });
     rt.state.execute(NEW_TAB, Vec::new());
     wait(&mut rt, "two tabs", |rt| tabs(rt).len() == 2);
+    // Each shell starts on a thread of its own: the one of the third tab has to be the last.
+    wait(&mut rt, "two shells", |_| played().running().len() == 2);
     click(&mut rt, NEW_TAB_BUTTON);
     wait(&mut rt, "three tabs", |rt| tabs(rt).len() == 3);
     assert_eq!(tabs(&rt), ["Local", "Local (2)", "Local (3)*"]);

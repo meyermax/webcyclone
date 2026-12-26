@@ -477,8 +477,10 @@ fn g28_gt187_gt188_what_the_server_hears() {
     wait_for(&mut rt, "the approval", |rt| {
         has(rt, &button_key(TAKE_APPROVAL_BACK))
     });
+    // The page asks for its notes with a POST of its own.
     let asked = server.asked();
-    let sent = asked.iter().find(|asked| asked.what.starts_with("POST "));
+    let approve = format!("POST {REVIEW}/approve");
+    let sent = asked.iter().find(|asked| asked.what.starts_with(&approve));
     assert_eq!(sent.expect("the approval").body, json!({"sha": head}));
 
     click(&mut rt, &button_key(MERGE));

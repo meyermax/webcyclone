@@ -613,7 +613,9 @@ fn u29_ui150_ui151_the_script_of_zsh() {
     assert_eq!(copied(&mut rt, COPY_COMMAND), "false");
     assert_eq!(borders(&rt).len(), 2);
 
+    // The prompt is there before the shell reads a line: only then the key is a question to it.
     type_text(&mut rt, "cat no");
+    wait_for_screen(&mut rt, "\n1> cat no");
     ask(&mut rt);
     wait_for_list(&mut rt, Some(&["*notes/, directory"]));
     press(&mut rt, "tab");
@@ -627,6 +629,7 @@ fn u29_ui150_ui151_the_script_of_zsh() {
     enter(&mut rt, "&& echo done", "\ndone\n0>");
     // The history of the shell.
     type_text(&mut rt, "ec");
+    wait_for_screen(&mut rt, "\n0> ec");
     ask(&mut rt);
     let of_the_history = "echo \"$FROM_ENV <$ZDOTDIR> <$WEBCYCLONE_SHELL>\", history";
     wait(&mut rt, "the command before", |rt| {
