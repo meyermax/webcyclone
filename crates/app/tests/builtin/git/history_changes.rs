@@ -511,6 +511,10 @@ fn g9_gt94_hard_asks_with_what_is_lost() {
     assert!(running.the_told().starts_with("git.reset-done: "));
     assert_eq!(id(&fixture, &root, "main"), third);
     assert_eq!(read(&root, "else.txt"), "mine\n");
+    // No file has a change, and commits are lost all the same.
+    running.command(reset::RESET_HARD, hard(&first)).unwrap();
+    assert_eq!(asked(&running), [question(&first, 0, 2)]);
+    assert_eq!(id(&fixture, &root, "main"), third);
 }
 
 /// G9, GT-94: HEAD on a commit is reset too, and Undo works only there.
