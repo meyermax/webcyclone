@@ -79,7 +79,7 @@ const DIGITS: usize = 3;
 const GUTTER_RIGHT: f32 = LANE;
 
 /// Between the numbers and the marks after them, when there are any.
-pub(super) const GAP_AFTER_NUMBERS: f32 = 4.;
+pub(super) const GAP_AFTER_NUMBERS: f32 = 6.;
 
 /// How long the line of a jump goes out, in seconds.
 const FLASH_OUT: f32 = 0.35;
