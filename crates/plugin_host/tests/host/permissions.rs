@@ -1163,6 +1163,27 @@ fn pl14_a_plugin_is_granted_nothing_until_it_is_said() {
     assert_eq!(Registry::new().allowed(PROBE), None);
 }
 
+/// PL-14, docs/decisions/0090: that something was missed, the trust of the project too, is told to a plugin that may read
+/// nothing as well; the places of the project are told only when it may read them.
+#[test]
+fn pl14_a_plugin_that_may_read_nothing_hears_that_it_missed_something() {
+    use webcyclone_core::api::project::ProjectEvent;
+
+    let host = new_host();
+    let probe = Probe::new(&host);
+    let project = probe.plugin.handlers().project_handler.clone().unwrap();
+    let tell = |places: &[&str]| {
+        let places = places.iter().map(|&place| place.to_owned()).collect();
+        block_on(project.event(ProjectEvent::Rescan(places))).unwrap();
+        probe.call("events")
+    };
+    probe.grant(nothing());
+    assert_eq!(tell(&["src"]), "ok:[]", "it may not read the place");
+    assert_eq!(tell(&[]), "ok:[\"rescan []\"]");
+    probe.grant(reads_project());
+    assert_eq!(tell(&["src"]), "ok:[\"rescan [\\\"src\\\"]\"]");
+}
+
 /// PL-14, PL-6, docs/decisions/0075: the events of documents, of the selection and of the files of the project
 /// reach a plugin only about the files it may read, by their real paths; a quick fix of its own is asked only about
 /// a document it may read, and its edits are only of files it may write.
