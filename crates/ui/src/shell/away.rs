@@ -425,6 +425,7 @@ fn title(s: &State, id: &str) -> String {
 /// The tool window in its own window: its card as it is in a place, and its menu over it.
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(schemes::zoom(s));
+    cx.foreground(s.look.text());
     let root = crate::window::root().fill(s.look.tool_card());
     let Some(id) = s.shell.away.of(cx.window_key()).map(str::to_owned) else {
         return root;
