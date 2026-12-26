@@ -250,6 +250,26 @@ fn l27_lg079_ed146_the_handles_of_a_table() {
     );
 }
 
+/// L27, LG-079: what is opened lies over the handles, which lie on the text: the menu of the right button too.
+#[test]
+fn l27_lg079_a_menu_lies_over_the_handles() {
+    let (_project, mut rt) = with("a.md", "| a | b |\n|---|---|\n| c‸ | d |\n", "");
+    let [x, y, width, height] = rect(&rt, handles::ROW);
+    let at = (x + width + 20., y + height / 2.);
+    rt.secondary_down(at.0, at.1);
+    rt.secondary_up(at.0, at.1);
+    settle(&mut rt, 2);
+    let elements = rt.elements();
+    let place = |key: &str| {
+        let place = elements
+            .iter()
+            .position(|it| it.key.as_deref() == Some(key));
+        place.unwrap_or_else(|| panic!("no {key}"))
+    };
+    let menu = place(context_menu::MENU);
+    assert!(place(handles::ROW) < menu && place(handles::COLUMN) < menu);
+}
+
 /// L27, LG-079, ED-147: the menu of a Markdown text has Insert; the one of another text has not.
 #[test]
 fn l27_lg079_ed147_the_menu_has_insert() {

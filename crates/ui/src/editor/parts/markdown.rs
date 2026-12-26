@@ -16,7 +16,7 @@ pub(super) const PART: Part = Part {
     run: |s, command, _, tx| markdown::run(s, command, tx),
     key: markdown::edit::commands::on_key,
     came_to_the_front: markdown::came_to_the_front,
-    overlay: |s, cx| {
+    on_the_text: |s, cx| {
         let mut over = markdown::edit::handles::overlay(s, cx);
         over.extend(markdown::edit::toolbar::overlay(s, cx));
         over
