@@ -51,8 +51,16 @@ fn until_offered(rt: &mut Runtime<State>, after: &str, expected: &[&str]) {
     loop {
         put_after(rt, after);
         run(rt, COMPLETE);
-        settle(rt, 5);
-        let labels = rt.state.editor.language.completion_labels();
+        // Escape drops the question: it has the time for an answer first.
+        let patience = Instant::now() + Duration::from_secs(2);
+        let labels = loop {
+            settle(rt, 5);
+            let labels = rt.state.editor.language.completion_labels();
+            if !labels.is_empty() || Instant::now() > patience {
+                break labels;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
         press(rt, Key::Escape);
         if labels == *expected {
             return;
