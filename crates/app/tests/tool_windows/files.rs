@@ -833,7 +833,11 @@ fn u34_undo_moves_several_files_back_at_once() {
     press_keys(&mut window.rt, "f6");
     window.answer_the_dialog("lib");
     window.until_read("lib/uses.ts", "import './deep';\nimport './two';\n");
-    window.until_row("deep.ts");
+    // The tree goes with the files, and only then stays where the person goes.
+    window.until("the tree is where the files went", |window| {
+        let selected = window.rt.state.tool_windows.selected_element(TREE);
+        selected.is_some_and(|row| row.starts_with("lib/"))
+    });
     window.select("lib");
     window.undo_until("both files are back", |window| {
         window.exists("src/a/deep.ts") && window.exists("src/a/two.ts")

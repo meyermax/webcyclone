@@ -637,6 +637,16 @@ impl ProjectTree {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The person selected a row: the tree does not go on to what was made or moved before, which comes a moment later. The
+    /// row of Rename… and Move… itself may be told of after the command.
+    fn stays_at(&self, path: &str) {
+        let mut renaming = self.renaming();
+        renaming.take_if(|row| row != path);
+        drop(renaming);
+        let mut revealing = self.revealing();
+        revealing.take_if(|way| way.node != path);
+    }
+
     /// Select Opened File: the file of the editor in front, the directories above it expanded, the window shown.
     fn select_opened_file(&self) -> Result<(), ApiError> {
         // Nothing to select: said, not an error of the command.
@@ -814,6 +824,9 @@ impl ToolWindowHandler for ProjectTree {
         event: ToolWindowEvent,
     ) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if let ToolWindowEvent::Selected(path) = &event {
+                self.stays_at(path);
+            }
             match event {
                 ToolWindowEvent::Activated(path) if self.is_file(&path) => {
                     self.editor().opens(&path);
