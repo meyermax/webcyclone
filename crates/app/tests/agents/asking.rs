@@ -572,7 +572,7 @@ fn l13_lg147_tests_run_when_the_person_agrees() {
     assert_eq!(read[0].0, "Run the tests `shop.test.ts`");
     let command = &read[0].1[0];
     assert!(
-        command.contains("/node_modules/.bin/jest ") && command.contains("shop.test"),
+        command.starts_with("<project>/node_modules/.bin/jest ") && command.contains("shop.test"),
         "{command}"
     );
     assert!(

@@ -183,8 +183,8 @@ async fn desk_in_sight(asking: &Asking, wanted: &Wanted) -> Result<Desk, ApiErro
 fn lines_of(program: &Described, root: &Path) -> Vec<String> {
     let command = &program.command;
     let mut lines = vec![match program.is_a_step {
-        true => t!("agent_asks.first", command = words_of(command)).into_owned(),
-        false => words_of(command),
+        true => t!("agent_asks.first", command = words_of(command, root)).into_owned(),
+        false => words_of(command, root),
     }];
     if let Some(script) = &program.script {
         lines.push(t!("agent_asks.script", text = script).into_owned());
@@ -203,10 +203,16 @@ fn lines_of(program: &Described, root: &Path) -> Vec<String> {
     lines
 }
 
-/// A command as it is typed into a shell.
-fn words_of(command: &ProcessCommand) -> String {
+/// A command as it is typed into a shell. `<project>` stands for the root at the beginning of a path: the person sees at once
+/// what is of the project and what is not.
+fn words_of(command: &ProcessCommand, root: &Path) -> String {
+    let own = format!("{}/", root.display());
     let words = std::iter::once(&command.program).chain(&command.arguments);
-    words.map(|word| quoted(word)).collect::<Vec<_>>().join(" ")
+    let words = words.map(|word| match word.strip_prefix(&own) {
+        Some(rest) => quoted(&format!("<project>/{rest}")),
+        None => quoted(word),
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 fn quoted(word: &str) -> String {
@@ -258,7 +264,10 @@ mod tests {
         let command = ProcessCommand {
             directory: Some("/shop/api".into()),
             environment: vec![EnvironmentVariable::set("TOKEN", "of-the-test")],
-            ..ProcessCommand::new("npm", ["run", "start it", "it's", ""])
+            ..ProcessCommand::new(
+                "npm",
+                ["run", "start it", "it's", "", "/shop/api/a.ts", "/shops/a"],
+            )
         };
         let program = Described {
             name: "start".into(),
@@ -268,7 +277,7 @@ mod tests {
             script: Some("rm -rf dist && node .".into()),
         };
         let lines = lines_of(&program, Path::new("/shop"));
-        let command = r"npm run 'start it' 'it'\''s' ''";
+        let command = r"npm run 'start it' 'it'\''s' '' <project>/api/a.ts /shops/a";
         let expected = [
             command,
             "The script: rm -rf dist && node .",
@@ -281,6 +290,7 @@ mod tests {
             script: None,
             ..program
         };
+        let command = command.replace("/api/a.ts", "/a.ts");
         let lines = lines_of(&step, Path::new("/shop/api"));
         assert_eq!(
             lines,

@@ -1,5 +1,7 @@
 //! The question of an agent as the person sees it (L13, docs/decisions/0212, section 10).
 
+use std::time::Instant;
+
 use futures_lite::future::{block_on, poll_once};
 use rune::Runtime;
 
@@ -22,6 +24,18 @@ fn asks(rt: &mut Runtime<State>, what: &str, lines: Vec<String>) -> Waiting {
     });
     settle(rt, 60);
     waiting
+}
+
+fn long_ago() -> Instant {
+    Instant::now()
+        .checked_sub(TOO_EARLY)
+        .expect("the computer runs longer")
+}
+
+/// The question is there since then: how long a frame takes on a busy computer does not matter.
+fn stands_since(rt: &mut Runtime<State>, since: Instant) {
+    let front = rt.state.shell.cards.question.as_mut();
+    front.expect("a question").since = since;
 }
 
 fn answer(waiting: &Waiting) -> Option<Option<bool>> {
@@ -49,15 +63,16 @@ fn l13_ui16_the_question_of_an_agent_is_a_card() {
     let height = element(&rt, QUESTION_KEY).rect[3];
     assert!(height < 360., "the list scrolls in the card: {height}");
 
-    // The clock of the window is not the one of the person.
+    stands_since(&mut rt, Instant::now() + TOO_EARLY);
     click(&mut rt, ALLOW_KEY);
     assert_eq!(answer(&first), None, "it has just come");
-    std::thread::sleep(TOO_EARLY);
     let second = asks_behind(&mut rt);
+    stands_since(&mut rt, long_ago());
     click(&mut rt, ALLOW_KEY);
     assert_eq!(answer(&first), Some(Some(true)));
     // The next one is there at once, and the same press again does not reach it.
     settle(&mut rt, 2);
+    stands_since(&mut rt, Instant::now() + TOO_EARLY);
     assert!(
         element_text(&rt, QUESTION_KEY)
             .unwrap()

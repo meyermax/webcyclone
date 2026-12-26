@@ -672,7 +672,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
-| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
+| `editor.inspect-code` | opens a menu where a person chooses what is inspected | call code.check with the files: the person is asked first |
+| `editor.inspect-project` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `editor.inspect-uncommitted` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `editor.inspect-directory` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `editor.inspect-file` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `editor.inspect-scope` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `editor.inspect-again` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
+| `lsp.inspect-code` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart, lsp.restart-checks and lsp.check-project |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
@@ -688,6 +695,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
 | `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
+| `ui.go-to-agent-question` | takes the keyboard from what the person types | ask the person to do it in WebCyclone |
 | `ui.close-first-notification` | closes a card a person may not have read | ask the person to do it in WebCyclone |
 | `ui.close-all-notifications` | closes the cards a person may not have read | ask the person to do it in WebCyclone |
 | `ui.layouts` | opens a list where a person chooses | ask the person to do it in WebCyclone |

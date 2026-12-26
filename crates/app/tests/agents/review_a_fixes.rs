@@ -431,6 +431,8 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     first_frame(&running);
     call(&running, "changes.list", json!({})).unwrap();
+    // The methods that change the code ask for it. Before the scenarios: the plugins hear of the trust, which is the person's.
+    running.app.trust.set(true);
     running.open_file(crate::agents::support::FILE);
     let copy = |text: &str| {
         running.copy(text);
@@ -541,13 +543,11 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             "code.rename",
             Runs::Maybe,
             Box::new(|running, _| {
-                running.app.trust.set(true);
                 let _ = call(
                     running,
                     "code.rename",
                     json!({"path": crate::agents::support::OTHER_FILE, "line": 0, "name": "o", "to": "p"}),
                 );
-                running.app.trust.set(false);
             }),
         ),
         // Refused: whatever they do comes after the consent of the person (`asking.rs`).
