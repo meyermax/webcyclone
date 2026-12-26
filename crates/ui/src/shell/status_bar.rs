@@ -460,6 +460,9 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
             });
         }
     }
+    if super::has_a_list(s) {
+        items.iter_mut().for_each(|item| item.tooltip = None);
+    }
     // From the edge: the left side from the left, the right one from the right.
     items.sort_by_key(|item| (item.side, item.order));
     let (left, right): (Vec<Item>, Vec<Item>) = items

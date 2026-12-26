@@ -278,6 +278,35 @@ fn u58_ui112_the_interface_has_the_font_of_its_setting() {
     assert_eq!(rt.font_families().0, "Inter");
 }
 
+/// UI-15, UI-112: a family that the program carries and that is installed on the computer too is one line of its list, at the
+/// top.
+#[test]
+fn u58_ui15_a_family_that_is_installed_too_is_in_the_list_once() {
+    let installed = [
+        (".SF NS", false),
+        ("Helvetica", false),
+        (OTHER_CODE_FAMILY, true),
+        ("Inter", false),
+        (CODE_FAMILY, true),
+        ("Menlo", true),
+    ];
+    let families = Families::with(&installed);
+    assert_eq!(
+        families.interface,
+        [
+            "Inter",
+            "Helvetica",
+            "IBM Plex Mono",
+            "JetBrains Mono NL",
+            "Menlo"
+        ]
+    );
+    assert_eq!(
+        families.code,
+        ["JetBrains Mono NL", "IBM Plex Mono", "Menlo"]
+    );
+}
+
 /// UI-112: the interface is chosen from every family of the computer that Font Book shows, the standard one first and once.
 #[test]
 fn u58_ui112_the_interface_is_chosen_from_every_family() {

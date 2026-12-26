@@ -518,6 +518,12 @@ fn run_of_the_bar(s: &State, command: &str) {
     project.runner.run(command, &keys);
 }
 
+/// Whether a list or a palette is open: it often stands at the button that opened it, and the words about that button would lie
+/// over its rows.
+fn has_a_list(s: &State) -> bool {
+    s.palettes.open.is_some() || s.editor.parts.menu.open.is_some()
+}
+
 /// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the
 /// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {

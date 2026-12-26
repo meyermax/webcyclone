@@ -708,7 +708,7 @@ name = "Navigation"
 
 [recent_files]
 placeholder = "Type a part of the path of a file"
-none = "No file was open yet"
+none = "No other file was open yet"
 no_open_files = "No file is open"
 nothing = "No recent file matches"
 edited_only = "Show edited only"

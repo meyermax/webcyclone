@@ -102,7 +102,10 @@ fn status(rt: &Runtime<State>) -> String {
 }
 
 pub fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
-    let words = format!("{count} commits");
+    let words = match count {
+        1 => "1 commit".to_owned(),
+        _ => format!("{count} commits"),
+    };
     wait_for(rt, &words, |rt| status(rt) == words);
 }
 
@@ -781,7 +784,7 @@ fn rs5_ui26_ui24_for_a_reader_of_the_screen() {
     assert!(row.starts_with("third, main, Tester, "), "{row}");
     let (role, row) = heard(&rt, &branch_key(MAIN));
     assert_eq!(role, "treeitem");
-    let words = "main, the current branch, 1 commits behind and 1 ahead of origin/main, favorite";
+    let words = "main, the current branch, 1 behind and 1 ahead of origin/main, favorite";
     assert_eq!(row, words);
     set_branch(&mut rt, TOPIC);
     wait_for_commits(&mut rt, 1);

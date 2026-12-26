@@ -98,6 +98,23 @@ pub(crate) fn requests(
     taken.collect()
 }
 
+/// Takes what the plugins say of the buttons of their windows into inboxes of the window.
+pub(crate) fn button_changes(
+    views: &mut [NativeViews],
+    project: &Project,
+    bell: &Bell,
+) -> Vec<Inbox<()>> {
+    let taken = views
+        .iter_mut()
+        .filter_map(NativeViews::take_button_changes);
+    let forwarded = taken.map(|changes| {
+        forward(&*project.runtime, bell, changes, |changes| {
+            Box::pin(changes.next())
+        })
+    });
+    forwarded.collect()
+}
+
 fn next_request(
     requests: &mut MainThreadRequests,
 ) -> webcyclone_core::api::BoxFuture<'_, Option<MainThreadRequest>> {

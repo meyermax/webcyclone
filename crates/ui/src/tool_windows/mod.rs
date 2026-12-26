@@ -97,6 +97,8 @@ pub struct ToolWindows {
     pub native_views: Vec<NativeViews>,
     /// The commands the handlers of the plugins pass to their views.
     view_requests: Vec<native::ViewRequests>,
+    /// The news of the plugins about the buttons of their windows.
+    button_changes: Vec<Inbox<()>>,
     /// Rings the window: the waker the native views get.
     bell: Bell,
     /// What the window does for the native views (docs/decisions/0163).
@@ -123,6 +125,7 @@ impl ToolWindows {
             Requester::new(project.calls.clone(), project.runtime.clone(), bell.clone());
         Self {
             view_requests: native::requests(&mut native_views, project, bell),
+            button_changes: native::button_changes(&mut native_views, project, bell),
             statuses: Some(forward(
                 &*project.runtime,
                 bell,
@@ -143,6 +146,13 @@ impl ToolWindows {
             answers: Some(answers),
             ..Self::default()
         }
+    }
+
+    /// Whether the window `id` has a button at the edge of the window: its plugin may say that it has none now.
+    pub fn has_button(&self, id: &str) -> bool {
+        self.native_views
+            .iter()
+            .all(|views| views.buttons().has(id))
     }
 
     /// Whether a file has errors, or a file below a directory (U37).
@@ -443,6 +453,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let mut changed = follow_the_marks(tool_windows, &project);
+    for changes in &tool_windows.button_changes {
+        changed |= !changes.drain().is_empty();
+    }
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
     };

@@ -27,10 +27,10 @@ pub fn line(look: &Look, line: &Line<'_>) -> El {
         Sign::Radio => ("radio", 7.),
         Sign::Check => ("checkbox", 3.),
     };
-    let border = if line.is_on {
-        look.accent()
-    } else {
-        look.border()
+    // The border of a dark theme is the color of the windows these rows are in: an empty mark would not be seen.
+    let border = match line.is_on {
+        true => look.accent(),
+        false => look.field_border(),
     };
     let mut mark = row()
         .size(14., 14.)
@@ -85,5 +85,65 @@ pub fn option(
             .focusable(true)
             .on_press(move |s: &mut State, _tx: &mut Tx| choose(s)),
         false => line.disabled(true).opacity(0.5),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, Env, Runtime};
+    use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme, ThemeColor};
+
+    use super::*;
+
+    /// RS-12: an empty circle and an empty box have the border of a field in both appearances, as the boxes of the other
+    /// windows.
+    #[test]
+    fn n58_rs12_an_empty_mark_can_be_seen() {
+        fn view((look, sign): &(Look, Sign), _: &mut Cx<(Look, Sign)>) -> El {
+            let row = |is_on: bool| {
+                let of = Line {
+                    key: format!("row-{is_on}"),
+                    title: "Whole Project",
+                    detail: None,
+                    sign: *sign,
+                    is_on,
+                };
+                line(look, &of)
+            };
+            rune::col().child(row(false)).child(row(true))
+        }
+        let color = Color {
+            red: 10,
+            green: 120,
+            blue: 200,
+            alpha: 255,
+        };
+        for (appearance, sign) in [
+            (Appearance::Dark, Sign::Radio),
+            (Appearance::Dark, Sign::Check),
+            (Appearance::Light, Sign::Radio),
+            (Appearance::Light, Sign::Check),
+        ] {
+            let dark = appearance == Appearance::Dark;
+            let look = Look::of(&Theme {
+                id: "themes.of-the-test".into(),
+                name_key: String::new(),
+                appearance,
+                colors: vec![ThemeColor {
+                    role: ColorRole::InputBorder,
+                    color,
+                }],
+            });
+            let (expected, on) = (look.field_border(), look.accent());
+            assert_ne!(expected, look.border(), "dark: {dark}");
+            let mut rt = Runtime::new((look, sign), view, (300., 100.), Env::new(dark, 1.0));
+            rt.frame(0.);
+            let borders: Vec<_> = rt
+                .elements()
+                .iter()
+                .filter_map(|it| it.border_color)
+                .collect();
+            assert_eq!(borders, [expected, on], "dark: {dark}");
+        }
     }
 }

@@ -209,7 +209,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             .tooltip
             .as_deref(),
         Some(
-            "Git branch main, upstream origin/main: 1 commits to push, 0 to pull. Click to see the branches"
+            "Git branch main, upstream origin/main: 1 to push, 0 to pull. Click to see the branches"
         )
     );
     assert_eq!(

@@ -1831,7 +1831,7 @@ fn rs5_ui24_the_tree_has_the_branches_with_their_numbers() {
     ];
     assert_eq!(window.tree(BRANCHES), tree);
     let spoken = label(&window.rt, &branch_key(MAIN));
-    let words = "main, the current branch, 2 commits behind and 3 ahead of origin/main";
+    let words = "main, the current branch, 2 behind and 3 ahead of origin/main";
     assert_eq!(spoken.as_deref(), Some(words));
     // A branch that was made elsewhere comes with the news of the repository.
     let mut window = window;
