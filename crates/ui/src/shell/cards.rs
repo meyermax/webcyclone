@@ -448,7 +448,7 @@ fn question_card(s: &State, front: &Front) -> El {
             .children(shown.chain(more));
         card = card.child(scroll_bars::down(lines, look));
     }
-    let button = |key: &str, title: &str, face, pressed: TxHandler<State>| {
+    let button = |key: &str, title: &str, face, pressed: TxHandler| {
         let title = t!(title).into_owned();
         surface::small(surface::button(key, title, face, look, pressed)).keyboard_focus_only()
     };
