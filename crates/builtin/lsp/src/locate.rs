@@ -221,7 +221,7 @@ impl Lsp {
 }
 
 /// The directories that a path is in, from the nearest one; the root of the project is empty.
-fn directories_above(path: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn directories_above(path: &str) -> impl Iterator<Item = &str> {
     let mut rest = Some(path);
     std::iter::from_fn(move || {
         let path = rest?;
@@ -231,7 +231,7 @@ fn directories_above(path: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn join(directory: &str, name: &str) -> String {
+pub(crate) fn join(directory: &str, name: &str) -> String {
     match directory {
         "" => name.to_owned(),
         _ => format!("{directory}/{name}"),

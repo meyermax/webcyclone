@@ -36,8 +36,9 @@ impl Lsp {
     pub(crate) fn pull_diagnostics(&self) {
         let start = {
             let mut state = self.state();
-            // A server that says them itself is not asked.
-            if state.ready.as_ref().is_some_and(|ready| !ready.pull) {
+            // A server that says them itself is not asked, nor is one that the project may not use.
+            let is_asked = state.ready.as_ref().map(|ready| ready.pull);
+            if !is_asked.unwrap_or_else(|| self.own().is_none()) {
                 return;
             }
             state.pull.changes += 1;

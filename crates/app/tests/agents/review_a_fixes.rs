@@ -1075,6 +1075,7 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
         [
             "agent.claude-arguments",
             "agent.claude-path",
+            "biome.run",
             // The program docker (R31, docs/decisions/0205).
             "docker.path",
             "git.path",
@@ -1099,6 +1100,7 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
             "lsp.typescript-version",
+            "oxlint.run",
             // Node.js and the package manager of the runs (R18, docs/decisions/0201).
             "runs.node",
             "runs.package-manager",

@@ -270,6 +270,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `lsp.prettier-skipped`: Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out. Fix: leave the file as it is, or take it out of the file that leaves it out.
 - `lsp.project-not-checked`: TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed. Fix: do what the message names, then run lsp.check-project.
 - `lsp.server-error`: the language server answered the request with an error. Fix: read the message of the server; correct the file it is about or call again.
+- `lsp.too-old`: the package of a linter of the project is of a version that is not a language server yet. Fix: update the package that the message names.
 - `lsp.unexpected-call`: the built-in plugin of language servers was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `lsp.unknown-folder`: the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start. Fix: unfreeze the plugin or reload it with plugins.reload.
 - `lsp.unusable-answer`: the language server answered a rename with edits WebCyclone cannot apply to the files of the project. Fix: rename by editing the files yourself.

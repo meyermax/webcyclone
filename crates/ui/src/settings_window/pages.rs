@@ -127,6 +127,8 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("shell", Some("languages")),
     ("typescript", Some("languages")),
     ("eslint", Some("languages")),
+    ("biome", Some("languages")),
+    ("oxlint", Some("languages")),
     ("stylelint", Some("languages")),
     ("prettier", Some("languages")),
     ("tools", None),
@@ -191,6 +193,8 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "languages" => t!("settings_pages.languages"),
         "data-files" => t!("settings_pages.data_files"),
         "eslint" => t!("settings_pages.eslint"),
+        "biome" => t!("settings_pages.biome"),
+        "oxlint" => t!("settings_pages.oxlint"),
         "stylelint" => t!("settings_pages.stylelint"),
         "prettier" => t!("settings_pages.prettier"),
         "markdown" => t!("settings_pages.markdown"),
@@ -626,6 +630,7 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "code-style-typescript",
         &[
+            ("punctuation", &["lsp.quotes", "lsp.semicolons"]),
             (
                 "imports",
                 &[
@@ -887,6 +892,8 @@ const PLACES: &[(&str, &[Group])] = &[
             ],
         )],
     ),
+    ("biome", &[("", &["biome.run"])]),
+    ("oxlint", &[("", &["oxlint.run"])]),
     (
         "stylelint",
         &[(
@@ -1014,6 +1021,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "quick-documentation" => t!("settings_groups.quick_documentation"),
         "problems" => t!("settings_groups.problems"),
         "indents" => t!("settings_groups.indents"),
+        "punctuation" => t!("settings_groups.punctuation"),
         "long-lines" => t!("settings_groups.long_lines"),
         "imports" => t!("settings_groups.imports"),
         "generation" => t!("settings_groups.generation"),

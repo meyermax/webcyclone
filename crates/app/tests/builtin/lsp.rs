@@ -371,7 +371,7 @@ fn hear(
 }
 
 /// Takes the whole messages from what was read.
-fn messages(unread: &mut Vec<u8>) -> Vec<Value> {
+pub(crate) fn messages(unread: &mut Vec<u8>) -> Vec<Value> {
     let mut messages = Vec::new();
     while let Some(end) = unread.windows(4).position(|window| window == b"\r\n\r\n") {
         let header = std::str::from_utf8(&unread[..end]).unwrap();

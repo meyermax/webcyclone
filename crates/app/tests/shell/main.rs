@@ -4,6 +4,8 @@
 
 use crate::support;
 
+#[cfg(feature = "builtin-lsp")]
+mod code_style;
 #[cfg(feature = "builtin-themes")]
 mod themes;
 
