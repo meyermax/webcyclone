@@ -154,11 +154,16 @@ pub fn field_box(is_wrong: bool, look: &Look) -> El {
 
 /// The controls of rune-kit in the colors of the theme, for what lies on a card.
 pub fn kit(look: &Look) -> Kit {
-    Kit::from_palette(PaletteSeed {
+    let mut kit = Kit::from_palette(PaletteSeed {
         bg: look.popup(),
         fg: look.popup_text(),
         accent: look.accent(),
-    })
+    });
+    if !kit.dark {
+        // Rune gives the knob of a switch the color of the text: a black one, with a white sheen over it.
+        (kit.c.knob, kit.c.knob_on) = (Color::WHITE, Color::WHITE);
+    }
+    kit
 }
 
 /// The cross in the corner of a dialog.
@@ -212,6 +217,17 @@ mod tests {
             let card = card.expect("the card");
             assert_eq!(card.fill, look.popup());
             assert_eq!(card.backdrop_blur, 0.);
+        }
+    }
+
+    /// U45: the knob of a switch is light in every theme, on its track and on the accent.
+    #[test]
+    fn u45_the_knob_of_a_switch_is_light() {
+        for dark in [false, true] {
+            let colors = kit(&Look::standard(dark)).c;
+            for knob in [colors.knob, colors.knob_on] {
+                assert!(knob.luminance() > 0.6, "dark: {dark}: {knob:?}");
+            }
         }
     }
 
