@@ -8,6 +8,7 @@ use webcyclone_core::{
     Binding, CommandCatalog, ContextKeys, Keymap, Keys, Reserved, Source, SystemShortcut,
 };
 
+use super::model::CHANGED;
 use crate::{palettes::keys::label, projects::menu::table};
 
 /// A row: one binding, or an action without any.
@@ -53,6 +54,10 @@ impl KeymapRow {
     /// Whether the row is what a query asks for: the title or the id of the action, or the keys, written as
     /// in the file (`cmd-shift-a`, `cmd shift a`) or with the signs of the keys in any order (`⌘⇧A`).
     pub(super) fn matches(&self, query: &str) -> bool {
+        if query.contains(CHANGED) {
+            let is_yours = matches!(self.source, Some(Source::User { .. }));
+            return is_yours && self.matches(&query.replace(CHANGED, " "));
+        }
         let query = normalized(query);
         if query.is_empty() {
             return true;

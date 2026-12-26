@@ -793,6 +793,39 @@ fn rs3_ui1_the_window_opens_the_files_and_makes_them_first() {
     assert_eq!(window.messages(), "[]");
 }
 
+/// UI-139: the sheet has the keys in force under the menus, and is made anew each time.
+#[test]
+fn u59_ui139_the_sheet_of_the_keys() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f6", OPEN_SETTINGS));
+    let mut window = Window::over(project);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let into = opened.clone();
+    window.rt.state.settings_window.open_file = Arc::new(move |file, _| {
+        into.lock().unwrap().push(file.to_owned());
+    });
+    let sheet = window
+        .project
+        .paths()
+        .keymap()
+        .with_file_name("keymap.html");
+    for times in 1..=2 {
+        std::fs::write(&sheet, "an old one").unwrap();
+        let runner = window.core().runner.clone();
+        runner
+            .execute_by_person(KEYMAP_SHEET.into(), Vec::new())
+            .unwrap();
+        wait_until(&mut window.rt, "the sheet is opened", |_| {
+            opened.lock().unwrap().len() == times
+        });
+        let text = std::fs::read_to_string(&sheet).unwrap();
+        assert!(text.starts_with("<!doctype html>"), "{text}");
+        assert!(text.contains("<h2>File</h2>"), "{text}");
+        assert!(text.contains("<span>Settings</span><kbd>F6, "), "{text}");
+        assert!(!text.contains("Open Keymap File"), "it has no keys");
+    }
+}
+
 /// UI-6: a file that cannot be made is told in a card, with what to do.
 #[test]
 fn rs3_ui6_a_file_that_cannot_be_made_is_told() {
@@ -929,6 +962,43 @@ fn rs3_ui1_keys_of_the_system_and_of_typing_are_seen() {
         window.issue("Open Keymap File", "q"),
         "The keys type text where the binding works."
     );
+}
+
+/// UI-129: `@changed` leaves the settings that a file says and the keys of the person, other words with it find among them;
+/// the command opens the window so.
+#[test]
+fn u59_ui129_what_is_changed_is_found() {
+    let project = TestProject::new();
+    write_keymap(&project, &bound("f6", OPEN_SETTINGS));
+    std::fs::write(
+        project.paths().settings(),
+        "[ui]\ncompact-mode = true\nzoom = 110\n",
+    )
+    .unwrap();
+    let mut window = Window::over(project);
+    window.rt.update(|s, tx| {
+        crate::window::run_command(s, CHANGED_SETTINGS, Vec::new(), tx).unwrap();
+    });
+    let shown = |window: &Window| {
+        let open = window.view().open.as_ref().unwrap();
+        let rows = open.settings().into_iter();
+        rows.map(|row| row.key.clone()).collect::<Vec<_>>()
+    };
+    window.wait("the settings of the file", |view| {
+        let open = view.open.as_ref().unwrap();
+        open.found().len() == 2 && open.found().iter().any(|row| row.key == "ui.zoom")
+    });
+    settle(&mut window.rt, 5);
+    let on_the_page = shown(&window);
+    assert!(!on_the_page.is_empty(), "the page has what was found");
+    let is_changed = |key: &String| ["ui.compact-mode", "ui.zoom"].contains(&key.as_str());
+    assert!(on_the_page.iter().all(is_changed), "{on_the_page:?}");
+    window.page("Keymap");
+    let rows = window.view().bindings();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0][..2], ["Settings".to_owned(), "f6".to_owned()]);
+    window.search("@changed compact");
+    assert_eq!(shown(&window), ["ui.compact-mode"]);
 }
 
 /// UI-135: the actions are under their menus, a press on a heading folds them, a search shows the folded ones too; in one list

@@ -1117,6 +1117,16 @@ pub const CLOSED: &[Closed] = &[
         "settings.set, or edit the file yourself and call changes.commit",
     ),
     asks(
+        "ui.show-changed-settings",
+        "opens the settings window for a person",
+        "settings.list says which layer a value comes from",
+    ),
+    asks(
+        "ui.keymap-sheet",
+        "opens the browser of the person",
+        "commands.list says the keys of every command",
+    ),
+    asks(
         "ui.open-keymap-file",
         "opens the keymap file of the user in the editor for a person, making it if there is none",
         "keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit",

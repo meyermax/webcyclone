@@ -37,6 +37,7 @@ pub(crate) use keymap_page::system as system_shortcut;
 mod model;
 mod names;
 pub mod pages;
+mod sheet;
 pub mod tested;
 #[cfg(test)]
 mod tests;
@@ -45,14 +46,17 @@ mod view;
 use crate::{
     bell::{Bell, Inbox, forward},
     color_schemes, fonts,
-    plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE, SETTINGS_PAGE},
+    plugin::{
+        CHANGED_SETTINGS, KEYMAP_SHEET, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE,
+        SETTINGS_PAGE,
+    },
     project::Project,
     projects::{self, trust},
     window::{Done, Scene, State},
 };
 use fields::{text_of, value_of};
 pub use files::UserFile;
-use model::{Model, PageRow, SettingRow, concerns_window};
+use model::{CHANGED, Model, PageRow, SettingRow, concerns_window};
 pub use pages::Page;
 
 /// The settings window, its fields of search, the list of its pages, the part with the page.
@@ -392,7 +396,12 @@ impl Open {
     /// The settings of the page.
     fn settings(&self) -> Vec<&SettingRow> {
         let rows = self.model.rows.iter();
-        rows.filter(|row| row.page == self.pages.page).collect()
+        let rows = rows.filter(|row| row.page == self.pages.page);
+        // The ones that are not changed say nothing to who looks for the others.
+        let query = self.query();
+        let wants_the_changed = query.contains(CHANGED);
+        rows.filter(|row| !wants_the_changed || row.matches(query))
+            .collect()
     }
 
     /// The settings the search found, on all the pages; without a query none.
@@ -716,6 +725,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             return Done::Did(Ok(()));
         }
         OPEN_KEYMAP_FILE => UserFile::Keymap,
+        KEYMAP_SHEET => UserFile::Sheet,
+        CHANGED_SETTINGS => {
+            open_with(s, CHANGED, tx);
+            return Done::Did(Ok(()));
+        }
         OPEN_SETTINGS_FILE => UserFile::Settings,
         _ => return Done::NotMine(args),
     };

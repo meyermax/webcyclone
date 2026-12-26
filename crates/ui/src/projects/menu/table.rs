@@ -120,6 +120,7 @@ const MANAGE_SETTINGS: &[Entry] = &[
     Line,
     Do("ui.restore-default-settings"),
     Line,
+    Do("ui.show-changed-settings"),
     Do("ui.open-settings-file"),
     Do("ui.open-keymap-file"),
 ];
@@ -554,6 +555,7 @@ const EDITOR_TABS: &[Entry] = &[
 
 const HELP: &[Entry] = &[
     Do("ui.find-action"),
+    Do("ui.keymap-sheet"),
     Line,
     Do("app.show-log"),
     Do("app.collect-logs"),
