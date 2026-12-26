@@ -323,6 +323,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The size of the whole window (U43).
     schemes::put_zoom(s, cx);
     s.view_modes.look(cx);
+    // What nobody gave a color: without it such words are white in a light theme too.
+    cx.foreground(s.look.text());
     let dark = cx.system_dark();
     let seen = s.system_dark.replace(Some(dark));
     if seen != Some(dark) {
