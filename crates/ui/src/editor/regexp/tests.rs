@@ -423,13 +423,9 @@ fn l29_lg088_a_mistake_has_a_wave() {
     // An edit behind it leaves it where it is.
     rt.update(|s, _| {
         let tab = s.editor.front_mut().unwrap();
-        let end = text.len();
-        let change = super::Change {
-            replaced: end..end,
-            inserted: 1,
-            lines: 0,
-        };
-        super::edited(tab, &change);
+        let after = format!("{text}x");
+        let change = crate::editor::text::change(text, &after, (0, 0));
+        super::edited(tab, &change.expect("a letter"));
     });
     assert_eq!(
         place(&rt),
