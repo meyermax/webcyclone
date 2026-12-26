@@ -48,6 +48,10 @@ pub const SETTINGS_PAGE: &str = "page";
 
 /// Command that opens the keymap file of the user, and creates it if there is none (UI-1).
 pub const OPEN_KEYMAP_FILE: &str = "ui.open-keymap-file";
+/// Makes the sheet of all the keys and opens it in the browser (UI-139).
+pub const KEYMAP_SHEET: &str = "ui.keymap-sheet";
+/// Opens the settings window with what is not as it came (UI-129).
+pub const CHANGED_SETTINGS: &str = "ui.show-changed-settings";
 
 /// Command that opens the settings file of the user, and creates it if there is none (UI-6).
 pub const OPEN_SETTINGS_FILE: &str = "ui.open-settings-file";
@@ -112,10 +116,12 @@ pub const SHOW_CUT: &str = "ui.show-cut";
 pub const EXPAND_SELECTED_STOPPED: &str = "ui.expand-selected-stopped";
 
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 26] = [
+const MAIN_THREAD: [&str; 28] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
+    KEYMAP_SHEET,
+    CHANGED_SETTINGS,
     OPEN_SETTINGS_FILE,
     FOCUS_EDITOR,
     STRETCH_TOOL_WINDOW,
@@ -229,6 +235,8 @@ fn own_contributions() -> Vec<Contribution> {
             program: false,
         }
         .into(),
+        crate::keymap::setting().into(),
+        crate::abbreviations::setting().into(),
         Setting {
             key: RECENT_FILES_FIRST_SETTING.into(),
             kind: ValueKind::Boolean,
@@ -296,6 +304,8 @@ fn own_contributions() -> Vec<Contribution> {
         }
         .into(),
         action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
+        action(KEYMAP_SHEET, "commands.keymap_sheet"),
+        action(CHANGED_SETTINGS, "commands.changed_settings"),
         action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
         // Where the focus is in a tool window.
         action_in(FOCUS_EDITOR, "commands.focus_editor", TOOL_WINDOW),

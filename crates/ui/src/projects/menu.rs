@@ -135,6 +135,8 @@ pub struct Facts<'a> {
     pub marks: &'a HashMap<&'static str, bool>,
     /// The projects of the person, the last one first, without the one of the window.
     pub recent: &'a [PathBuf],
+    /// The names that the person gave to projects.
+    pub names: &'a titles::Names,
     /// What the person added to the menus and took out of them (U57).
     pub own: &'a Own,
 }
@@ -289,7 +291,8 @@ impl Facts<'_> {
     fn can(&self, command: &str) -> bool {
         let has_project = matches!(self.of, Of::Project | Of::Waiting);
         match command {
-            plugin::OPEN
+            plugin::NEW_PROJECT
+            | plugin::OPEN
             | plugin::OPEN_PROJECT
             | plugin::CLONE
             | plugin::RECENT_PROJECTS
@@ -346,7 +349,7 @@ impl Facts<'_> {
 
     fn recent_projects(&self) -> Vec<What> {
         let shown = &self.recent[..self.recent.len().min(RECENT)];
-        let titles = titles::titles(shown);
+        let titles = titles::titles(shown, self.names);
         let items = shown.iter().zip(titles).map(|(root, title)| What::Project {
             root: root.clone(),
             title,

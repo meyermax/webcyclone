@@ -607,13 +607,17 @@ pub(super) fn rows(
         return rows;
     }
     let mut rows: Vec<Row> = calculator::row(query).into_iter().collect();
-    let groups = [
+    let mut groups = [
         Tab::Files,
         Tab::Classes,
         Tab::Symbols,
         Tab::Actions,
         Tab::Text,
     ];
+    // An abbreviation of an action means nothing else (UI-133).
+    if !crate::abbreviations::meant(&project.settings, query).is_empty() {
+        groups.sort_by_key(|group| *group != Tab::Actions);
+    }
     for group in groups.into_iter().filter(|group| filter.has(*group)) {
         let mut shown = palette.groups.cut(group, of(group));
         // The parts of the actions have no headings among the other groups.

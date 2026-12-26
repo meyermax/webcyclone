@@ -194,6 +194,8 @@ fn make(s: &mut State, spot: Spot, now: f64) {
     let made_of = projects_of(s);
     let (here, open, recent, problem) = made_of.clone();
     let mut list = List::new(&here, open, recent, problem);
+    let names = s.projects.program.as_ref().map(|program| program.names());
+    list.call_as(&names.unwrap_or_default());
     if spot == Spot::OfTheWindow {
         list = list.without_open();
     }
@@ -308,6 +310,18 @@ fn mark_of(s: &State, root: &Path) -> Mark {
         .unwrap_or_default()
 }
 
+/// What the project is called: as the person says, else as its directory.
+fn name_of(mark: &Mark, root: &Path) -> String {
+    let own = mark.name.clone();
+    own.unwrap_or_else(|| projects::titles::name_of(root))
+}
+
+/// What the project of the window is called.
+pub(crate) fn name(s: &State) -> Option<String> {
+    let root = root(s)?;
+    Some(name_of(&mark_of(s, root), root))
+}
+
 /// The badge of a project.
 fn badge_of(s: &State, name: &str, root: &Path, size: badge::Size) -> El {
     let mark = mark_of(s, root);
@@ -319,8 +333,8 @@ fn badge_of(s: &State, name: &str, root: &Path, size: badge::Size) -> El {
 /// The color of the project of the window.
 pub(crate) fn color(s: &State) -> Option<Color> {
     let root = root(s)?;
-    let name = projects::titles::name_of(root);
-    Some(Color::srgb(mark_of(s, root).color_of(&name)))
+    let mark = mark_of(s, root);
+    Some(Color::srgb(mark.color_of(&name_of(&mark, root))))
 }
 
 /// The pictures of the badges in sight: the ones that are not there yet are asked for.
@@ -440,7 +454,7 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
             window: Some(window),
             ..
         }) => program.go_to(&window),
-        Some(row) => program.open_directory(row.root),
+        Some(row) => projects::where_to::open(s, row.root),
     }
 }
 
@@ -472,7 +486,7 @@ pub(crate) fn button(s: &State) -> El {
             .help(crate::shell::title_bar::home_relative(root))
             .child(badge_of(
                 s,
-                &projects::titles::name_of(root),
+                &name_of(&mark_of(s, root), root),
                 root,
                 badge::Size::Button,
             ));

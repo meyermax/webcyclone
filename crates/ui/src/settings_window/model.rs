@@ -1,11 +1,12 @@
 //! What the settings window shows, read from the stores of the project: when it opens and when they change.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rust_i18n::t;
 use webcyclone_core::{
     Change, ExtensionPoint, SettingsLayer, SettingsSeverity,
     api::{
+        commands::Command,
         errors::ApiError,
         settings::{Setting, Settings as _},
         values::{Value, ValueKind},
@@ -54,13 +55,18 @@ pub(super) struct SettingRow {
     pub(super) is_of_a_program: bool,
 }
 
+/// The word of the search that leaves what is not as it came: the settings of the files, the keys of the person.
+pub(crate) const CHANGED: &str = "@changed";
+
 impl SettingRow {
-    /// Whether the query names it: every word of the query, in any order.
+    /// Whether the query names it: every word of the query, in any order. The word [`CHANGED`] is of the ones that a file of
+    /// the person or of the project says (UI-129).
     pub(super) fn matches(&self, query: &str) -> bool {
         let words = query.to_lowercase();
-        words
-            .split_whitespace()
-            .all(|word| self.words.contains(word))
+        words.split_whitespace().all(|word| match word == CHANGED {
+            true => self.origin.is_some(),
+            false => self.words.contains(word),
+        })
     }
 
     /// Whether a person may set it for the project (UI-125): the file of a project comes with its repository, so it names
@@ -187,10 +193,16 @@ impl Model {
             .filter(|found| found.severity == SettingsSeverity::Error)
             .map(|found| found.error);
         let keymap = project.keymap.keymap();
+        let catalog = project.runner.catalog();
+        let commands = registry.all::<Command>().into_iter();
+        let plugins: HashMap<String, String> = commands
+            .map(|entry| (entry.value.id.clone(), entry.plugin.to_string()))
+            .collect();
+        let plugin_of = |command: &str| plugins.get(command).cloned();
         Self {
             pages,
             rows,
-            keymap: keymap_page::rows(&keymap, project.runner.catalog(), name, locale),
+            keymap: keymap_page::rows(&keymap, catalog, plugin_of, name, locale),
             conflicts: keymap.conflicts().len(),
             problems: problems.collect(),
             keymap_problems: keymap.problems().to_vec(),

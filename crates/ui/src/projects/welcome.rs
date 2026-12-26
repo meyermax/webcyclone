@@ -1,5 +1,6 @@
 //! The window without a project (UI-8, docs/decisions/0038): what the program shows when it starts without a directory and
-//! when the last project closes. At its left there are Open Project… and Clone Repository… (G50) with their keys; at its
+//! when the last project closes. At its left there are Open Project…, New Project… (U53)
+//! and Clone Repository… (G50) with their keys; at its
 //! right the recent projects with their paths, one click away, and a field that looks for one (U21, docs/decisions/0191):
 //! the list of the button of a project (`crate::switcher`), as a part of this window. The messages of the start and of an
 //! opening that did not work are its cards.
@@ -21,6 +22,7 @@ use crate::{
 pub const WELCOME_ID: &str = "welcome";
 /// The buttons of its actions.
 pub const WELCOME_OPEN_ID: &str = "welcome-open-project";
+pub const WELCOME_NEW_ID: &str = "welcome-new-project";
 pub const WELCOME_CLONE_ID: &str = "welcome-clone-repository";
 
 /// The size of the window.
@@ -81,6 +83,13 @@ fn actions(s: &State, title: String) -> El {
                     plugin::OPEN_PROJECT,
                     t!("commands.open_project").into_owned(),
                     true,
+                ))
+                .child(action(
+                    s,
+                    WELCOME_NEW_ID,
+                    plugin::NEW_PROJECT,
+                    t!("commands.new_project").into_owned(),
+                    false,
                 ))
                 .child(action(
                     s,
