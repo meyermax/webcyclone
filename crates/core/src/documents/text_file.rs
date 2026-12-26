@@ -4,9 +4,13 @@
 //! The text of a document has `\n` for every line break: the editor breaks lines there only, and Enter
 //! types `\n`. The file keeps the one it had; in a file with several kinds of them the first one wins
 //! (`docs/decisions/0024`).
+//!
+//! UTF-8 and UTF-16 are told by the bytes. The encodings of one byte ([`OneByte`]) are not: a file in one of them is
+//! read where the person says so ([`Wanted`], U57, docs/decisions/0192).
 
-/// How the characters of a file are bytes. Files in other encodings are not opened: changing them would
-/// be the only way to show them.
+pub use super::one_byte::{NoSuchLetter, OneByte};
+
+/// How the characters of a file are bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
     Utf8,
@@ -15,9 +19,26 @@ pub enum Encoding {
     /// With the byte order mark: without it UTF-16 cannot be told from binary data.
     Utf16Le,
     Utf16Be,
+    /// Read only when the person says that the file is in it.
+    OneByte(OneByte),
 }
 
 impl Encoding {
+    /// The ones that are told by the bytes of a file.
+    pub const OF_UNICODE: [Self; 4] = [Self::Utf8, Self::Utf8WithBom, Self::Utf16Le, Self::Utf16Be];
+
+    /// All of them, in the order of the lists.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let of_one_byte = OneByte::ALL.into_iter().map(Self::OneByte);
+        Self::OF_UNICODE.into_iter().chain(of_one_byte)
+    }
+
+    /// The one with this name, however large its letters are.
+    pub fn named(name: &str) -> Option<Self> {
+        let name = name.trim();
+        Self::all().find(|encoding| encoding.name().eq_ignore_ascii_case(name))
+    }
+
     /// The name the status bar shows (UI-7). Names of standards, not words to translate.
     pub fn name(self) -> &'static str {
         match self {
@@ -25,12 +46,13 @@ impl Encoding {
             Self::Utf8WithBom => "UTF-8 with BOM",
             Self::Utf16Le => "UTF-16 LE",
             Self::Utf16Be => "UTF-16 BE",
+            Self::OneByte(encoding) => encoding.name(),
         }
     }
 
     fn byte_order_mark(self) -> &'static [u8] {
         match self {
-            Self::Utf8 => &[],
+            Self::Utf8 | Self::OneByte(_) => &[],
             Self::Utf8WithBom => &[0xEF, 0xBB, 0xBF],
             Self::Utf16Le => &[0xFF, 0xFE],
             Self::Utf16Be => &[0xFE, 0xFF],
@@ -93,13 +115,52 @@ impl TextFile {
 pub enum NotText {
     /// It has zero bytes: an image, an archive, a compiled program, or UTF-16 without a byte order mark.
     Binary,
-    /// It is neither UTF-8 nor UTF-16 with a byte order mark.
+    /// It is neither UTF-8 nor UTF-16 with a byte order mark, and nobody said what it is.
     UnknownEncoding,
+}
+
+/// What the person said about the encoding of a file. Of the encodings of one byte only: the others say themselves what
+/// they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// Of this file: a text without letters outside of ASCII is in it too, so that the first of them is written so.
+    pub of_the_file: Option<Encoding>,
+    /// Of any file that is not in UTF-8 or UTF-16.
+    pub otherwise: Option<Encoding>,
+}
+
+impl Wanted {
+    pub const fn of(encoding: Encoding) -> Self {
+        Self {
+            of_the_file: Some(encoding),
+            otherwise: None,
+        }
+    }
+
+    /// The encoding of a file whose bytes say nothing about it.
+    fn encoding(self, is_ascii: bool) -> Option<OneByte> {
+        let of_one_byte = |encoding| match encoding {
+            Encoding::OneByte(encoding) => Some(encoding),
+            _ => None,
+        };
+        match self.of_the_file {
+            Some(encoding) => of_one_byte(encoding),
+            None => self.otherwise.filter(|_| !is_ascii).and_then(of_one_byte),
+        }
+    }
+}
+
+/// [`decode_wanted`] of a file that nobody said anything about.
+pub fn decode(bytes: &[u8]) -> Result<TextFile, NotText> {
+    decode_wanted(bytes, Wanted::default())
 }
 
 /// Reads the bytes of a file. Nothing is lost: [`encode`] makes the same bytes of the result, unless the
 /// line breaks were mixed.
-pub fn decode(bytes: &[u8]) -> Result<TextFile, NotText> {
+///
+/// A text with letters outside of ASCII that is good UTF-8 is read as UTF-8, whatever `wanted` says: a text of another
+/// encoding is almost never good UTF-8, and a file that was converted needs no word that it was.
+pub fn decode_wanted(bytes: &[u8], wanted: Wanted) -> Result<TextFile, NotText> {
     let (encoding, text) = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         (Encoding::Utf8WithBom, utf8(rest)?)
     } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
@@ -107,7 +168,14 @@ pub fn decode(bytes: &[u8]) -> Result<TextFile, NotText> {
     } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         (Encoding::Utf16Be, utf16(rest, u16::from_be_bytes)?)
     } else {
-        (Encoding::Utf8, utf8(bytes)?)
+        let is_ascii = bytes.is_ascii();
+        match (utf8(bytes), wanted.encoding(is_ascii)) {
+            (Ok(text), Some(encoding)) if is_ascii => (Encoding::OneByte(encoding), text),
+            (Err(NotText::UnknownEncoding), Some(encoding)) => {
+                (Encoding::OneByte(encoding), encoding.decode(bytes))
+            }
+            (text, _) => (Encoding::Utf8, text?),
+        }
     };
     // A text has no zero characters; UTF-32 read as UTF-16 has many.
     if text.contains('\0') {
@@ -124,39 +192,43 @@ pub fn decode(bytes: &[u8]) -> Result<TextFile, NotText> {
 
 /// The text of a file as it is, line breaks and all, without the byte order mark: for edits of a file that
 /// is not open, which change nothing but what they say.
-pub fn decode_as_is(bytes: &[u8]) -> Result<(String, Encoding), NotText> {
-    let file = decode(bytes)?;
+pub fn decode_as_is(bytes: &[u8], wanted: Wanted) -> Result<(String, Encoding), NotText> {
+    let file = decode_wanted(bytes, wanted)?;
     let start = file.encoding.byte_order_mark().len();
     let text = match file.encoding {
         Encoding::Utf8 | Encoding::Utf8WithBom => utf8(&bytes[start..])?,
         Encoding::Utf16Le => utf16(&bytes[start..], u16::from_le_bytes)?,
         Encoding::Utf16Be => utf16(&bytes[start..], u16::from_be_bytes)?,
+        Encoding::OneByte(encoding) => encoding.decode(bytes),
     };
     Ok((text, file.encoding))
 }
 
 /// The bytes of a text that has the line breaks it should have, with the byte order mark of the encoding.
-pub fn encode_as_is(text: &str, encoding: Encoding) -> Vec<u8> {
+///
+/// The error is the first letter that the encoding has no byte for: nothing is written in its place.
+pub fn encode_as_is(text: &str, encoding: Encoding) -> Result<Vec<u8>, NoSuchLetter> {
     let mut bytes = encoding.byte_order_mark().to_vec();
     match encoding {
         Encoding::Utf8 | Encoding::Utf8WithBom => bytes.extend_from_slice(text.as_bytes()),
         Encoding::Utf16Le => bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes)),
         Encoding::Utf16Be => bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes)),
+        Encoding::OneByte(encoding) => bytes = encoding.encode(text)?,
     }
-    bytes
+    Ok(bytes)
 }
 
 /// The bytes of a text: with this byte order mark and with this line break for every `\n`, `\r\n` and
-/// `\r` of it.
-pub fn encode(text: &str, encoding: Encoding, line_break: LineBreak) -> Vec<u8> {
-    let text = with_line_break(text, line_break);
-    let mut bytes = encoding.byte_order_mark().to_vec();
-    match encoding {
-        Encoding::Utf8 | Encoding::Utf8WithBom => bytes.extend_from_slice(text.as_bytes()),
-        Encoding::Utf16Le => bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes)),
-        Encoding::Utf16Be => bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes)),
+/// `\r` of it. The error is as in [`encode_as_is`], with the place of the letter in `text`.
+pub fn encode(
+    text: &str,
+    encoding: Encoding,
+    line_break: LineBreak,
+) -> Result<Vec<u8>, NoSuchLetter> {
+    if let Encoding::OneByte(encoding) = encoding {
+        encoding.check(text)?;
     }
-    bytes
+    encode_as_is(&with_line_break(text, line_break), encoding)
 }
 
 fn utf8(bytes: &[u8]) -> Result<String, NotText> {
@@ -248,7 +320,7 @@ mod tests {
         let file = decode(bytes).unwrap();
         let line_break = file.line_break_to_write(None);
         assert_eq!(
-            encode(&file.text, file.encoding, line_break),
+            encode(&file.text, file.encoding, line_break).unwrap(),
             bytes,
             "{file:?}"
         );
@@ -336,6 +408,7 @@ mod tests {
             (Some(LineBreak::CrLf), true)
         );
         let written = encode(&file.text, file.encoding, file.line_break_to_write(None));
+        let written = written.unwrap();
         assert_eq!(written, b"one\r\ntwo\r\nthree\r\nfour");
         // `.editorconfig` decides for a mixed file and for one without line breaks.
         let wanted = Some(LineBreak::Lf);
@@ -354,39 +427,114 @@ mod tests {
     #[test]
     fn pl7_a_file_that_is_not_open_is_changed_as_it_is() {
         let bytes = [b"\xef\xbb\xbf".as_slice(), b"one\r\ntwo\rthree\n"].concat();
-        let (text, encoding) = decode_as_is(&bytes).unwrap();
+        let as_it_is = |bytes: &[u8]| decode_as_is(bytes, Wanted::default());
+        let (text, encoding) = as_it_is(&bytes).unwrap();
         assert_eq!(text, "one\r\ntwo\rthree\n", "the line breaks stay");
         assert_eq!(encoding, Encoding::Utf8WithBom);
-        assert_eq!(encode_as_is(&text, encoding), bytes);
+        assert_eq!(encode_as_is(&text, encoding), Ok(bytes));
         let utf16: Vec<u8> = [0xFE, 0xFF]
             .into_iter()
             .chain("a\r\nб".encode_utf16().flat_map(u16::to_be_bytes))
             .collect();
-        let (text, encoding) = decode_as_is(&utf16).unwrap();
+        let (text, encoding) = as_it_is(&utf16).unwrap();
         assert_eq!((text.as_str(), encoding), ("a\r\nб", Encoding::Utf16Be));
-        assert_eq!(encode_as_is(&text, encoding), utf16);
-        assert_eq!(decode_as_is(b"\0"), Err(NotText::Binary));
+        assert_eq!(encode_as_is(&text, encoding), Ok(utf16));
+        assert_eq!(as_it_is(b"\0"), Err(NotText::Binary));
+    }
+
+    /// The bytes of "Привет, мир" in the encodings that people have it in.
+    const HELLO: [(OneByte, &[u8]); 4] = [
+        (
+            OneByte::Windows1251,
+            b"\xcf\xf0\xe8\xe2\xe5\xf2, \xec\xe8\xf0",
+        ),
+        (OneByte::Koi8R, b"\xf0\xd2\xc9\xd7\xc5\xd4, \xcd\xc9\xd2"),
+        (OneByte::Ibm866, b"\x8f\xe0\xa8\xa2\xa5\xe2, \xac\xa8\xe0"),
+        (
+            OneByte::Iso8859_5,
+            b"\xbf\xe0\xd8\xd2\xd5\xe2, \xdc\xd8\xe0",
+        ),
+    ];
+
+    /// U57, UI-171: a file in an encoding of one byte is read when the person says which one, of the file or of all that are
+    /// not in UTF-8, and is written back byte by byte.
+    #[test]
+    fn u57_ui171_a_file_in_one_byte_is_read_as_the_person_says() {
+        for (encoding, bytes) in HELLO {
+            let encoding = Encoding::OneByte(encoding);
+            let otherwise = Wanted {
+                otherwise: Some(encoding),
+                ..Wanted::default()
+            };
+            for wanted in [Wanted::of(encoding), otherwise] {
+                let file = decode_wanted(bytes, wanted).unwrap();
+                assert_eq!(
+                    (file.text.as_str(), file.encoding),
+                    ("Привет, мир", encoding)
+                );
+                let written = encode(&file.text, encoding, LineBreak::Lf);
+                assert_eq!(written.as_deref(), Ok(bytes));
+                let as_it_is = decode_as_is(bytes, wanted).unwrap();
+                assert_eq!(as_it_is, ("Привет, мир".to_owned(), encoding));
+            }
+            // A file that is named keeps the encoding before its first letter; the others are in UTF-8 then.
+            let plain = |wanted| decode_wanted(b"a\n", wanted).unwrap().encoding;
+            assert_eq!(plain(Wanted::of(encoding)), encoding);
+            assert_eq!(plain(otherwise), Encoding::Utf8);
+            // What the bytes say themselves stands.
+            let utf8 = decode_wanted("Привет".as_bytes(), Wanted::of(encoding)).unwrap();
+            assert_eq!(
+                (utf8.text.as_str(), utf8.encoding),
+                ("Привет", Encoding::Utf8)
+            );
+            let marked = decode_wanted(&[0xFE, 0xFF, 0, b'a'], Wanted::of(encoding)).unwrap();
+            assert_eq!(marked.encoding, Encoding::Utf16Be);
+            let binary = decode_wanted(b"\xff\0", Wanted::of(encoding));
+            assert_eq!(binary, Err(NotText::Binary));
+        }
+        let of_unicode = Wanted::of(Encoding::Utf16Le);
+        assert_eq!(
+            decode_wanted(b"\xcf", of_unicode),
+            Err(NotText::UnknownEncoding)
+        );
+    }
+
+    /// U57: a letter the encoding has no byte for is an error with its place, not another letter in the file.
+    #[test]
+    fn u57_a_letter_without_a_byte_is_not_written() {
+        let windows = Encoding::OneByte(OneByte::Windows1251);
+        let missing = encode("а\n→", windows, LineBreak::CrLf).unwrap_err();
+        assert_eq!(
+            missing,
+            NoSuchLetter {
+                letter: '→', at: 3
+            }
+        );
+        assert_eq!(
+            encode("а\nб", windows, LineBreak::CrLf).unwrap(),
+            b"\xe0\r\n\xe1"
+        );
     }
 
     #[test]
     fn ed5_a_pasted_carriage_return_is_written_as_the_line_break_of_the_file() {
         let written = encode("a\r\nb\rc\nd", Encoding::Utf8, LineBreak::CrLf);
-        assert_eq!(written, b"a\r\nb\r\nc\r\nd");
+        assert_eq!(written.unwrap(), b"a\r\nb\r\nc\r\nd");
         let written = encode("a\r\nb\rc\nd", Encoding::Utf8, LineBreak::Lf);
-        assert_eq!(written, b"a\nb\nc\nd");
-        assert_eq!(encode("a\nb", Encoding::Utf8, LineBreak::Cr), b"a\rb");
+        assert_eq!(written.unwrap(), b"a\nb\nc\nd");
+        let written = encode("a\nb", Encoding::Utf8, LineBreak::Cr);
+        assert_eq!(written.unwrap(), b"a\rb");
     }
 
     #[test]
     fn ui7_the_encoding_and_the_line_break_have_names() {
-        let names = [
-            Encoding::Utf8,
-            Encoding::Utf8WithBom,
-            Encoding::Utf16Le,
-            Encoding::Utf16Be,
-        ]
-        .map(Encoding::name);
+        let names = Encoding::OF_UNICODE.map(Encoding::name);
         assert_eq!(names, ["UTF-8", "UTF-8 with BOM", "UTF-16 LE", "UTF-16 BE"]);
+        for encoding in Encoding::all() {
+            let name = encoding.name().to_lowercase();
+            assert_eq!(Encoding::named(&name), Some(encoding), "{name}");
+        }
+        assert_eq!(Encoding::named("cp1251"), None);
         let names = [LineBreak::Lf, LineBreak::CrLf, LineBreak::Cr].map(LineBreak::name);
         assert_eq!(names, ["LF", "CRLF", "CR"]);
     }

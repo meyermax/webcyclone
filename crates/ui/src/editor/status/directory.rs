@@ -12,7 +12,7 @@ use webcyclone_core::{
     api::project::{ChangeKind, FileChange, ProjectEvent},
     documents::{
         disk,
-        text_file::{LineBreak, TextFile, decode, encode},
+        text_file::{LineBreak, TextFile, Wanted as Encoded, decode_wanted, encode},
     },
 };
 
@@ -117,9 +117,10 @@ pub(super) fn ask(s: &mut State, rows: Vec<String>, to: LineBreak) {
         // A row may be in another one.
         files.sort();
         files.dedup();
-        let changes = |file: &String| {
-            let file = paths.absolute(file).ok();
-            file.and_then(|file| other_bytes(&file, to)).is_some()
+        let changes = |name: &String| {
+            let file = paths.absolute(name).ok();
+            let bytes = file.and_then(|file| other_bytes(&file, to, paths.encoding_of(name)));
+            bytes.is_some()
         };
         let wanted = Wanted {
             name,
@@ -135,16 +136,18 @@ pub(super) fn ask(s: &mut State, rows: Vec<String>, to: LineBreak) {
 }
 
 /// The bytes a file has and the ones it gets; `None` when it stays: it is no text, has one line or has the line breaks.
-fn other_bytes(file: &Path, to: LineBreak) -> Option<(Vec<u8>, Vec<u8>)> {
+fn other_bytes(file: &Path, to: LineBreak, wanted: Encoded) -> Option<(Vec<u8>, Vec<u8>)> {
     let name = file.to_string_lossy();
     let (bytes, _) = disk::read_bytes(file, &name).ok()?;
-    let read: TextFile = decode(&bytes).ok()?;
+    let read: TextFile = decode_wanted(&bytes, wanted).ok()?;
     let now = read.line_break?;
     let is_changed = now != to || read.mixed_line_breaks;
-    is_changed.then(|| {
-        let new = encode(&read.text, read.encoding, to);
-        (bytes, new)
-    })
+    if !is_changed {
+        return None;
+    }
+    // Every letter came from a byte of the encoding.
+    let new = encode(&read.text, read.encoding, to).ok()?;
+    Some((bytes, new))
 }
 
 /// What came from the background.
@@ -223,7 +226,7 @@ fn write(paths: &ProjectPaths, calls: &Calls, files: Vec<String>, to: LineBreak)
             continue;
         };
         // Somebody may have done it meanwhile.
-        let Some((old, new)) = other_bytes(&file, to) else {
+        let Some((old, new)) = other_bytes(&file, to, paths.encoding_of(&name)) else {
             continue;
         };
         let still = |target: &Path| disk::has_bytes(target, &name, &old);

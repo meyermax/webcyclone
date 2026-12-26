@@ -46,7 +46,7 @@ use super::{
     text::Change,
     words as sight,
 };
-use crate::{projects, window::State};
+use crate::{projects, shell::power, window::State};
 
 /// The settings: whether the words are looked at, the saved ones, the files with more.
 pub const SPELLING: &str = "editor.spelling";
@@ -302,7 +302,7 @@ pub fn poll(s: &mut State) -> bool {
     let Some(project) = &s.project else {
         return false;
     };
-    let is_wanted = is_on(&project.settings, SPELLING);
+    let is_wanted = power::may(&project.settings, SPELLING);
     let has_grammar = is_on(&project.settings, GRAMMAR);
     let line = s.code_font.style().line_px();
     let editor = &mut s.editor;

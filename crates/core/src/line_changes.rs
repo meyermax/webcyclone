@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use crate::documents::text_file::{self, Encoding};
+use crate::documents::text_file::{self, Encoding, Wanted};
 
 pub mod words;
 
@@ -190,13 +190,13 @@ pub fn decode_base(bytes: &[u8], encoding: Encoding) -> Option<String> {
     let mark: &[u8] = match encoding {
         Encoding::Utf16Le => &[0xFF, 0xFE],
         Encoding::Utf16Be => &[0xFE, 0xFF],
-        Encoding::Utf8 | Encoding::Utf8WithBom => &[],
+        Encoding::Utf8 | Encoding::Utf8WithBom | Encoding::OneByte(_) => &[],
     };
     let has_mark = [[0xFF, 0xFE], [0xFE, 0xFF]]
         .iter()
         .any(|other| bytes.starts_with(other))
         || bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let as_it_is = text_file::decode(bytes);
+    let as_it_is = text_file::decode_wanted(bytes, Wanted::of(encoding));
     let file = match has_mark || mark.is_empty() || as_it_is.is_ok() {
         true => as_it_is,
         // UTF-16 has zero bytes in every line break and space, and a text in UTF-8 has none.

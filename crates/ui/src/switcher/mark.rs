@@ -29,8 +29,8 @@ pub(crate) const NAMES: [&str; COLORS.len()] = [
     "magenta",
 ];
 
-/// A bigger file is no picture for a badge: it is not read.
-const LARGEST: u64 = 4 << 20;
+/// A bigger file is no picture for a badge or for the ground of the code (U58): it is not read.
+const LARGEST: u64 = 16 << 20;
 
 /// How big a drawing is drawn, in pixels: a badge is smaller on every screen, and is made of it.
 const DRAWN: f32 = 64.;
