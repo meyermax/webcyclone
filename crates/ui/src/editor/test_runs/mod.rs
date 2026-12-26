@@ -384,6 +384,13 @@ fn among(path: &str, found: &[Found], line: Option<usize>) -> (String, Tests) {
     }
 }
 
+/// The names of the variables that the person gives to all of the tests.
+pub(super) fn variables(parts: &Parts) -> Vec<String> {
+    let words = webcyclone_core::test_runs::words(&choice(&parts.settings, plugin::ENVIRONMENT));
+    let names = words.iter().filter_map(|word| word.split_once('='));
+    names.map(|(name, _)| name.to_owned()).collect()
+}
+
 /// The program that the tests of a run would start (L13), with [`runs::RESULTS`] in the place of the folder of its results.
 /// Reads the disk.
 pub(super) async fn described(

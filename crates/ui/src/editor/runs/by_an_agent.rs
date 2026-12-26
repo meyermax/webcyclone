@@ -48,6 +48,8 @@ pub struct Described {
     /// It has to end well before the ones after it start.
     pub is_a_step: bool,
     pub command: ProcessCommand,
+    /// The names of the variables that the person gave it: a value may be a secret, and an agent sees the window.
+    pub variables: Vec<String>,
     /// What the script of a `package.json` says.
     pub script: Option<String>,
 }
@@ -210,10 +212,17 @@ impl Desk {
 
     async fn one(&self, run: &Configuration, is_a_step: bool) -> Result<Described, ApiError> {
         let run = &self.filled(run).await;
+        let own = run.environment.iter().map(|(name, _)| name.clone());
+        let mut variables: Vec<String> = own.collect();
         let command = match &run.kind {
             Kind::Tests(tests) => {
                 let environment = run.environment.clone();
+                variables.extend(test_runs::variables(&self.tests));
                 test_runs::described(&self.tests, tests.clone(), environment).await?
+            }
+            Kind::Npm { options, .. } if !options.trim().is_empty() => {
+                variables.push(format!("NODE_OPTIONS={}", options.trim()));
+                self.command_of(run)?
             }
             _ => self.command_of(run)?,
         };
@@ -227,6 +236,7 @@ impl Desk {
             name: run.name.clone(),
             is_a_step,
             command,
+            variables,
             script,
         })
     }

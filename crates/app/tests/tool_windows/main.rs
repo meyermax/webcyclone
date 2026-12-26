@@ -14,7 +14,7 @@ mod files;
 use crate::terminal::played;
 // The compiler of the test is a script of the shell.
 #[cfg(all(unix, feature = "builtin-lsp"))]
-mod problems;
+pub mod problems;
 use crate::support;
 mod tabs;
 

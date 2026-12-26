@@ -196,10 +196,9 @@ fn lines_of(program: &Described, root: &Path) -> Vec<String> {
             lines.push(t!("agent_asks.directory", path = own).into_owned());
         }
     }
-    let names = command.environment.iter().map(|one| one.name.as_str());
-    let names: Vec<&str> = names.filter(|name| *name != "PATH").collect();
-    if !names.is_empty() {
-        lines.push(t!("agent_asks.variables", names = names.join(", ")).into_owned());
+    if !program.variables.is_empty() {
+        let names = program.variables.join(", ");
+        lines.push(t!("agent_asks.variables", names = names).into_owned());
     }
     lines
 }
@@ -258,16 +257,14 @@ mod tests {
     fn l13_lg147_a_program_is_read_whole() {
         let command = ProcessCommand {
             directory: Some("/shop/api".into()),
-            environment: vec![
-                EnvironmentVariable::set("PATH", "/bin"),
-                EnvironmentVariable::set("TOKEN", "of-the-test"),
-            ],
+            environment: vec![EnvironmentVariable::set("TOKEN", "of-the-test")],
             ..ProcessCommand::new("npm", ["run", "start it", "it's", ""])
         };
         let program = Described {
             name: "start".into(),
             is_a_step: false,
             command,
+            variables: vec!["TOKEN".into()],
             script: Some("rm -rf dist && node .".into()),
         };
         let lines = lines_of(&program, Path::new("/shop"));

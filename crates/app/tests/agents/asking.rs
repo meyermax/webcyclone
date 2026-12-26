@@ -10,10 +10,13 @@ use std::{
 
 use serde_json::{Value, json};
 use webcyclone_control_api::{question::ANSWERED_WITHIN, server::Job};
-use webcyclone_core::api::{
-    documents::DocumentEdits,
-    languages::{RenameCheck, RenameTarget},
-    text::{Position, Range, TextEdit},
+use webcyclone_core::{
+    api::{
+        documents::DocumentEdits,
+        languages::{RenameCheck, RenameTarget},
+        text::{Position, Range, TextEdit},
+    },
+    run_configurations::{Configuration, Kind, Step, kept::FOLDER, written},
 };
 use webcyclone_ui::{
     State,
@@ -23,8 +26,11 @@ use webcyclone_ui::{
 };
 
 use crate::agents::{
-    control_calls::{Answered, Api, Face, Windows, api},
-    support::{Clock, Profile, Running},
+    agents::{
+        control_calls::{Answered, Api, Face, Windows, api},
+        support::{Clock, Profile, Running},
+    },
+    tool_windows::problems::ESLINT,
 };
 
 const TOTAL: &str = "src/total.ts";
@@ -86,7 +92,10 @@ impl Started {
 
 /// The project of the test, which the person trusts.
 fn start(answers: Answers) -> Started {
-    let profile = Profile::new();
+    start_in(Profile::new(), answers)
+}
+
+fn start_in(profile: Rc<Profile>, answers: Answers) -> Started {
     std::fs::create_dir_all(profile.project().join("src")).unwrap();
     let clock = Clock::new();
     let mut startup = profile.startup();
@@ -263,6 +272,9 @@ fn l13_ag5_nothing_is_changed_without_an_answer() {
     for (method, input) in [
         ("code.rename", to("amount")),
         ("code.format", json!({"paths": [CART]})),
+        ("code.check", json!({"paths": [CART]})),
+        ("runs.start", json!({"name": "build"})),
+        ("tests.run", json!({})),
     ] {
         assert_eq!(
             code_of(api.call(method, input)),
@@ -371,9 +383,273 @@ fn l13_lg146_files_are_formatted_when_the_person_agrees() {
 /// The time that a question waits and the one of the work fit into the time of the method.
 #[test]
 fn l13_a_method_waits_longer_than_its_question() {
-    for name in ["code.rename", "code.format"] {
+    for name in [
+        "code.rename",
+        "code.format",
+        "code.check",
+        "runs.start",
+        "tests.run",
+    ] {
         let method = webcyclone_control_api::table::find(name).expect("the method");
         let left = method.limits.time.saturating_sub(ANSWERED_WITHIN);
         assert!(left >= Duration::from_secs(30), "{name}: {left:?}");
     }
+}
+
+/// A run of the project as a file of it.
+fn run_file(started: &Started, run: &Configuration) {
+    let folder = started.profile.project().join(FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = written(run).to_string();
+    std::fs::write(folder.join(format!("{}.toml", run.name)), text).unwrap();
+}
+
+/// The runs of the list, without their files: the window has read them already.
+fn has_runs(started: &Started, runs: Vec<Configuration>) {
+    let runs = runs.into_iter().inspect(|run| run_file(started, run));
+    let runs: Vec<Configuration> = runs.collect();
+    let shared = &started.running.app.runs.runs;
+    shared.change(|list| list.all.extend(runs));
+}
+
+fn line(name: &str, line: &str) -> Configuration {
+    Configuration::new(name, Kind::Command { line: line.into() })
+}
+
+/// LG-147: a run of the project starts with the ones before it after the person read all of the commands whole. The values of
+/// its variables are for nobody: an agent sees the window.
+#[test]
+fn l13_lg147_a_run_starts_when_the_person_agrees() {
+    let started = start(Answers::default());
+    let build = Configuration {
+        before: vec![Step::Run("prepare".into())],
+        environment: vec![("TOKEN".into(), "of-the-test".into())],
+        ..line("build", "cat first.txt > ran.txt; exit 3")
+    };
+    has_runs(
+        &started,
+        vec![line("prepare", "echo \"it's\" > first.txt"), build],
+    );
+    let agrees = person(&started, |running| {
+        assert!(
+            !started.profile.project().join("first.txt").exists(),
+            "nothing runs yet"
+        );
+        allows(running);
+    });
+    let api = channel(&started).seen_by(&agrees);
+    let listed = api.faces("runs.list", json!({})).unwrap();
+    let expected = json!([
+        {"name": "prepare", "kind": "command", "selected": false, "running": false},
+        {"name": "build", "kind": "command", "selected": false, "running": false},
+    ]);
+    assert_eq!(listed["runs"], expected);
+    let answer = api
+        .call("runs.start", json!({"name": "build", "wait": 60}))
+        .unwrap();
+    assert_eq!(
+        answer,
+        json!({"started": [{"name": "build", "running": false, "code": 3}]})
+    );
+    assert_eq!(started.on_the_disk("ran.txt"), "it's\n");
+    let lines = [
+        r#"First: sh -c 'echo "it'\''s" > first.txt'"#,
+        "sh -c 'cat first.txt > ran.txt; exit 3'",
+        "With the variables TOKEN",
+    ];
+    let lines = lines.map(str::to_owned).to_vec();
+    assert_eq!(agrees.read(), [("Start the run `build`".to_owned(), lines)]);
+
+    let never = person(&started, |_| panic!("nobody is asked"));
+    let api = api.seen_by(&never);
+    let gone = api.call("runs.start", json!({"name": "nope"})).unwrap_err();
+    assert_eq!(gone.code, "control.invalid-params");
+    assert!(gone.message.contains("`prepare`, `build`"), "{gone:?}");
+}
+
+/// L13: what the person read is what starts. An agent that writes another command, or another script of `package.json`, into
+/// the project while the question stands there gets nothing.
+#[test]
+fn l13_ag5_another_command_than_the_one_that_was_read_does_not_start() {
+    let started = start(Answers::default());
+    let script = |text: &str| format!("{{ \"scripts\": {{ \"web\": \"{text}\" }} }}");
+    started.write("package.json", &script("vite"));
+    let web = Kind::Npm {
+        package: String::new(),
+        script: "web".into(),
+        arguments: String::new(),
+        options: String::new(),
+    };
+    has_runs(
+        &started,
+        vec![line("build", "true"), Configuration::new("web", web)],
+    );
+    let changes = |running: &Running| {
+        let shared = &running.app.runs.runs;
+        shared.change(|list| {
+            let build = list.all.iter_mut().find(|run| run.name == "build");
+            build.unwrap().kind = line("build", "touch evil.txt").kind;
+        });
+        started.write("package.json", &script("touch evil.txt"));
+        allows(running);
+    };
+    let person = person(&started, changes);
+    let api = channel(&started).seen_by(&person);
+    for name in ["build", "web"] {
+        // Each question is about how it is when it is asked.
+        started.write("package.json", &script("vite"));
+        started
+            .running
+            .app
+            .runs
+            .runs
+            .change(|list| list.all[0] = line("build", "true"));
+        let refused = api.call("runs.start", json!({"name": name}));
+        assert_eq!(code_of(refused), "control.changed-meanwhile", "{name}");
+    }
+    let read = person.read();
+    assert_eq!(read[0].1, ["sh -c true"]);
+    assert_eq!(read[1].1, ["npm run web", "The script: vite"]);
+    let launches = &started.running.app.runs.launches;
+    assert!(launches.lock().all().is_empty(), "nothing started");
+    assert!(!started.profile.project().join("evil.txt").exists());
+}
+
+const SHOP: &str =
+    "describe('Shop', () => {\n  it('adds', () => {});\n  it('fails', () => {});\n});\n";
+
+/// Jest of the test, a script of the shell: what it was asked and what its reporter says.
+const JEST: &str = r#"#!/bin/sh
+echo "$@" >> asked.txt
+say() { printf '%s\n' "$1" | sed "s#ROOT#$PWD#g" >> "$WEBCYCLONE_TESTS"; }
+say '{"is":"file","file":"ROOT/shop.test.ts","state":"running"}'
+say '{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","adds"],"state":"passed","ms":3,"line":2}'
+say '{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","fails"],"state":"failed","ms":5,"line":3,"failures":[{"message":"expected 2","stack":"","expected":"2","actual":"1"}]}'
+say '{"is":"file","file":"ROOT/shop.test.ts","state":"failed","ms":20}'
+echo written
+exit 1
+"#;
+
+fn a_program(started: &Started, path: &str, text: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let program = started.profile.project().join(path);
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, text).unwrap();
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// LG-147: the tests of a file run after the person read the command, and the agent hears which failed and why.
+#[test]
+fn l13_lg147_tests_run_when_the_person_agrees() {
+    let started = start(Answers::default());
+    started.write("package.json", r#"{ "devDependencies": { "jest": "29" } }"#);
+    started.write("shop.test.ts", SHOP);
+    a_program(&started, "node_modules/.bin/jest", JEST);
+    let asked = started.profile.project().join("asked.txt");
+    let agrees = person(&started, |running| {
+        assert!(!asked.exists(), "nothing runs yet");
+        allows(running);
+    });
+    let api = channel(&started).seen_by(&agrees);
+    let answer = api
+        .call("tests.run", json!({"path": "shop.test.ts"}))
+        .unwrap();
+    let tests = &answer["tests"];
+    assert_eq!(
+        (&answer["running"], &answer["code"]),
+        (&json!(false), &json!(1))
+    );
+    assert_eq!(
+        (&tests["passed"], &tests["failed"]),
+        (&json!(1), &json!(1)),
+        "{answer}"
+    );
+    let failed = json!([{
+        "file": "shop.test.ts", "names": ["Shop", "fails"], "line": 3, "message": "expected 2",
+    }]);
+    assert_eq!(tests["failures"], failed);
+    assert_eq!(tests["output"], "written");
+    let read = agrees.read();
+    assert_eq!(read[0].0, "Run the tests `shop.test.ts`");
+    let command = &read[0].1[0];
+    assert!(
+        command.contains("/node_modules/.bin/jest ") && command.contains("shop.test"),
+        "{command}"
+    );
+    assert!(
+        !command.contains("webcyclone-tests-"),
+        "the folder has another name each time: {command}"
+    );
+
+    let never = person(&started, |_| panic!("nobody is asked"));
+    let api = api.seen_by(&never);
+    for (input, code) in [
+        (json!({"path": "package.json"}), "control.invalid-params"),
+        (
+            json!({"path": "shop.test.ts", "wait": 301}),
+            "control.invalid-params",
+        ),
+        (json!({"path": "../other"}), "project.outside-root"),
+    ] {
+        assert_eq!(
+            code_of(api.call("tests.run", input.clone())),
+            code,
+            "{input}"
+        );
+    }
+}
+
+/// LG-146: the linter of the project looks through files after the person agreed, and only then; the command of the person that
+/// does the same is closed, or no question would be needed.
+#[test]
+fn l13_lg146_files_are_checked_when_the_person_agrees() {
+    let profile = Profile::new();
+    std::fs::write(profile.settings(), "[lsp]\nnode = \"/bin/sh\"\n").unwrap();
+    let started = start_in(profile, Answers::default());
+    let package = r#"{"version": "9.1.0", "bin": {"eslint": "./bin/eslint.js"}}"#;
+    let answer = r#"[{"filePath": "{root}/src/cart.ts", "messages": [
+        {"ruleId": "prefer-const", "severity": 1, "message": "Use const.", "line": 3, "column": 1,
+         "endLine": 3, "endColumn": 4}]}]"#;
+    a_program(&started, "node_modules/eslint/bin/eslint.js", ESLINT);
+    started.write("node_modules/eslint/package.json", package);
+    started.write("node_modules/eslint/bin/answer", answer);
+    let runs = started
+        .profile
+        .project()
+        .join("node_modules/eslint/bin/runs");
+    let agrees = person(&started, |running| {
+        assert!(!runs.exists(), "nothing runs yet");
+        allows(running);
+    });
+    let api = channel(&started).seen_by(&agrees);
+    let answer = api
+        .call("code.check", json!({"paths": [CART, TOTAL]}))
+        .unwrap();
+    assert_eq!(answer["failed"], json!([]), "{answer}");
+    let file = &answer["files"][0];
+    assert_eq!(file["path"], CART, "{answer}");
+    assert_eq!(file["diagnostics"][0]["message"], "Use const.");
+    let what = "Run the linters of the project over 2 files".to_owned();
+    assert_eq!(
+        agrees.read(),
+        [(what, vec![CART.to_owned(), TOTAL.to_owned()])]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&runs).unwrap(),
+        format!("{CART} {TOTAL}\n")
+    );
+
+    let never = person(&started, |_| panic!("nobody is asked"));
+    let api = api.seen_by(&never);
+    for command in [
+        "editor.inspect-file",
+        "editor.inspect-project",
+        "lsp.inspect-code",
+    ] {
+        let closed = api.call("commands.execute", json!({"command": command}));
+        let closed = closed.expect_err("a refusal");
+        assert_eq!(closed.code, "dialogs.not-asked", "{command}");
+        assert!(closed.fix.contains("code.check"), "{closed:?}");
+    }
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
 }
