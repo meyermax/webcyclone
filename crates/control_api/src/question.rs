@@ -57,6 +57,6 @@ pub fn untrusted(method: &str, root: &Path) -> ApiError {
 pub fn too_long(method: &str) -> ApiError {
     invalid_params(
         method,
-        "what the person would agree to is too long to be read whole".into(),
+        "what the person would agree to is too long to be read whole",
     )
 }
