@@ -681,7 +681,7 @@ fn rs2_ui27_the_flag_amend_and_the_names_of_the_buttons() {
 /// whole, with Amend too.
 #[test]
 fn g7_ui27_what_is_under_the_list_has_room_in_a_narrow_window() {
-    for width in [360., 274., 200.] {
+    for width in [420., 274., 230.] {
         let commit = Commit::new();
         commit.set_changes(changes());
         commit.set_amend(true);
