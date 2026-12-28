@@ -405,21 +405,26 @@ impl Language {
     /// Everything at the caret goes, with the questions: another document is in front, or Escape. Whether something was
     /// shown.
     pub(super) fn close(&mut self) -> bool {
-        let shown =
-            self.list.take().is_some() | self.signature.take().is_some() | self.close_hover();
+        let shown = self.list.take().is_some()
+            | self.signature.take().is_some()
+            | self.close_hover()
+            | self.forget_the_registry();
         self.asking = None;
         self.resolving = None;
         self.asking_stops = None;
         self.reading = None;
-        self.forget_the_registry();
         self.asking_signature = None;
         self.link.forget();
         shown
     }
 
-    fn forget_the_registry(&mut self) {
-        self.asking_registry = None;
+    /// Nobody waits for the registry any more: the word that it is asked goes with the question. Whether it was shown.
+    fn forget_the_registry(&mut self) -> bool {
         self.if_nothing = None;
+        let asking = t!("editor.packages.asking");
+        // Another tool may have said something since.
+        self.asking_registry.take().is_some()
+            && self.tools.note.take_if(|note| *note == asking).is_some()
     }
 
     /// The program moved the caret: it is not a move of the person.
@@ -1248,10 +1253,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             if !waits(language.asking_registry.as_ref()) {
                 return false;
             }
-            language.asking_registry = None;
-            // Another tool may have said something since.
-            let asking = t!("editor.packages.asking");
-            language.tools.note.take_if(|note| *note == asking);
+            language.forget_the_registry();
             // The person typed on in the string, or left it.
             if registry::start_at(&here.text, here.caret) == Some(start) {
                 show_more(editor, &here, start, true, found.items);
