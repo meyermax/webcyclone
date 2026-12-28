@@ -95,6 +95,8 @@ pub struct InWindow {
 pub struct InTab {
     /// In the order they are painted: a later one lies over an earlier one.
     marks: Rc<Vec<Mark>>,
+    /// The file they are of: one that has another name now has none of the old ones.
+    file: String,
     /// The store was looked at since something changed there.
     is_known: bool,
     asking: Option<Inbox<Answer>>,
@@ -176,6 +178,13 @@ pub fn poll(s: &mut State) -> bool {
 /// Takes the marks that were asked for, and asks for others when there are some.
 fn follow(tab: &mut Tab, project: &Project, bell: &crate::bell::Bell) -> bool {
     let own = &mut tab.parts.plugin_marks;
+    if own.file != tab.name {
+        *own = InTab {
+            file: tab.name.clone(),
+            has_a_lane: own.has_a_lane,
+            ..InTab::default()
+        };
+    }
     let answer = own.asking.as_ref().and_then(|inbox| inbox.drain().pop());
     let mut changed = false;
     if let Some((version, marks)) = answer {
@@ -285,8 +294,7 @@ pub fn edited(tab: &mut Tab, change: &Change) {
     let replaced = &change.replaced;
     let shift = |at: usize| at + change.inserted - replaced.len();
     let is_insertion = replaced.is_empty();
-    let mut marks = (*own.marks).clone();
-    for mark in &mut marks {
+    for mark in Rc::make_mut(&mut own.marks) {
         let Range { start, end } = mark.range;
         let is_before = start < replaced.start || !is_insertion && start == replaced.start;
         let new_start = match start {
@@ -299,12 +307,15 @@ pub fn edited(tab: &mut Tab, change: &Change) {
             end if end >= replaced.end => shift(end),
             _ => replaced.start + change.inserted,
         };
-        if start >= replaced.end && !is_before {
-            mark.line = mark.line.saturating_add_signed(change.lines);
+        if !is_before {
+            mark.line = match start >= replaced.end {
+                true => mark.line.saturating_add_signed(change.lines),
+                // Its beginning went with the text around it.
+                false => change.edit.range.start.line as usize,
+            };
         }
         mark.range = new_start..new_end.max(new_start);
     }
-    own.marks = Rc::new(marks);
 }
 
 /// The marks whose text is in sight, for what is painted with the text.
