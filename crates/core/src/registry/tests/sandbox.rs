@@ -779,3 +779,46 @@ fn s7_pl16_the_texts_of_a_third_party_plugin_are_cut_to_what_is_shown() {
         SHOWN_TEXT * 2 + 5
     );
 }
+
+/// PL-9, PL-18 (docs/decisions/0216): a picture that the window cannot draw turns no plugin off: it is one problem of it with
+/// the words of the window, whatever number of pictures is bad, at the first of them; another version without it has none.
+#[test]
+fn s7_pl9_a_picture_the_window_cannot_draw_is_a_problem_of_its_plugin() {
+    let registry = Registry::new();
+    let bring = |names: &[(&str, &str)]| {
+        let files = names.iter().map(|(name, text)| {
+            let text: Arc<[u8]> = text.as_bytes().into();
+            (format!("icons/{name}.svg"), text)
+        });
+        registry.set_pictures("acme.icons", files.collect());
+    };
+    let register = |id: &str, trust| {
+        let plugin = full_plugin(id, vec![command(&format!("{id}.go")).into()]);
+        let (_, problems) = registry.register_with_problems(plugin, trust).unwrap();
+        registry.unregister(id).unwrap();
+        problems
+    };
+    bring(&[("a", "small"), ("b", "huge"), ("c", "huge too")]);
+    let problems = register("acme.icons", TrustLevel::ThirdParty);
+    assert_eq!(problems, [], "nobody draws them");
+
+    registry.set_who_draws(Arc::new(|text| match text.starts_with("huge") {
+        true => Err("the viewBox is huge".to_owned()),
+        false => Ok(()),
+    }));
+    let problems = register("acme.icons", TrustLevel::ThirdParty);
+    let [problem] = problems.as_slice() else {
+        panic!("one problem: {problems:?}");
+    };
+    assert_eq!(problem.code, "icons.invalid-picture");
+    assert_eq!(problem.place, "plugin acme.icons, icons/b.svg");
+    let said =
+        "the window cannot draw it: the viewBox is huge; and 1 more of the pictures of the plugin";
+    assert_eq!(problem.message, said);
+    let source = problem.source.as_ref().expect("a place in its files");
+    assert_eq!(source.path, "icons/b.svg");
+    assert_eq!(register("acme.other", TrustLevel::ThirdParty), []);
+
+    bring(&[("a", "small")]);
+    assert_eq!(register("acme.icons", TrustLevel::ThirdParty), []);
+}
