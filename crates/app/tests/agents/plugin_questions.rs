@@ -373,11 +373,8 @@ fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
     assert!(kept(&answers).contains("files.read:project"));
     running.execute_by_person("plugins.remove", vec![Argument::new("plugin", ASKER)]);
     assert!(installed.exists(), "not before the answer");
-    let removal = vec![
-        Argument::new("plugin", ASKER),
-        Argument::new("origin", "global"),
-    ];
-    running.execute_by_person("plugins.remove-confirmed", removal);
+    running.until("the question of the window", Running::is_palette_open);
+    running.click(webcyclone_ui::palettes::CONFIRM_ID);
     running.until("it is gone", |running| {
         told(running, "app.plugin-removed") && running.app.plugins.statuses().is_empty()
     });
