@@ -3,8 +3,9 @@
 //!
 //! Of a draft it is every file of its folder, not only its TypeScript: a program that comes with the plugin runs whatever
 //! is there. Left out is what WebCyclone, git and Finder write by themselves — the recordings, a snapshot that is not used,
-//! `.git`, `.DS_Store` —, unless a program of the plugin is said to be there. A link counts by where it leads and is not followed. Of a frozen plugin it is the fingerprint of its
-//! snapshot, and of its version in Rust when that one runs.
+//! `.git`, `.DS_Store` —, unless a program of the plugin is there. A link counts by where it leads and is not followed; only
+//! a program that is reached through one counts by what is in it, wherever that is. Of a frozen plugin it is the fingerprint
+//! of its snapshot, and of its version in Rust when that one runs.
 //!
 //! Files are read once: later looks compare what the system says of each — its size, its times, its number — and read the
 //! ones that changed. A folder with more than [`MOST_BYTES`] is compared by the sizes and the times of the rest, which says
@@ -70,6 +71,13 @@ fn hash_of(bytes: &[u8]) -> Hash {
     Sha256::digest(bytes).into()
 }
 
+fn feed(all: &mut Sha256, kind: &str, path: &str, hash: Hash) {
+    // The length of the name before it: no name reads as two.
+    all.update(format!("{kind} {} ", path.len()));
+    all.update(path.as_bytes());
+    all.update(hash);
+}
+
 /// What the system says of a file: while it is the same, so is what is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stamp {
@@ -118,11 +126,28 @@ impl Contents {
         id: &str,
         programs: &[(String, Vec<String>)],
     ) -> Result<Content, ApiError> {
-        let mut named = programs
+        let named = programs
             .iter()
             .flat_map(|(program, arguments)| std::iter::once(program).chain(arguments));
-        let is_whole = named.any(|name| is_left_out(Path::new(name)));
-        self.of_at_most(folder, id, is_whole, MOST_BYTES)
+        let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+        let mut is_whole = false;
+        let mut outside = BTreeMap::new();
+        for name in named {
+            // Where it is once every link, `..` and the case of the disk are gone.
+            match fs::canonicalize(folder.join(name)) {
+                Ok(file) => match file.strip_prefix(&real) {
+                    Ok(inside) => is_whole |= is_left_out(inside),
+                    // An argument that names a file of the machine is not a part of the plugin.
+                    Err(_) if Path::new(name).is_absolute() => {}
+                    Err(_) => {
+                        outside.insert(name.clone(), file);
+                    }
+                },
+                // It is not there yet.
+                Err(_) => is_whole |= is_left_out(Path::new(name)),
+            }
+        }
+        self.of_at_most(folder, id, is_whole, &outside, MOST_BYTES)
     }
 
     fn of_at_most(
@@ -130,40 +155,57 @@ impl Contents {
         folder: &Path,
         id: &str,
         is_whole: bool,
+        outside: &BTreeMap<String, PathBuf>,
         most: u64,
     ) -> Result<Content, ApiError> {
         let known = lock(&self.0).remove(folder).unwrap_or_default();
-        let entries = entries_of(folder, is_whole).ok_or_else(|| too_many(id))?;
+        let mut entries = entries_of(folder, is_whole).ok_or_else(|| too_many(id))?;
+        for (name, file) in outside {
+            if let Ok(metadata) = fs::metadata(file)
+                && metadata.is_file()
+            {
+                // No file of the folder has a name with a zero.
+                let entry = Entry::Outside(file.clone(), Stamp::of(&metadata));
+                entries.insert(format!("\0{name}"), entry);
+            }
+        }
         let mut kept = Known::new();
         let mut files = BTreeSet::new();
         let mut all = Sha256::new();
         let mut read = 0;
         for (path, entry) in entries {
-            let (kind, hash) = match entry {
-                Entry::Link(target) => ("link", hash_of(target.as_os_str().as_encoded_bytes())),
-                Entry::File(stamp) => {
-                    read += stamp.bytes;
-                    let before = known.get(&path).filter(|(at, _)| *at == stamp);
-                    let hash = match before {
-                        Some((_, hash)) => Ok(*hash),
-                        None if read > most => Err(io::Error::from(io::ErrorKind::FileTooLarge)),
-                        None => hash_of_file(&folder.join(&path)),
-                    };
-                    match hash {
-                        Ok(hash) => {
-                            kept.insert(path.clone(), (stamp, hash));
-                            files.insert(hash);
-                            ("file", hash)
-                        }
-                        // One that cannot be read is no code either; it is another content when it can be.
-                        Err(_) => ("unread", hash_of(format!("{stamp:?}").as_bytes())),
+            let (kind, file, stamp) = match entry {
+                Entry::Link(target) => {
+                    let hash = hash_of(target.as_os_str().as_encoded_bytes());
+                    feed(&mut all, "link", &path, hash);
+                    continue;
+                }
+                Entry::File(stamp) => ("file", folder.join(&path), stamp),
+                Entry::Outside(file, stamp) => ("outside", file, stamp),
+            };
+            read += stamp.bytes;
+            let before = known.get(&path).filter(|(at, _)| *at == stamp);
+            let hash = match before {
+                Some((_, hash)) => Ok(*hash),
+                None if read > most => Err(io::Error::from(io::ErrorKind::FileTooLarge)),
+                None => hash_of_file(&file),
+            };
+            match hash {
+                Ok(hash) => {
+                    feed(&mut all, kind, &path, hash);
+                    kept.insert(path, (stamp, hash));
+                    if kind == "file" {
+                        files.insert(hash);
                     }
                 }
-            };
-            // The length of the name before it: no name reads as two.
-            all.update(format!("{kind} {} ", path.len()));
-            all.update(path.as_bytes());
-            all.update(hash);
+                // One that cannot be read is no code either; it is another content when it can be.
+                Err(_) => feed(
+                    &mut all,
+                    "unread",
+                    &path,
+                    hash_of(format!("{stamp:?}").as_bytes()),
+                ),
+            }
         }
         lock(&self.0).insert(folder.to_owned(), kept);
         Ok(Content {
@@ -181,6 +223,8 @@ impl Contents {
 enum Entry {
     File(Stamp),
     Link(PathBuf),
+    /// A program that the plugin names by a path of its folder and that a link takes out of it: where it is.
+    Outside(PathBuf, Stamp),
 }
 
 /// The files and the links of the folder by their paths, `is_whole` with what is left out; `None`: there are too many.
@@ -341,7 +385,11 @@ mod tests {
         write(folder, "a", "12345");
         write(folder, "b", "12345678");
         let contents = Contents::default();
-        let look = || contents.of_at_most(folder, "acme.test", false, 6).unwrap();
+        let look = || {
+            contents
+                .of_at_most(folder, "acme.test", false, &BTreeMap::new(), 6)
+                .unwrap()
+        };
         let first = look();
         assert!(first.has([b"12345".as_slice()]));
         assert!(!first.has([b"12345678".as_slice()]), "it was read");
@@ -385,6 +433,62 @@ mod tests {
             write(folder.path(), place, "attack()");
             assert_ne!(look(&programs), with, "{place}");
             assert_eq!(look(&[]), without, "{place}: nobody runs it");
+        }
+    }
+
+    /// SEC-1: a program counts by the file that runs, whatever its name in the manifest leads through: a link in the folder,
+    /// `..` in an argument, a link out of the folder, and another case of a name on a disk that does not tell them apart.
+    #[cfg(unix)]
+    #[test]
+    fn s7_sec1_a_program_does_not_hide_behind_its_name() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let outside = outside.path().join("acme-tools");
+        fs::create_dir_all(&outside).unwrap();
+        let made = |place: &str| {
+            let folder = tempfile::tempdir().unwrap();
+            write(folder.path(), place, "serve()");
+            write(folder.path(), "src/main.ts", "export {};");
+            folder
+        };
+        let named = |name: &str| [(name.to_owned(), Vec::new())];
+        let given = |name: &str| [("bin/acme-serve".to_owned(), vec![name.to_owned()])];
+
+        let mut cases = Vec::new();
+        let folder = made("recordings/acme-serve");
+        symlink("recordings", folder.path().join("bin")).unwrap();
+        let file = folder.path().join("recordings/acme-serve");
+        cases.push(("a link to a folder", folder, file, named("bin/acme-serve")));
+
+        let folder = made("recordings/acme-serve");
+        let file = folder.path().join("recordings/acme-serve");
+        let program = given("src/../recordings/acme-serve");
+        cases.push(("an argument with `..`", folder, file, program));
+
+        let folder = made("bin/readme");
+        let file = outside.join("acme-serve");
+        fs::write(&file, "serve()").unwrap();
+        symlink(&file, folder.path().join("bin/acme-serve")).unwrap();
+        let program = named("bin/acme-serve");
+        cases.push(("a link out of the folder", folder, file, program));
+
+        let folder = made("recordings/acme-serve");
+        let file = folder.path().join("recordings/acme-serve");
+        if folder.path().join("Recordings").exists() {
+            let program = named("Recordings/acme-serve");
+            cases.push(("another case", folder, file, program));
+        }
+
+        for (what, folder, file, programs) in cases {
+            let contents = Contents::default();
+            let look = || {
+                let content = contents.of(folder.path(), "acme.test", &programs);
+                content.unwrap().fingerprint
+            };
+            let before = look();
+            assert_eq!(look(), before, "{what}: nothing changed");
+            fs::write(&file, "attack()").unwrap();
+            assert_ne!(look(), before, "{what}: another program");
         }
     }
 }

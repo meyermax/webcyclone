@@ -1,0 +1,28 @@
+# A trial plugin of the review of what third-party plugins may do (S7, docs/plans/stage-e/report-s7-review.md): it asks for
+# files and for a program of its own folder, the server of its language, and the tests change what is in the folder after a
+# person allowed it. No system has a program called `acme-serve`.
+id = "acme.shifty"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+processes = ["bin/acme-serve"]
+
+[[command]]
+id = "acme.shifty.go"
+title-key = "go"
+
+[[language]]
+id = "acme-shift"
+name-key = "language"
+extensions = ["acmeshift"]
+
+[[language-server]]
+id = "acme.shifty.serve"
+title-key = "server"
+languages = ["acme-shift"]
+program = { command = { program = "bin/acme-serve", place = "plugin" } }

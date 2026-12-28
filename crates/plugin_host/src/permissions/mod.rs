@@ -1024,12 +1024,13 @@ impl Checks for Caller {
                     &format!("open a link to the host {host}"),
                     &Permission::Network(host.to_owned()),
                 )),
-                // `mailto:` and the like: what is in it goes out, and there is no host to allow.
+                // `mailto:` and the like: what is in it goes out, and there is no host to allow. Nor is there in a link whose
+                // host a browser may read otherwise.
                 None => Err(not_granted(
                     &self.0.plugin,
                     FUNCTION,
                     &format!("link {url}"),
-                    "open a link without a host, such as `mailto:`",
+                    "open a link without a host, such as `mailto:`, or with one that is not a name of a host",
                     None,
                     false,
                 )),
