@@ -311,9 +311,7 @@ fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
     let folder = downloads.path().join(ASKER);
     let install = |running: &Running| {
         running.update(|s| {
-            let program = webcyclone_app::program::of(s).unwrap();
-            let bell = s.bell.clone();
-            webcyclone_app::plugin_folders::install(&running.app, &program, bell, folder.clone());
+            webcyclone_app::plugin_folders::install(s, &running.app, folder.clone());
         });
         running.until("the question", |running| question(running).is_some());
         running.settle();
@@ -384,9 +382,8 @@ fn s7_pl20_a_folder_without_a_plugin_is_refused() {
     let (_profile, running) = start(|_| {});
     let empty = tempfile::tempdir().unwrap();
     running.update(|s| {
-        let program = webcyclone_app::program::of(s).unwrap();
         let folder = empty.path().to_owned();
-        webcyclone_app::plugin_folders::install(&running.app, &program, s.bell.clone(), folder);
+        webcyclone_app::plugin_folders::install(s, &running.app, folder);
     });
     let message = running.the_message();
     assert!(message.contains("plugin.toml"), "{message}");

@@ -57,9 +57,7 @@ pub(crate) fn ask_for_a_folder(here: PathBuf, tx: &mut Tx) {
                 return;
             };
             match chosen {
-                Ok(Some(folder)) => {
-                    install(&project, &program::of_window(s), s.bell.clone(), folder)
-                }
+                Ok(Some(folder)) => install(s, &project, folder),
                 Ok(None) => {}
                 Err(error) => project.messages.command_failed(not_chosen(&error)),
             }
@@ -68,7 +66,8 @@ pub(crate) fn ask_for_a_folder(here: PathBuf, tx: &mut Tx) {
 }
 
 /// Looks at the folder, asks the person, and copies it. In the background: it reads and writes the disk.
-pub fn install(project: &Application, program: &Program, bell: Bell, folder: PathBuf) {
+pub fn install(s: &State, project: &Application, folder: PathBuf) {
+    let (program, bell) = (program::of_window(s), s.bell.clone());
     let installing = Installing {
         project: project.clone(),
         plugins: program.user.as_ref().map(|user| user.plugins()),
