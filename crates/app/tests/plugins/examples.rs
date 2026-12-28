@@ -9,7 +9,7 @@ use std::{path::Path, rc::Rc, time::Duration};
 
 use webcyclone_core::api::commands::Argument;
 use webcyclone_plugin_host::lifecycle::PluginState;
-use webcyclone_ui::{plugin, tool_windows::row_key};
+use webcyclone_ui::{editor::plugin_marks::icon_key, plugin, tool_windows::row_key};
 
 use super::kit::*;
 use crate::agents::support::FILE;
@@ -252,6 +252,19 @@ fn text_is(running: &Running, text: &str) -> bool {
 fn fix_the_call(running: &Running) {
     running.open_file(FILE);
     until_underlined(running, &[1]);
+    // The icon on the margin says what a press does, and does it.
+    let icon = icon_key(1);
+    running.until("the icon", |running| running.shows(&icon));
+    assert_eq!(
+        name_of(running, &icon).as_deref(),
+        Some("console.log is left in the code: click to remove its line — No console.log")
+    );
+    running.click(&icon);
+    running.until("the press removes it", |running| text_is(running, FIXED));
+    running.until("the icon goes", |running| !running.shows(&icon));
+    running.execute_by_person("editor.undo", Vec::new());
+    until_underlined(running, &[1]);
+
     take_the_fix(running);
     running.until("the line is removed", |running| text_is(running, FIXED));
     until_underlined(running, &[]);
