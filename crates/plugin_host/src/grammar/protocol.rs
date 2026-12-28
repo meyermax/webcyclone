@@ -48,7 +48,7 @@ impl Queries {
 
 pub(crate) fn start(queries: &Queries) -> Vec<u8> {
     let mut payload = Vec::with_capacity(queries.highlights.len() + 16);
-    let mut option = |payload: &mut Vec<u8>, query: &Option<String>| match query {
+    let option = |payload: &mut Vec<u8>, query: &Option<String>| match query {
         None => put(payload, 0),
         Some(query) => {
             put(payload, 1);
