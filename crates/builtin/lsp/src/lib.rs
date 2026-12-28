@@ -899,6 +899,8 @@ pub(crate) struct State {
     wanted: locate::Wanted,
     /// How much memory the server was started with.
     memory: Option<u32>,
+    /// Whether the project was trusted when the program was looked for.
+    was_trusted: Option<bool>,
     /// The suggestions are left out of what the editors hear.
     without_suggestions: bool,
     /// The program that was started, until it answers `initialize`.

@@ -20,6 +20,7 @@ use webcyclone_core::{
         diagnostics::Severity,
         documents::Document,
         languages::Target,
+        project::ProjectEvent,
         settings::Setting,
         status_bar::StatusLevel,
         text::{Position, Range},
@@ -345,6 +346,32 @@ fn l2_sec2_nothing_of_a_project_runs_before_it_is_trusted() {
     assert_eq!(played.started()[1], command_line("node_modules/typescript"));
 }
 
+/// A word of the trust that comes after the start is no news: the server that reads the project goes on.
+#[test]
+fn l2_sec2_a_late_word_of_the_trust_starts_nothing_again() {
+    let host = host();
+    host.documents.add_file(A, TEXT);
+    let package = r#"{"name": "typescript", "version": "5.9.3"}"#;
+    let folder = FIVE[0].0;
+    host.documents
+        .add_file(&format!("{folder}/package.json"), package);
+    host.documents
+        .add_file(&format!("{folder}/lib/tsserver.js"), "");
+    host.processes.add_program("node");
+    let plugin = lsp::plugin(host.host());
+    host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    host.trust.set(true);
+    host.documents.open(A);
+    // Nobody answers for it: it is starting all the time.
+    eventually(|| host.processes.started().len() == 1);
+    host.calls.project_event(ProjectEvent::TrustChanged(true));
+    thread::sleep(Duration::from_millis(300));
+    assert!(!host.processes.started()[0].has_exited());
+    assert_eq!(host.processes.started().len(), 1);
+    host.trust.set(false);
+    eventually(|| host.processes.started()[0].has_exited());
+}
+
 /// Without Node.js the person hears why, and TypeScript 7 answers; Node.js that the person names later is taken at once.
 #[test]
 fn l2_without_node_typescript_7_answers() {
@@ -496,7 +523,8 @@ fn l2_lg008_two_versions_in_one_project() {
 /// `tsserver` ends when nobody asked it anything for a while; the next question starts it, and gets its answer.
 #[test]
 fn l2_a_server_that_nobody_needs_gives_its_memory_back() {
-    lsp::RESTS_AFTER.store(2, Ordering::SeqCst);
+    // Longer than the pause of the checks of the plugin itself, which ask once more.
+    lsp::RESTS_AFTER.store(4, Ordering::SeqCst);
     let played = Played::trusted(&FIVE);
     let document = played.host.documents.open(A);
     eventually(|| played.status() == "TypeScript: asleep");

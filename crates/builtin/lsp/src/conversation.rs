@@ -168,9 +168,11 @@ impl Lsp {
                 stoppable: false,
             }));
             let (wanted, memory) = (self.wanted_version(), self.wanted_memory());
+            let is_trusted = self.host.project.is_trusted();
             {
                 let mut state = self.state();
                 (state.wanted, state.memory) = (wanted, memory);
+                state.was_trusted = Some(is_trusted);
             }
             let Some(program) = self.program().await? else {
                 return Ok(());

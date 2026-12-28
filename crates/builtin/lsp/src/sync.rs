@@ -176,6 +176,10 @@ impl Lsp {
     ) -> Result<(), webcyclone_plugin_api::errors::ApiError> {
         let origin = {
             let state = self.state();
+            // It was started with this trust: a word of it that comes late is no news.
+            if state.process.is_some() && state.was_trusted == Some(is_trusted) {
+                return Ok(());
+            }
             let ready = state.ready.as_ref();
             ready.map(|ready| ready.origin.clone())
         };
