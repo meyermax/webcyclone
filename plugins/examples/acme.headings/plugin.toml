@@ -1,0 +1,53 @@
+# Example 4 of the plugins of WebCyclone: a tool window with a tree, a permission and a setting. The Markdown files of
+# the project and, below each, its headings; Enter on a heading opens the file there, the button of the window looks at
+# the project again, a setting says how deep the headings go.
+#
+# The window and its button are known before a line of the code runs; the code wakes when the window is shown.
+id = "acme.headings"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+# What the plugin may do beyond its own contributions; a person allows it before the plugin loads, and again when the
+# code of the plugin or this list changes.
+[permissions]
+# It reads the files of the project to find the headings, and changes none.
+files = { read = ["project"] }
+
+# The window needs a command that shows and hides it: its button, Find Action and a shortcut all run this one.
+[[command]]
+id = "acme.headings.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.headings.refresh"
+title-key = "commands.refresh"
+
+[[tool-window]]
+id = "acme.headings.tree"
+title-key = "windows.tree"
+location = "left"
+icon = { action = "structure" }
+toggle-command = "acme.headings.toggle"
+content = "tree"
+open-at-start = false
+actions = [{ command = "acme.headings.refresh", icon = { action = "refresh" } }]
+
+# It hears which files changed on the disk, so the tree follows them.
+[[project-listener]]
+file-changes = true
+
+# A page of the plugin in Settings has every setting it contributes. With `choices` it is a list to choose from.
+[[setting]]
+key = "acme.headings.depth"
+kind = "integer"
+default = 3
+description-key = "settings.depth"
+choices = [
+  { value = 1, title-key = "depths.one" },
+  { value = 2, title-key = "depths.two" },
+  { value = 3, title-key = "depths.three" },
+  { value = 6, title-key = "depths.all" },
+]

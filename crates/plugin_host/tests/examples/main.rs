@@ -28,6 +28,7 @@ use webcyclone_plugin_host::{
 };
 
 mod folders;
+mod headings;
 mod lines;
 mod port;
 mod readmes;
@@ -38,7 +39,12 @@ mod waking;
 /// The id of the template of a new plugin (`plugin-sdk/template/plugin.toml`).
 const TEMPLATE: &str = "author.my-plugin";
 /// The examples, by their ids, which are the names of their folders.
-const EXAMPLES: [&str; 3] = ["acme.hello", "acme.todo", "acme.no-console"];
+const EXAMPLES: [&str; 4] = [
+    "acme.hello",
+    "acme.todo",
+    "acme.no-console",
+    "acme.headings",
+];
 
 /// The root of the repository.
 fn repository() -> PathBuf {

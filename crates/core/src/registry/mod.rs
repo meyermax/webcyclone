@@ -11,7 +11,7 @@ use crate::{
         errors::ApiError,
         languages::Language,
         manifest::{ClipboardAccess, Contribution, Manifest, Permissions},
-        texts::Message,
+        texts::{Message, MessageArgument},
     },
     error::ErrorCode,
     file_types::Associations,
