@@ -642,6 +642,35 @@ fn s7_pl15_sec1_programs_and_places_are_asked_about_apart() {
     assert_eq!(status.asking, None);
 }
 
+/// PL-14, PL-15, SEC-1: the right to run a program is for its name. The question about a program of the folder of the plugin
+/// has the arguments of every server that runs it, and says that a file of the project of that name is meant too.
+#[test]
+fn s7_pl15_a_program_of_the_plugin_is_asked_about_with_all_it_does() {
+    let program = "bin/acme-serve";
+    let requested = Permissions {
+        processes: vec![program.to_owned()],
+        ..Permissions::default()
+    };
+    let server = |arguments: &[&str]| {
+        let arguments = arguments.iter().map(|&it| it.to_owned()).collect();
+        (program.to_owned(), arguments)
+    };
+    let servers = [server(&["serve"]), server(&["write", "--all"]), server(&[])];
+    let words = |servers: &[(String, Vec<String>)]| {
+        let new = Default::default();
+        let mut lines = webcyclone_app::permissions::lines_with_programs(&requested, &new, servers);
+        lines.remove(0).text
+    };
+    let said = words(&servers);
+    assert!(said.contains("\"serve\", \"write --all\""), "{said}");
+    assert!(
+        said.contains("of the plugin itself or of the project"),
+        "{said}"
+    );
+    let said = words(&servers[2..]);
+    assert!(!said.contains("arguments"), "it has none: {said}");
+}
+
 /// PL-15, SEC-1: a place that is a link is asked about with where it leads: that is what the plugin may read then.
 #[cfg(unix)]
 #[test]
