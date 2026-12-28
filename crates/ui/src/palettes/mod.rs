@@ -35,7 +35,7 @@ use crate::{
     navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
-    settings_window,
+    settings_window, whose,
     window::{Done, Scene, State},
 };
 
@@ -1095,8 +1095,8 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
                 .shortcuts(&entry.value.toggle_command)
                 .first()
                 .map(keys::label),
+            detail: whose::beside(&project.registry, entry.plugin.as_str(), &title),
             label: title,
-            detail: None,
             available: true,
             group: None,
             target: Target::ToolWindow(entry.value.id.clone()),

@@ -1,0 +1,213 @@
+# A plugin of the tests with every contribution a third-party plugin has in the window: a tool window of each kind,
+# buttons and menus of a window, an item of the status bar, settings, notifications, a source of Search Everywhere, marks
+# in the text and a diagnostic with its fix. Its commands `break`, `loop` and `quit` make it a plugin that fails.
+id = "acme.board"
+name-key = "name"
+version = "1.2.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+
+[[command]]
+id = "acme.board.toggle-tasks"
+title-key = "commands.toggle-tasks"
+
+[[command]]
+id = "acme.board.toggle-people"
+title-key = "commands.toggle-people"
+
+[[command]]
+id = "acme.board.toggle-sizes"
+title-key = "commands.toggle-sizes"
+
+[[command]]
+id = "acme.board.toggle-notes"
+title-key = "commands.toggle-notes"
+
+[[command]]
+id = "acme.board.toggle-new"
+title-key = "commands.toggle-new"
+
+[[command]]
+id = "acme.board.refresh"
+title-key = "commands.refresh"
+
+[[command]]
+id = "acme.board.finish"
+title-key = "commands.finish"
+parameters = [{ name = "element", kind = "text", required = false }]
+
+[[command]]
+id = "acme.board.finished"
+title-key = "commands.finished"
+
+[[command]]
+id = "acme.board.create"
+title-key = "commands.create"
+parameters = [
+  { name = "title", kind = "text", required = true },
+  { name = "days", kind = "integer", required = false },
+  { name = "urgent", kind = "boolean", required = false },
+  { name = "person", kind = "text", required = false },
+]
+
+[[command]]
+id = "acme.board.clear"
+title-key = "commands.clear"
+
+[[command]]
+id = "acme.board.break"
+title-key = "commands.break"
+
+[[command]]
+id = "acme.board.loop"
+title-key = "commands.loop"
+
+[[command]]
+id = "acme.board.check"
+title-key = "commands.check"
+parameters = [{ name = "path", kind = "text", required = true }]
+
+[[key-binding]]
+command = "acme.board.toggle-tasks"
+keys = "ctrl-alt-b"
+
+[[tool-window]]
+id = "acme.board.tasks"
+title-key = "windows.tasks"
+location = "left"
+icon = { action = "tag" }
+toggle-command = "acme.board.toggle-tasks"
+content = "tree"
+open-at-start = false
+actions = [
+  { command = "acme.board.refresh", icon = { action = "refresh" } },
+  { command = "acme.board.finish", icon = { action = "stop" } },
+]
+
+[[tool-window]]
+id = "acme.board.people"
+title-key = "windows.people"
+location = "right"
+toggle-command = "acme.board.toggle-people"
+content = "list"
+open-at-start = false
+
+[[tool-window]]
+id = "acme.board.sizes"
+title-key = "windows.sizes"
+location = "bottom"
+icon = { action = "history" }
+toggle-command = "acme.board.toggle-sizes"
+content = { table = { columns = [
+  { id = "state", title-key = "columns.state", kind = "icon", width = 60 },
+  { id = "task", title-key = "columns.task", kind = "text", sortable = true },
+  { id = "days", title-key = "columns.days", kind = "number", sortable = true },
+  { id = "done", title-key = "columns.done", kind = "check" },
+] } }
+open-at-start = false
+
+[[tool-window]]
+id = "acme.board.notes"
+title-key = "windows.notes"
+location = "bottom"
+icon = { action = "script" }
+toggle-command = "acme.board.toggle-notes"
+content = "text"
+open-at-start = false
+
+[[tool-window]]
+id = "acme.board.new"
+title-key = "windows.new"
+location = "right"
+icon = { action = "add" }
+toggle-command = "acme.board.toggle-new"
+content = "form"
+open-at-start = false
+
+[[menu-item]]
+command = "acme.board.finish"
+menu = { tool-window = "acme.board.tasks" }
+group = 10
+order = 1
+
+[[menu-item]]
+command = "acme.board.toggle-new"
+menu = { tool-window = "acme.board.tasks" }
+group = 20
+order = 1
+
+[[menu-item]]
+command = "acme.board.finished"
+menu = { tool-window-title = { window = "acme.board.tasks", setting = "acme.board.show-finished" } }
+group = 10
+order = 1
+
+[[menu-item]]
+command = "acme.board.toggle-new"
+menu = "editor"
+group = 90
+order = 1
+
+[[status-item]]
+id = "acme.board.left"
+side = "right"
+order = 57
+initial = { text = { key = "status.idle" }, level = "normal", command = "acme.board.toggle-tasks", icon = { action = "tag" } }
+
+[[notification]]
+id = "acme.board.finished-one"
+severity = "information"
+text-key = "notifications.finished"
+
+[[notification]]
+id = "acme.board.late"
+severity = "warning"
+text-key = "notifications.late"
+actions = [{ title-key = "notifications.show", command = "acme.board.toggle-tasks" }]
+
+[[setting]]
+key = "acme.board.show-finished"
+kind = "boolean"
+default = true
+description-key = "settings.show-finished"
+
+[[setting]]
+key = "acme.board.owner"
+kind = "text"
+default = "Ada"
+description-key = "settings.owner"
+
+[[setting]]
+key = "acme.board.days"
+kind = "integer"
+default = 5
+description-key = "settings.days"
+
+[[setting]]
+key = "acme.board.level"
+kind = "text"
+default = "warning"
+description-key = "settings.level"
+choices = [
+  { value = "warning", title-key = "settings.warning" },
+  { value = "error", title-key = "settings.error" },
+]
+
+[[search-source]]
+id = "acme.board.search"
+kind = "symbols"
+
+[[document-listener]]
+languages = ["typescript"]
+
+[[language-provider]]
+id = "acme.board.checks"
+languages = ["typescript"]
+features = ["code-actions"]
+
+[[decoration-source]]
+id = "acme.board.marks"
