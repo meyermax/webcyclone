@@ -119,7 +119,7 @@ pub fn names(package_json: &str) -> BTreeSet<String> {
 }
 
 /// A version as the registries have them: it stands in a text for the person.
-fn version(value: &Value) -> Option<String> {
+pub(crate) fn version(value: &Value) -> Option<String> {
     let version = value.as_str()?;
     let is_plain =
         |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '-' | '+');
