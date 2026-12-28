@@ -18,6 +18,7 @@ use crate::{
         },
         language::view::place_of,
         markdown::hides_the_text,
+        text,
         typing::commands::make,
         view as editor_view,
     },
@@ -82,15 +83,23 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         return Vec::new();
     };
     let (row, column) = table.cell(text, at);
+    let Some([side, top, across, height]) = cx.window_layout(&editor_view::scroll_key(tab.id))
+    else {
+        return Vec::new();
+    };
     let place = |row: usize, column: usize| {
         let cell = table.rows.get(row)?.get(column)?;
-        place_of(s, cx, cell.whole.clone())
+        let [x, y, _, line] = place_of(s, cx, cell.whole.clone())?;
+        // A cell that goes on in the next line of the window ends here with its words, or with the line.
+        let in_this_line = |at: usize| {
+            let [end, below, ..] = place_of(s, cx, at..at)?;
+            ((below - y).abs() < 1.).then_some(end)
+        };
+        let end = in_this_line(cell.whole.end).or_else(|| in_this_line(cell.words.end));
+        Some([x, y, end.unwrap_or(side + across) - x, line])
     };
-    let columns = (0..table.rows[0].len()).filter_map(|at| {
-        let [x, _, width, _] = place(0, at)?;
-        Some((at, x, x + width))
-    });
-    let columns: Vec<(usize, f32, f32)> = columns.collect();
+    let columns = (0..table.rows[0].len()).filter_map(|at| Some((at, place(0, at)?)));
+    let mut columns: Vec<(usize, [f32; 4])> = columns.collect();
     let first = table.rows.get(row).and_then(|cells| cells.first());
     let own = first.and_then(|cell| {
         let bar = usize::from(text[..cell.whole.start].ends_with('|'));
@@ -100,15 +109,30 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let (Some(head), Some(own)) = (head, own) else {
         return Vec::new();
     };
-    let Some([_, top, _, height]) = cx.window_layout(&editor_view::scroll_key(tab.id)) else {
-        return Vec::new();
-    };
     let is_in_sight = |[_, y, _, line]: [f32; 4]| y >= top && y + line <= top + height;
+    // In a narrow window the head goes on in the next line: only what is beside the column can change places with it.
+    columns.retain(|(_, [_, y, ..])| (y - head[1]).abs() < 1.);
+    let columns: Vec<(usize, f32, f32)> = columns
+        .into_iter()
+        .map(|(at, [x, _, width, _])| (at, x, x + width))
+        .collect();
     let line = own[3];
-    let rows = (1..table.rows.len()).map(|at| {
-        let y = own[1] + (at as f32 - row as f32) * line;
-        (at, y, y + line)
-    });
+    // A row of the table takes as many lines of the window as its words need.
+    let seen = tab.rows();
+    let first = text::count_line_feeds(&text.as_bytes()[..table.range.start]);
+    let lines_of = |row: usize| {
+        // The line under the head is no row.
+        let at = first + row + usize::from(row > 0);
+        seen.of_lines(&(at..at + 1))
+    };
+    let start = lines_of(row).start as f32;
+    let place_of_row = |row: usize| {
+        let lines = lines_of(row);
+        let [from, to] = [lines.start, lines.end].map(|at| own[1] + (at as f32 - start) * line);
+        (row, from, to)
+    };
+    let (_, _, bottom_of_row) = place_of_row(row);
+    let rows = (1..table.rows.len()).map(place_of_row);
 
     let mut over = Vec::new();
     if is_in_sight(head) {
@@ -131,8 +155,10 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         };
         let name = t!("editor.markdown.table.row").into_owned();
         let [x, y, ..] = own;
-        let handle = handle(s, ROW, name, way, [x, y + line + GAP]).size(THICK, line);
-        over.push(handle.anchored_rect([x, y, 0., line], Beside::Left, Align::Start, GAP));
+        // Not under the edge of the text when the last lines of the row are out of sight.
+        let bottom = bottom_of_row.min(top + height);
+        let handle = handle(s, ROW, name, way, [x, bottom + GAP]).size(THICK, bottom - y);
+        over.push(handle.anchored_rect([x, y, 0., bottom - y], Beside::Left, Align::Start, GAP));
     }
     let carried = s.editor.parts.markdown.carried;
     if let Some(Carried { is_a_row, to }) = carried {
@@ -141,11 +167,10 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             return over;
         };
         let mark = el().key(MARK).a11y_hidden().fill(s.look.accent());
-        let [_, y, ..] = own;
         let mark = match is_a_row {
             true => {
-                let below = usize::from(to > row) as f32;
-                let y = y + (to as f32 - row as f32 + below) * line;
+                let (_, from, until) = place_of_row(to);
+                let y = if to > row { until } else { from };
                 mark.size(right - left, 2.).anchored_rect(
                     [*left, y, 0., 0.],
                     Beside::Bottom,
@@ -156,8 +181,8 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             false => {
                 let part = columns.iter().find(|(at, ..)| *at == to);
                 let x = part.map(|(_, start, end)| if to > column { *end } else { *start });
-                let lines = table.rows.len() as f32 + 1.;
-                let bottom = (head[1] + lines * line).min(top + height);
+                let (_, _, end) = place_of_row(table.rows.len() - 1);
+                let bottom = end.min(top + height);
                 mark.size(2., (bottom - head[1]).max(line)).anchored_rect(
                     [x.unwrap_or(head[0]), head[1], 0., 0.],
                     Beside::Bottom,
@@ -179,7 +204,8 @@ fn handle(s: &State, key: &'static str, name: String, way: Way, below: [f32; 2])
         .role("button")
         .label(name.clone())
         .radius(THICK / 2.)
-        .fill(look.border())
+        // The border of the windows cannot be seen on the text in a dark theme.
+        .fill(look.field_border())
         .hover(look.accent())
         .cursor(Cursor::Grab)
         .preserve_focus_on_press(true)
@@ -381,6 +407,13 @@ mod tests {
         commands.collect()
     }
 
+    /// Whether the menu ends with a line between groups, or has two of them together.
+    fn has_a_stray_line(lines: &[Line]) -> bool {
+        let is_a_line = |line: &Line| matches!(line, Line::Separator);
+        let has_two = lines.windows(2).any(|two| two.iter().all(is_a_line));
+        has_two || lines.last().is_some_and(is_a_line)
+    }
+
     /// L27, LG-079: the menu has only what does something at the place of the row and of the column.
     #[test]
     fn l27_lg079_the_menu_has_what_can_be_done() {
@@ -398,7 +431,9 @@ mod tests {
             ),
             ((3, 4), vec![ROW_ABOVE, ROW_BELOW, ROW_UP, ROW_GOES]),
         ] {
-            assert_eq!(commands_of(&of_a_row(row)), has, "{row:?}");
+            let lines = of_a_row(row);
+            assert_eq!(commands_of(&lines), has, "{row:?}");
+            assert!(!has_a_stray_line(&lines), "{row:?}");
         }
         for (column, has) in [
             ((0, 1), [false, false, false]),
@@ -410,9 +445,7 @@ mod tests {
             let commands = commands_of(&lines);
             let there = [COLUMN_LEFT, COLUMN_RIGHT, COLUMN_GOES].map(|one| commands.contains(&one));
             assert_eq!(there, has, "{column:?}");
-            let is_an_edge = |line: &Line| matches!(line, Line::Separator);
-            assert!(!lines.last().is_some_and(is_an_edge));
-            assert!(!lines.windows(2).any(|two| two.iter().all(is_an_edge)));
+            assert!(!has_a_stray_line(&lines), "{column:?}");
         }
     }
 }

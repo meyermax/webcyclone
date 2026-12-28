@@ -9,6 +9,7 @@ mod layouts;
 mod moving;
 mod options;
 mod plugin;
+mod questions;
 mod widgets;
 
 use std::sync::atomic::Ordering;
@@ -512,6 +513,42 @@ fn ru3_ui2_a_button_runs_the_command_of_its_window() {
     settle(&mut rt, 4);
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
     assert!(element(&rt, EDITORS_KEY).focused);
+}
+
+/// UI-2, L30: a plugin says that its window has no button for now: the others stay, the command shows the window all the same,
+/// and the column at the right goes with its last button.
+#[test]
+fn l30_ui2_a_window_without_a_button_is_still_there() {
+    let mut rt = opened(&with_t());
+    let buttons = rt.state.tool_windows.native_views[0].buttons();
+    // The news comes to the window on a task of the project.
+    let until = |rt: &mut Runtime<State>, key: &str, is_there: bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while rt.find(key).is_some() != is_there {
+            assert!(std::time::Instant::now() < deadline, "{key}: {is_there}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            settle(rt, 1);
+        }
+    };
+    let bottom = stripes::button_key("t.bottom");
+    until(&mut rt, &bottom, true);
+    buttons.set("t.bottom", false);
+    until(&mut rt, &bottom, false);
+    assert!(rt.find(&stripes::button_key(FIND_WINDOW)).is_some());
+    rt.update(|s, _| super::run_command(s, &plugin::toggle("t.bottom")));
+    wait_until(&mut rt, "its command shows it", |s| {
+        s.shell.places.is_shown("t.bottom")
+    });
+    settle(&mut rt, 4);
+    assert!(rt.find(&bottom).is_none(), "also while it is shown");
+    buttons.set("t.bottom", true);
+    until(&mut rt, &bottom, true);
+
+    buttons.set("t.right", false);
+    until(&mut rt, &stripes::button_key("t.right"), false);
+    assert!(rt.find(stripes::RIGHT_KEY).is_some(), "of Notifications");
+    buttons.set(super::history::WINDOW, false);
+    until(&mut rt, stripes::RIGHT_KEY, false);
 }
 
 /// RU-3, UI-2: a press in a place gives it the focus, Escape there gives it to the editors and the window stays; Focus

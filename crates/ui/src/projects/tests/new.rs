@@ -69,7 +69,9 @@ fn u53_ui04_a_new_project_has_the_files_of_its_template() {
     press(&mut desk, WELCOME_NEW_ID);
     desk.wait("the window", |desk| is_there(desk, CARD_ID));
     press(&mut desk, CREATE_ID);
-    assert!(text_in(&mut desk, STATUS_ID).contains("name"));
+    let refused = text_in(&mut desk, STATUS_ID);
+    let no_name = rust_i18n::t!("new_project.no_name");
+    assert!(refused.contains(&*no_name), "{refused}");
     press(&mut desk, CANCEL_ID);
     assert!(!is_there(&mut desk, CARD_ID));
 

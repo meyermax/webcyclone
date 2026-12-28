@@ -138,15 +138,41 @@ pub const WRITES_NOTHING: &[(&str, &str)] = &[
     ),
 ];
 
+/// What the person agrees to in the window, each call anew (L13, docs/decisions/0212): the project changes, not the
+/// configuration. They are called in `asking.rs`, where the person answers; the test there looks at the configuration.
+pub const OF_THE_PROJECT: &[(&str, &str)] = &[
+    (
+        "code.rename",
+        "changes the files of the project: Undo of the person takes it back",
+    ),
+    (
+        "code.format",
+        "changes the files of the project: Undo of the person takes it back",
+    ),
+    (
+        "code.check",
+        "runs the linters of the project: nothing of the configuration is written",
+    ),
+    (
+        "runs.start",
+        "runs a program of the project: nothing of the configuration is written",
+    ),
+    (
+        "tests.run",
+        "runs the tests of the project: nothing of the configuration is written",
+    ),
+];
+
 /// AG-4, QA-1: every method of the table that acts and answers has its row — [`ROLLED_BACK`] when an effect of it names files of
-/// the configuration, else [`WRITES_NOTHING`] — and every row is such a method: a new method that changes something
+/// the configuration, else [`WRITES_NOTHING`] or [`OF_THE_PROJECT`] — and every row is such a method: a new method that changes something
 /// without a step in the test of the rollback fails here.
 #[test]
 fn ag4_qa1_every_method_that_acts_has_its_row_in_the_rollback() {
     let names = |rows: &[(&str, &str)]| -> BTreeSet<String> {
         rows.iter().map(|(name, _)| (*name).to_owned()).collect()
     };
-    let (rolled_back, writes_nothing) = (names(ROLLED_BACK), names(WRITES_NOTHING));
+    let rolled_back = names(ROLLED_BACK);
+    let writes_nothing = &names(WRITES_NOTHING) | &names(OF_THE_PROJECT);
     let mut problems = Vec::new();
     let mut acting = BTreeSet::new();
     // A method that waits for its handler (`NOT_YET`) cannot be called, so not rolled back either: the step that makes
@@ -412,21 +438,24 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     assert_eq!(scene.setting("editor.autosave"), json!(false), "at once");
 
     // Keys bound and taken away.
-    let undo = "editor.undo";
-    assert_eq!(scene.keys(undo), ["cmd-z"]);
+    let select_all = "editor.select-all";
+    assert_eq!(scene.keys(select_all), ["cmd-a"]);
     let before = faces.files();
     let bound = scene.change(
         "keymap.bind",
-        json!({"command": undo, "keys": "ctrl-alt-shift-d"}),
+        json!({"command": select_all, "keys": "ctrl-alt-shift-d"}),
     );
-    assert_eq!(scene.keys(undo).len(), 2);
+    assert_eq!(scene.keys(select_all).len(), 2);
     scene.roll_back("keymap.bind", &bound, &before);
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
     let before = faces.files();
-    let unbound = scene.change("keymap.unbind", json!({"command": undo, "keys": "cmd-z"}));
-    assert!(scene.keys(undo).is_empty());
+    let unbound = scene.change(
+        "keymap.unbind",
+        json!({"command": select_all, "keys": "cmd-a"}),
+    );
+    assert!(scene.keys(select_all).is_empty());
     scene.roll_back("keymap.unbind", &unbound, &before);
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
 
     // A command that writes the settings.
     let theme = scene.setting("ui.theme");
@@ -656,7 +685,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     );
     scene.change(
         "keymap.bind",
-        json!({"command": undo, "keys": "cmd-alt-shift-8"}),
+        json!({"command": select_all, "keys": "cmd-alt-shift-8"}),
     );
     scene.change("plugins.create", json!({"id": "acme.series"}));
     faces.until("acme.series registered", || scene.registered("acme.series"));
@@ -683,7 +712,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
     assert!(differ.is_empty(), "a series since a change: {differ:#?}");
     scene.rolled.borrow_mut().insert("a series since a change");
     assert_eq!(scene.setting("editor.autosave"), json!(false), "at once");
-    assert_eq!(scene.keys(undo), ["cmd-z"], "at once");
+    assert_eq!(scene.keys(select_all), ["cmd-a"], "at once");
     assert_eq!(scene.setting("ui.theme"), theme, "at once");
     faces.until("acme.series gone", || !scene.registered("acme.series"));
     assert!(!profile.plugins().join("acme.series").exists());

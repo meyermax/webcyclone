@@ -148,7 +148,8 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
             })
     };
     let has = |mark| marks::has(text, range, mark);
-    let edge = || el().w(1.).h(PICTURE).mx(3.).fill(look.border());
+    let line = look.line_on(look.popup());
+    let edge = || el().w(1.).h(PICTURE).mx(3.).fill(line);
     let heading = button(
         HEADING.into(),
         t!("editor.markdown.buttons.heading").into_owned(),

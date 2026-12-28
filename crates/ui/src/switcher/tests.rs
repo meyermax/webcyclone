@@ -356,6 +356,26 @@ fn u21_ui9_a_project_is_taken_out_of_the_recent_ones() {
     assert!(is_open(&mut desk), "the list stays");
 }
 
+/// U21: the key Delete takes an open project out of nothing: it stays among the recent ones.
+#[test]
+fn u21_an_open_project_stays_among_the_recent_ones() {
+    let (work, person) = (Work::new(), Person::new());
+    let alpha = work.project("alpha");
+    let mut desk = Desk::start(&person, Some(&alpha));
+    desk.wait("the project is there", |desk| desk.built() == [true]);
+    desk.run(RECENT_PROJECTS);
+    let is_alpha = |chosen: Option<String>| chosen.is_some_and(|row| row.starts_with("alpha"));
+    for _ in 0..3 {
+        if !is_alpha(work.chosen(&mut desk)) {
+            keys(&mut desk, "down");
+        }
+    }
+    assert!(is_alpha(work.chosen(&mut desk)));
+    keys(&mut desk, "delete");
+    let program = desk.front().rt.state.projects.program.clone().unwrap();
+    assert_eq!(program.recent().0, [alpha]);
+}
+
 /// U21: a directory dropped on a window opens as a project, on the window without one too; a file opens in the window it
 /// was dropped on.
 #[test]

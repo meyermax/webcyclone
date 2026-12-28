@@ -259,6 +259,8 @@ mod tests {
         ];
         let now = |issue: &Issue| at(range_now(issue, &groups, &text));
         assert_eq!(now(&issue(0, 6, 0, Some(7))), Some((2, 6, 2, 7)));
+        // The line is shorter than the server says.
+        assert_eq!(now(&issue(0, 6, 0, Some(70))), Some((2, 6, 2, 12)));
         assert_eq!(
             now(&issue(0, 0, 0, None)),
             Some((2, 2, 2, 12)),

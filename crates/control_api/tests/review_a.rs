@@ -67,7 +67,7 @@ fn ag6_ag1_review_a_every_limit_an_input_schema_names_is_one_the_server_checks()
 /// Reads the parameters of the method with its own input type, as its handler does.
 fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors::ApiError> {
     use webcyclone_control_api::{
-        changes, code, diagnostics, notifications, plugins, search, tool_windows, window,
+        changes, code, diagnostics, notifications, plugins, runs, search, tool_windows, window,
     };
     match method {
         "changes.list" => parse::<changes::ChangesListInput>(method, params).map(drop),
@@ -89,7 +89,7 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
             parse::<notifications::NotificationsListInput>(method, params).map(drop)
         }
         // The place of a name: its line is required.
-        "code.symbol" | "code.usages" | "code.calls" => {
+        "code.symbol" | "code.usages" | "code.calls" | "code.rename" => {
             let mut params = params;
             params["path"] = Value::from("a.ts");
             if params.get("line").is_none() {
@@ -98,10 +98,20 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
             match method {
                 "code.symbol" => parse::<code::CodeSymbolInput>(method, params).map(drop),
                 "code.usages" => parse::<code::CodeUsagesInput>(method, params).map(drop),
+                "code.rename" => {
+                    params["to"] = Value::from("b");
+                    parse::<code::CodeRenameInput>(method, params).map(drop)
+                }
                 _ => parse::<code::CodeCallsInput>(method, params).map(drop),
             }
         }
         "window.elements" => parse::<window::WindowElementsInput>(method, params).map(drop),
+        "runs.start" => {
+            let mut params = params;
+            params["name"] = Value::from("dev");
+            parse::<runs::RunsStartInput>(method, params).map(drop)
+        }
+        "tests.run" => parse::<runs::TestsRunInput>(method, params).map(drop),
         other => panic!("{other} has a range now: read it here with its input type"),
     }
 }
@@ -163,7 +173,7 @@ fn ag6_ag1_rel1_review_a_a_number_written_any_way_is_refused_or_read_as_written(
         }
     }
     assert_eq!(
-        ranges, 18,
+        ranges, 23,
         "the ranges of the table now: read each in `read`"
     );
 }

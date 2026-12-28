@@ -486,5 +486,7 @@ mod tests {
             Err(Trouble::Forbidden("Insufficient privileges".into()))
         );
         assert_eq!(of(200, "<html>"), Err(Trouble::Unreadable));
+        // It sends to its page of the login.
+        assert_eq!(of(302, ""), Err(Trouble::Unreadable));
     }
 }

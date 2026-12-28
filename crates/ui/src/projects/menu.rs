@@ -298,11 +298,11 @@ impl Facts<'_> {
             | plugin::RECENT_PROJECTS
             | plugin::SHOW_LOG
             | plugin::COLLECT_LOGS => true,
-            plugin::CLOSE_OTHERS => has_project && self.has_others,
-            plugin::CLOSE_PROJECT
-            | plugin::CLOSE_ALL
-            | plugin::NEXT_PROJECT
-            | plugin::PREVIOUS_PROJECT => has_project,
+            // They are about another project.
+            plugin::CLOSE_OTHERS | plugin::NEXT_PROJECT | plugin::PREVIOUS_PROJECT => {
+                has_project && self.has_others
+            }
+            plugin::CLOSE_PROJECT | plugin::CLOSE_ALL => has_project,
             _ => self.of == Of::Project,
         }
     }
@@ -315,7 +315,8 @@ impl Facts<'_> {
             }
             Act::FullScreen => (t!("menu.enter_full_screen"), self.of != Of::Nothing),
             Act::TabBar => (t!("menu.toggle_tab_bar"), has_project),
-            Act::MergeAll => (t!("menu.merge_all_windows"), has_project),
+            // With one project there is nothing to merge.
+            Act::MergeAll => (t!("menu.merge_all_windows"), has_project && self.has_others),
         };
         What::OfWindow {
             act,

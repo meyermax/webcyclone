@@ -141,9 +141,11 @@ methods! {
                its error is the error of this method. Refused before it runs, with what to do instead: the commands \
                only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling \
                back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard \
-               (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms \
-               (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in \
-               `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches \
+               (`control.clipboard`), and with `dialogs.not-asked` the commands that open a window where a person \
+               chooses, types or confirms (closing a tab while a document is not saved too) and the ones that would \
+               change the text, the files, the branch or the commits of the project or start a program of it without \
+               a question: the methods code.rename, code.format, code.check, runs.start and tests.run ask the person. \
+               `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches \
                neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes \
                the settings or the keymap is a change of the configuration: `change` rolls it back. A command of a \
                plugin that is not registered — it waits for the person's answer about its permissions, is turned \

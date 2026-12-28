@@ -478,6 +478,19 @@ mod tests {
         results
     }
 
+    /// RN-73: a file that its reporter calls passed is what its tests are.
+    #[test]
+    fn r14_rn73_a_file_of_skipped_tests_is_skipped() {
+        let mut results = Results::default();
+        take(&mut results, "file", &[], "running", "");
+        take(&mut results, "test", &["later"], "skipped", "");
+        take(&mut results, "file", &[], "passed", "");
+        assert_eq!(
+            shown(&results, Shows::default()),
+            ["a.ts Skipped", "  later Skipped"]
+        );
+    }
+
     /// RN-73: a suite and a file go as what is in them; a filter leaves rows out, an order moves them; what still ran when
     /// the run ended was stopped.
     #[test]

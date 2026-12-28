@@ -204,6 +204,20 @@ mod tests {
         assert!(drawn("sequenceDiagram\n  ?? !!\n").is_err());
     }
 
+    /// L26: of a long line only the beginning is said.
+    #[test]
+    fn l26_only_the_beginning_of_a_long_line_is_said() {
+        for (long, shown) in [
+            (WORDS, "я".repeat(WORDS)),
+            (WORDS + 1, "я".repeat(WORDS) + "…"),
+        ] {
+            let header = format!(" {}", "я".repeat(long));
+            let wrong = Wrong::NotRead(MermaidError::UnsupportedDiagram { header });
+            let words = format!("Diagrams of the kind {shown} are not drawn");
+            assert_eq!(wrong.words(), words);
+        }
+    }
+
     /// L26, SEC-1: a text of somebody else has a limit: of its length, of its items, and of the time it took once.
     #[test]
     fn l26_sec1_a_big_diagram_is_not_drawn() {

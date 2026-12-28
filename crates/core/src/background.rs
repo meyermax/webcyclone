@@ -104,6 +104,17 @@ impl BackgroundTasks {
         lock(&self.0.turns).clone()
     }
 
+    /// Whether a task goes on, by its id: a command that starts one returns at once, and whoever wants what the task finds
+    /// waits for its end.
+    pub fn is_running(&self, task: impl Fn(&str) -> bool) -> bool {
+        let registry = self.0.calls.registry();
+        let running = lock(&self.0.running);
+        let mut tasks = running
+            .keys()
+            .filter_map(|id| registry.get::<BackgroundTask>(*id));
+        tasks.any(|entry| task(&entry.value.id))
+    }
+
     /// The tasks that change the files now (`background.finish-before-leaving`): what each does, by its plugin;
     /// and a future that completes when every one of them took it back or ended. The application waits for it
     /// before a project closes and before it quits by its command, with the processes of

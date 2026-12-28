@@ -389,9 +389,8 @@ fn rs2_git3_a_tab_opened_without_the_focus_leaves_it_where_it_was() {
         *rt.state.shell.places.focus(),
         Focus::ToolWindow("elsewhere".into())
     );
-    open_file(&mut rt, "a.ts");
     rt.update(crate::shell::focus_editors);
-    settle(&mut rt, 1);
+    open_file(&mut rt, "a.ts");
     show(&mut rt, "two", false);
     assert!(holds(&context(&mut rt), "sheet-open"));
 }

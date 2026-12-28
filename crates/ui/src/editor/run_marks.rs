@@ -1,4 +1,4 @@
-//! The marks before the numbers of the lines that run something: a request of a file `.http` (R27), the
+//! The marks after the numbers of the lines that run something: a request of a file `.http` (R27), the
 //! image of a Dockerfile (R31), a service of Compose (R30). A part finds them when
 //! it reads a new version of the text, with their lines, so a frame draws the ones in sight and counts nothing.
 

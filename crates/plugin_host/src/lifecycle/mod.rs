@@ -19,6 +19,7 @@
 //! A frozen plugin may have a version in Rust (stage 6): [`port`] says where its state comes from.
 
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock,
@@ -109,6 +110,9 @@ struct ProcessShared {
     freeze_seam: Mutex<Option<FreezeSeam>>,
     /// Started by the first project that looks for global plugins.
     folder: OnceLock<GlobalFolder>,
+    /// The versions in Rust that failed and whose memory is being written, by the ids of the plugins: who reads the folder
+    /// meanwhile does not start them again.
+    falling: Mutex<BTreeMap<String, port::FellBack>>,
 }
 
 impl ProcessPlugins {
@@ -142,6 +146,7 @@ impl ProcessPlugins {
             bytecode,
             freeze_seam: Mutex::default(),
             folder: OnceLock::new(),
+            falling: Mutex::default(),
         }))
     }
 
@@ -267,6 +272,21 @@ impl ProcessPlugins {
         if let Some(folder) = self.watcher() {
             folder.saw(path);
         }
+    }
+
+    /// The version in Rust of a global plugin failed: it does not run from now on, though its memory is not on the disk yet.
+    pub(crate) fn falls_back(&self, id: &str, memory: port::FellBack) {
+        lock(&self.0.falling).insert(id.to_owned(), memory);
+    }
+
+    /// The memory is written, or cannot be.
+    pub(crate) fn has_fallen_back(&self, id: &str) {
+        lock(&self.0.falling).remove(id);
+    }
+
+    /// What fails now, until its memory is written.
+    pub(crate) fn falling(&self, id: &str) -> Option<port::FellBack> {
+        lock(&self.0.falling).get(id).cloned()
     }
 
     fn watcher(&self) -> Option<&GlobalFolder> {

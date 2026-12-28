@@ -962,11 +962,11 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     call("settings.reset", json!({"key": "terminal.option-as-meta"}));
     call(
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     );
     call(
         "keymap.unbind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
     );
     call("plugins.create", json!({"id": "acme.made"}));
     call("plugins.reload", json!({"plugin": "acme.shape"}));
@@ -1008,6 +1008,10 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say() {
     }
     // What the language servers know of the code (L12, docs/decisions/0212).
     for (method, answer) in crate::agents::code::reads(&api, &running) {
+        answers.insert(method, answer);
+    }
+    // What the person agrees to (L13), in a project of its own.
+    for (method, answer) in crate::agents::asking::answers() {
         answers.insert(method, answer);
     }
     // What a person does in a tool window, told by the agent: the table `reads` opened (review B of stage 6).

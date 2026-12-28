@@ -192,7 +192,7 @@ fn pl3_ag6_a_missing_handler_is_told_at_the_line_of_its_contribution() {
     let status = world.wait_for("acme.half", Origin::Global, |state| {
         *state == PluginState::Running
     });
-    let told = world.told();
+    let told = world.hears(1);
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].code, "plugin.missing-handler");
     assert!(
@@ -280,7 +280,7 @@ fn ag6_pl14_a_listener_of_a_plugin_that_reads_no_file_is_told() {
     let ears = world.status("acme.ears", Origin::Global).unwrap();
     assert_eq!(ears.problems, [], "it may read the files of the project");
     assert_eq!(
-        world.told_codes(),
+        world.hears_codes(2),
         ["plugin.reads-no-files", "plugin.reads-no-files"],
         "told once"
     );

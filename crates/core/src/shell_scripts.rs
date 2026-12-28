@@ -1,7 +1,7 @@
 //! What ShellCheck says of a script (L25, LG-072, RN-21, docs/decisions/0208): its answer `json1`, whose lines and columns
 //! count from one, in characters.
 
-use std::ops::Range;
+use std::{cmp::Reverse, ops::Range};
 
 use serde_json::Value;
 
@@ -84,18 +84,27 @@ pub fn read(answer: &str, script: &str) -> Option<Vec<Comment>> {
     Some(comments)
 }
 
+/// The order of what a fix writes at one place, from the left.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Order {
+    Before(Reverse<(i64, usize)>),
+    After((i64, usize)),
+}
+
 fn fix_of(comment: &Value, places: &Places<'_>) -> Option<Vec<(Range<usize>, String)>> {
     let replacements = comment.get("fix")?.get("replacements")?.as_array()?;
     let mut parts = Vec::with_capacity(replacements.len());
     for replacement in replacements {
         let range = places.range(replacement)?;
         let new = replacement.get("replacement")?.as_str()?.to_owned();
-        // Of two at one place, the one with the lower precedence is nearer to the words.
+        // ShellCheck puts them in one after another, the highest precedence first. At one place the next one goes after
+        // the ones with `beforeStart` and before the ones with `afterEnd`; of two with one precedence the later is first.
         let precedence = replacement.get("precedence").and_then(Value::as_i64);
-        let precedence = precedence.unwrap_or_default();
-        let is_before =
-            replacement.get("insertionPoint").and_then(Value::as_str) == Some("beforeStart");
-        let order = if is_before { precedence } else { -precedence };
+        let turn = (precedence.unwrap_or_default(), parts.len());
+        let order = match replacement.get("insertionPoint").and_then(Value::as_str) {
+            Some("beforeStart") => Order::Before(Reverse(turn)),
+            _ => Order::After(turn),
+        };
         parts.push((range, order, new));
     }
     parts.sort_by_key(|(range, order, _)| (range.start, range.end, *order));
@@ -150,6 +159,43 @@ mod tests {
         assert_eq!(read("{\"comments\":[]}", SCRIPT), Some(Vec::new()));
         for no in ["", "[]", "ShellCheck: no such file"] {
             assert_eq!(read(no, SCRIPT), None, "{no}");
+        }
+    }
+
+    /// L25: what a fix writes at one place is in the order of ShellCheck itself: the examples of its own tests
+    /// (`prop_anchors…` of its `Fixer.hs`).
+    #[test]
+    fn l25_what_a_fix_writes_at_one_place() {
+        let written = |parts: [(&str, i64, &str); 2]| {
+            let parts = parts.map(|(new, precedence, point)| {
+                serde_json::json!({
+                    "line": 1, "endLine": 1, "column": 4, "endColumn": 4,
+                    "replacement": new, "precedence": precedence, "insertionPoint": point,
+                })
+            });
+            let comment = serde_json::json!({
+                "line": 1, "endLine": 1, "column": 1, "endColumn": 2,
+                "level": "info", "code": 1, "message": "", "fix": { "replacements": parts },
+            });
+            let answer = serde_json::json!({ "comments": [comment] }).to_string();
+            let fix = read(&answer, "--><--").unwrap().remove(0).fix;
+            assert!(fix.iter().all(|(range, _)| *range == (3..3)));
+            fix.into_iter().map(|(_, new)| new).collect::<String>()
+        };
+        let (before, after) = ("beforeStart", "afterEnd");
+        for parts in [
+            [("foo", 1, after), ("bar", 2, after)],
+            [("bar", 1, before), ("foo", 2, before)],
+            [("bar", 2, after), ("foo", 1, before)],
+            [("foo", 2, before), ("bar", 1, after)],
+            // The precedence counts, not the place in the answer.
+            [("bar", 2, after), ("foo", 1, after)],
+            [("foo", 2, before), ("bar", 1, before)],
+            // Of one precedence.
+            [("foo", 1, after), ("bar", 1, after)],
+            [("bar", 1, before), ("foo", 1, before)],
+        ] {
+            assert_eq!(written(parts), "foobar", "{parts:?}");
         }
     }
 }

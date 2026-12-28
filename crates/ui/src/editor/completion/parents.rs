@@ -59,6 +59,19 @@ pub fn at(editor: &Editor, start: usize) -> Option<Asked> {
     })
 }
 
+/// The text of the file of a place, and the byte of the place in it.
+pub(super) async fn text_at(
+    documents: &DocumentService,
+    place: &Location,
+) -> Option<(String, usize)> {
+    let text = match documents.text(place.path.clone()) {
+        Some(open) => open.text,
+        None => documents.read(place.path.clone()).await.ok()?,
+    };
+    let at = text::offset(&text, place.range.start);
+    Some((text, at))
+}
+
 impl Asked {
     /// The methods of the parents that the class has not yet.
     pub(crate) async fn methods(self) -> Vec<Item> {
@@ -77,7 +90,7 @@ impl Asked {
             let places = answer.map(|answer| answer.value).unwrap_or_default();
             // The place of an interface may be several: the first one that can be read.
             for place in places {
-                let Some((text, at)) = self.text_at(&place).await else {
+                let Some((text, at)) = text_at(&self.documents, &place).await else {
                     continue;
                 };
                 let Some(declared) = member::declared(&text, at) else {
@@ -90,16 +103,6 @@ impl Asked {
             }
         }
         items
-    }
-
-    /// The text of the file of a place, and the byte of the place in it.
-    async fn text_at(&self, place: &Location) -> Option<(String, usize)> {
-        let text = match self.documents.text(place.path.clone()) {
-            Some(open) => open.text,
-            None => self.documents.read(place.path.clone()).await.ok()?,
-        };
-        let at = text::offset(&text, place.range.start);
-        Some((text, at))
     }
 
     /// The methods of a declaration and of its own parents in the same file, the nearest one of a name.

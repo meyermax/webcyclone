@@ -518,6 +518,19 @@ fn u15_the_keys_are_written_as_the_keymap_writes_them() {
     }
 }
 
+/// U15: a keymap that has both writings leaves the keys as they were pressed.
+#[test]
+fn u15_keys_that_the_keymap_has_stay_as_they_are() {
+    let registry = registry();
+    for (written, command) in [("ctrl-alt-~", "a.one"), ("ctrl-alt-shift-`", "a.two")] {
+        registry.contribute("b", binding(written, command)).unwrap();
+    }
+    let keymap = Fixture::new(registry).store.keymap();
+    for pressed in ["ctrl-alt-~", "ctrl-alt-shift-`"] {
+        assert_eq!(keymap.as_bound(&keys(pressed)), keys(pressed), "{pressed}");
+    }
+}
+
 /// UI-134: the keymap that the person chose is in force at once, under the file of the person, until another one is chosen.
 #[test]
 fn u59_ui134_the_person_chooses_a_ready_keymap() {

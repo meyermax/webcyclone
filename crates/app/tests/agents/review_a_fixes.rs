@@ -431,6 +431,8 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     first_frame(&running);
     call(&running, "changes.list", json!({})).unwrap();
+    // The methods that change the code ask for it. Before the scenarios: the plugins hear of the trust, which is the person's.
+    running.app.trust.set(true);
     running.open_file(crate::agents::support::FILE);
     let copy = |text: &str| {
         running.copy(text);
@@ -458,7 +460,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     // The focus back in the editor, where the commands of the scenarios run.
     running.open_file(crate::agents::support::FILE);
-    // What the scenario of `commands.execute` undoes.
+    // What the scenario of `commands.execute` saves.
     running.type_text("x");
     let mut commit = String::new();
     let main = folder.join("src/main.ts");
@@ -480,6 +482,16 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 Runs::Nothing,
                 Box::new(move |running, _| {
                     call(running, method, params.clone()).unwrap();
+                }),
+            )
+        };
+    let refused =
+        |method: &'static str, params: serde_json::Value| -> (&'static str, Runs, Scenario) {
+            (
+                method,
+                Runs::Nothing,
+                Box::new(move |running, _| {
+                    call(running, method, params.clone()).unwrap_err();
                 }),
             )
         };
@@ -526,6 +538,24 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         about_the_code("code.symbol"),
         about_the_code("code.usages"),
         about_the_code("code.calls"),
+        // A file without a tab is shown to the servers before the person is asked, and every plugin hears of it (L13).
+        (
+            "code.rename",
+            Runs::Maybe,
+            Box::new(|running, _| {
+                let _ = call(
+                    running,
+                    "code.rename",
+                    json!({"path": crate::agents::support::OTHER_FILE, "line": 0, "name": "o", "to": "p"}),
+                );
+            }),
+        ),
+        // Refused: whatever they do comes after the consent of the person (`asking.rs`).
+        refused("code.format", json!({"paths": []})),
+        refused("code.check", json!({"paths": []})),
+        refused("runs.start", json!({"name": "nope"})),
+        refused("tests.run", json!({"path": "../nope"})),
+        reads("runs.list", json!({})),
         reads("notifications.list", json!({})),
         reads("status-bar.items", json!({})),
         reads("window.elements", json!({})),
@@ -584,12 +614,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             Runs::Code(&["document", "command"]),
             Box::new(|running, _| {
                 running.open_file(crate::agents::support::FILE);
-                call(
-                    running,
-                    "commands.execute",
-                    json!({"command": "editor.undo"}),
-                )
-                .unwrap();
+                let close = json!({"command": "editor.close-tab", "arguments": {"path": crate::agents::support::OTHER_FILE}});
+                for command in [json!({"command": "editor.save"}), close] {
+                    call(running, "commands.execute", command).unwrap();
+                }
                 call(
                     running,
                     "commands.execute",
@@ -605,7 +633,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 call(
                     running,
                     "keymap.bind",
-                    json!({"command": "editor.undo", "keys": "ctrl-alt-shift-y"}),
+                    json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-y"}),
                 )
                 .unwrap();
             }),
@@ -617,7 +645,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 call(
                     running,
                     "keymap.unbind",
-                    json!({"command": "editor.undo", "keys": "ctrl-alt-shift-y"}),
+                    json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-y"}),
                 )
                 .unwrap();
             }),

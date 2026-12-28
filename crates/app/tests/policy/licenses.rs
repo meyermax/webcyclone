@@ -73,6 +73,65 @@ fn qa3_the_dependency_policy_covers_tests_and_all_features() {
     }
 }
 
+/// The directories in `dir` that have a `Cargo.lock`, by their paths in the repository: not the ones of a build and not
+/// the packages that lie beside a lock.
+fn locks(dir: &str, found: &mut BTreeSet<String>) {
+    for entry in std::fs::read_dir(workspace::root().join(dir)).expect("the directory is readable")
+    {
+        let entry = entry.expect("an entry of the directory");
+        let name = entry
+            .file_name()
+            .into_string()
+            .expect("a name of the repository");
+        if name == "Cargo.lock" {
+            found.insert(dir.to_owned());
+        }
+        let is_looked_at = !name.starts_with('.') && name != "target" && name != "vendor";
+        if is_looked_at && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            locks(&format!("{dir}/{name}"), found);
+        }
+    }
+}
+
+/// The packages of crates.io in the lock of a directory: `name version`.
+fn packages(dir: &str) -> BTreeSet<String> {
+    let lock = read_toml(&format!("{dir}/Cargo.lock"));
+    let packages = lock["package"].as_array().expect("a list").iter();
+    let packages = packages.filter(|package| package.get("source").is_some());
+    packages
+        .map(|package| {
+            let word = |key: &str| package[key].as_str().expect("a word").to_owned();
+            format!("{} {}", word("name"), word("version"))
+        })
+        .collect()
+}
+
+/// QA-3, PL-1: a crate with a lock of its own is not in the graph of the workspace, and what is built from it ships with the
+/// product. The step of `scripts/ci.sh` asks cargo-deny about each of them.
+#[test]
+fn qa3_the_dependency_policy_covers_every_lock_of_the_product() {
+    let script = workspace::root().join("scripts/ci.sh");
+    let script = std::fs::read_to_string(script).expect("scripts/ci.sh is readable");
+    let (_, step) = script
+        .split_once("\ndependency_policy() {\n")
+        .expect("the step of the policy");
+    let (step, _) = step.split_once("\n}\n").expect("the end of the step");
+    let asked: BTreeSet<&str> = step.split_whitespace().collect();
+    let mut all = BTreeSet::new();
+    for dir in ["crates", "plugin-sdk"] {
+        locks(dir, &mut all);
+    }
+    let left = all.iter().filter(|dir| !asked.contains(dir.as_str()));
+    let left: Vec<&str> = left.map(String::as_str).collect();
+    // The guest of the grammars has a script of its own; the copy of a plugin in Rust is of what the engine is of.
+    let (copy, grammar) = ("crates/plugin_host/set/copy", "plugin-sdk/grammar");
+    assert_eq!(left, [copy, grammar]);
+    assert!(step.contains("sh scripts/build-grammar-modules.sh --deny"));
+    let (own, checked) = (packages(copy), packages("crates/plugin_engine"));
+    let others: Vec<_> = own.difference(&checked).collect();
+    assert_eq!(others, ["webcyclone-plugin-sdk 0.1.0"], "ours");
+}
+
 /// UI-18, QA-3: the pictures of the icons taken from the repository of the platform of the reference have their section
 /// in `NOTICE`: the repository and its commit, where each part of the files comes from and where they are, their owner
 /// and their license, the text of its `NOTICE.txt`, and every file that WebCyclone changed — a file says so in its

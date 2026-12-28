@@ -61,9 +61,11 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Source::Recordings => 9,
             // Decision of the owner 0106, question 5: what the plugins show the person (docs/decisions/0107).
             Source::Shown => 10,
+            // The task L13 of the list of the owner, decision of 2026-12-26 (docs/decisions/0212).
+            Source::Runs => 11,
             // The requirement RS-4 of stage S: the elements and a picture of the window (docs/decisions/0165), a question
             // to the owner in its report.
-            Source::Window => 11,
+            Source::Window => 12,
         }
     }
     fn effect_index(effect: Effect) -> usize {
@@ -81,6 +83,10 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             Effect::Compile => 9,
             // What a person does in a tool window, told by an agent (review B of stage 6, finding 12).
             Effect::WindowEvent => 10,
+            // The task L13 of the list of the owner, decision of 2026-12-26: the person agrees to each call
+            // (docs/decisions/0212).
+            Effect::ProjectFiles => 11,
+            Effect::Program => 12,
         }
     }
     for (index, source) in Source::ALL.into_iter().enumerate() {
@@ -119,6 +125,7 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "History",
             "Recordings",
             "Shown",
+            "Runs",
             "Window"
         ],
         "a new source of reading is a decision of the owner (AG-5)"
@@ -138,7 +145,9 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             "Compile",
             // The method the orchestrator asked for after review B of stage 6 (finding 12, decision 0135), a question
             // to the owner in its report.
-            "WindowEvent"
+            "WindowEvent",
+            "ProjectFiles",
+            "Program"
         ],
         "a new effect is a decision of the owner (AG-5)"
     );
@@ -398,10 +407,72 @@ fn ag5_ag6_a_closed_command_says_why_and_what_to_do_instead() {
             "{command}"
         );
     }
-    assert_eq!(
-        may_execute("editor.duplicate-line", Facts::default()),
-        Ok(())
-    );
+    assert_eq!(may_execute("editor.select-all", Facts::default()), Ok(()));
+}
+
+/// L13 (the decision of the owner of 2026-12-26, docs/decisions/0212, section 11): a command asks the person nothing, so
+/// an agent runs none that changes the text or the files, the branch or the commits, or starts a program of the project.
+/// The advice names what asks. What only shows, chooses or saves what the person wrote stays open.
+#[test]
+fn l13_ag5_no_command_changes_the_project_without_a_question() {
+    for (command, instead) in [
+        ("editor.reformat", "code.format"),
+        ("editor.reformat-with-prettier", "code.format"),
+        ("editor.optimize-imports", "edit the file yourself"),
+        ("editor.undo", "edit the file yourself"),
+        ("editor.apply-first-fix", "edit the file yourself"),
+        ("editor.markdown-bold", "edit the file yourself"),
+        ("editor.reload-from-disk", "ask the person"),
+        ("editor.create-file", "make the file"),
+        ("project-tree.create", "make the file"),
+        ("editor.take-code-style", "ask the person"),
+        ("terminal.rerun", "runs.start"),
+        ("terminal.stop-program", "ask the person"),
+        ("lsp.check-project", "code.check"),
+        ("lsp.download", "ask the person"),
+        ("git.checkout", "run `git`"),
+        ("git.pull", "run `git`"),
+        ("git.merge-apply", "resolve the conflict"),
+        ("git.commit", "run `git`"),
+        ("git.delete-branch", "ask the person"),
+        ("git.branch-delete", "ask the person"),
+    ] {
+        let error = may_execute(command, Facts::default()).unwrap_err();
+        assert_eq!(error.code, "dialogs.not-asked", "{command}");
+        assert!(error.fix.contains(instead), "{command}: {}", error.fix);
+    }
+    for command in [
+        "editor.open-file",
+        "editor.save",
+        "editor.save-all",
+        "git.fetch",
+        "git.push",
+        "git.create-tag",
+        "git.show-diff",
+        "terminal.new-tab",
+        "lsp.restart",
+    ] {
+        assert_eq!(may_execute(command, Facts::default()), Ok(()), "{command}");
+    }
+}
+
+/// The advice of a closed command names no command that is closed too: a method of the same name is said to be one.
+#[test]
+fn ag6_the_advice_of_a_closed_command_can_be_followed() {
+    for row in CLOSED {
+        let is_a_name =
+            |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '.');
+        for word in row.instead.split(|letter| !is_a_name(letter)) {
+            let is_closed = CLOSED.iter().any(|closed| closed.command == word);
+            let is_a_method = table::find(word).is_some() && row.instead.contains("the method");
+            assert!(
+                !is_closed || is_a_method,
+                "{} is sent to {word}: {}",
+                row.command,
+                row.instead
+            );
+        }
+    }
 }
 
 /// AG-5: the answer of a confirmation is closed whatever its id; closing a tab is closed while a document is not

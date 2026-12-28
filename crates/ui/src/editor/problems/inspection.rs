@@ -48,9 +48,9 @@ pub const AGAIN: &str = "editor.inspect-again";
 /// argument [`PATHS`] has the files and the directories, one in a line, and is empty for the whole project. Without
 /// [`ANEW`] the command only says why there is nothing about these files, or starts if it never looked at them. The
 /// problems are diagnostics of a provider of the plugin.
-const INSPECT_CODE: &str = ".inspect-code";
-const PATHS: &str = "paths";
-const ANEW: &str = "again";
+pub(super) const INSPECT_CODE: &str = ".inspect-code";
+pub(super) const PATHS: &str = "paths";
+pub(super) const ANEW: &str = "again";
 
 /// The ids of the rows that say why something was not looked at begin with it.
 const NOT_INSPECTED: &str = "not-inspected:";
@@ -258,7 +258,7 @@ fn open_menu(s: &mut State) {
 }
 
 /// The files with changes that are on the disk.
-fn uncommitted(editor: &Editor) -> Vec<String> {
+pub(in crate::editor) fn uncommitted(editor: &Editor) -> Vec<String> {
     let Some(link) = &editor.link else {
         return Vec::new();
     };

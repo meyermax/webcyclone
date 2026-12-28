@@ -496,6 +496,34 @@ fn u59_ui128_the_person_is_asked_before_the_program_quits() {
     assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Quit);
 }
 
+/// UI-128: the question is about the end of the program: a window that closes asks nothing.
+#[test]
+fn u59_ui128_a_window_closes_without_the_question_about_the_program() {
+    let project = TestProject::new().settings("[app]\nconfirm-quit = true\n");
+    let mut rt = opened(&project);
+    assert_eq!(rt.request_close(), CloseResponse::Close);
+    assert!(rt.state.leaving.is_none());
+}
+
+/// UI-128: who wants no question about what runs gets none after the documents either.
+#[test]
+fn u59_ui128_what_runs_is_not_asked_about_after_the_documents() {
+    let project = TestProject::new()
+        .file("a.txt", "old\n")
+        .settings("[app]\nstop-programs-at-close = true\n")
+        .with_plugins(with_a_writer, |_, _| Default::default());
+    let mut rt = opened(&project);
+    open_file(&mut rt, "a.txt");
+    typed(&mut rt, "new ");
+    rt.update(|s, _| mark(s, Some("vim")));
+    assert_eq!(rt.request_quit(QuitReason::User), QuitResponse::Defer);
+    wait(&mut rt, "the program quits", |rt| {
+        assert!(!asks_about_marks(rt));
+        quits(rt)
+    });
+    assert_eq!(on_disk(&project, "a.txt"), "new old\n");
+}
+
 /// ED-5: the documents come first, what the plugins would lose after them; nothing is asked about when the mark is
 /// taken back, and the end of the session asks about nothing.
 #[test]

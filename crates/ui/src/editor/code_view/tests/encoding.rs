@@ -14,7 +14,7 @@ use crate::{
         tests::{front_text, open, window},
     },
     shell::status_bar::ENCODING_KEY,
-    testing::{TestProject, click, element, settle, type_text, wait_until},
+    testing::{TestProject, click, element, settle, type_text, wait_until, words_under_pointer},
     window::State,
 };
 
@@ -61,6 +61,27 @@ fn chooses(rt: &mut Runtime<State>, row: &str) {
 
 fn said(rt: &Runtime<State>) -> String {
     element(rt, ENCODING_KEY).label.unwrap_or_default()
+}
+
+/// RS-12: the words about a button of the status bar are not over the list that the button opened, and come when there is
+/// none.
+#[test]
+fn rs12_the_words_about_a_button_are_not_over_its_list() {
+    let (_project, mut rt) = started("a.txt");
+    // The pointer comes from elsewhere: after a press the words wait for that.
+    let told = |rt: &mut Runtime<State>| {
+        rt.pointer_move(400., 300.);
+        settle(rt, 2);
+        words_under_pointer(rt, ENCODING_KEY);
+        rt.help_tooltip().map(|(words, _)| words.to_owned())
+    };
+    click(&mut rt, ENCODING_KEY);
+    wait_until(&mut rt, "the list", |s| s.editor.parts.menu.open.is_some());
+    assert_eq!(told(&mut rt), None);
+    assert!(rt.state.editor.parts.menu.open.is_some(), "it is open yet");
+    chooses(&mut rt, "encoding-utf-8");
+    let words = "The encoding of the file: press to change it";
+    assert_eq!(told(&mut rt).as_deref(), Some(words));
 }
 
 #[test]

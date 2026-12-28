@@ -24,6 +24,9 @@ use crate::agents::{
     support::{FILE, Profile, Running},
 };
 
+/// The test of the methods that the person agrees to (L13).
+const THE_ONES_THAT_ASK: &str = "asking::l13_ag1_the_methods_that_ask_through_the_three_faces";
+
 /// The tests of each method that answers through the three faces — the one place that says which (task "Three faces",
 /// item 2). Together they call the method by each face once with an answer (`faces`, `acts` or `writes`) and once
 /// with a refusal (`refused`, or `faces` with `unwrap_err`/`expect_err`), the name of the method written as the
@@ -217,6 +220,12 @@ pub const THROUGH: &[(&str, &[&str])] = &[
     ("code.symbol", &["code::l12_lg145_what_a_name_is"]),
     ("code.usages", &["code::l12_lg145_where_a_name_is_used"]),
     ("code.calls", &["code::l12_lg145_who_calls_a_function"]),
+    ("code.rename", &[THE_ONES_THAT_ASK]),
+    ("code.format", &[THE_ONES_THAT_ASK]),
+    ("code.check", &[THE_ONES_THAT_ASK]),
+    ("runs.list", &[THE_ONES_THAT_ASK]),
+    ("runs.start", &[THE_ONES_THAT_ASK]),
+    ("tests.run", &[THE_ONES_THAT_ASK]),
     (
         "search.results",
         &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],
@@ -562,13 +571,13 @@ fn ag1_ag2_what_reads_answers_alike_by_each_face() {
     let faces = Faces::start(&profile, &running);
     running.open_file(FILE);
     let commands = faces.faces("commands.list", json!({})).unwrap();
-    let undo = commands["commands"]
+    let select_all = commands["commands"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|command| command["id"] == "editor.undo")
-        .unwrap_or_else(|| panic!("no editor.undo in {commands}"));
-    assert_eq!(undo["available"], true, "{undo}");
+        .find(|command| command["id"] == "editor.select-all")
+        .unwrap_or_else(|| panic!("no editor.select-all in {commands}"));
+    assert_eq!(select_all["available"], true, "{select_all}");
     let settings = faces
         .faces("settings.list", json!({"prefix": "editor."}))
         .unwrap();
@@ -686,39 +695,39 @@ fn ag1_ag3_ag4_a_command_settings_and_keys_by_each_face() {
             .map(ToString::to_string)
             .collect()
     };
-    let undo = shortcuts("editor.undo");
-    assert_eq!(undo, ["cmd-z"]);
+    let before = shortcuts("editor.select-all");
+    assert_eq!(before, ["cmd-a"]);
     faces.writes(
         "keymap.bind",
         Back::BeforeTheCall,
-        |_| json!({"command": "editor.undo", "keys": "ctrl-alt-shift-d"}),
+        |_| json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-d"}),
         |face, answer| {
             assert_eq!(
                 answer["keys"][0]["keys"], "ctrl-alt-shift-d",
                 "{face:?}: {answer}"
             );
             assert_eq!(
-                shortcuts("editor.undo"),
-                ["ctrl-alt-shift-d", "cmd-z"],
+                shortcuts("editor.select-all"),
+                ["ctrl-alt-shift-d", "cmd-a"],
                 "{face:?}: the keys work at once"
             );
         },
         |face| {
             running.read_files_again();
-            assert_eq!(shortcuts("editor.undo"), undo, "{face:?}");
+            assert_eq!(shortcuts("editor.select-all"), before, "{face:?}");
         },
     );
     faces.writes(
         "keymap.unbind",
         Back::BeforeTheCall,
-        |_| json!({"command": "editor.undo", "keys": "cmd-z"}),
+        |_| json!({"command": "editor.select-all", "keys": "cmd-a"}),
         |face, answer| {
             assert_eq!(answer["keys"], json!([]), "{face:?}: {answer}");
-            assert!(shortcuts("editor.undo").is_empty(), "{face:?}");
+            assert!(shortcuts("editor.select-all").is_empty(), "{face:?}");
         },
         |face| {
             running.read_files_again();
-            assert_eq!(shortcuts("editor.undo"), undo, "{face:?}");
+            assert_eq!(shortcuts("editor.select-all"), before, "{face:?}");
         },
     );
 
@@ -740,12 +749,12 @@ fn ag1_ag3_ag4_a_command_settings_and_keys_by_each_face() {
     assert_eq!(refused.code, "settings.unknown", "{refused:?}");
     let refused = faces.refused(
         "keymap.bind",
-        json!({"command": "editor.undo", "keys": "cmd-shift-"}),
+        json!({"command": "editor.select-all", "keys": "cmd-shift-"}),
     );
     assert_eq!(refused.code, "keymap.invalid-keys", "{refused:?}");
     let refused = faces.refused(
         "keymap.unbind",
-        json!({"command": "editor.undo", "keys": "ctrl-alt-shift-q"}),
+        json!({"command": "editor.select-all", "keys": "ctrl-alt-shift-q"}),
     );
     assert_eq!(refused.code, "keymap.invalid-keys", "{refused:?}");
     assert_eq!(faces.history(), history, "a refusal commits nothing");
@@ -1442,17 +1451,17 @@ fn ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face() {
         "where to fix it: {broken:?}"
     );
 
-    let command = faces.refused("commands.execute", json!({"command": "editor.undos"}));
+    let command = faces.refused("commands.execute", json!({"command": "editor.select-alls"}));
     assert_eq!(command.code, "commands.unknown", "{command:?}");
     assert!(
-        command.fix.contains("`editor.undo`") && !command.fix.contains("enable"),
+        command.fix.contains("`editor.select-all`") && !command.fix.contains("enable"),
         "{command:?}"
     );
     let unbound = faces.refused(
         "keymap.bind",
-        json!({"command": "editor.undos", "keys": "cmd-alt-shift-9"}),
+        json!({"command": "editor.select-alls", "keys": "cmd-alt-shift-9"}),
     );
-    assert!(unbound.fix.contains("`editor.undo`"), "{unbound:?}");
+    assert!(unbound.fix.contains("`editor.select-all`"), "{unbound:?}");
     let key = faces.refused(
         "settings.set",
         json!({"key": "editor.autosav", "value": true}),
@@ -1471,7 +1480,7 @@ fn ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face() {
     );
 
     // The editor is not open: the fix says how to open one, and that is enough.
-    let unavailable = faces.refused("commands.execute", json!({"command": "editor.undo"}));
+    let unavailable = faces.refused("commands.execute", json!({"command": "editor.select-all"}));
     assert_eq!(unavailable.code, "commands.unavailable", "{unavailable:?}");
     assert!(
         unavailable.fix.contains("`editor.open-file`"),
@@ -1487,6 +1496,6 @@ fn ag6_ag1_what_an_agent_cannot_use_says_why_and_what_to_do_by_each_face() {
     running.settle();
     faces
         .api
-        .call("commands.execute", json!({"command": "editor.undo"}))
+        .call("commands.execute", json!({"command": "editor.select-all"}))
         .expect("an editor has the focus after editor.open-file");
 }

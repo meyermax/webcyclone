@@ -181,7 +181,11 @@ fn ag17_a_plugin_whose_own_code_is_busy_is_suggested_by_the_window_and_the_list_
     assert_eq!(running.setting(PORT_THRESHOLD), 500.into(), "the default");
     assert_eq!(said(running, &faces), none, "300 ms are below 500 ms");
 
-    set_by_person(running, 250);
+    // Half of what the loop took: of its 300 ms a busy machine gives it less than the whole of a processor.
+    let statuses = running.app.plugins.statuses().into_iter();
+    let mut spun = statuses.filter(|status| status.id == "acme.spin");
+    let spun = spun.next().expect("the plugin").account.busiest_code_time;
+    set_by_person(running, spun.as_millis() as i64 / 2);
     settle_until(running, "suggested by the person's threshold", |running| {
         row_says(running, "acme.spin", SUGGESTED)
     });

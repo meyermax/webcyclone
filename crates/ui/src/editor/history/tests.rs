@@ -140,7 +140,7 @@ fn messages(rt: &Runtime<State>) -> Vec<String> {
 fn rs1_nav7_recent_files_start_with_the_file_before_the_current_one_and_enter_goes_back() {
     let (_project, mut rt) = window();
     press_keys(&mut rt, "cmd-e");
-    assert_eq!(note(&rt).as_deref(), Some("No file was open yet"));
+    assert_eq!(note(&rt).as_deref(), Some("No other file was open yet"));
     press_keys(&mut rt, "escape");
     for path in [MAIN, OTHER, THIRD, OTHER] {
         open_file(&mut rt, path);

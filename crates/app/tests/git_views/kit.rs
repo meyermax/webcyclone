@@ -251,6 +251,12 @@ pub fn dialog(rt: &mut Runtime<State>, kind: Kind, title: &str) -> Vec<String> {
     let project = rt.state.project.as_ref();
     let open = rt.state.palettes.open.as_ref().expect("a dialog");
     assert_eq!((open.kind, open.title(project)), (kind, title.to_owned()));
+    // The plugin gives the rows a little after its list is open.
+    if kind == Kind::PickList {
+        wait_until(rt, "the rows of the list", |s| {
+            !palettes::labels(s).is_empty()
+        });
+    }
     palettes::labels(&rt.state)
 }
 

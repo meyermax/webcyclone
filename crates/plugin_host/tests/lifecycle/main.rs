@@ -57,7 +57,7 @@ struct World {
     told: Arc<Mutex<Vec<ApiError>>>,
     /// What was taken back of what was told.
     withdrawn: Arc<Mutex<Vec<ApiError>>>,
-    _watcher: ProjectWatcher,
+    watcher: ProjectWatcher,
 }
 
 /// What a test writes into the folders of the global plugins and of the project before the project starts.
@@ -83,6 +83,8 @@ struct Options {
     cache: Option<PathBuf>,
     /// The limits of the calls of the core; `None`: its own.
     core_limits: Option<webcyclone_core::Limits>,
+    /// Whether the system tells about the files of the project; without it only the test does.
+    watches_the_project: bool,
 }
 
 impl Default for Options {
@@ -98,6 +100,7 @@ impl Default for Options {
             converter_idle: None,
             cache: None,
             core_limits: None,
+            watches_the_project: true,
         }
     }
 }
@@ -143,8 +146,15 @@ impl World {
         test.registry
             .set_operations(operations.of_project(project.path()));
         let paths = Arc::new(ProjectPaths::new(project.path()).unwrap());
-        let (watcher, started) = ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
-        wait(started.recv()).unwrap().unwrap();
+        let watcher = match options.watches_the_project {
+            true => {
+                let (watcher, started) =
+                    ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
+                wait(started.recv()).unwrap().unwrap();
+                watcher
+            }
+            false => ProjectWatcher::without_system(paths, test.calls.clone(), runtime.clone()),
+        };
         let told = Arc::<Mutex<Vec<ApiError>>>::default();
         let telling = told.clone();
         let withdrawn = Arc::<Mutex<Vec<ApiError>>>::default();
@@ -173,7 +183,7 @@ impl World {
             operations,
             told,
             withdrawn,
-            _watcher: watcher,
+            watcher,
         }
     }
 
@@ -220,6 +230,38 @@ impl World {
 
     fn told(&self) -> Vec<ApiError> {
         std::mem::take(&mut self.told.lock().unwrap())
+    }
+
+    /// What was told, when there are `count` of them, and empties it. The status of a plugin has a problem, and a call has its
+    /// error, a moment before the person hears of it.
+    fn hears(&self, count: usize) -> Vec<ApiError> {
+        eventually(|| self.told.lock().unwrap().len() >= count);
+        self.told()
+    }
+
+    fn hears_codes(&self, count: usize) -> Vec<String> {
+        self.hears(count)
+            .into_iter()
+            .map(|error| error.code)
+            .collect()
+    }
+
+    /// Waits until this error is told, and empties what was.
+    fn hears_of(&self, code: &str) {
+        eventually(|| {
+            self.told
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|told| told.code == code)
+        });
+        self.told();
+    }
+
+    /// What was taken back, as [`World::hears`].
+    fn takes_back(&self, count: usize) -> Vec<ApiError> {
+        eventually(|| self.withdrawn.lock().unwrap().len() >= count);
+        self.withdrawn()
     }
 
     /// What was taken back of what was told, and empties it.

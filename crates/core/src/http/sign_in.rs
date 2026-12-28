@@ -16,6 +16,8 @@ use super::{Answer, Body, Fill, Outgoing, Page, Request, Way, places, send::form
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Secure {
     pub way: Way,
+    /// What it says itself of the certificate of the server.
+    is_checked: Option<bool>,
     sign_ins: BTreeMap<String, BTreeMap<String, String>>,
 }
 
@@ -41,6 +43,7 @@ impl Secure {
         self.way.certificate = path("clientCertificate").or(self.way.certificate.take());
         self.way.key = path("clientCertificateKey").or(self.way.key.take());
         if let Some(is_checked) = value.get("verifyHostCertificate").and_then(Value::as_bool) {
+            self.is_checked = Some(is_checked);
             self.way.is_unchecked = !is_checked;
         }
     }
@@ -48,11 +51,12 @@ impl Secure {
     pub(super) fn over(&self, below: &Self) -> Self {
         let mut whole = below.clone();
         whole.sign_ins.extend(self.sign_ins.clone());
+        whole.is_checked = self.is_checked.or(whole.is_checked);
         let own = &self.way;
         whole.way = Way {
             certificate: own.certificate.clone().or(whole.way.certificate),
             key: own.key.clone().or(whole.way.key),
-            is_unchecked: own.is_unchecked || whole.way.is_unchecked,
+            is_unchecked: whole.is_checked == Some(false),
             ..Way::default()
         };
         whole
@@ -297,6 +301,30 @@ mod tests {
         assert!(way.is_unchecked && !environments.secure(None).way.is_unchecked);
         let names: Vec<String> = environments.variables().into_iter().collect();
         assert_eq!(names, ["host", "password"]);
+    }
+
+    /// R28, SEC-2: the certificate of a server is looked at unless the environment says otherwise; its own word comes
+    /// before the one of all.
+    #[test]
+    fn r28_rn101_whose_certificate_is_not_looked_at() {
+        let (on, off) = (
+            r#""verifyHostCertificate": true"#,
+            r#""verifyHostCertificate": false"#,
+        );
+        for (of_all, own, is_unchecked) in [
+            ("", "", false),
+            (off, "", true),
+            ("", off, true),
+            (off, on, false),
+            (on, off, true),
+        ] {
+            let part = |says: &str| format!(r#"{{"SSLConfiguration": {{{says}}}}}"#);
+            let text = format!(r#"{{"$shared": {}, "prod": {}}}"#, part(of_all), part(own));
+            let mut environments = Environments::default();
+            environments.read(&text, Path::new("/shop")).unwrap();
+            let way = environments.secure(Some("prod")).way;
+            assert_eq!(way.is_unchecked, is_unchecked, "{text}");
+        }
     }
 
     /// R28, RN-101: the request for a token of each kind; one of them needs the browser first.

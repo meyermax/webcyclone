@@ -1,4 +1,4 @@
-# Methods of the control API 0.12.0
+# Methods of the control API 0.14.0
 
 <!-- Generated from the table of methods of WebCyclone; do not edit. -->
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.12.0",
+  "api_version": "0.14.0",
   "contract_version": "0.4.2",
   "pid": 4242,
   "projects": [
@@ -153,7 +153,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.12.0"
+      "title": "Methods of the control API 0.14.0"
     }
   ]
 }
@@ -1970,6 +1970,576 @@ Answer:
     "truncated"
   ],
   "title": "CodeCallsAnswer",
+  "type": "object"
+}
+```
+
+### `code.rename`
+
+Renames something of the code in the whole project, after the person agrees in WebCyclone.
+
+As Rename of the editor: the name and all of its uses, through imports, and nothing else that is called the same. The place is given as in code.symbol. WebCyclone shows the person the files and the changes and waits for the answer up to four minutes, each time: tell the person before you call. Nothing is changed without it: `control.person-refused`, `control.person-silent`. The change is one step of undo for the person, and it is in what your last turn changed. Comments, strings and the name of the file stay. Files that are open in the editor are saved, except the ones in `unsaved`: read those with documents.text. `control.name-taken`: the new name means something else at one of the places. The project has to be trusted. Outside of the project nothing is renamed.
+
+- Kind: acts: changes the files of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 1 MiB, 300 s.
+- Since: 0.13.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `control.name-taken`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`.
+
+Example: `webcyclone ctl code.rename --json '{"path":"src/total.ts","line":2,"name":"total","to":"sum"}'` answers
+
+```json
+{
+  "files": [
+    {
+      "path": "src/cart.ts",
+      "places": 2
+    },
+    {
+      "path": "src/total.ts",
+      "places": 1
+    }
+  ],
+  "unsaved": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "character": {
+      "default": null,
+      "description": "A place in the name: UTF-16 code units from the start of the line.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "The line of the name, from zero, in the text of the editor when the file is open there.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": null,
+      "description": "The name as it stands in the line: its first place there that is a whole word. Or give `character`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, or absolute. The file does not have to be open.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "to": {
+      "description": "The new name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "line",
+    "to"
+  ],
+  "title": "CodeRenameInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "files": {
+      "description": "By path.",
+      "items": {
+        "description": "A file that was changed.",
+        "properties": {
+          "path": {
+            "description": "Relative to the root of the project with `/`.",
+            "type": "string"
+          },
+          "places": {
+            "description": "How many places of it.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "places"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "unsaved": {
+      "description": "The ones of them whose change is in the editor only: the person had something there that is not saved.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "files",
+    "unsaved"
+  ],
+  "title": "CodeRenameAnswer",
+  "type": "object"
+}
+```
+
+### `code.format`
+
+Formats files with the formatter of the project, after the person agrees in WebCyclone.
+
+As Reformat Code of the editor: with Prettier or another formatter that the project has, else with the language server. WebCyclone shows the person the names of the files and waits for the answer up to four minutes, each time; the formatter runs after it. Nothing is changed without it: `control.person-refused`, `control.person-silent`. All of the files are one step of undo for the person. Files that are open in the editor are saved, except the ones in `unsaved`. The project has to be trusted.
+
+- Kind: acts: changes the files of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 1 MiB, 300 s.
+- Since: 0.13.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `control.name-taken`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`.
+
+Example: `webcyclone ctl code.format --json '{"paths":["src/cart.ts","src/total.ts"]}'` answers
+
+```json
+{
+  "changed": [
+    "src/cart.ts"
+  ],
+  "failed": [],
+  "unsaved": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "paths": {
+      "description": "Files of the project, relative to its root with `/`, or absolute; 100 at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "CodeFormatInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "changed": {
+      "description": "The files that look different now.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "failed": {
+      "description": "The files that stay as they were, with the reason. The rest was formatted already.",
+      "items": {
+        "description": "A file that nobody formatted.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "unsaved": {
+      "description": "The ones of them whose change is in the editor only: the person had something there that is not saved.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "changed",
+    "unsaved",
+    "failed"
+  ],
+  "title": "CodeFormatAnswer",
+  "type": "object"
+}
+```
+
+### `code.check`
+
+Runs the linters of the project over files and gives what is wrong there, after the person agrees.
+
+ESLint of the project looks through the files as they are on the disk; the answer has what the language servers know of them too. WebCyclone shows the person the names of the files and waits for the answer up to four minutes, each time: tell the person before you call. Nothing runs without it: `control.person-refused`, `control.person-silent`. What is known already diagnostics.list says without a question. `failed` names a linter that did not look, such as in a project without ESLint. The project has to be trusted.
+
+- Kind: acts: runs a program of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 4 MiB, 600 s.
+- Since: 0.14.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `control.name-taken`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `languages.no-provider`.
+
+Example: `webcyclone ctl code.check --json '{"paths":["src/cart.ts"]}'` answers
+
+```json
+{
+  "failed": [],
+  "files": [
+    {
+      "diagnostics": [
+        {
+          "code": "no-unused-vars",
+          "message": "'total' is never used",
+          "range": {
+            "end": {
+              "character": 9,
+              "line": 0
+            },
+            "start": {
+              "character": 4,
+              "line": 0
+            }
+          },
+          "severity": "warning",
+          "source": "eslint"
+        }
+      ],
+      "path": "src/cart.ts",
+      "provider": "lsp.eslint"
+    }
+  ],
+  "truncated": false
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "paths": {
+      "description": "Files of the project, relative to its root with `/`, or absolute; 100 at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "CodeCheckInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "failed": {
+      "description": "The linters that did not look, with the reason.",
+      "items": {
+        "description": "A linter that did not look at the files.",
+        "properties": {
+          "by": {
+            "description": "The command of the plugin that runs it, such as `lsp.inspect-code`.",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "files": {
+      "description": "By path, then by provider: only files with problems.",
+      "items": {
+        "description": "What one provider published about one file.",
+        "properties": {
+          "diagnostics": {
+            "items": {
+              "description": "A diagnostic.",
+              "properties": {
+                "code": {
+                  "description": "`2304`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "description": "In the language of the provider.",
+                  "type": "string"
+                },
+                "range": {
+                  "additionalProperties": false,
+                  "description": "From `start` up to and not including `end`.",
+                  "properties": {
+                    "end": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    },
+                    "start": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "related": {
+                  "description": "Other places that explain it.",
+                  "items": {
+                    "description": "A place that explains a diagnostic.",
+                    "properties": {
+                      "message": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "range": {
+                        "additionalProperties": false,
+                        "description": "From `start` up to and not including `end`.",
+                        "properties": {
+                          "end": {
+                            "additionalProperties": false,
+                            "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                            "properties": {
+                              "character": {
+                                "description": "UTF-16 code units from the start of the line.",
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "line": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "line",
+                              "character"
+                            ],
+                            "type": "object"
+                          },
+                          "start": {
+                            "additionalProperties": false,
+                            "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                            "properties": {
+                              "character": {
+                                "description": "UTF-16 code units from the start of the line.",
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "line": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "line",
+                              "character"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "range",
+                      "message"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "severity": {
+                  "description": "How bad a diagnostic is, the worst first.",
+                  "oneOf": [
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "information"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "const": "hint",
+                      "description": "Shown in the editor only.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "source": {
+                  "description": "Who found it: `ts`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tags": {
+                  "description": "`unnecessary` (faded), `deprecated` (struck out).",
+                  "items": {
+                    "enum": [
+                      "unnecessary",
+                      "deprecated"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "range",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "The id of the language provider that published them.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the open document the ranges belong to; absent when they are about the file on the disk.",
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "provider",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "truncated": {
+      "description": "The size of the answer cut the list.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "files",
+    "truncated",
+    "failed"
+  ],
+  "title": "CodeCheckAnswer",
   "type": "object"
 }
 ```
@@ -9879,7 +10449,7 @@ Answer:
 
 Runs a command of a project, as Find Action does, and answers when it ends.
 
-The command runs in the window of the project with `arguments`, and the answer comes when it ends: its error is the error of this method. Refused before it runs, with what to do instead: the commands only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes the settings or the keymap is a change of the configuration: `change` rolls it back. A command of a plugin that is not registered — it waits for the person's answer about its permissions, is turned off, failed to load — is `plugin.not-now` with that state and who acts; an unknown id is `commands.unknown` with the nearest ids; a command not available here is `commands.unavailable` (a command of the editor: open a file with `editor.open-file` first).
+The command runs in the window of the project with `arguments`, and the answer comes when it ends: its error is the error of this method. Refused before it runs, with what to do instead: the commands only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard (`control.clipboard`), and with `dialogs.not-asked` the commands that open a window where a person chooses, types or confirms (closing a tab while a document is not saved too) and the ones that would change the text, the files, the branch or the commits of the project or start a program of it without a question: the methods code.rename, code.format, code.check, runs.start and tests.run ask the person. `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes the settings or the keymap is a change of the configuration: `change` rolls it back. A command of a plugin that is not registered — it waits for the person's answer about its permissions, is turned off, failed to load — is `plugin.not-now` with that state and who acts; an unknown id is `commands.unknown` with the nearest ids; a command not available here is `commands.unavailable` (a command of the editor: open a file with `editor.open-file` first).
 
 - Kind: acts: runs a command; refused in `--safe-mode`.
 - Scope: of a project.
@@ -11468,6 +12038,495 @@ Answer:
     "recordings"
   ],
   "title": "RecordingListAnswer",
+  "type": "object"
+}
+```
+
+### `runs.list`
+
+The runs that the project has a name for: scripts, files, tests, commands.
+
+The ones of the window Run/Debug Configurations, also the ones that WebStorm keeps in the project. Give a name to runs.start. The values of the variables of a run are not given. Reading changes nothing.
+
+- Kind: reads the runs of the project.
+- Scope: of a project.
+- Limits: request 1 KiB, answer 256 KiB, 2 s.
+- Since: 0.14.0.
+- Errors: `project.opening`.
+
+Example: `webcyclone ctl runs.list --json '{}'` answers
+
+```json
+{
+  "runs": [
+    {
+      "kind": "npm",
+      "name": "dev",
+      "running": false,
+      "selected": true
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "title": "RunsListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "runs": {
+      "description": "In the order of the window.",
+      "items": {
+        "description": "A run that the project has.",
+        "properties": {
+          "kind": {
+            "description": "`node` runs a file, `npm` a script of a package.json, `tests` tests, `command` a line of the shell, `compound` several\nof the others.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "running": {
+            "description": "It goes on now.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "The one that the button Run of the window starts.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "selected",
+          "running"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "runs"
+  ],
+  "title": "RunsListAnswer",
+  "type": "object"
+}
+```
+
+### `runs.start`
+
+Starts a run of the project, after the person agrees in WebCyclone.
+
+As the button Run: the run with the programs that stand before it. WebCyclone shows the person every command whole and waits for the answer up to four minutes, each time: tell the person before you call. Nothing starts without it: `control.person-refused`, `control.person-silent`. `control.changed-meanwhile`: a command, a script of a package.json or the run is another one than the person read. The program runs in the window Run, where the person sees and stops it; its output is not given, so run a program whose output you need yourself. A run that goes on already is ended first, unless it may repeat. The answer comes when the program has ended or after `wait` seconds, with `running` then: a server goes on. The project has to be trusted.
+
+- Kind: acts: runs a program of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 2 MiB, 600 s.
+- Since: 0.14.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `processes.cannot-start`.
+
+Example: `webcyclone ctl runs.start --json '{"name":"build","wait":60}'` answers
+
+```json
+{
+  "started": [
+    {
+      "code": 0,
+      "name": "build",
+      "running": false
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The name of a run of runs.list.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "wait": {
+      "default": null,
+      "description": "How many seconds to wait for the end of it: 20 without it, 0 to 300. A server has none.",
+      "maximum": 300,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "RunsStartInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "started": {
+      "description": "One, or the ones of a compound.",
+      "items": {
+        "description": "A run that was started.",
+        "properties": {
+          "code": {
+            "description": "The code of its program; absent while it runs, and when it was stopped or did not start.",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "running": {
+            "description": "It has not ended yet: it goes on in the window.",
+            "type": "boolean"
+          },
+          "tests": {
+            "description": "Of a run of tests.",
+            "properties": {
+              "failed": {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "failures": {
+                "description": "At most 100.",
+                "items": {
+                  "description": "A test that failed, or something that went wrong outside of the tests.",
+                  "properties": {
+                    "file": {
+                      "description": "Relative to the root of the project with `/`; absent: it is of no file.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "line": {
+                      "description": "From one, as the framework counts.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "names": {
+                      "description": "The suites and the test, the outermost first.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "names",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "ignored": {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "output": {
+                "description": "The last 200 lines that the program wrote.",
+                "type": "string"
+              },
+              "passed": {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "running": {
+                "description": "They go on.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "stopped": {
+                "description": "The run was over before them.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "passed",
+              "failed",
+              "ignored",
+              "stopped",
+              "running",
+              "failures",
+              "output"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "running"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "started"
+  ],
+  "title": "RunsStartAnswer",
+  "type": "object"
+}
+```
+
+### `tests.run`
+
+Runs tests of the project and gives their results, after the person agrees in WebCyclone.
+
+Vitest, Jest, Mocha, Playwright or the tests of Node.js, whichever the project has: of a file, of a directory, of the test at a `line` of a file, or all. WebCyclone shows the person the whole command and waits for the answer up to four minutes, each time: tell the person before you call. Nothing starts without it: `control.person-refused`, `control.person-silent`. The results are in the window Tests too. The answer has the tests that failed with their messages, and the end of the output. After `wait` seconds it comes with `running`, and the tests go on in the window. Save the files first: the tests read the disk. The project has to be trusted.
+
+- Kind: acts: runs a program of the project when the person agrees; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 2 MiB, 600 s.
+- Since: 0.14.0.
+- Errors: `control.person-refused`, `control.person-silent`, `control.changed-meanwhile`, `project.untrusted`, `project.outside-root`, `project.invalid-path`, `project.opening`, `processes.cannot-start`.
+
+Example: `webcyclone ctl tests.run --json '{"path":"src/total.test.ts","line":4}'` answers
+
+```json
+{
+  "code": 1,
+  "name": "adds",
+  "running": false,
+  "tests": {
+    "failed": 1,
+    "failures": [
+      {
+        "file": "src/total.test.ts",
+        "line": 5,
+        "message": "expected 3 to be 4",
+        "names": [
+          "total",
+          "adds"
+        ]
+      }
+    ],
+    "ignored": 0,
+    "output": "",
+    "passed": 0,
+    "running": 0,
+    "stopped": 0
+  }
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "line": {
+      "default": null,
+      "description": "Only the test or the suite at this line of the file, from zero.",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "path": {
+      "default": "",
+      "description": "A file with tests or a directory, relative to the root of the project with `/`, or absolute; empty: all of the tests of\nthe project.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "wait": {
+      "default": null,
+      "description": "How many seconds to wait for the end of them: 300 without it, 0 to 300.",
+      "maximum": 300,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "TestsRunInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A run that was started.",
+  "properties": {
+    "code": {
+      "description": "The code of its program; absent while it runs, and when it was stopped or did not start.",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "running": {
+      "description": "It has not ended yet: it goes on in the window.",
+      "type": "boolean"
+    },
+    "tests": {
+      "description": "Of a run of tests.",
+      "properties": {
+        "failed": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failures": {
+          "description": "At most 100.",
+          "items": {
+            "description": "A test that failed, or something that went wrong outside of the tests.",
+            "properties": {
+              "file": {
+                "description": "Relative to the root of the project with `/`; absent: it is of no file.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "line": {
+                "description": "From one, as the framework counts.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "names": {
+                "description": "The suites and the test, the outermost first.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "names",
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ignored": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output": {
+          "description": "The last 200 lines that the program wrote.",
+          "type": "string"
+        },
+        "passed": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "running": {
+          "description": "They go on.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stopped": {
+          "description": "The run was over before them.",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "passed",
+        "failed",
+        "ignored",
+        "stopped",
+        "running",
+        "failures",
+        "output"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "running"
+  ],
+  "title": "StartedRun",
   "type": "object"
 }
 ```

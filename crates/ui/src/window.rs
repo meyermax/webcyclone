@@ -370,7 +370,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     // What is at the caret of the editor (S1), over the cards too and under everything the person opens over the window.
-    root.children(editor::language::view::overlay(s, cx))
+    root.children(editor::parts::on_the_text(s, cx))
+        .children(editor::language::view::overlay(s, cx))
         .children(editor::parts::overlay(s, cx))
         .children(find_in_files::overlay(s, cx))
         .children(navigation_bar::overlay(s, cx))

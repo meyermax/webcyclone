@@ -325,7 +325,7 @@ fn undo(s: &mut State) -> Result<(), ApiError> {
         return Ok(());
     }
     let (Some(made), Some(project)) = (replacing.made.pop(), &s.project) else {
-        return Err(nothing_to_undo());
+        return Err(nothing_to_undo(UNDO));
     };
     let left = rewrite::take_back(Files::of(project), made.clone());
     replacing.stage = Some(Stage::TakingBack(answer_of(project, &s.bell, left), made));
@@ -483,7 +483,7 @@ fn said(made: &Made) -> String {
 pub(super) fn went_back(s: &mut State, left: Result<Vec<String>, ApiError>, made: Arc<Vec<Back>>) {
     let error = match left {
         Ok(left) if left.is_empty() => None,
-        Ok(left) => Some(incomplete(&left)),
+        Ok(left) => Some(incomplete("Replace in Files", &left)),
         Err(error) => {
             // Nothing went back: it can be tried again.
             s.find_in_files.replacing.made.push(made);
@@ -498,11 +498,12 @@ pub(super) fn went_back(s: &mut State, left: Result<Vec<String>, ApiError>, made
     }
 }
 
-fn incomplete(left: &[String]) -> ApiError {
+/// Some files keep a change of several.
+pub(crate) fn incomplete(change: &str, left: &[String]) -> ApiError {
     let files = left.join(", ");
     ApiError {
         code: "editor.undo-incomplete".into(),
-        place: "undo of Replace in Files".into(),
+        place: format!("undo of {change}"),
         message: format!("these files were changed after it and keep it: {files}"),
         expected: "files whose text is the one the change left".into(),
         fix: "take the change back in them by hand".into(),
@@ -510,14 +511,15 @@ fn incomplete(left: &[String]) -> ApiError {
     }
 }
 
-pub(super) fn nothing_to_undo() -> ApiError {
+/// There is no change of several files that the command takes back.
+pub(crate) fn nothing_to_undo(command: &str) -> ApiError {
     ApiError {
         code: "editor.nothing-to-undo".into(),
-        place: format!("command {UNDO}"),
-        message: "nothing was replaced in the files in this window yet, or all of it went back"
+        place: format!("command {command}"),
+        message: "nothing was changed in the files in this window yet, or all of it went back"
             .into(),
-        expected: "a change of Replace in Files".into(),
-        fix: "replace something first".into(),
+        expected: "a change of several files, which the command takes back".into(),
+        fix: "change something first".into(),
         source: None,
     }
 }

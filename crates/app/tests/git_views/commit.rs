@@ -737,6 +737,23 @@ fn l36_lg127_an_agent_writes_the_message() {
     assert_eq!(head_of(&project), "first", "nothing is committed");
 }
 
+/// What a program of [`with_an_agent`] that works for long says first: its number, for [`until_it_is_over`].
+pub const LONG: &str = "echo $$ > \"${0%/*}/number\"; sleep 60";
+
+/// Until the program that began with [`LONG`] is over, and a while more: who waited for it would say something by then.
+pub fn until_it_is_over(rt: &mut Runtime<State>, agent: &tempfile::TempDir) {
+    let number = std::fs::read_to_string(agent.path().join("number")).expect("it runs");
+    wait_for(rt, "the program is over", |_| {
+        let mut asked = std::process::Command::new("/bin/kill");
+        let asked = asked.args(["-0", number.trim()]).output();
+        !asked.expect("the answer").status.success()
+    });
+    for _ in 0..30 {
+        settle(rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// L36: what the program could not do is said, and the message stays; a second press stops it.
 #[test]
 #[cfg(unix)]
@@ -752,13 +769,14 @@ fn l36_lg127_an_agent_that_does_not_write() {
     assert_eq!(element(&rt, MESSAGE).text.unwrap_or_default(), "");
     drop(rt);
 
-    let (project, agent) = with_an_agent("sleep 60; echo Late");
+    let (project, agent) = with_an_agent(&format!("{LONG}; echo Late"));
     let mut rt = window(&project);
     show_the_window(&mut rt);
     execute(&mut rt, "git.include-all-in-commit", Vec::new());
     click(&mut rt, WRITE);
     wait_for(&mut rt, "the agent has the changes", |_| {
-        agent.path().join("input").exists()
+        std::fs::read_to_string(agent.path().join("number"))
+            .is_ok_and(|number| number.ends_with('\n'))
     });
     assert_eq!(
         words(&rt, WRITE).as_deref(),
@@ -768,7 +786,13 @@ fn l36_lg127_an_agent_that_does_not_write() {
     wait_for(&mut rt, "the end", |rt| {
         words(rt, WRITE).as_deref() == Some("Write with AI")
     });
+    until_it_is_over(&mut rt, &agent);
     assert_eq!(element(&rt, MESSAGE).text.unwrap_or_default(), "");
+    // The person has stopped it: that is no failure, and that it said nothing is no news.
+    let shown = webcyclone_ui::testing::tree_text(&rt);
+    for words in ["was not written", "said nothing"] {
+        assert!(!shown.contains(words), "{words}: {shown}");
+    }
 }
 
 /// G7, GT-40, GT-41: the keys of Commit… bring the person from the editor into the message, and commit from there; so do

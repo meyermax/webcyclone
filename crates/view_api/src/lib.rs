@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod buttons;
 pub mod controls;
 pub mod dates;
 mod host;
@@ -33,6 +34,7 @@ pub const BEHIND: &str = "behind";
 /// The layer over the whole window (`El::portal`): what a view hangs over its own edges, such as a list at the cursor.
 pub const OVERLAYS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
 
+pub use buttons::{ButtonChanges, WindowButtons};
 pub use says::{CHECKED, SELECTED, Says, UNCHECKED};
 
 mod main_thread;

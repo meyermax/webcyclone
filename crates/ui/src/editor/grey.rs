@@ -514,11 +514,47 @@ mod tests {
         assert!(offered(&rt.state.editor).is_none() && rt.presented(FIRST_LINE).is_none());
     }
 
+    /// L9, LG-119: a suggestion is of the code before it: when that is another one, such as after a correction of a tool, it
+    /// is not offered, though the caret stands where it stood.
+    #[test]
+    fn l9_lg119_a_suggestion_goes_with_the_code_before_it() {
+        let project = TestProject::new().file("a.ts", "\n");
+        let (mut rt, _source) = started(&project, &["st user = load();"]);
+        typed(&mut rt, "con");
+        wait_until(&mut rt, "the suggestion", |s| {
+            is_offered(s, "st user = load();")
+        });
+        let id = rt.state.editor.front.unwrap();
+        let edit = &mut rt.state.editor.tab_mut(id).unwrap().edit;
+        edit.text.replace_range(..1, "k");
+        assert_eq!((edit.text.as_str(), edit.focus), ("kon\n", 3));
+        assert_eq!(offered(&rt.state.editor), None);
+    }
+
+    /// L9, LG-119: nobody is asked in the middle of a code; the signs that close something may stand behind the caret.
+    #[test]
+    fn l9_lg119_only_closing_signs_stand_behind() {
+        let project = TestProject::new().file("a.ts", "load();\n");
+        let (mut rt, source) = started(&project, &["st user"]);
+        typed(&mut rt, "con");
+        // The pause is over, and no question is on its way.
+        settle(&mut rt, 60);
+        let own = &rt.state.editor.parts.grey;
+        assert!(!own.is_changed && own.due.is_none());
+        assert!(own.asking.is_none() && own.shown.is_none());
+        assert!(source.asked.lock().unwrap().is_empty());
+
+        let project = TestProject::new().file("a.ts", "\"));\n");
+        let (mut rt, _source) = started(&project, &["st user"]);
+        typed(&mut rt, "con");
+        wait_until(&mut rt, "the suggestion", |s| is_offered(s, "st user"));
+    }
+
     /// L9, LG-120: another suggestion of the same answer; Escape and other letters put it away, and Tab is Tab again.
     #[test]
     fn l9_lg120_another_suggestion_and_none() {
         let project = TestProject::new().file("a.ts", "\n");
-        let (mut rt, _source) = started(&project, &["one\n  two", "three"]);
+        let (mut rt, _source) = started(&project, &["one\n  two", "three", "four"]);
         run_command(&rt, SHOW, Vec::new());
         wait_until(&mut rt, "the suggestion", |s| is_offered(s, "one\n  two"));
         settle(&mut rt, 2);

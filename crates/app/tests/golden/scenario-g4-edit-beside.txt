@@ -248,18 +248,6 @@
                       "states": [
                         "unchecked"
                       ],
-                      "key": "stripe-button-git.sonarqube",
-                      "name": "SonarQube",
-                      "role": "button"
-                    },
-                    {
-                      "actions": [
-                        "click",
-                        "context-menu"
-                      ],
-                      "states": [
-                        "unchecked"
-                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -1045,6 +1033,8 @@
                                               "actions": [
                                                 "scroll-up",
                                                 "scroll-down",
+                                                "scroll-left",
+                                                "scroll-right",
                                                 "set-scroll-offset"
                                               ],
                                               "states": [

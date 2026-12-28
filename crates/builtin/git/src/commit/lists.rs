@@ -666,6 +666,21 @@ mod tests {
         assert_eq!(commit.add_a_list("Fix", &[]), None, "the name is taken");
     }
 
+    /// GT-27: two lists have no name in common; a list may keep its own.
+    #[test]
+    fn g37_the_names_of_the_lists() {
+        let commit = Commit::new();
+        commit.set_changes(files());
+        let fix = commit.add_a_list("Fix", &[]).unwrap();
+        let other = commit.add_a_list("Other", &[]).unwrap();
+        assert!(!commit.rename_list(other, "Fix"));
+        assert!(commit.rename_list(fix, "Fix"), "as it was");
+        assert!(commit.rename_list(other, "Later"));
+        let state = commit.lock();
+        let names = state.lists.all().iter().map(|list| list.name.as_str());
+        assert_eq!(names.collect::<Vec<_>>(), ["", "Fix", "Later"]);
+    }
+
     /// GT-27: each list has the message that was typed for it.
     #[test]
     fn g37_each_list_has_its_message() {
@@ -727,6 +742,10 @@ mod tests {
         for broken in ["", "list\tx\ty", "active\t7", "file\t9\ta.ts\nother"] {
             assert_eq!(Lists::parse(broken), Lists::default(), "{broken:?}");
         }
+        // One number is one list.
+        let twice = Lists::parse("list\t0\t\nlist\t1\tOne\nlist\t1\tTwo");
+        let names = twice.all().iter().map(|list| list.name.as_str());
+        assert_eq!(names.collect::<Vec<_>>(), ["", "One"]);
     }
 
     /// GT-27: the list of a row, of its section and of a directory in it.

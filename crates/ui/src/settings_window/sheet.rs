@@ -72,4 +72,22 @@ mod tests {
     fn u59_ui139_a_title_says_nothing_to_the_browser() {
         assert_eq!(escaped("<b> & \"c\""), "&lt;b&gt; &amp; &quot;c&quot;");
     }
+
+    /// UI-139: a menu is where the first of its actions is, also when the row of another one comes before; keys that an
+    /// action has in two places are said once.
+    #[test]
+    fn u59_ui139_the_sheet_goes_by_the_menus() {
+        let rows = [
+            KeymapRow::of("File", 9, "a.close", "cmd-w"),
+            KeymapRow::of("Edit", 5, "b.copy", "cmd-c"),
+            KeymapRow::of("File", 1, "c.open", "cmd-o"),
+            KeymapRow::of("File", 1, "c.open", "cmd-o"),
+            KeymapRow::of("File", 1, "c.open", "cmd-p"),
+        ];
+        let page = page(&rows);
+        let at = |menu: &str| page.find(&format!("<h2>{menu}</h2>")).expect("the menu");
+        assert!(at("File") < at("Edit"), "{page}");
+        let open = label(rows[2].keys.as_ref().unwrap());
+        assert_eq!(page.matches(&open).count(), 1, "{page}");
+    }
 }

@@ -56,6 +56,15 @@ fn text(together: &Together, project: &Directory, path: &str) -> Option<String> 
     Some(state.editor.named(path)?.edit.text.clone())
 }
 
+/// What is selected in an open document of the window of the project.
+fn selected(together: &Together, project: &Directory, path: &str) -> Option<String> {
+    let mut desk = together.desk();
+    let state = &desk.project(project.root()).rt.state;
+    let edit = &state.editor.named(path)?.edit;
+    let range = edit.anchor.min(edit.focus)..edit.anchor.max(edit.focus);
+    Some(edit.text[range].to_owned())
+}
+
 /// Opens a file in the window of a project, which comes to the front, and types.
 fn type_into(together: &Together, project: &Directory, path: &str, typed: &str) {
     let mut desk = together.desk();
@@ -82,13 +91,14 @@ fn ag3_with_two_projects_a_command_runs_in_the_one_named() {
     let api = together.api();
     type_into(&together, &b, FILE, "x");
     assert_eq!(text(&together, &b, FILE).as_deref(), Some("xlet b;\n"));
-    let undo = || json!({"command": "editor.undo"});
+    let select_all = || json!({"command": "editor.select-all"});
     // The window of `a` is in front: the call names the other one.
     let key = together.desk().key_of(a.root());
     together.desk().focus(&key);
-    api.call("commands.execute", of(&b, undo())).unwrap();
+    api.call("commands.execute", of(&b, select_all())).unwrap();
     together.settle();
-    assert_eq!(text(&together, &b, FILE).as_deref(), Some("let b;\n"));
+    let selection = selected(&together, &b, FILE);
+    assert_eq!(selection.as_deref(), Some("xlet b;\n"));
     assert_eq!(
         together.desk().front,
         Some(key),
@@ -99,7 +109,9 @@ fn ag3_with_two_projects_a_command_runs_in_the_one_named() {
         None,
         "nothing in the first project"
     );
-    let refused = api.call("commands.execute", of(&a, undo())).unwrap_err();
+    let refused = api
+        .call("commands.execute", of(&a, select_all()))
+        .unwrap_err();
     assert_eq!(
         refused.code, "commands.unavailable",
         "no editor: {refused:?}"

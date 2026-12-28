@@ -30,7 +30,7 @@ use crate::{
             view::group_key,
         },
         tests::{done, front_text, id_of, open, press, run, typed, window},
-        view::{close_key, tab_icon_key, tab_key},
+        view::{close_key, scroll_key, tab_icon_key, tab_key},
     },
     menus,
     projects::run_bound,
@@ -877,6 +877,86 @@ fn e25_the_middle_button_closes_a_tab() {
     middle_click(&mut rt, &tab_key(changed));
     assert_eq!(names(&rt), ["b.ts", "c.ts"]);
     assert_eq!(rt.state.editor.closing, Some(changed));
+}
+
+/// ED-14, E53: the bar is over the text, under it or at a side of it, and the text has the rest; at a side the tabs stand one
+/// under another, as wide as the bar, and scroll to the one in front. There may be no bar at all.
+#[test]
+fn e53_ed14_the_bar_is_where_the_person_wants_it() {
+    let text = |rt: &Runtime<State>| element(rt, &scroll_key(id_of(rt, front(rt)))).rect;
+    let end = |rect: [f32; 4], along: usize| rect[along] + rect[along + 2];
+    for placement in ["top", "bottom", "left", "right"] {
+        let (_project, rt) = with_many_tabs(&format!("tabs-placement = \"{placement}\"\n"));
+        let (bar, text) = (element(&rt, "editor-tabs").rect, text(&rt));
+        let is_beside = match placement {
+            "top" => end(bar, 1) <= text[1] + 0.5,
+            "bottom" => bar[1] >= end(text, 1) - 0.5,
+            "left" => end(bar, 0) <= text[0] + 0.5,
+            _ => bar[0] >= end(text, 0) - 0.5,
+        };
+        let of = format!("{placement}: {bar:?}, the text {text:?}");
+        assert!(is_beside && text[2] > 200. && text[3] > 200., "{of}");
+        let of_front = id_of(&rt, front(&rt));
+        let tab = element(&rt, &tab_key(of_front)).rect;
+        let cross = element(&rt, &close_key(of_front)).rect;
+        for along in [0, 1] {
+            assert!(tab[along] >= bar[along] - 0.5, "{of}: {tab:?}");
+            assert!(end(tab, along) <= end(bar, along) + 0.5, "{of}: {tab:?}");
+        }
+        let is_aside = ["left", "right"].contains(&placement);
+        assert_eq!(rt.find(&room::button_key(0)).is_none(), is_aside, "{of}");
+        if is_aside {
+            assert_eq!((bar[2], tab[2], tab[3]), (180., 180., 32.), "{of}");
+            assert!(end(tab, 0) - end(cross, 0) < 3., "{cross:?} in {tab:?}");
+            let before = element(&rt, &tab_key(id_of(&rt, "file-19.ts"))).rect;
+            assert_eq!(before[1] + 32., tab[1], "one under another");
+        }
+    }
+    let (_project, rt) = with_many_tabs("tabs-placement = \"none\"\n");
+    assert!(rt.find("editor-tabs").is_none());
+    assert!(text(&rt)[3] > 200.);
+}
+
+/// ED-14, ED-01: the button of a bar under the text lists the tabs that are out of sight over the bar; a bar at a side has
+/// neither the button nor the list, whoever asks for it.
+#[test]
+fn e53_ed14_the_hidden_tabs_of_a_bar_under_the_text() {
+    let (_project, mut rt) = with_many_tabs("tabs-placement = \"bottom\"\n");
+    click(&mut rt, &room::button_key(0));
+    settle(&mut rt, 2);
+    assert!(listed(&rt).contains(&"file-01.ts".to_owned()));
+    let (list, bar) = (element(&rt, MENU).rect, element(&rt, "editor-tabs").rect);
+    assert!(
+        list[1] >= 0. && list[1] + list[3] <= bar[1] + bar[3],
+        "{list:?} {bar:?}"
+    );
+
+    let (_project, mut rt) = with_many_tabs("tabs-placement = \"left\"\n");
+    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
+    assert!(
+        rt.state.editor.parts.tabs.open.is_none(),
+        "nothing waits for its place"
+    );
+}
+
+/// ED-14, ED-11: in a bar at a side a tab is dragged up and down.
+#[test]
+fn e53_ed14_a_tab_is_dragged_along_a_bar_at_a_side() {
+    let settings = "[editor]\ntabs-placement = \"left\"\n";
+    let project = files(&["a.ts", "b.ts", "c.ts"]).settings(settings);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    let place = |rt: &Runtime<State>, name: &str| element(rt, &tab_key(id_of(rt, name))).rect;
+    let [x, y, width, height] = place(&rt, "b.ts");
+    let to = (x + width / 4., y + height * 0.8);
+    drag_to(&mut rt, "a.ts", to);
+    let line = element(&rt, GAP_KEY).rect;
+    let under = place(&rt, "c.ts");
+    assert!((line[1] - under[1]).abs() < 2., "{line:?} over {under:?}");
+    assert!(line[2] > line[3], "it lies between the tabs: {line:?}");
+    drop_at(&mut rt, to);
+    assert_eq!(names(&rt), ["b.ts", "a.ts", "c.ts"]);
 }
 
 /// ED-05: with Option the button of a tab closes the other tabs, and the tab is in front.

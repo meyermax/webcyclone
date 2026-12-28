@@ -11,3 +11,5 @@ mod git;
 mod lsp;
 #[cfg(feature = "builtin-lsp")]
 mod package_servers;
+#[cfg(feature = "builtin-project-tree")]
+mod project_tree;

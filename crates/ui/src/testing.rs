@@ -230,7 +230,8 @@ pub fn until_open(rt: &mut Runtime<State>) {
     );
 }
 
-/// Opens a file of the project as a person does, and waits for its tab in front.
+/// Opens a file of the project as a person does, and waits for its tab in front and for the focus: a file that is in front
+/// already gets it from the tool window a moment later, and till then the commands are about that window.
 pub fn open_file(rt: &mut Runtime<State>, path: &str) {
     until_open(rt);
     let project = rt.state.project.as_ref().expect("a project");
@@ -241,6 +242,7 @@ pub fn open_file(rt: &mut Runtime<State>, path: &str) {
         .unwrap_or_else(|error| panic!("{path}: {error}"));
     wait_until(rt, &format!("the tab of {path} is in front"), |s| {
         s.editor.front().is_some_and(|tab| tab.name == path)
+            && crate::tool_windows::focused_context_keys(s).is_none()
     });
     settle(rt, 2);
 }

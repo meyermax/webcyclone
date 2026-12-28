@@ -18,7 +18,7 @@ use webcyclone_core::{
         text::Position,
         values::Value,
     },
-    data_files::store::{ALWAYS, NETWORK, NEVER},
+    data_files::store::{ALWAYS, NETWORK, NEVER, Reason},
 };
 
 use super::view::{ALWAYS_ID, BAR, DOWNLOAD_ID, HIDE_ID, NEVER_ID};
@@ -368,6 +368,28 @@ fn l3_sec2_whom_the_network_hears() {
     assert!(rt.presented(BAR).is_none());
 }
 
+/// SEC-2: a schema comes by https only, also when the person asks for it; the bar says why there is none.
+#[test]
+fn l3_sec2_an_address_without_https_is_not_asked() {
+    let text = "{\"$schema\": \"ftp://127.0.0.1/a.json\"}\n";
+    let project = TestProject::new().file("a.json", text);
+    let mut rt = window(&project);
+    open(&mut rt, "a.json");
+    let wanted = |s: &State| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas.wanted("a.json")
+    };
+    wait_until(&mut rt, "the question", |s| wanted(s).is_some());
+    settle(&mut rt, 3);
+    click(&mut rt, DOWNLOAD_ID);
+    wait_until(&mut rt, "why it did not come", |s| {
+        wanted(s).is_some_and(|(_, reason)| reason.is_some())
+    });
+    let (address, reason) = wanted(&rt.state).unwrap();
+    assert_eq!(address, "ftp://127.0.0.1/a.json");
+    assert_eq!(reason, Some(Reason::NotHttps));
+}
+
 /// LG-062: a schema of the project is a file of it, and is read again when it changes.
 #[test]
 fn l3_lg062_a_schema_of_the_project() {
@@ -626,6 +648,15 @@ fn l22_lg063_the_schema_of_a_file_is_chosen() {
     settle(&mut rt, 3);
     assert_eq!(says(&rt).as_deref(), Some("No JSON Schema"));
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let schemas = rt
+        .state
+        .project
+        .as_ref()
+        .unwrap()
+        .data_files
+        .schemas
+        .clone();
+    let before = schemas.begin_to_look();
     let of_the_person = vec!["config/*.json = schemas/a.json".to_owned()];
     let set = settings.set(
         SettingsLayer::User,
@@ -636,6 +667,8 @@ fn l22_lg063_the_schema_of_a_file_is_chosen() {
     wait_until(&mut rt, "what is wrong by the schema", |s| {
         problems(s).len() == 1
     });
+    // A look that began before the schema was here ends last: it does not take away what is wrong by the schema.
+    schemas.say("config/b.json", before, || panic!("an older look is heard"));
     settle(&mut rt, 3);
     assert_eq!(says(&rt).as_deref(), Some("a.json"));
 

@@ -67,6 +67,14 @@ fn loader(file: &Path, directory: &Path, options: &[String]) -> Option<&'static 
         .find_map(|(package, option)| is_there(package).then_some(option))
 }
 
+/// What a script of the `package.json` of a directory says; `None`: it has none, or the file cannot be read.
+pub fn script_of(package: &Path, script: &str) -> Option<String> {
+    let manifest = std::fs::read_to_string(package.join("package.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).ok()?;
+    let text = manifest["scripts"][script].as_str()?;
+    Some(text.to_owned())
+}
+
 /// The program of a run, with the directory and the variables.
 pub fn program_of(
     configuration: &Configuration,

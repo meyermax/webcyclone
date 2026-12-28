@@ -83,6 +83,8 @@ fn l12_lg145_what_a_name_is() {
         questions.contains(&format!("locate {CART} 3:9 Declaration")),
         "{questions:?}"
     );
+    let versions = language.versions();
+    assert!(versions.iter().all(|version| *version == 0), "{versions:?}");
     let is_open = running.update(|s| s.editor.named(CART).is_some());
     assert!(!is_open, "nothing opened");
 
@@ -91,13 +93,20 @@ fn l12_lg145_what_a_name_is() {
     running.select(0..0);
     running.type_text("\n");
     language.forget_the_questions();
-    let asked = json!({"path": CART, "line": 4, "character": 10});
-    assert_eq!(api.faces("code.symbol", asked).unwrap(), said);
+    let by_place = json!({"path": CART, "line": 4, "character": 10});
+    assert_eq!(api.faces("code.symbol", by_place).unwrap(), said);
+    // The file on the disk has no such name in this line.
+    let by_name = json!({"path": CART, "line": 4, "name": "total"});
+    assert_eq!(api.faces("code.symbol", by_name).unwrap(), said);
     let questions = language.asked();
     assert!(
         questions.contains(&format!("locate {CART} 4:10 Declaration")),
         "{questions:?}"
     );
+    // The server has the file already: a version of nothing would open it there once more.
+    let versions = language.versions();
+    let is_open = !versions.is_empty() && !versions.contains(&0);
+    assert!(is_open, "{versions:?}");
 
     for (path, line, name, code) in [
         (CART, 0, "sum", "control.invalid-params"),

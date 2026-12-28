@@ -104,21 +104,32 @@ fn g7_gt46_a_merge_has_the_message_of_git() {
 /// GT-46: the comments of git begin with the sign that the repository says; a line with `#` is a line of the message then.
 #[test]
 fn g7_gt46_the_comments_begin_with_the_sign_of_the_repository() {
+    the_message_with_a_sign(";", "Picked\n\n#7 is done");
+}
+
+/// GT-46: `auto` is no sign: the comments of a message that waits begin with `#`.
+#[test]
+fn g7_gt46_git_may_choose_the_sign_of_the_comments() {
+    the_message_with_a_sign("auto", "Picked\n\nautomatic tests");
+}
+
+/// A commit with the message is picked, and the message is in the field as it was.
+fn the_message_with_a_sign(sign: &str, picked: &str) {
     let fixture = Fixture::new();
     let root = fixture.repository("sign");
-    fixture.git(&root, &["config", "core.commentChar", ";"]);
+    fixture.git(&root, &["config", "core.commentChar", sign]);
     fixture.git(&root, &["switch", "-q", "-c", "topic"]);
     write(&root.join("a.txt"), "one\nTOPIC\nthree\n");
-    fixture.git(&root, &["commit", "-q", "-am", "Picked\n\n#7 is done"]);
+    fixture.git(&root, &["commit", "-q", "-am", picked]);
     fixture.git(&root, &["switch", "-q", "main"]);
     write(&root.join("a.txt"), "one\nMAIN\nthree\n");
     fixture.git(&root, &["commit", "-q", "-am", "main"]);
-    let picked = fixture.git_output(&root, &["cherry-pick", "topic"]);
-    assert!(!picked.status.success());
+    let picking = fixture.git_output(&root, &["cherry-pick", "topic"]);
+    assert!(!picking.status.success());
     let running = start_on(&fixture, &root);
     changes_become(&running, &["a.txt Conflicted"]);
     running.settled();
-    assert_eq!(message(&running), "Picked\n\n#7 is done");
+    assert_eq!(message(&running), picked);
 }
 
 /// GT-46: a merge that is aborted takes its message with it.

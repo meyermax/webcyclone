@@ -313,15 +313,29 @@ fn publish_all(host: &Host, schemas: &Schemas) {
 
 /// Looks at a document and says what is wrong in it.
 fn publish(host: &Host, schemas: &Schemas, document: &Document) {
+    let look = schemas.begin_to_look();
     let text = host.documents.text(document.path.clone());
     let Some(text) = text.filter(|text| text.text.len() <= LONGEST) else {
         return;
     };
+    let Some(found) = what_is_wrong(schemas, document, &text.text) else {
+        return;
+    };
+    schemas.say(&document.path, look, || {
+        let (path, version) = (document.path.clone(), Some(text.version));
+        let _ = host
+            .diagnostics
+            .publish(PROVIDER.into(), path, version, found);
+    });
+}
+
+/// `None`: the file is of a language that is not looked at.
+fn what_is_wrong(schemas: &Schemas, document: &Document, text: &str) -> Option<Vec<Diagnostic>> {
     if document.language == DOTENV {
-        let lines = Lines::new(&text.text);
-        let problems = dotenv::parse(&text.text).1.into_iter();
+        let lines = Lines::new(text);
+        let problems = dotenv::parse(text).1.into_iter();
         let found = problems.map(|problem| Diagnostic {
-            range: lines.range(&text.text, problem.range),
+            range: lines.range(text, problem.range),
             severity: Severity::Warning,
             message: words::of(&problem.wrong, DOTENV),
             code: None,
@@ -329,24 +343,17 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
             tags: Vec::new(),
             related: Vec::new(),
         });
-        let (path, version) = (document.path.clone(), Some(text.version));
-        let found = found.take(MOST_PROBLEMS).collect();
-        let _ = host
-            .diagnostics
-            .publish(PROVIDER.into(), path, version, found);
-        return;
+        return Some(found.take(MOST_PROBLEMS).collect());
     }
-    let Some((file, problems)) = File::read(&document.language, &text.text) else {
-        return;
-    };
+    let (file, problems) = File::read(&document.language, text)?;
     let source = if document.language == YAML {
         "YAML"
     } else {
         "JSON"
     };
-    let lines = Lines::new(&text.text);
+    let lines = Lines::new(text);
     let of_the_text = problems.iter().map(|problem| Diagnostic {
-        range: lines.range(&text.text, problem.range.clone()),
+        range: lines.range(text, problem.range.clone()),
         severity: words::severity_of(&problem.wrong),
         message: words::of(&problem.wrong, &document.language),
         code: None,
@@ -363,9 +370,9 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
         };
         let flaws = trees
             .iter()
-            .flat_map(|tree| pipelines::flaws(kind, &text.text, tree));
+            .flat_map(|tree| pipelines::flaws(kind, text, tree));
         found.extend(flaws.map(|flaw| Diagnostic {
-            range: lines.range(&text.text, flaw.range),
+            range: lines.range(text, flaw.range),
             severity: Severity::Warning,
             message: words::of_a_fault(&flaw.fault),
             code: None,
@@ -374,7 +381,7 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
             related: Vec::new(),
         }));
     }
-    let named = file.named(&text.text);
+    let named = file.named(text);
     let of_the_documents = schemas.for_file(&document.path, trees.iter().copied(), named);
     for (tree, schema) in trees.into_iter().zip(of_the_documents) {
         let Some((address, library)) = schema else {
@@ -385,7 +392,7 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
         };
         let flaws = schema.flaws().into_iter();
         found.extend(flaws.map(|flaw| Diagnostic {
-            range: lines.range(&text.text, flaw.range(tree)),
+            range: lines.range(text, flaw.range(tree)),
             severity: Severity::Warning,
             message: words::of_a_flaw(&flaw.what),
             code: None,
@@ -397,12 +404,7 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
             related: Vec::new(),
         }));
     }
-    let _ = host.diagnostics.publish(
-        PROVIDER.into(),
-        document.path.clone(),
-        Some(text.version),
-        found,
-    );
+    Some(found)
 }
 
 struct Handler {
@@ -439,12 +441,13 @@ impl DocumentHandler for Handler {
                 }
             }
             DocumentEvent::Closed(path) => {
+                let look = self.schemas.begin_to_look();
                 self.schemas.closed(&path);
-                let nothing = Vec::new();
-                let _ = self
-                    .host
-                    .diagnostics
-                    .publish(PROVIDER.into(), path, None, nothing);
+                self.schemas.say(&path, look, || {
+                    let (path, nothing) = (path.clone(), Vec::new());
+                    let diagnostics = &self.host.diagnostics;
+                    let _ = diagnostics.publish(PROVIDER.into(), path, None, nothing);
+                });
             }
             _ => {}
         }

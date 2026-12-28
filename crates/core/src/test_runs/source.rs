@@ -61,12 +61,12 @@ pub fn names(found: &[Found], at: usize) -> Vec<Vec<Part>> {
     names
 }
 
-/// The innermost suite or test that has a line, from zero.
+/// The suite or the test of a line, from zero: the first one that begins there, whose arrow the line has, else the innermost
+/// one that goes on there.
 pub fn at_line(found: &[Found], line: usize) -> Option<usize> {
-    let there = found.iter().enumerate();
-    let there = there.filter(|(_, found)| found.lines.contains(&line));
+    let begins = found.iter().position(|one| one.lines.start == line);
     // A suite comes before what is in it.
-    there.map(|(at, _)| at).next_back()
+    begins.or_else(|| found.iter().rposition(|one| one.lines.contains(&line)))
 }
 
 /// A longer text is a bundle, not a file of tests.
@@ -692,6 +692,16 @@ mod tests {
         all.collect()
     }
 
+    /// RN-68: a slash after a bracket divides, and one in a class of a regular expression does not end it: the test behind them
+    /// is found.
+    #[test]
+    fn r13_rn68_a_slash_divides_or_begins_an_expression() {
+        let divided = "const a = (b) / 2; test('one', () => {}); const c = 1 / 2;\n";
+        assert_eq!(read(divided), ["1-1 test one"]);
+        let in_a_class = "const a = /[/\"]/; test('two', () => {});\n";
+        assert_eq!(read(in_a_class), ["1-1 test two"]);
+    }
+
     /// RN-68: suites in suites with the tests in them, whatever the quotes; the words in comments, in strings and after a
     /// dot declare nothing.
     #[test]
@@ -727,6 +737,13 @@ test('alone', () => { test('a step', () => {}); });
         assert_eq!(at_line(&found, 6), Some(2));
         assert_eq!(at_line(&found, 3), Some(0), "between the tests");
         assert_eq!(at_line(&found, 0), None);
+        let in_a_line = tests_of("it('one', () => {}); it('two', () => {\n});\n");
+        assert_eq!(
+            [0, 1].map(|line| at_line(&in_a_line, line)),
+            [Some(0), Some(1)]
+        );
+        let nested = tests_of("describe('Shop', () => { it('adds', () => {}); });\n");
+        assert_eq!(at_line(&nested, 0), Some(0), "as the arrow says");
         let names: Vec<String> = names(&found, 2)
             .into_iter()
             .map(|name| format!("{name:?}"))

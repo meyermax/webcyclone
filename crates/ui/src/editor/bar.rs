@@ -16,6 +16,7 @@ use super::{
         drag,
         looks::{self, Cross},
         menu, pins,
+        placement::{self, Placement},
         room::{self, Bar, Layout},
         strip::Group,
         titles,
@@ -49,10 +50,16 @@ pub fn tab_icon_key(id: u64) -> String {
 /// front stands on. `bar`: its number, the one of its split; `order`: its tabs; `front`: the one of them that is shown.
 pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     let editor = &s.editor;
-    let line = el()
+    let placement = placement::of(editor);
+    // Between the tabs and the text.
+    let line = match placement {
+        Placement::Top | Placement::Hidden => el().pin(Some(0.), None, Some(0.), Some(0.)).h(1.),
+        Placement::Bottom => el().pin(Some(0.), Some(0.), Some(0.), None).h(1.),
+        Placement::Left => el().pin(None, Some(0.), Some(0.), Some(0.)).w(1.),
+        Placement::Right => el().pin(Some(0.), Some(0.), None, Some(0.)).w(1.),
+    };
+    let line = line
         .key("editor-tabs-line")
-        .pin(Some(0.), None, Some(0.), Some(0.))
-        .h(1.)
         .fill(s.look.border())
         .a11y_hidden();
     let around = row()
@@ -75,8 +82,7 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     }
     .center_y()
     .fill(s.look.color(ColorRole::TabBarBackground))
-    .clip_x()
-    .child(line);
+    .clip_x();
     // The files of every bar of the window tell their names apart, not only the ones beside each other.
     let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
     let preview = strip.and_then(|strip| strip.preview());
@@ -101,6 +107,19 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
         }
     }
     let inset = look::EDITOR_TABS_INSET;
+    if placement.is_aside() {
+        let around = col()
+            .key("editor-tabs")
+            .role("tablist")
+            .label(t!("editor.tabs").into_owned())
+            .w(placement::WIDTH)
+            .shrink_by(0.)
+            .h_full()
+            .fill(s.look.color(ColorRole::TabBarBackground))
+            .child(line);
+        return drag::bar(bar, around.child(room::column(s, bar, tabs, inset)));
+    }
+    let around = around.child(line);
     if pinned == 0 {
         return drag::bar(bar, around.children(room::view(s, bar, tabs, inset)));
     }
@@ -137,6 +156,7 @@ fn tab_element(
 ) -> El {
     let look = &s.look;
     let looks = looks::of(&s.editor);
+    let is_aside = placement::of(&s.editor).is_aside();
     // A pinned tab has its pin in the place of the cross (ED-08).
     let is_pinned = s.editor.parts.splits.is_pinned(id);
     let (does, tooltip, icon) = match is_pinned {
@@ -200,7 +220,13 @@ fn tab_element(
         .gap(look::TAB_GAP)
         .center_y()
         .fill(ground)
-        .border_sides([0., 1., 0., 1.], border)
+        .border_sides(
+            match is_aside {
+                true => [1., 0., 1., 0.],
+                false => [0., 1., 0., 1.],
+            },
+            border,
+        )
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
         // Both presses have brought it to the front. The one of the preview stays (ED-07), any other hides the tool
         // windows (ED-16, UI-36).
@@ -218,6 +244,8 @@ fn tab_element(
         .children(icon)
         // In a squeezed row the name gives its room up first.
         .child(name.shrink())
+        // One under another the tabs are as wide as the bar, and their crosses stand at its side.
+        .children(is_aside.then(|| el().grow(1.)))
         .children(after);
     drag::source(s, id, tab)
 }

@@ -252,7 +252,7 @@ pub fn overlay(s: &State) -> Option<El> {
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border())
+        .border(1., look.line_on(look.popup()))
         .instant_changes()
         .on_escape(|s: &mut State, tx: &mut Tx| close(s, tx))
         // A press elsewhere closes it.
@@ -278,7 +278,7 @@ pub fn overlay(s: &State) -> Option<El> {
             .h(1.)
             .my(4.)
             .mx(4.)
-            .fill(look.border()),
+            .fill(look.line_on(look.popup())),
         Line::Title(title) => row().h(ROW).px(8.).center_y().child(
             text(title.clone())
                 .font(TextStyle::new(UI_TEXT_SIZE, 400.))

@@ -348,8 +348,9 @@ impl Running {
             .collect()
     }
 
-    /// The only message there is.
+    /// The only message there is, once it is there: what went wrong on another thread is told a little later.
     pub fn the_message(&self) -> String {
+        self.until("a message", |running| !running.messages().is_empty());
         let mut messages = self.messages();
         assert_eq!(messages.len(), 1, "{messages:?}");
         messages.remove(0)
@@ -407,9 +408,22 @@ impl Running {
         )
     }
 
-    /// The person allows a plugin what it asks for.
+    /// The person allows a plugin what it asks for. The answer is written on another thread, and the plugin asks until then.
     pub fn allow(&self, plugin: &str) {
+        let asks = |running: &Self| {
+            let statuses = running.app.plugins.statuses().into_iter();
+            let asked = statuses.filter(|status| status.id == plugin);
+            asked
+                .map(|it| format!("{:?}", it.asking))
+                .collect::<String>()
+        };
+        let before = asks(self);
         self.update(|s| webcyclone_app::permissions::answer(s, plugin, true));
+        if before.contains("Some") {
+            self.until("the answer of the person", |running| {
+                asks(running) != before
+            });
+        }
         self.settle();
     }
 

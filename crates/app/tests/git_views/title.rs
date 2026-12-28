@@ -6,7 +6,7 @@ use webcyclone_ui::{
     State,
     palettes::Kind,
     shell::{status_bar::item_key, title_branch},
-    testing::{TestProject, click, rect},
+    testing::{TestProject, click, rect, settle, words_under_pointer},
     tool_windows::{DETAIL_ID, KIND_ID, row_key},
 };
 
@@ -35,7 +35,7 @@ fn list(rt: &mut Runtime<State>) -> [f32; 4] {
     wait_for(rt, "the list of the branches", |rt| {
         has(rt, Kind::PickList.id())
     });
-    webcyclone_ui::testing::settle(rt, 40);
+    settle(rt, 40);
     rect(rt, Kind::PickList.id())
 }
 
@@ -90,6 +90,25 @@ fn g36_ui14_the_branch_of_the_title_opens_its_list() {
     wait_for(&mut rt, "the merge that waits", |rt| {
         words(rt, title_branch::KEY).as_deref() == Some("Merging main")
     });
+}
+
+/// RS-12: the words about the branch are not over the list that a press on it opened.
+#[test]
+fn rs12_the_words_about_the_branch_are_not_over_its_list() {
+    let (_project, mut rt) = started();
+    // The pointer comes from elsewhere: after a press the words wait for that.
+    let told = |rt: &mut Runtime<State>| {
+        rt.pointer_move(700., 500.);
+        settle(rt, 2);
+        words_under_pointer(rt, title_branch::KEY);
+        rt.help_tooltip().map(|(words, _)| words.to_owned())
+    };
+    let words = told(&mut rt).unwrap_or_default();
+    assert!(words.starts_with("Git branch main"), "{words}");
+    click(&mut rt, title_branch::KEY);
+    list(&mut rt);
+    assert_eq!(told(&mut rt), None);
+    assert!(rt.state.palettes.open.is_some(), "it is open yet");
 }
 
 /// GT-25: the root of the project says its branch after its name; a directory in it does not.

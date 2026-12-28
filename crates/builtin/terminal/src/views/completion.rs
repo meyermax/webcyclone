@@ -202,13 +202,8 @@ impl Terminal {
     /// Something was typed into the shell in front: the open list follows it, and one opens by itself after a letter when
     /// the settings say so.
     pub(super) fn typed_in_the_shell(&mut self, bytes: &[u8], is_text: bool) {
-        // A program may read what comes next.
-        if bytes.contains(&b'\r')
-            && let Some(tab) = self.active_tab()
-        {
-            tab.session.line_is_done();
-        }
-        if !self.may_complete() {
+        // The list is of the line that the shell has now. A program may read what comes next.
+        if bytes.contains(&b'\r') || !self.may_complete() {
             return self.close_completions();
         }
         let opens = self.shared.settings().completes != Completes::OnRequest;

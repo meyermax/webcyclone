@@ -23,7 +23,7 @@ use crate::{
         code_view::settings,
         front, no_editor, plugin,
         tabs::{
-            drag, looks, menu, overlay, pins, preview, room,
+            drag, looks, menu, overlay, pins, placement, preview, room,
             strip::{self, Group, Rules},
         },
     },
@@ -155,6 +155,16 @@ fn contributions() -> Vec<Contribution> {
             .into(),
         program: false,
     };
+    let placement = Setting {
+        key: placement::SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(placement::CHOICES[0].0.into()),
+        description_key: "editor.tab.settings.placement".into(),
+        choices: placement::CHOICES
+            .map(|(value, title_key, _)| choice((value, title_key)))
+            .into(),
+        program: false,
+    };
     let next = Setting {
         key: strip::NEXT_SETTING.into(),
         kind: ValueKind::Text,
@@ -208,6 +218,7 @@ fn contributions() -> Vec<Contribution> {
         program: false,
     };
     let settings = [
+        placement,
         layout,
         pinned_row,
         icons,

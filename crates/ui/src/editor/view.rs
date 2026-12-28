@@ -9,12 +9,15 @@ use webcyclone_core::api::themes::ColorRole;
 #[cfg(test)]
 pub use super::bar::{close_key, tab_icon_key, tab_key};
 #[cfg(test)]
-pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
+pub(super) use super::body::{GAP_AFTER_NUMBERS, GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
     Conflict, Editor, Tab, bar, beside, body, markdown, on_disk, parts,
     splits::{self, layout::Group},
-    tabs,
+    tabs::{
+        self,
+        placement::{self, Placement},
+    },
 };
 use crate::{
     look,
@@ -37,17 +40,9 @@ fn group_of(s: &State, cx: &Cx<State>, group: &Group, key: String, height: f32) 
     let editor = &s.editor;
     let mut views = editor.views.iter();
     if let Some(front) = views.find(|tab| Some(tab.id) == group.front()) {
-        return col()
-            .key(key)
-            .w_full()
-            .h_full()
-            .children(tabs_of(s, group))
-            .child(
-                super::views::content(s, front, height)
-                    .grow(1.)
-                    .min_h(0.)
-                    .clip_y(),
-            );
+        let content = super::views::content(s, front, height);
+        let content = content.grow(1.).min_h(0.).clip_y();
+        return beside_the_tabs(s, group, key, |place| place.child(content));
     }
     let Some(front) = group.front().and_then(|front| editor.tab(front)) else {
         // Nothing is open: the ground of the bar of the tabs, without a word, as in `main`.
@@ -60,27 +55,37 @@ fn group_of(s: &State, cx: &Cx<State>, group: &Group, key: String, height: f32) 
             .fill(look.color(ColorRole::TabBarBackground))
             .children(super::background::view(s));
     };
-    let mut editors = col().key(key).w_full().h_full().children(tabs_of(s, group));
-    if let Some(bar) = question(s, editor, front) {
-        editors = editors.child(bar);
-    }
-    if let Some(bar) = super::go_to_line::view(s, front) {
-        editors = editors.child(bar);
-    }
-    editors
-        .children(parts::bars(s, front))
-        .child(markdown::view::around(
-            s,
-            cx,
-            front,
-            beside::view::around(s, front, body::view(s, front)),
-        ))
-        .children(parts::footers(s, front))
+    beside_the_tabs(s, group, key, |place| {
+        place
+            .children(question(s, editor, front))
+            .children(super::go_to_line::view(s, front))
+            .children(parts::bars(s, front))
+            .child(markdown::view::around(
+                s,
+                cx,
+                front,
+                beside::view::around(s, front, body::view(s, front)),
+            ))
+            .children(parts::footers(s, front))
+    })
 }
 
-/// The bar of the tabs, unless only the text is wanted (U58).
+/// What a group shows, and the bar of its tabs at the side where the person wants it (ED-14).
+fn beside_the_tabs(s: &State, group: &Group, key: String, content: impl FnOnce(El) -> El) -> El {
+    let whole = |place: El| place.key(key).w_full().h_full();
+    let rest = || col().grow(1.).min_w(0.).h_full();
+    let tabs = tabs_of(s, group);
+    match placement::of(&s.editor) {
+        Placement::Top | Placement::Hidden => content(whole(col()).children(tabs)),
+        Placement::Bottom => content(whole(col())).children(tabs),
+        Placement::Left => whole(row()).children(tabs).child(content(rest())),
+        Placement::Right => whole(row()).child(content(rest())).children(tabs),
+    }
+}
+
+/// The bar of the tabs, unless only the text is wanted (U58) or the person wants no bar.
 fn tabs_of(s: &State, group: &Group) -> Option<El> {
-    let has_tabs = !s.view_modes.is_quiet();
+    let has_tabs = !s.view_modes.is_quiet() && placement::of(&s.editor) != Placement::Hidden;
     has_tabs.then(|| bar::view(s, group.id, group.tabs(), group.front()))
 }
 

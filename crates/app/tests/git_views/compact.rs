@@ -31,6 +31,15 @@ fn stand_together(rt: &Runtime<State>) {
             "{above}: {y} {height} {next}"
         );
     }
+    // The step of the list of the branches is the height of its rows.
+    let ([_, y, _, height], [_, next, ..]) = (
+        rect(rt, &branch_key("group:local")),
+        rect(rt, &branch_key(MAIN)),
+    );
+    assert!(
+        (y + height - next).abs() < 0.5,
+        "branches: {y} {height} {next}"
+    );
     let inside = rect(rt, LIST);
     assert!(rect(rt, &commit_key(0))[1] >= inside[1] - 0.5);
     assert!(rect(rt, &branch_key(MAIN))[1] >= rect(rt, BRANCHES)[1] - 0.5);

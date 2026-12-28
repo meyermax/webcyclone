@@ -1,7 +1,7 @@
 //! Which type a place of the code expects, and whether the type of a name fits it (E44, ED-125, docs/decisions/0181). The
 //! names of types are compared as they are written: a provider of a language says types only in words.
 
-use super::scan;
+use super::{member, scan};
 
 /// Where the type that a place expects is known from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,7 @@ const BLOCKS: usize = 8;
 
 /// What is expected where the word starts at `start`.
 pub fn expected(text: &str, start: usize) -> Option<Expected> {
+    let start = chain_start(text, start);
     let before = text.get(..start)?.trim_end();
     let word = &before[scan::name_start(before, before.len())..];
     if word == "return" {
@@ -52,6 +53,15 @@ pub fn expected(text: &str, start: usize) -> Option<Expected> {
         }
         _ => None,
     }
+}
+
+/// Where the value starts whose member the word is: `user.pet?.` before it. Without a dot it is the word itself.
+fn chain_start(text: &str, start: usize) -> usize {
+    let before = text.get(..start).unwrap_or_default().trim_end();
+    let value = before.strip_suffix('.');
+    let value = value.map(|value| value.strip_suffix('?').unwrap_or(value).trim_end());
+    let chain = value.and_then(|value| scan::chain(text, value.len()));
+    chain.map_or(start, |chain| chain.start)
 }
 
 /// The start of the name that ends `code`.
@@ -125,13 +135,7 @@ pub struct Known {
 
 /// The type in what the provider says of a name: `const a: string`, `(method) A.b(c: number): string`.
 pub fn said(words: &str) -> Option<Known> {
-    let code = match words.split_once("```") {
-        Some((_, code)) => {
-            let code = code.split_once('\n')?.1;
-            code.split("```").next()?
-        }
-        None => words,
-    };
+    let code = code_of(words)?;
     // Its kind in parentheses, such as `(property)`; the signature `(a: b): c` alone has a colon in them.
     let mut code = code.trim();
     while let Some(rest) = code.strip_prefix('(') {
@@ -157,6 +161,73 @@ pub fn said(words: &str) -> Option<Known> {
         is: format!("{} => {gives}", &code[at..=close]),
         gives: Some(gives.to_owned()),
     })
+}
+
+/// The code in what the provider says: the first block of the Markdown, or all of it.
+fn code_of(words: &str) -> Option<&str> {
+    match words.split_once("```") {
+        Some((_, code)) => code.split_once('\n')?.1.split("```").next(),
+        None => Some(words),
+    }
+}
+
+/// What the name of a type stands for, in what the provider says of it: `type Id = string | number`. `None`: it is a class
+/// or an interface, or it has parameters.
+pub fn meaning(words: &str, name: &str) -> Option<String> {
+    let (_, meaning) = code_of(words)?.split_once(&format!("type {name} ="))?;
+    // A name that is imported has its import under it.
+    let meaning = meaning.split("\nimport ").next()?.trim();
+    (!meaning.is_empty()).then(|| meaning.to_owned())
+}
+
+/// The types that the language has itself: nobody declares them.
+const OF_THE_LANGUAGE: [&str; 15] = [
+    "any",
+    "bigint",
+    "boolean",
+    "false",
+    "never",
+    "null",
+    "number",
+    "object",
+    "string",
+    "symbol",
+    "this",
+    "true",
+    "undefined",
+    "unknown",
+    "void",
+];
+
+/// The name and the arguments of a type that is declared somewhere: of `Map<string, User>`.
+pub fn named(one: &str) -> Option<(&str, Vec<String>)> {
+    let (name, rest) = one.split_at(scan::name_end(one, 0));
+    let is_a_name = !name.is_empty()
+        && !name.starts_with(|first: char| first.is_ascii_digit())
+        && !OF_THE_LANGUAGE.contains(&name);
+    let arguments = match rest {
+        "" => Vec::new(),
+        _ => {
+            let arguments = member::parts(rest.strip_prefix('<')?.strip_suffix('>')?);
+            let arguments = arguments.into_iter().map(|it| it.trim().to_owned());
+            arguments.collect()
+        }
+    };
+    is_a_name.then_some((name, arguments))
+}
+
+/// The type with what the name stands for in the place of it.
+pub fn opened(code: &str, name: &str, meaning: &str) -> String {
+    let variants = variants(code);
+    // A function in a union would take the rest of it.
+    if variants.len() > 1 && meaning.contains("=>") {
+        return code.to_owned();
+    }
+    let variants = variants.iter().map(|it| match it == name {
+        true => meaning,
+        false => it.as_str(),
+    });
+    variants.collect::<Vec<_>>().join(" | ")
 }
 
 /// What a function of the type gives: of `(a: string) => number`.
@@ -195,7 +266,7 @@ pub fn says_nothing(expected: &str) -> bool {
 }
 
 /// The types of a union, each written in one way.
-fn variants(code: &str) -> Vec<String> {
+pub fn variants(code: &str) -> Vec<String> {
     let (mut all, mut depth, mut from) = (Vec::new(), 0_usize, 0);
     let mut at = 0;
     let bytes = code.as_bytes();
@@ -416,6 +487,73 @@ mod tests {
             ("Tag", false),
         ] {
             assert_eq!(says_nothing(expected), nothing, "{expected}");
+        }
+    }
+
+    /// E44: what a name of a type stands for is in the words of the provider; a class, an interface and a type with
+    /// parameters stand for themselves.
+    #[test]
+    fn e44_the_words_of_the_provider_open_an_alias() {
+        for (words, name, found) in [
+            (
+                "```ts\ntype Id = string | number\n```",
+                "Id",
+                Some("string | number"),
+            ),
+            (
+                "```tsx\n(alias) type Id = User[\"id\"]\nimport Id\n```\nIts words",
+                "Id",
+                Some("User[\"id\"]"),
+            ),
+            ("type Maybe<T> = T | undefined", "Maybe", None),
+            ("type MyId = string", "Id", None),
+            ("class Id", "Id", None),
+        ] {
+            assert_eq!(meaning(words, name).as_deref(), found, "{words}");
+        }
+        assert_eq!(opened("Id | null", "Id", "A | B"), "A | B | null");
+        assert_eq!(opened("Id", "Id", "() => A"), "() => A");
+        assert_eq!(opened("Id | null", "Id", "() => A"), "Id | null");
+        assert!(fits(&opened("Id", "Id", "string | number"), "\"a\""));
+    }
+
+    /// E44: after a dot the place expects what it would expect of the whole chain.
+    #[test]
+    fn e44_a_member_is_expected_to_be_what_its_chain_is() {
+        let string = Some(Expected::Type("string".into()));
+        for code in [
+            "const a: string = user.|",
+            "const a: string = user?.pet.|",
+            "const a: string = go(1, b).list[0].na|",
+            "const a: string = user\n  .|",
+        ] {
+            let code = code.replace("na|", "|");
+            assert_eq!(at(&code), string, "{code}");
+        }
+        assert_eq!(at("go(user.|"), Some(Expected::Argument));
+        assert_eq!(at("if (a.b.|"), Some(Expected::Type("boolean".into())));
+        assert_eq!(at("user.|"), None);
+        assert_eq!(at("const a: string[] = [...|"), None);
+    }
+
+    /// E44: the types that somebody declares have a name.
+    #[test]
+    fn e44_a_type_with_a_name() {
+        let of = |one: &str| named(one).map(|(name, arguments)| (name.to_owned(), arguments));
+        assert_eq!(of("User"), Some(("User".into(), Vec::new())));
+        let map = ("Map".into(), vec!["A | B".into(), "C<D, E>".into()]);
+        assert_eq!(of("Map<A | B, C<D, E>>"), Some(map));
+        for other in [
+            "string",
+            "true",
+            "1n",
+            "\"a\"",
+            "User[]",
+            "{ a: A; }",
+            "() => A",
+            "",
+        ] {
+            assert_eq!(of(other), None, "{other}");
         }
     }
 

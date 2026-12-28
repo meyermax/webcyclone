@@ -45,6 +45,8 @@ pub struct Answers {
     /// By the `data` of the item.
     pub details: BTreeMap<String, CompletionDetails>,
     pub hover: Option<HoverText>,
+    /// By the position of the name, before [`Self::hover`].
+    pub hover_at: BTreeMap<String, HoverText>,
     pub signatures: Option<SignatureHelp>,
     pub places: Vec<(Target, Vec<Location>)>,
     pub rename_check: Option<RenameCheck>,
@@ -97,6 +99,7 @@ const UNASKED: [&str; 5] = [
 pub struct SampleLanguage {
     answers: Mutex<Answers>,
     asked: Mutex<Vec<String>>,
+    versions: Mutex<Vec<u32>>,
     held: Mutex<Option<(Sender<()>, Receiver<()>)>>,
 }
 
@@ -234,7 +237,13 @@ impl SampleLanguage {
         asked
     }
 
+    /// The versions of the documents of the questions `locate`, in order; zero: the file is not open.
+    pub fn versions(&self) -> Vec<u32> {
+        lock(&self.versions).clone()
+    }
+
     pub fn forget_the_questions(&self) {
+        lock(&self.versions).clear();
         lock(&self.asked).clear();
     }
 
@@ -333,7 +342,8 @@ impl LanguageHandler for SampleLanguage {
         place: Place,
     ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
         self.answer(format!("hover {}", at(&place)), |answers| {
-            answers.hover.clone()
+            let here = answers.hover_at.get(&place.position.to_string());
+            here.cloned().or_else(|| answers.hover.clone())
         })
     }
 
@@ -359,6 +369,7 @@ impl LanguageHandler for SampleLanguage {
         place: Place,
         target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        lock(&self.versions).push(place.document.version);
         self.answer(format!("locate {} {target:?}", at(&place)), |answers| {
             let places = answers.places.iter().find(|(of, _)| *of == target);
             places.map_or_else(Vec::new, |(_, places)| places.clone())

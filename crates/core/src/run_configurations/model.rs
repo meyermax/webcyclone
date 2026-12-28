@@ -134,6 +134,17 @@ impl Configuration {
         }
     }
 
+    /// The run of a script that stands before another one.
+    pub fn of_a_script(package: &str, script: &str) -> Self {
+        let kind = Kind::Npm {
+            package: package.to_owned(),
+            script: script.to_owned(),
+            arguments: String::new(),
+            options: String::new(),
+        };
+        Self::new(script, kind)
+    }
+
     /// The texts that may have macros in them (RN-19): not the names of a script or of a test.
     pub fn texts_mut(&mut self) -> Vec<&mut String> {
         let mut texts = match &mut self.kind {
@@ -458,6 +469,24 @@ mod tests {
         };
         assert_eq!(list.of_the_code(other), "c (1)");
         assert_eq!(names(&list), ["kept", "c", "d", "e", "f", "c (1)"]);
+    }
+
+    /// RN-07: another file of Node.js is another run, whatever else is alike.
+    #[test]
+    fn r16_rn07_each_file_has_a_run() {
+        let node = |file: &str| {
+            let kind = Kind::Node {
+                file: file.into(),
+                options: String::new(),
+                arguments: String::new(),
+            };
+            Configuration::new(file, kind)
+        };
+        let mut list = List::default();
+        for name in ["a.js", "b.js", "a.js"] {
+            assert_eq!(list.of_the_code(node(name)), name);
+        }
+        assert_eq!(names(&list), ["a.js", "b.js"]);
     }
 
     /// RN-17: a compound starts each of its runs once, also the ones of another compound in it; a name that is gone is told.

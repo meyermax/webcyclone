@@ -88,7 +88,7 @@ fn pl20_the_global_plugin_is_taken_over_the_one_of_the_project_with_its_id() {
         world.log(),
         ["refresh top acme.same", "refresh ran acme.same.go global"]
     );
-    assert!(world.told_codes().contains(&"plugin.duplicate".to_owned()));
+    world.hears_of("plugin.duplicate");
 
     std::fs::remove_dir_all(world.global().join("acme.same")).unwrap();
     eventually(|| world.status("acme.same", Origin::Global).is_none());
@@ -100,6 +100,56 @@ fn pl20_the_global_plugin_is_taken_over_the_one_of_the_project_with_its_id() {
         world.log(),
         ["refresh top acme.same", "refresh ran acme.same.go project"]
     );
+}
+
+/// PL-20 (webcyclone-6rp): what changed in the plugins of the project after they were read and before the system
+/// watched the project is read when it watches: a plugin whose files were written, and only it, then one that came.
+#[test]
+fn pl20_the_plugins_that_changed_before_the_system_watched_the_project_are_read_again() {
+    let world = World::with(Options {
+        watches_the_project: false,
+        before: Box::new(|_, project| {
+            for id in ["acme.whole", "acme.half"] {
+                write_plugin(project, id, &command(id), &tracing(id, "1"));
+            }
+            write(
+                &project.join("acme.half/plugin.toml"),
+                "id = \"acme.half\"\n",
+            );
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.whole", Origin::Project, |state| {
+        *state == PluginState::Registered
+    });
+    world.wait_for("acme.half", Origin::Project, |state| {
+        matches!(state, PluginState::Failed(_))
+    });
+    let looks = world.plugins.looks_at_folders();
+
+    let whole = world.of_project().join("acme.whole/plugin.toml");
+    let whole = std::fs::read_to_string(whole).unwrap();
+    write(
+        &world.of_project().join("acme.half/plugin.toml"),
+        &whole.replace("acme.whole", "acme.half"),
+    );
+    world.watcher.begins();
+    world.wait_for("acme.half", Origin::Project, |state| {
+        *state == PluginState::Registered
+    });
+    assert_eq!(world.plugins.looks_at_folders(), looks + 1, "only it");
+
+    write_plugin(
+        &world.of_project(),
+        "acme.late",
+        &command("acme.late"),
+        &tracing("acme.late", "1"),
+    );
+    assert!(world.status("acme.late", Origin::Project).is_none());
+    world.watcher.begins();
+    world.wait_for("acme.late", Origin::Project, |state| {
+        *state == PluginState::Registered
+    });
 }
 
 /// PL-19: in safe mode no plugin is read or run; they are listed as off, and the user is told once.
@@ -233,7 +283,7 @@ fn pl2_ag6_what_cannot_be_registered_is_told_with_its_place() {
     ] {
         assert!(!world.registered(id), "{id}");
     }
-    let mut told = world.told_codes();
+    let mut told = world.hears_codes(4);
     told.sort();
     assert_eq!(
         told,

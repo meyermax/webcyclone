@@ -222,7 +222,7 @@ fn l46_the_other_linters() {
     let played = Played::new(|question| {
         let found = |rule: &str| {
             json!({"version": "1.0.0", "urls": {}, "messages": [
-                {"ruleId": rule, "severity": 1, "message": "No.", "line": 1, "column": 1, "fixable": true}
+                {"ruleId": rule, "severity": 2, "message": "No.", "line": 1, "column": 1, "fixable": true}
             ]})
         };
         match (question["tool"].as_str().unwrap(), question["fix"] == true) {
@@ -240,8 +240,13 @@ fn l46_the_other_linters() {
     let css = "web/a.css";
     played.host.documents.add_file(css, "a{}\n");
     played.host.documents.add_file("web/a.js", "x\n");
+    // It is a setting of ESLint only.
+    played.host.settings.set("lsp.eslint-severity", "warning");
     let document = played.host.documents.open(css);
     eventually(|| played.problems(css) == ["1:color-hex-length No."]);
+    let all = played.host.services.diagnostics.of(css).into_iter();
+    let mut all = all.flat_map(|published| published.diagnostics.to_vec());
+    assert!(all.all(|problem| problem.severity == Severity::Error));
     let actions = played.actions(&document, 0);
     let titles: Vec<&str> = actions.iter().map(|(title, _)| title.as_str()).collect();
     assert_eq!(titles, ["Stylelint: Fix current file"]);
@@ -327,6 +332,8 @@ fn l6_sec2_eslint_runs_in_a_trusted_project_only() {
     played.host.documents.open(A);
     thread::sleep(Duration::from_millis(600));
     assert!(played.host.processes.started().is_empty());
+    // A project that is not trusted yet is no failure of ESLint.
+    assert!(played.problems(A).is_empty());
     played.host.trust.set(true);
     played.hears(ProjectEvent::TrustChanged(true));
     eventually(|| played.problems(A).len() == 3);
@@ -337,6 +344,25 @@ fn l6_sec2_eslint_runs_in_a_trusted_project_only() {
     off.host.documents.open(A);
     thread::sleep(Duration::from_millis(600));
     assert!(off.host.processes.started().is_empty());
+}
+
+/// SEC-2: a rule of the project says itself where its description is, and only a page of the web is opened.
+#[test]
+fn l6_sec2_the_description_of_a_rule_is_a_page_of_the_web() {
+    let played = Played::new(|_| {
+        json!({"version": "9.1.0", "urls": {"own": "file:///project/own.command"}, "messages": [
+            {"ruleId": "own", "severity": 2, "message": "No.", "line": 1, "column": 1}
+        ]})
+    });
+    played.host.trust.set(true);
+    let document = played.host.documents.open(A);
+    eventually(|| played.problems(A) == ["1:own No."]);
+    let mut actions = played.actions(&document, 0).into_iter();
+    let about = actions.find(|(title, _)| title == "ESLint: Show the description of 'own'");
+    played.host.take_log();
+    assert_eq!(played.choose(&document, &about.unwrap().1), TEXT);
+    let log = played.host.take_log();
+    assert!(!log.iter().any(|it| it.starts_with("open-url")), "{log:?}");
 }
 
 /// LG-093: a project without ESLint or without its configuration is told nothing; a configuration that fails says why at the
@@ -611,8 +637,9 @@ fn l17_the_services_of_the_status_bar() {
                 json!({"error": "no such plugin", "code": "failed", "version": "9.1.0", "config": config})
             }
             ("eslint", false) => json!({"messages": [], "version": "9.1.0", "config": config}),
+            ("tslint", _) => json!({"error": "no configuration", "code": "no-config"}),
             _ => {
-                json!({"error": "SyntaxError", "code": "syntax", "version": "3.4.0", "config": null})
+                json!({"error": "SyntaxError", "code": "syntax", "version": "3.4.0", "config": "/project/.prettierrc"})
             }
         }
     });
@@ -623,6 +650,11 @@ fn l17_the_services_of_the_status_bar() {
             .and_then(|item| item.tooltip)
     };
     played.host.settings.set("lsp.typescript-server", false);
+    // Many packages bring one with them; the project does not use it, so the list has nothing about it.
+    played
+        .host
+        .documents
+        .add_file("node_modules/tslint/package.json", "{}");
     played.host.trust.set(true);
     played.host.documents.open(A);
     eventually(|| !played.asked().is_empty());
@@ -646,6 +678,9 @@ fn l17_the_services_of_the_status_bar() {
     assert_eq!(trouble(), None);
     let version = "prettier restart-version 3.4.0 (node_modules/prettier) > lsp.restart-checks";
     assert!(services(&played).contains(&version.to_owned()));
+    // Its name says where it is.
+    let at_the_root = "prettier open .prettierrc > editor.open-file .prettierrc";
+    assert!(services(&played).contains(&at_the_root.to_owned()));
 
     played
         .host

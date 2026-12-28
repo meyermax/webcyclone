@@ -233,6 +233,24 @@ pub(crate) fn judge(
     }
 }
 
+/// What `judge` says, but for a module that failed a moment ago: its memory may not be on the disk yet. Asked before the disk
+/// is read, so that the memory is in one of the two places all along.
+pub(crate) fn unless_it_falls(
+    falling: impl FnOnce() -> Option<FellBack>,
+    judge: impl FnOnce() -> Judged,
+) -> Judged {
+    let falling = falling();
+    let judged = judge();
+    let sha = judged.module.as_ref().map(crate::Module::sha256);
+    match falling.filter(|fell_back| sha == Some(&*fell_back.module)) {
+        Some(fell_back) => Judged {
+            state: PortState::FellBack(fell_back.reason),
+            module: None,
+        },
+        None => judged,
+    }
+}
+
 /// A draft: its version in Rust is compared with its snapshot, and runs in place of it.
 pub fn not_frozen(id: &str) -> ApiError {
     ErrorCode::PluginNotFrozen.error(
@@ -501,4 +519,51 @@ pub fn not_on_after_writing(id: &str, folder: &Path) -> ApiError {
         "the module and the mark just written, with the snapshot and the sources that were checked",
         "turn the version in Rust on again",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    /// AG-16: a module that failed does not run again while its memory is being written; another one does, and so does the same
+    /// one when nothing says that it failed.
+    #[test]
+    fn ag16_a_module_that_fails_now_is_not_active() {
+        let place = tempfile::tempdir().unwrap();
+        let (folder, data) = (place.path().join("acme.one"), place.path().join("data"));
+        fs::create_dir_all(folder.join("rust/src")).unwrap();
+        fs::write(folder.join("rust/src/lib.rs"), "// the port\n").unwrap();
+        fs::write(folder.join(MODULE), "a module").unwrap();
+        let module = crate::sha256_hex(b"a module");
+        let checked = Checked {
+            snapshot: crate::sha256_hex(b"a snapshot"),
+            sources: sources_fingerprint(&folder).unwrap(),
+            module: module.clone(),
+            contract: webcyclone_core::api::VERSION.to_owned(),
+            compiler: "1.100.0".to_owned(),
+            set: crate::sha256_hex(b"a set"),
+            recordings: Vec::new(),
+        };
+        checked.write(&data, "acme.one").unwrap();
+        let judged = |falling: Option<&str>| {
+            let falling = falling.map(|module| FellBack {
+                module: module.to_owned(),
+                reason: not_frozen("acme.one"),
+            });
+            unless_it_falls(
+                || falling,
+                || judge(&folder, Some(&data), "acme.one", Some(&checked.snapshot)),
+            )
+        };
+        for other in [None, Some("another")] {
+            let judged = judged(other);
+            assert_eq!(judged.state, PortState::Active);
+            assert!(judged.module.is_some());
+        }
+        let fallen = judged(Some(&module));
+        assert_eq!(fallen.state, PortState::FellBack(not_frozen("acme.one")));
+        assert!(fallen.module.is_none());
+    }
 }

@@ -8,6 +8,7 @@ use webcyclone_builtin_terminal::{
 use webcyclone_ui::{
     State,
     editor::services::{plugin as services, rows::Row},
+    shell::places::Focus,
     testing::{element_text, open_file, press_keys, settle},
     tool_windows::{action_key, menu_item_key, row_key},
 };
@@ -38,6 +39,14 @@ fn until_runs(rt: &mut Runtime<State>, expected: &[&str], programs: usize) {
 fn press(rt: &mut Runtime<State>, key: &str) {
     webcyclone_ui::testing::click(rt, key);
     settle(rt, 2);
+}
+
+/// The person goes to the file, which is in front already: what starts now starts from the editor only when it has the keys.
+fn to_the_editor(rt: &mut Runtime<State>, path: &str) {
+    open_file(rt, path);
+    until(rt, "the editor with the keys", |rt| {
+        *rt.state.shell.places.focus() == Focus::Editors
+    });
 }
 
 fn is_shown(rt: &Runtime<State>, window: &str) -> bool {
@@ -78,7 +87,7 @@ fn r20_rn36_a_start_in_services_leaves_the_tree_in_sight() {
     press_keys(&mut rt, "enter");
     until_runs(&mut rt, &["api*"], shells + 1);
     assert!(is_shown(&rt, RUN_WINDOW));
-    open_file(&mut rt, "main.js");
+    to_the_editor(&mut rt, "main.js");
     execute(&rt, services::TOGGLE_WINDOW, Vec::new());
     until(&mut rt, "Services again", |rt| rt.find(&row).is_some());
     played().exit(Some(3));
@@ -107,7 +116,7 @@ fn r20_rn36_a_start_in_services_leaves_the_tree_in_sight() {
     );
 
     // From the editor.
-    open_file(&mut rt, "main.js");
+    to_the_editor(&mut rt, "main.js");
     execute(&rt, "runs.run", Vec::new());
     until(&mut rt, "the window Run", |rt| is_shown(rt, RUN_WINDOW));
 }

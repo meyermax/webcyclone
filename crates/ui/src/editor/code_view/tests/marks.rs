@@ -18,13 +18,13 @@ use super::ran;
 use crate::{
     editor::{
         code_view::{
-            folding::view::arrow_key,
+            folding::view::{LANE as ARROWS, arrow_key},
             marks::{GO_TO_SUPER_METHOD, LANE, MARKS, SLOT, mark_key},
             settings,
         },
         language::sample::{Answers, SampleLanguage},
         tests::{front_text, id_of, open, window},
-        view::{PAD_Y, text_key},
+        view::{GAP_AFTER_NUMBERS, PAD_Y, text_key},
     },
     testing::{
         TestProject, click, element, press_keys, rect, select, settle, type_text, wait_until,
@@ -194,10 +194,10 @@ fn wait_for_the_caret(rt: &mut Runtime<State>, line: usize) {
     settle(rt, 2);
 }
 
-/// E15, NV-01: each kind before the number of its line in its column, what is above first; the place is kept before the
+/// E15, NV-01: each kind after the number of its line in its column, what is above first; the place is kept before the
 /// marks come, so that the text does not move; the pointer over one shows what it says.
 #[test]
-fn e15_nv01_each_kind_is_marked_before_the_number_of_its_line() {
+fn e15_nv01_each_kind_is_marked_after_the_number_of_its_line() {
     let Started {
         _project,
         mut rt,
@@ -221,6 +221,11 @@ fn e15_nv01_each_kind_is_marked_before_the_number_of_its_line() {
         (13, 1, "Is overridden in Puppy"),
     ];
     let first = rect(&rt, &mark_key(5, 0))[0];
+    // Between the numbers, which have room for three digits, and the arrows that fold.
+    let numbers = rect(&rt, &format!("editor-gutter-{}", id_of(&rt, FILE)));
+    let digits = (3. * rune::text::advance("0", rt.state.code_font.style())).ceil();
+    assert_eq!(first, numbers[0] + digits + GAP_AFTER_NUMBERS);
+    assert_eq!(first + LANE + ARROWS, numbers[0] + numbers[2]);
     for (line, column, text) in expected {
         assert_in_the_middle(&rt, line, column);
         let key = mark_key(line, column);
@@ -461,7 +466,7 @@ fn e15_the_setting_and_a_language_without_marks() {
     set(&mut rt, false);
     assert_eq!(shown_by(&rt.state), [0; 0]);
     assert!(rt.find(&mark_key(0, 1)).is_none());
-    assert_eq!(with - text_left(&rt), LANE);
+    assert_eq!(with - text_left(&rt), LANE + GAP_AFTER_NUMBERS);
     language.forget_the_questions();
     set(&mut rt, true);
     assert_eq!(text_left(&rt), with);

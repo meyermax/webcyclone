@@ -808,5 +808,10 @@ mod tests {
         read(&mut seen, last, ".c {}");
         assert_eq!(seen.next(), None);
         assert_eq!(known(&seen), ["a.scss", "b.scss"]);
+        // The names of a sheet go with their declarations.
+        seen.changed("a.scss".into());
+        let changed = seen.next().expect("a sheet");
+        read(&mut seen, changed, ".a {}");
+        assert_eq!(known(&seen), ["b.scss"]);
     }
 }

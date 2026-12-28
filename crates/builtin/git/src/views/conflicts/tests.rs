@@ -1,6 +1,6 @@
 //! The window Conflicts on Rune (G20), with a source of the test.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, PhysicalInput, Runtime};
 
 use super::*;
 use crate::views::{
@@ -84,6 +84,37 @@ fn g20_gt150_the_files_and_the_sides() {
     assert_eq!(source.take_log(), ["accept Theirs src/b.ts src/c.ts"]);
 }
 
+/// GT-150: a press with Cmd selects one more file, or leaves out one that is selected.
+#[test]
+fn g20_gt150_a_press_leaves_a_file_out() {
+    let (mut rt, _, source) = open(of_a_merge(&three()));
+    let cmd = Mods {
+        cmd: true,
+        logo: cfg!(target_os = "macos"),
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::NONE
+    };
+    let mut press_with_cmd = |path: &str| {
+        rt.physical_input(PhysicalInput::Modifiers(cmd));
+        click(&mut rt, &file_key(path));
+        rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        settle(&mut rt, 2);
+        ["a.ts", "src/b.ts", "src/c.ts"].map(|path| is_selected(&rt, &file_key(path)))
+    };
+    assert_eq!(press_with_cmd("src/c.ts"), [true, false, true]);
+    assert_eq!(press_with_cmd("a.ts"), [false, false, true]);
+    run(&mut rt, ACCEPT_THEIRS);
+    assert_eq!(source.take_log(), ["accept Theirs src/c.ts"]);
+}
+
+/// GT-150: the window that opens without a conflict stays: only one whose conflicts are over goes.
+#[test]
+fn g20_gt150_a_window_without_conflicts_stays() {
+    let (mut rt, _, source) = open(Conflicts::default());
+    settle(&mut rt, 5);
+    assert!(source.take_log().is_empty());
+}
+
 /// GT-150: two presses and Enter open the merge of a file; a file that a side deleted has nothing to merge.
 #[test]
 fn g20_gt150_the_merge_of_a_file_opens() {
@@ -117,6 +148,8 @@ fn g20_gt150_the_files_by_directories() {
     ];
     let tops = keys.map(|key| top(&rt, &key));
     assert!(tops.is_sorted(), "{tops:?}");
+    // The directory is named once: its files follow one another.
+    assert_eq!(tops[4] - tops[3], tops[3] - tops[2], "{tops:?}");
     let row = found(&rt, &file_key("src/b.ts")).unwrap();
     assert_eq!(words_of(&rt, &row), ["b.ts", "Deleted", "Modified"]);
     click(&mut rt, GROUP);

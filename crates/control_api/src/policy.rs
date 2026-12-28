@@ -222,6 +222,29 @@ const THE_QUICK_LISTS: &str = "settings.set of `ui.quick-lists`";
 /// What the commands of the runs do.
 const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
 
+/// What Inspect Code does.
+const RUNS_A_LINTER: &str = "runs the linters of the project in the window of the person";
+const CHECK_THE_FILES: &str = "call code.check with the files: the person is asked first";
+
+/// What changes the project or starts a program of it: an agent does it with a yes of the person each time (the decision
+/// of the owner of 2026-12-26, docs/decisions/0212), by a method that asks, never by a command that does not.
+const CHANGES_THE_TEXT: &str = "changes the text in front of the person without asking them";
+const EDIT_THE_FILE: &str = "edit the file yourself";
+const FORMAT_THE_FILES: &str = "call code.format with the files: the person is asked first";
+const MAKES_FILES: &str = "makes files in the project without asking the person";
+const MAKE_IT_YOURSELF: &str = "make the file or the directory yourself";
+const COPY_IT_YOURSELF: &str = "copy the file yourself";
+const OF_THE_PROJECT: &str =
+    "writes the settings of the project, which everybody who works on it has";
+const ASK_TO_START_IT: &str =
+    "call the method runs.start with the `name` of a configuration: the person is asked first";
+const RUNS_THE_COMPILER: &str = "runs the compiler over the whole project";
+const CHANGES_THE_TREE: &str = "changes the files or the branch of the person without asking them";
+const MERGES: &str = "changes the merge of a file that the person works on";
+const COMMITS: &str = "commits what the person prepared and runs the hooks of the repository";
+const DELETES_A_BRANCH: &str = "deletes a branch without asking the person";
+const NAME_THE_MERGED: &str = "tell the person which branches `git branch --merged` names";
+
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
 const DEBUGS: &str = "works with the program that the person debugs";
@@ -233,7 +256,9 @@ const WATCHES: &str = "changes the watches of the person";
 ///   new one in the core without its row here fails);
 /// - the clipboard of the system;
 /// - a window of the core or of a built-in plugin where a person chooses, types or confirms: nothing is chosen or
-///   confirmed for the person, and no question jumps up in front of them because of an agent.
+///   confirmed for the person, and no question jumps up in front of them because of an agent;
+/// - what changes the text or the files of the project, its branch or its commits, starts a program of it or downloads
+///   one: the methods `code.*`, `runs.start` and `tests.run` do it after a question to the person.
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
@@ -480,7 +505,7 @@ pub const CLOSED: &[Closed] = &[
     person(
         "editor.move-file",
         "moves or renames a file or a directory of the project, which only a person decides",
-        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+        "ask the person to move it in the window Project",
     ),
     person(
         "editor.rename-symbol",
@@ -495,7 +520,7 @@ pub const CLOSED: &[Closed] = &[
     person(
         "editor.move",
         "asks the person where a file or a directory of the project goes",
-        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+        "ask the person to move it in the window Project",
     ),
     person(
         "editor.do-refactor",
@@ -615,22 +640,22 @@ pub const CLOSED: &[Closed] = &[
     person(
         "project-tree.paste",
         "is Paste of the window Project: it moves what Cut took",
-        "editor.copy-file copies a file to a new path",
+        COPY_IT_YOURSELF,
     ),
     person(
         "project-tree.paste-as",
         "is the answer of the field of a name of Paste",
-        "editor.copy-file copies a file to a new path",
+        COPY_IT_YOURSELF,
     ),
     person(
         "editor.paste-files",
         "copies the files that the person has on the clipboard into the project, from any place of the disk",
-        "editor.copy-file copies a file of the project to a new path",
+        COPY_IT_YOURSELF,
     ),
     person(
         "editor.paste-file-as",
         "is the answer of the field of a name of Paste, for a file of any place of the disk",
-        "editor.copy-file copies a file of the project to a new path",
+        COPY_IT_YOURSELF,
     ),
     person(
         "project-tree.rename",
@@ -640,7 +665,7 @@ pub const CLOSED: &[Closed] = &[
     person(
         "project-tree.move",
         "asks the person where a file or a directory of the project goes",
-        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+        "ask the person to move it in the window Project",
     ),
     person(
         "project-tree.delete",
@@ -1223,51 +1248,15 @@ pub const CLOSED: &[Closed] = &[
         "run the package manager yourself",
     ),
     asks("editor.open-file-path", CHOOSE, ASK),
-    asks(
-        "editor.new-in-project",
-        CHOOSE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-directory",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-typescript",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-tsx",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-javascript",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-html",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-stylesheet",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
-    asks(
-        "project-tree.new-json",
-        TYPE,
-        "editor.create-file with `path` makes a file, editor.create-directory a directory",
-    ),
+    asks("editor.new-in-project", CHOOSE, MAKE_IT_YOURSELF),
+    asks("project-tree.new", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-directory", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-typescript", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-tsx", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-javascript", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-html", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-stylesheet", TYPE, MAKE_IT_YOURSELF),
+    asks("project-tree.new-json", TYPE, MAKE_IT_YOURSELF),
     asks(
         "editor.file-nesting",
         "opens the window Settings for a person",
@@ -1326,12 +1315,12 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.copy-to",
         "asks the person for the name and the directory of a copy",
-        "editor.copy-file with `path` and `to`",
+        COPY_IT_YOURSELF,
     ),
     asks(
         "project-tree.copy-to",
         "asks the person for the name and the directory of a copy",
-        "editor.copy-file with `path` and `to`",
+        COPY_IT_YOURSELF,
     ),
     asks(
         "editor.inline",
@@ -1351,7 +1340,7 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.move-symbol",
         "asks where what the file declares at the caret goes, or the file itself",
-        "edit the files yourself; editor.copy-file copies a file to a new path",
+        "edit the files yourself",
     ),
     asks(
         "editor.show-intentions",
@@ -1364,35 +1353,19 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "read the files of the project yourself",
     ),
-    asks(
-        "git.branches",
-        CHOOSE,
-        "git.checkout, git.merge, git.rebase or git.delete-branch with `branch`",
-    ),
-    asks(
-        "git.branch-actions",
-        CHOOSE,
-        "git.checkout, git.merge, git.rebase or git.delete-branch with `branch`",
-    ),
-    asks(
-        "git.new-branch",
-        TYPE,
-        "git.create-branch with `text`, the name",
-    ),
-    asks(
-        "git.checkout-revision",
-        TYPE,
-        "git.checkout-revision-named with `text`: a tag, a branch or a hash",
-    ),
+    asks("git.branches", CHOOSE, ANY_DIRECTORY),
+    asks("git.branch-actions", CHOOSE, ANY_DIRECTORY),
+    asks("git.new-branch", TYPE, ANY_DIRECTORY),
+    asks("git.checkout-revision", TYPE, ANY_DIRECTORY),
     asks(
         "git.force-checkout",
         "asks the person to confirm that the changes of files are thrown away",
-        "git.smart-checkout, which keeps the changes",
+        ANY_DIRECTORY,
     ),
     asks(
         "git.show-files-in-the-way",
         CHOOSE,
-        "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
+        "`git status` in the directory of the repository names the files",
     ),
     clipboard("git.branch-copy-name"),
     asks(
@@ -1405,31 +1378,15 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.compare-file-against with `path` and `revision`, any name git knows",
     ),
-    asks(
-        "git.get-from-branch",
-        CHOOSE,
-        "git.take-file-from with `path` and `revision`: the person is asked when changes would be lost",
-    ),
+    asks("git.get-from-branch", CHOOSE, ANY_DIRECTORY),
     asks(
         "git.branch-files-diff",
         CHOOSE,
         "git.versions-diff with `old`, `new` and `path`",
     ),
-    asks(
-        "git.merge-with-options",
-        CHOOSE,
-        "git.join-branch with `branch`, `kind` merge and `way`: merge, no-ff, ff-only, squash or no-commit",
-    ),
-    asks(
-        "git.rebase-with-options",
-        CHOOSE,
-        "git.join-branch with `branch`, `kind` rebase and `way`: rebase, rebase-merges, update-refs or autosquash",
-    ),
-    asks(
-        "git.pull-with-options",
-        CHOOSE,
-        "git.join-branch with `branch`, `kind` pull and `way`: merge, rebase, no-ff, ff-only, squash or no-commit",
-    ),
+    asks("git.merge-with-options", CHOOSE, ANY_DIRECTORY),
+    asks("git.rebase-with-options", CHOOSE, ANY_DIRECTORY),
+    asks("git.pull-with-options", CHOOSE, ANY_DIRECTORY),
     asks(
         "git.reset-to-remote-branch",
         "asks the person to confirm that local commits are dropped",
@@ -1440,20 +1397,12 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that local commits are dropped",
         ASK,
     ),
-    asks(
-        "git.new-branch-only",
-        TYPE,
-        "git.create-branch with `text`, the name, and `stay`, any text",
-    ),
-    asks(
-        "git.clean-up-branches",
-        CHOOSE,
-        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
-    ),
+    asks("git.new-branch-only", TYPE, ANY_DIRECTORY),
+    asks("git.clean-up-branches", CHOOSE, NAME_THE_MERGED),
     asks(
         "git.delete-merged-branches",
         "asks the person to confirm that the merged branches are deleted",
-        "git.delete-branch with `branch`, one after another",
+        NAME_THE_MERGED,
     ),
     asks(
         "git.branch-tracked",
@@ -1492,11 +1441,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.branch-delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
     asks("git.restore-tag-on-server", SENDS_A_TAG, TAGS_OF_THE_SERVER),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
-    asks(
-        "git.branch-new",
-        TYPE,
-        "git.create-branch with `text`, the name, and `from`, the branch",
-    ),
+    asks("git.branch-new", TYPE, ANY_DIRECTORY),
     asks(
         "git.branch-rename",
         TYPE,
@@ -1508,11 +1453,7 @@ pub const CLOSED: &[Closed] = &[
         "git.branch-file-diff with `branch` and `path`",
     ),
     // A commit of the log (G8, docs/decisions/0197): the actions that ask a person.
-    asks(
-        "git.log-new-branch",
-        TYPE,
-        "git.create-branch with `text`, the name, and `from`, the commit",
-    ),
+    asks("git.log-new-branch", TYPE, ANY_DIRECTORY),
     asks(
         "git.log-new-tag",
         TYPE,
@@ -1528,21 +1469,9 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the commits of the branch are made anew",
         ASK,
     ),
-    asks(
-        "git.log-reset-to-here",
-        CHOOSE,
-        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
-    ),
-    asks(
-        "git.reset-head",
-        TYPE,
-        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
-    ),
-    asks(
-        "git.choose-reset",
-        CHOOSE,
-        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
-    ),
+    asks("git.log-reset-to-here", CHOOSE, ANY_DIRECTORY),
+    asks("git.reset-head", TYPE, ANY_DIRECTORY),
+    asks("git.choose-reset", CHOOSE, ANY_DIRECTORY),
     asks(
         "git.reset-hard",
         "asks the person to confirm that the changes of files are thrown away",
@@ -1650,21 +1579,9 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.log-path with `path`, from the root of the repository, or empty for all",
     ),
-    asks(
-        "git.stash",
-        TYPE,
-        "git.stash-create with `text`, the message",
-    ),
-    asks(
-        "git.unstash",
-        CHOOSE,
-        "git.stash-apply or git.stash-pop with `stash`",
-    ),
-    asks(
-        "git.stash-actions",
-        CHOOSE,
-        "git.stash-apply or git.stash-pop with `stash`",
-    ),
+    asks("git.stash", TYPE, ANY_DIRECTORY),
+    asks("git.unstash", CHOOSE, ANY_DIRECTORY),
+    asks("git.stash-actions", CHOOSE, ANY_DIRECTORY),
     asks(
         "git.stash-drop",
         "asks the person to confirm that a stash is dropped",
@@ -1729,12 +1646,12 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "git.commit-anyway",
         "commits what the checks of a person held back",
-        "put right what the window Commit says, then git.commit",
+        "put right what the window Commit says, and tell the person that the commit is ready",
     ),
     asks(
         "git.commit-prepared",
         "is the answer of WebCyclone to its own question about the files of a commit",
-        "git.commit",
+        ASK,
     ),
     asks(
         "git.drop-shelved",
@@ -1744,7 +1661,7 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "git.shelve",
         "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
-        "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
+        ANY_DIRECTORY,
     ),
     // The shelf and the options of the stash (G41).
     asks(
@@ -1757,11 +1674,7 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.rename-shelved-to with `text`, the name, and `stash`, its id",
     ),
-    asks(
-        "git.branch-from-shelved",
-        TYPE,
-        "git.branch-from-stash with `text`, the name of the branch, and `stash`, its id",
-    ),
+    asks("git.branch-from-shelved", TYPE, ANY_DIRECTORY),
     asks(
         "git.drop-unshelved",
         "asks the person to confirm that stashes are dropped",
@@ -1772,16 +1685,8 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that stashes are dropped",
         ASK,
     ),
-    asks(
-        "git.stash-with-untracked",
-        TYPE,
-        "git.stash-create with `text`, the message, and `untracked`, true",
-    ),
-    asks(
-        "git.stash-keep-index",
-        TYPE,
-        "git.stash-create with `text`, the message, and `keep-index`, true",
-    ),
+    asks("git.stash-with-untracked", TYPE, ANY_DIRECTORY),
+    asks("git.stash-keep-index", TYPE, ANY_DIRECTORY),
     // The changelists (G37).
     asks(
         "git.new-changelist",
@@ -1877,11 +1782,7 @@ pub const CLOSED: &[Closed] = &[
     // and sends them; an agent shows it with git.push.
     asks("git.push-now", SENDS, SHOW_THE_PUSH),
     asks("git.push-commits", SENDS, SHOW_THE_PUSH),
-    asks(
-        "git.commit-and-push",
-        SENDS,
-        "git.commit, then git.push, which shows the window where the person sends the commits",
-    ),
+    asks("git.commit-and-push", SENDS, SHOW_THE_PUSH),
     asks("git.push-force", SENDS, SHOW_THE_PUSH),
     asks("git.push-rejected-rebase", SENDS, SHOW_THE_PUSH),
     asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
@@ -1912,7 +1813,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.files-deleted", OF_THE_WINDOW, ADD_IT_YOURSELF),
     asks("git.add-new-files", ANSWERS_FOR, ADD_IT_YOURSELF),
     asks("git.remove-deleted-files", ANSWERS_FOR, ADD_IT_YOURSELF),
-    asks("git.update-by", ANSWERS_FOR, "git.pull"),
+    asks("git.update-by", ANSWERS_FOR, ANY_DIRECTORY),
     // The person sees one repository of several: the branch, the log, the changes (G51).
     asks("git.choose-repository", CHOOSE, ASK),
     asks("git.work-with-repository", OTHER_REPOSITORY, ANY_DIRECTORY),
@@ -1966,11 +1867,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.open-task-now", CHANGES_AN_ISSUE, ASK),
     asks("git.task-choose-from", CHOOSE, SET_A_TASK),
     asks("git.task-choose-step", CHOOSE, SET_A_TASK),
-    asks(
-        "git.switch-task",
-        CHOOSE,
-        "git.checkout with `branch`, the branch of the task",
-    ),
+    asks("git.switch-task", CHOOSE, ANY_DIRECTORY),
     asks("git.change-task-state", CHOOSE, ASK),
     asks("git.task-take-step", CHANGES_AN_ISSUE, ASK),
     asks("git.browse-task", BROWSER, ASK),
@@ -2114,11 +2011,7 @@ pub const CLOSED: &[Closed] = &[
         "opens the window Settings for a person",
         "settings.list and settings.set",
     ),
-    asks(
-        "editor.choose-encoding",
-        CHOOSE,
-        "editor.add-byte-order-mark or editor.remove-byte-order-mark",
-    ),
+    asks("editor.choose-encoding", CHOOSE, EDIT_THE_FILE),
     // --- The part `regexp`.
     asks("editor.check-regexp", TYPE, TRY_IT_YOURSELF),
     asks("editor.explain-regexp", TYPE, TRY_IT_YOURSELF),
@@ -2135,11 +2028,7 @@ pub const CLOSED: &[Closed] = &[
         "starts another application on the computer of the person",
         ASK,
     ),
-    asks(
-        "editor.choose-indentation",
-        CHOOSE,
-        "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
-    ),
+    asks("editor.choose-indentation", CHOOSE, EDIT_THE_FILE),
     asks("editor.override-file-type", CHOOSE, ASK),
     asks(
         "editor.choose-json-schema",
@@ -2204,9 +2093,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.inspect-code",
         "opens a menu where a person chooses what is inspected",
-        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
-         editor.inspect-scope",
+        CHECK_THE_FILES,
     ),
+    // The linters are programs of the project: the person is asked about each run (L13, docs/decisions/0212).
+    asks("editor.inspect-project", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-uncommitted", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-directory", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-file", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-scope", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("editor.inspect-again", RUNS_A_LINTER, CHECK_THE_FILES),
+    asks("lsp.inspect-code", RUNS_A_LINTER, CHECK_THE_FILES),
     asks(
         "editor.problems-view-options",
         "opens a menu where a person chooses what the window Problems shows",
@@ -2217,52 +2113,59 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "lsp.services",
         "opens a list where a person chooses what to do with the language services",
-        "lsp.restart, lsp.restart-checks and lsp.check-project",
+        "lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees",
     ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
-    asks(
-        "project-tree.reformat-code",
-        CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.reformat",
-    ),
+    asks("project-tree.reformat-code", CHOOSE, FORMAT_THE_FILES),
     asks(
         "project-tree.optimize-imports",
         CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+        "edit the files yourself",
     ),
     asks(
         "project-tree.reformat-with-prettier",
         CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
+        FORMAT_THE_FILES,
     ),
     asks(
         "editor.reformat-files-with-prettier",
         CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
+        FORMAT_THE_FILES,
+    ),
+    asks("editor.reformat-files", CHOOSE, FORMAT_THE_FILES),
+    asks(
+        "editor.code-cleanup",
+        "opens a window where a person chooses which files are cleaned up",
+        FORMAT_THE_FILES,
     ),
     asks(
-        "editor.reformat-files",
-        CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.reformat",
+        "editor.silent-code-cleanup",
+        "changes many files as the person chose the last time",
+        FORMAT_THE_FILES,
     ),
     asks(
         "editor.prepare-files",
         "puts the files of a commit in order when the window Commit asks for it",
-        "editor.open-file with the `path` of a file, then editor.reformat",
+        FORMAT_THE_FILES,
     ),
     asks(
         "editor.optimize-imports-in-files",
         CHOOSE,
-        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+        "edit the files yourself",
     ),
     asks("editor.implement-members", CHOOSE, "edit the file yourself"),
     asks("editor.override-methods", CHOOSE, "edit the file yourself"),
     asks(
         "editor.reformat-file",
         "opens a window where a person chooses what is formatted",
-        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
+        FORMAT_THE_FILES,
     ),
     // --- The tool windows and the notifications (docs/decisions/0188).
+    asks(
+        "ui.go-to-agent-question",
+        "takes the keyboard from what the person types",
+        ASK,
+    ),
     asks(
         "ui.close-first-notification",
         "closes a card a person may not have read",
@@ -2278,6 +2181,351 @@ pub const CLOSED: &[Closed] = &[
     asks("ui.save-layout-as", LAYOUTS, ASK),
     asks("ui.rename-layout", LAYOUTS, ASK),
     asks("ui.delete-layout", LAYOUTS, ASK),
+    // --- What changes the project or starts a program of it without a question (docs/decisions/0212, section 11).
+    // Text of a file that is open.
+    asks("editor.undo", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.redo", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.revert-change", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.undo-replace-in-files",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.convert-export", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.convert-import", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.introduce-destructuring",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.convert-parameters", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.expand-word", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.expand-word-back", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.comment-line", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.comment-block", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.duplicate-line", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.delete-line", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.move-line-up", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.move-line-down", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.join-lines", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.start-new-line", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.start-new-line-before",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.split-line", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.toggle-case", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.sort-lines", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.reverse-lines", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.fix-doc-comment", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.complete-statement", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.move-statement-up", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.move-statement-down",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.move-element-left", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.move-element-right", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.add-byte-order-mark",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.remove-byte-order-mark",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.convert-indents-to-spaces",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.convert-indents-to-tabs",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.auto-indent-lines", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.apply-first-fix", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.remove-unused-imports",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.sort-imports", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.undo-code-cleanup", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.line-separator-crlf",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.line-separator-lf", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.line-separator-cr", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.uninject-language", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-bold", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-italic", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.markdown-strikethrough",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.markdown-code", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-link", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-image", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-bullets", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-numbers", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-tasks", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-table", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-contents", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-paragraph", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-1", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-2", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-3", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-4", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-5", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-heading-6", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-row-above", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-row-below", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-row-up", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks("editor.markdown-row-down", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.markdown-row-delete",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-column-before",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-column-after",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-column-left",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-column-right",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-column-delete",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-align-none",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-align-left",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-align-center",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks(
+        "editor.markdown-align-right",
+        CHANGES_THE_TEXT,
+        EDIT_THE_FILE,
+    ),
+    asks("editor.reformat", CHANGES_THE_TEXT, FORMAT_THE_FILES),
+    asks("editor.optimize-imports", CHANGES_THE_TEXT, EDIT_THE_FILE),
+    asks(
+        "editor.reformat-with-prettier",
+        CHANGES_THE_TEXT,
+        FORMAT_THE_FILES,
+    ),
+    // The question of a file that changed on the disk too.
+    asks("editor.keep-changes", ANSWERS_FOR, ASK),
+    asks("editor.reload-from-disk", ANSWERS_FOR, ASK),
+    // Files and directories of the project.
+    asks("editor.create-file", MAKES_FILES, MAKE_IT_YOURSELF),
+    asks("editor.create-directory", MAKES_FILES, MAKE_IT_YOURSELF),
+    asks("editor.copy-file", MAKES_FILES, MAKE_IT_YOURSELF),
+    asks("project-tree.create", MAKES_FILES, MAKE_IT_YOURSELF),
+    asks(
+        "project-tree.new-package-json",
+        MAKES_FILES,
+        MAKE_IT_YOURSELF,
+    ),
+    asks(
+        "project-tree.new-editorconfig",
+        MAKES_FILES,
+        MAKE_IT_YOURSELF,
+    ),
+    // Settings that everybody who works on the project has.
+    asks("editor.take-code-style", OF_THE_PROJECT, ASK),
+    asks("editor.mark-directory-as-excluded", OF_THE_PROJECT, ASK),
+    asks("editor.mark-directory-as-tests", OF_THE_PROJECT, ASK),
+    asks("editor.mark-directory-as-resources", OF_THE_PROJECT, ASK),
+    asks("editor.spelling-save-to-project", OF_THE_PROJECT, ASK),
+    asks("lsp.eslint-code-style", OF_THE_PROJECT, ASK),
+    // Programs.
+    asks("terminal.rerun", RUNS_A_PROGRAM, ASK_TO_START_IT),
+    asks(
+        "terminal.stop-program",
+        "ends a program that the person runs",
+        ASK,
+    ),
+    asks("lsp.check-project", RUNS_THE_COMPILER, CHECK_THE_FILES),
+    asks("lsp.download", "downloads a program from the network", ASK),
+    // Git: the files of the working tree.
+    asks("git.pull", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.create-branch", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.checkout", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.merge", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.rebase", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks(
+        "git.checkout-revision-named",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks("git.smart-checkout", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.join-branch", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.checkout-rebased", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.take-file-from", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.checkout-anyway", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.revert-difference", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.unshelve", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.unshelve-and-drop", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.unshelve-with-index", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.shelve-with-message", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.stash-create", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.stash-apply", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.stash-pop", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.stash-silently", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.branch-from-stash", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.continue", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks(
+        "git.conflicts-accept-yours",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks(
+        "git.conflicts-accept-theirs",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks("git.branch-checkout", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks(
+        "git.branch-checkout-rebase",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks(
+        "git.branch-checkout-update",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks("git.branch-rebase", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.branch-merge", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.branch-update", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.branch-pull-rebase", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.branch-pull-merge", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.log-checkout-revision", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.log-files-cherry-pick", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.log-files-revert", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.log-cherry-pick", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.log-revert", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.history-undo", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.reset-to", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.rewrite-start", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.review-checkout", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks(
+        "git.review-resolve-conflicts",
+        CHANGES_THE_TREE,
+        ANY_DIRECTORY,
+    ),
+    asks("git.create-repository", CHANGES_THE_TREE, ANY_DIRECTORY),
+    asks("git.ignore-file", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.ignore-selected", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.exclude-file", CHANGES_THE_TREE, EDIT_THE_FILE),
+    asks("git.exclude-selected", CHANGES_THE_TREE, EDIT_THE_FILE),
+    // The window of the merge of a file.
+    asks(
+        "git.merge-take-changes",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-take-changes-of-yours",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-take-changes-of-theirs",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-resolve-simple",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-use-yours",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-use-theirs",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-undo",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-redo",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-apply",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-cancel",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-accept-yours",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    asks(
+        "git.merge-accept-theirs",
+        MERGES,
+        "resolve the conflict in the file yourself",
+    ),
+    // Commits and branches.
+    asks("git.commit", COMMITS, ANY_DIRECTORY),
+    asks(
+        "git.log-undo-commit",
+        "takes back the last commit of the person",
+        ASK,
+    ),
+    asks("git.delete-branch", DELETES_A_BRANCH, ASK),
+    asks("git.delete-branch-of-worktree", DELETES_A_BRANCH, ASK),
+    asks("git.delete-following-branches", DELETES_A_BRANCH, ASK),
+    asks("git.branch-delete", DELETES_A_BRANCH, ASK),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

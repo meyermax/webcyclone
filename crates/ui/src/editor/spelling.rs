@@ -678,12 +678,12 @@ mod tests {
         testing::{TestProject, settle, wait_until},
     };
 
-    /// Knows the words of a list, in any case, and one better word.
+    /// Knows the words of a list, a name with its capital only, and one better word.
     struct Few(&'static [&'static str]);
 
     impl Speller for Few {
         fn knows(&self, word: &str) -> bool {
-            self.0.contains(&word.to_lowercase().as_str())
+            self.0.contains(&word) || self.0.contains(&word.to_lowercase().as_str())
         }
 
         fn suggests(&self, word: &str) -> Vec<String> {
@@ -701,6 +701,7 @@ mod tests {
         "plain",
         "read",
         "привет",
+        "English",
     ];
 
     fn started(path: &str, text: &str, settings: &str) -> (TestProject, Runtime<State>) {
@@ -721,13 +722,14 @@ mod tests {
     }
 
     /// L31, LG-106: the names where they are declared, the comments and the strings; not the names that are used, the
-    /// modules, the words of the trade.
+    /// modules, the words of the trade, nor a word that a dictionary has with a capital.
     #[test]
     fn l31_lg106_the_typos_of_a_code() {
         let text = "\
 import { lodahs } from 'lodahs';
 // The wrods of a tsconfig
 const userNmae = 'plain txet';
+const englishText = 1;
 function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd`; }
 ";
         let (_project, mut rt) = started("a.ts", text, "");
@@ -798,16 +800,47 @@ function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd
     fn l31_lg107_the_files_and_the_switch() {
         let project = TestProject::new()
             .file("a.md", "wrods endd\n")
-            .file("words.dic", "1\nwrods/S\n")
-            .settings("[editor]\nspelling-dictionaries = [\"words.dic\"]\n");
+            .file("words.dic", "1\nwrods/S\n");
         let mut rt = window(&project);
         rt.state.editor.parts.spelling.speller = Box::new(Few(KNOWN));
         open(&mut rt, "a.md");
+        wait_until(&mut rt, "the typos", |s| typos(s) == ["wrods", "endd"]);
+        // The text was looked at before: it is once more when the file is read.
+        let settings = &rt.state.project.as_ref().unwrap().settings;
+        let files = Value::Texts(vec!["words.dic".to_owned()]);
+        let set = settings.set(SettingsLayer::User, DICTIONARIES, files);
+        set.unwrap().detach();
         wait_until(&mut rt, "the words of the file", |s| typos(s) == ["endd"]);
         let settings = &rt.state.project.as_ref().unwrap().settings;
         let off = settings.set(SettingsLayer::User, SPELLING, false).unwrap();
         off.detach();
-        wait_until(&mut rt, "nothing is looked at", |s| typos(s).is_empty());
+        // The window is built again when the waves go, and not after that.
+        let mut has_changed = false;
+        for _ in 0..2_000 {
+            has_changed |= poll(&mut rt.state);
+            if typos(&rt.state).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(typos(&rt.state).is_empty() && has_changed);
+        assert!(!poll(&mut rt.state));
+    }
+
+    /// L47, LG-108: the code in a text of Markdown is no sentence: what stands twice in it is not wrong, and the sentences
+    /// around it are looked through.
+    #[test]
+    fn l47_lg108_the_code_between_the_sentences() {
+        let text = "Call the `run go go now` twice. Then open the the file.\n";
+        let (_project, mut rt) = started("a.md", text, "");
+        let flaws = |s: &State| -> Vec<Range<usize>> {
+            let flaws = s.editor.front().unwrap().parts.spelling.flaws.iter();
+            flaws.map(|flaw| flaw.range.clone()).collect()
+        };
+        wait_until(&mut rt, "the flaw", |s| !flaws(s).is_empty());
+        let at = text.find("the the").unwrap();
+        let flaws = flaws(&rt.state);
+        assert_eq!((flaws.len(), &flaws[0]), (1, &(at..at + 7)));
     }
 
     /// L47, LG-108: what is wrong in a sentence has a wave and a row that puts it right; a code has none, and the switch

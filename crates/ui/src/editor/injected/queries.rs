@@ -82,7 +82,11 @@ fn is_graphql(text: &str) -> bool {
     let after = after.trim_start();
     match first {
         "query" | "mutation" | "subscription" => {
-            after.starts_with('{') || !name.is_empty() && after.starts_with(['(', '@'])
+            // One without a name may have variables too: `query ($id: ID!) {`.
+            let variables = after.strip_prefix('(').map(str::trim_start);
+            after.starts_with('{')
+                || variables.is_some_and(|it| it.starts_with('$'))
+                || !name.is_empty() && after.starts_with(['(', '@'])
         }
         "fragment" => !name.is_empty() && after.starts_with("on ") && after.contains('{'),
         _ => false,
@@ -143,6 +147,8 @@ mod tests {
             "mutation Add { add }",
             "fragment A on User { id }",
             "query User @cached { id }",
+            "query ($id: ID!) { user(id: $id) { id } }",
+            "mutation(\n  $id: ID!\n) {\n  remove(id: $id)\n}",
         ] {
             assert!(is("GraphQL", text), "{text}");
         }
@@ -150,6 +156,8 @@ mod tests {
             "",
             "query",
             "query the server",
+            "query (the server)",
+            "mutation @ work",
             "mutation of a gene",
             "fragment of a text",
             "queries { a }",

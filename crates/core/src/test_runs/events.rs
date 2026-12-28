@@ -210,6 +210,10 @@ mod tests {
         assert_eq!(event.failures[1].values, None);
         assert_eq!((event.snapshots, event.is_again), (2, false));
         assert_eq!(read(r#"{"is":"end"}"#).unwrap().about, About::End);
+        // The lines are from one: a test of nowhere says zero.
+        let nowhere =
+            r#"{"is":"test","file":"/p/a.test.ts","names":["adds"],"state":"passed","line":0}"#;
+        assert_eq!(read(nowhere).unwrap().line, None);
         for line in [
             "",
             "{",

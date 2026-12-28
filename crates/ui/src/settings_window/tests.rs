@@ -1499,6 +1499,14 @@ fn u45_ui118_the_search_goes_to_the_page_and_marks_the_words() {
     // The words are on other pages before it too: the page of this name is meant.
     window.search("file types");
     assert_eq!(window.view().page(), Some(&Page::Own("file-types")));
+    // So are the words about Power Save Mode, on a page before it: the page with a setting of this name is meant.
+    window.search("spelling");
+    let languages = Page::Own("natural-languages");
+    assert_eq!(window.view().page(), Some(&languages));
+    assert_eq!(window.view().shown()[0], "editor.spelling");
+    // Words that are in no name are looked for in what is said of the settings.
+    window.search("inlay hints, code vision, spelling.");
+    assert!(window.view().shown().contains(&"ui.power-save".to_owned()));
     window.search("ligatures");
     window.search("zzz");
     assert!(window.tree().is_empty());

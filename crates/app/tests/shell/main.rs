@@ -94,7 +94,8 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
 }
 
 /// RU-3, UI-2, UI-18: every tool window of the built-in plugins has its button on the stripe of its side, with the
-/// picture of its icon; a place is shown at the start when its first window says so.
+/// picture of its icon; a place is shown at the start when its first window says so. SonarQube has none where nothing is on
+/// a server (L30, docs/decisions/0209).
 #[test]
 fn ru3_ui2_ui18_every_built_in_window_has_its_button_with_its_icon() {
     let project = support::project();
@@ -107,6 +108,10 @@ fn ru3_ui2_ui18_every_built_in_window_has_its_button_with_its_icon() {
     for entry in &windows {
         let window = &entry.value;
         let button = stripes::button_key(&window.id);
+        if window.id == "git.sonarqube" {
+            assert!(rt.find(&button).is_none(), "nobody uses SonarQube here");
+            continue;
+        }
         let (x, _) = rt
             .find(&button)
             .unwrap_or_else(|| panic!("no button of {}", window.id));

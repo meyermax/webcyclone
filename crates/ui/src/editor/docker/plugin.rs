@@ -571,7 +571,10 @@ mod unit {
             said(DELETE_NOW, project()),
             "compose --project-name shop down"
         );
+        assert_eq!(said(DELETE_NOW, container()), "rm --force a1");
+        assert_eq!(said(DELETE_NOW, Thing::Image("i".into())), "image rm i");
         assert_eq!(said(DELETE_NOW, Thing::Volume("v".into())), "volume rm v");
+        assert_eq!(said(DELETE_NOW, Thing::Network("n".into())), "network rm n");
         assert_eq!(said(SHOW_LOG, container()), "logs --follow --tail 1000 a1");
         assert_eq!(said(START, Thing::Image("i".into())), "");
         assert_eq!(said(OPEN_TERMINAL, project()), "");

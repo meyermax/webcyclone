@@ -371,6 +371,26 @@ mod tests {
         commit.set_last_files(vec![change("d.ts", Kind::Modified)]);
         commit.set_amend(true);
         assert!(commit.plan(false).unwrap().without.is_empty());
+        commit.toggle("amended:d.ts");
+        assert_eq!(commit.plan(false).unwrap().without, ["d.ts"]);
+        // The commit is another one while Amend is on, and has the same file.
+        commit.set_last_files(vec![
+            change("d.ts", Kind::Modified),
+            change("e.ts", Kind::Added),
+        ]);
+        assert!(commit.plan(false).unwrap().without.is_empty());
+    }
+
+    /// GT-57: while only the message of the last commit changes its files are not shown, and all of them stay in it.
+    #[test]
+    fn g38_gt57_only_the_message_of_the_last_commit() {
+        let commit = amending();
+        commit.set_amend(true);
+        commit.toggle("amended:b.ts");
+        assert_eq!(commit.plan(false).unwrap().without, ["b.ts"]);
+        assert!(commit.edit_the_last_message());
+        assert_eq!(ids(&commit), ["section:changes", "file:a.ts"]);
+        assert!(commit.plan(false).unwrap().without.is_empty());
     }
 
     /// G38, GT-47: a commit that joins an earlier one is a `fixup!` with its message, an `amend!` with another one, and no

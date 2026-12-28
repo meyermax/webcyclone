@@ -27,8 +27,13 @@ use super::{
     Editor, News,
     files::{self, deleted::Deleted},
     follow_the_front,
+    language::tools,
     requests::ByteEdits,
     tab,
+};
+use crate::find_in_files::{
+    replace,
+    rewrite::{self, Back, Files},
 };
 
 /// How many changes of several files can be taken back as one.
@@ -62,6 +67,9 @@ struct Group {
     made: Vec<String>,
     /// It is taken back together with the one before: several files that moved at once.
     joins: bool,
+    /// Every file of a change of too many to keep their texts (N58): they go back by their hashes, and the members only say
+    /// whose undo it is.
+    by_hash: Option<Arc<Vec<Back>>>,
 }
 
 impl Group {
@@ -98,6 +106,16 @@ impl Groups {
         }
         self.single = None;
         self.push(group);
+    }
+
+    /// Keeps a change of many files; `members` are the ones with a tab.
+    pub(super) fn keep_made(&mut self, members: Vec<Member>, made: Arc<Vec<Back>>) {
+        self.single = None;
+        self.push(Group {
+            members,
+            by_hash: Some(made),
+            ..Group::default()
+        });
     }
 
     fn push(&mut self, group: Group) {
@@ -313,6 +331,22 @@ fn take_back(editor: &mut Editor, undone: u64, group: Group) {
     let runtime = link.runtime.clone();
     let (paths, send) = (link.paths.clone(), link.send.clone());
     let (moved, deleted) = (group.moved, group.deleted);
+    if let Some(made) = group.by_hash {
+        let Some(services) = tools::services(editor) else {
+            return;
+        };
+        let documents = services.shared.documents.clone();
+        runtime.spawn(Box::pin(async move {
+            // The one of the undo has its text again already.
+            let error = match rewrite::take_back(Files { documents, paths }, made).await {
+                Ok(left) if left.is_empty() => return,
+                Ok(left) => replace::incomplete("a change of several files", &left),
+                Err(error) => error,
+            };
+            messages.command_failed(error);
+        }));
+        return;
+    }
     let mut left = Vec::new();
     for member in group.members {
         if member.tab == undone {

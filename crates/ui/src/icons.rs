@@ -31,6 +31,19 @@ const OWN: &[(&str, &str)] = &[
     (TSX_DARK, include_str!("../assets/icons/file-tsx_dark.svg")),
     (JSX, include_str!("../assets/icons/file-jsx.svg")),
     (JSX_DARK, include_str!("../assets/icons/file-jsx_dark.svg")),
+    (HTTP, include_str!("../assets/icons/file-http.svg")),
+    (
+        HTTP_DARK,
+        include_str!("../assets/icons/file-http_dark.svg"),
+    ),
+    (
+        DOCKERFILE,
+        include_str!("../assets/icons/file-dockerfile.svg"),
+    ),
+    (
+        DOCKERFILE_DARK,
+        include_str!("../assets/icons/file-dockerfile_dark.svg"),
+    ),
     (SCSS, include_str!("../assets/icons/file-scss.svg")),
     (
         SCSS_DARK,
@@ -160,6 +173,11 @@ const JSX: &str = "webcyclone/icons/file-jsx.svg";
 const JSX_DARK: &str = "webcyclone/icons/file-jsx_dark.svg";
 const SCSS: &str = "webcyclone/icons/file-scss.svg";
 const SCSS_DARK: &str = "webcyclone/icons/file-scss_dark.svg";
+// The files of requests and of images (docs/decisions/0205).
+const HTTP: &str = "webcyclone/icons/file-http.svg";
+const HTTP_DARK: &str = "webcyclone/icons/file-http_dark.svg";
+const DOCKERFILE: &str = "webcyclone/icons/file-dockerfile.svg";
+const DOCKERFILE_DARK: &str = "webcyclone/icons/file-dockerfile_dark.svg";
 // What the log and the console draw where `main` has icons of gpui-kit (docs/decisions/0163).
 const DELETE: &str = "webcyclone/icons/delete.svg";
 // What the log and the console of the window Git draw (docs/decisions/0167).
@@ -640,6 +658,9 @@ pub fn file_picture(name: &str) -> Picture {
             return colors!("fileTypes/config");
         }
         name if name.starts_with(".env.") => return colors!("fileTypes/config"),
+        name if name == "containerfile" || name.split('.').next() == Some("dockerfile") => {
+            return Picture::colors(DOCKERFILE, Some(DOCKERFILE_DARK));
+        }
         _ => {}
     }
     let extension = name
@@ -655,6 +676,8 @@ pub fn file_picture(name: &str) -> Picture {
         // The reference draws CSS with the same colors in both themes.
         Some("css") => Picture::colors(expui!("fileTypes/css.svg"), None),
         Some("scss" | "sass") => Picture::colors(SCSS, Some(SCSS_DARK)),
+        Some("http" | "rest") => Picture::colors(HTTP, Some(HTTP_DARK)),
+        Some("dockerfile") => Picture::colors(DOCKERFILE, Some(DOCKERFILE_DARK)),
         Some("html" | "htm" | "xhtml") => colors!("fileTypes/html"),
         Some("md" | "markdown" | "mdx") => colors!("fileTypes/markdown"),
         Some("yaml" | "yml") => colors!("fileTypes/yaml"),
@@ -824,7 +847,7 @@ pub fn chevron(expanded: bool) -> Picture {
     }
 }
 
-/// The picture of a mark of inheritance before the number of a line (NAV-8), for the editor of R3: the marks of the
+/// The picture of a mark of inheritance after the number of a line (NAV-8), for the editor of R3: the marks of the
 /// reference, of their own colors.
 pub fn line_mark(kind: LineMarkKind) -> Picture {
     match kind {

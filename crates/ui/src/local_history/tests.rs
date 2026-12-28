@@ -5,7 +5,7 @@ use std::fs;
 
 use futures_lite::future::block_on;
 use rune::Runtime;
-use webcyclone_core::writes;
+use webcyclone_core::{SettingsLayer, writes};
 
 use super::*;
 use crate::{
@@ -51,6 +51,16 @@ fn run(rt: &mut Runtime<State>, command: &str, args: &[(&str, &str)]) {
     settle(rt, 2);
 }
 
+/// A message to the agent. The command does its work on another thread: what is written after this is of the turn.
+fn begin(rt: &mut Runtime<State>, words: &str) {
+    let number = |history: &LocalHistory| history.last_turn().map(|turn| turn.number);
+    let before = number(&history(rt));
+    run(rt, BEGIN_TURN, &[(TEXT, words)]);
+    wait_until(rt, "the turn begins", |s| {
+        number(&s.project.as_ref().unwrap().local_history) != before
+    });
+}
+
 /// Another program writes a file (`None`: deletes it), and the history sees it.
 fn write(rt: &mut Runtime<State>, project: &TestProject, path: &str, text: Option<&str>) {
     let file = project.root().join(path);
@@ -87,6 +97,18 @@ fn details_of(rt: &Runtime<State>) -> Vec<String> {
     let mut details: Vec<(f32, String)> = details.collect();
     details.sort_by(|(one, _), (other, _)| one.total_cmp(other));
     details.into_iter().map(|(_, detail)| detail).collect()
+}
+
+/// The words are what is drawn, so a frame is needed for each look.
+#[track_caller]
+fn until_the_first_detail(rt: &mut Runtime<State>, wanted: &str) {
+    let began = std::time::Instant::now();
+    while details_of(rt).first().is_none_or(|first| first != wanted) {
+        let said = details_of(rt);
+        assert!(began.elapsed().as_secs() < 20, "no {wanted}: {said:?}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        settle(rt, 1);
+    }
 }
 
 #[track_caller]
@@ -257,11 +279,7 @@ fn l37_lg142_the_last_turn_of_an_agent() {
     });
     assert_eq!(rows(&rt.state).len(), 0);
     write(&mut rt, &project, "a.ts", Some("mine"));
-    run(
-        &mut rt,
-        BEGIN_TURN,
-        &[(TEXT, "\n Fix the sum\nand the tests")],
-    );
+    begin(&mut rt, "\n Fix the sum\nand the tests");
     write(&mut rt, &project, "a.ts", Some("first"));
     write(&mut rt, &project, "a.ts", Some("second"));
     write(&mut rt, &project, "b.ts", Some("changed"));
@@ -307,9 +325,34 @@ fn l37_lg142_the_last_turn_of_an_agent() {
     });
 
     // The next message begins another turn.
-    run(&mut rt, BEGIN_TURN, &[(TEXT, "")]);
+    begin(&mut rt, "");
     run(&mut rt, SHOW_TURN, &[]);
-    assert_eq!(details_of(&rt)[0], "A message to the agent");
+    until_the_first_detail(&mut rt, "A message to the agent");
+}
+
+/// L37, LG-142: a file that got another name since the message has the old one back by its own row; the others stay.
+#[test]
+fn l37_lg142_one_renamed_file_of_the_turn() {
+    let trash = tempfile::tempdir().unwrap();
+    let _trashed = writes::trash_into(trash.path());
+    let project = TestProject::new().file("a.ts", "a").file("old.ts", "old");
+    let mut rt = window(&project);
+    begin(&mut rt, "Rename it");
+    write(&mut rt, &project, "a.ts", Some("first"));
+    let root = project.root();
+    fs::rename(root.join("old.ts"), root.join("other.ts")).unwrap();
+    run(&mut rt, SHOW_TURN, &[]);
+    until_rows(&mut rt, 2);
+    let turn = history(&rt).last_turn().unwrap().number;
+    let renamed = row(Node::Since(turn, "other.ts".into()));
+    run(&mut rt, REVERT, &[(ELEMENT, &renamed)]);
+    until_asked(&mut rt);
+    agree(&mut rt);
+    wait_until(&mut rt, "the old name", |_| {
+        on_the_disk(&project, "old.ts").as_deref() == Some("old")
+            && on_the_disk(&project, "other.ts").is_none()
+    });
+    assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("first"));
 }
 
 /// UI-159: the history of the selected lines has only the states in which they changed.
@@ -376,12 +419,10 @@ fn u18_ui159_the_history_is_cleared_after_a_question() {
     });
     assert_eq!(on_the_disk(&project, "a.ts").as_deref(), Some("two"));
 
+    // By the setting, as a person does: the history reads it a little after the project is open, whatever it was told before.
     let settings = rt.state.project.as_ref().unwrap().settings.clone();
-    let off = Wanted {
-        is_on: false,
-        ..wanted(&settings)
-    };
-    block_on(history(&rt).want(off));
+    let set = settings.set(SettingsLayer::User, super::ENABLED, false);
+    block_on(set.unwrap()).unwrap();
     run(&mut rt, SHOW_PROJECT, &[]);
     wait_until(&mut rt, "it says that it is off", |s| {
         rows(s)

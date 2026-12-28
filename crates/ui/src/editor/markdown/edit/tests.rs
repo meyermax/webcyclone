@@ -19,7 +19,9 @@ use crate::{
         tests::{done, front_text, open, run, until_text, window},
         typing::change::marked,
     },
-    testing::{TestProject, click, press_keys, rect, settle, type_text, wait_until},
+    testing::{
+        TestProject, click, press_keys, rect, settle, type_text, wait_until, words_under_pointer,
+    },
     window::State,
 };
 
@@ -248,6 +250,82 @@ fn l27_lg079_ed146_the_handles_of_a_table() {
         shown(&rt),
         "x\n\n| b | a |\n|---|---|\n| f | e |\n| d | c‸ |\n"
     );
+}
+
+/// L27, ED-146: a row that goes on in the next lines of the window has its handle beside all of them, and is carried by the
+/// height it has there.
+#[test]
+fn l27_ed146_a_row_of_several_lines_is_carried() {
+    let long = "word ".repeat(80);
+    let text = format!("| a | b |\n|---|---|\n| c‸ | {long}|\n| e | f |\n| g | h |\n");
+    let (_project, mut rt) = with("a.md", &text, "");
+    let line = rt.state.code_font.style().line_px();
+    let [x, y, width, height] = rect(&rt, handles::ROW);
+    assert!(height > 1.5 * line, "{height} {line}");
+    // Its middle comes into the next row, which has one line.
+    let (x, middle) = (x + width / 2., y + height / 2.);
+    let below = middle + height / 2. + line / 2.;
+    rt.pointer_down(x, middle);
+    rt.pointer_move(x, below);
+    rt.frame(1. / 60.);
+    let mark = rect(&rt, handles::MARK)[1];
+    assert!(
+        (mark - (y + height + line)).abs() < 1.,
+        "{mark} {y} {height}"
+    );
+    rt.pointer_up(x, below);
+    settle(&mut rt, 2);
+    let text = front_text(&rt);
+    let first = |line: &str| line.trim_start_matches("| ").chars().next();
+    let firsts: String = text.lines().filter_map(first).collect();
+    assert_eq!(firsts, "a|ecg");
+
+    // The handle of a column whose head goes on in the next line is as long as what is seen of it in the first.
+    let text = format!("| a | {long}‸|\n|---|---|\n| c | d |\n");
+    let (_project, rt) = with("a.md", &text, "");
+    let width = rect(&rt, handles::COLUMN)[2];
+    assert!(width > 100., "{width}");
+}
+
+/// L27, LG-079: what is opened lies over the handles, which lie on the text: the menu of the right button too.
+#[test]
+fn l27_lg079_a_menu_lies_over_the_handles() {
+    let (_project, mut rt) = with("a.md", "| a | b |\n|---|---|\n| c‸ | d |\n", "");
+    let [x, y, width, height] = rect(&rt, handles::ROW);
+    let at = (x + width + 20., y + height / 2.);
+    rt.secondary_down(at.0, at.1);
+    rt.secondary_up(at.0, at.1);
+    settle(&mut rt, 2);
+    let elements = rt.elements();
+    let place = |key: &str| {
+        let place = elements
+            .iter()
+            .position(|it| it.key.as_deref() == Some(key));
+        place.unwrap_or_else(|| panic!("no {key}"))
+    };
+    let menu = place(context_menu::MENU);
+    assert!(place(handles::ROW) < menu && place(handles::COLUMN) < menu);
+}
+
+/// L27, LG-079: a handle says what it is for under the pointer, and not over the menu that a press opens.
+#[test]
+fn l27_lg079_the_words_of_a_handle_go_when_its_menu_comes() {
+    const TABLE: &str = "| a | b |\n|---|---|\n| c‸ | d |\n";
+    let says = |rt: &mut Runtime<State>| {
+        let words = words_under_pointer(rt, handles::ROW);
+        words.iter().any(|words| words.contains("press for what"))
+    };
+    let (_project, mut rt) = with("a.md", TABLE, "");
+    assert!(says(&mut rt));
+
+    // Pressed before the words came, Rune would show them after the press; and again when the pointer comes back.
+    let (_project, mut rt) = with("a.md", TABLE, "");
+    click(&mut rt, handles::ROW);
+    assert!(!says(&mut rt));
+    rt.pointer_move(2., 2.);
+    rt.frame(1. / 60.);
+    assert!(!says(&mut rt));
+    assert!(menu::opened(&rt.state).is_some(), "the menu is still there");
 }
 
 /// L27, LG-079, ED-147: the menu of a Markdown text has Insert; the one of another text has not.

@@ -485,6 +485,30 @@ fn e40_e39_the_blanks_of_the_rows_have_their_signs() {
     assert_eq!(signs, 150);
 }
 
+/// E40, E39, RS-11: the signs of the rows after the first one stand where the rows begin, under the first letter of the line.
+#[test]
+fn e40_e39_the_signs_follow_the_indent_of_the_rows() {
+    let settings = "[editor]\nshow-whitespaces = true\nsoft-wrap-indent = true\n";
+    let text = format!("a\n        {}\n", "ab ".repeat(150));
+    let (_project, rt) = started("notes.md", &text, settings);
+    let rows = rows(&rt);
+    let lefts: Vec<f32> = (1..=rows.height_of(1))
+        .map(|row| {
+            let elements = rt.elements().into_iter().filter(|element| {
+                let mut path = element.path.split('/');
+                path.any(|key| key == blanks_key(row)) && element.text.is_some()
+            });
+            let lefts = elements.map(|element| element.rect[0]);
+            lefts.fold(f32::INFINITY, f32::min)
+        })
+        .collect();
+    assert!(lefts.len() > 2, "{lefts:?}");
+    let indent = 8. * rune::text::advance("0", rt.state.code_font.style());
+    for left in &lefts[1..] {
+        assert!((left - lefts[0] - indent).abs() < 0.5, "{lefts:?} {indent}");
+    }
+}
+
 /// E40, NFR-1: a key lays out the line it is typed in, not the text; a line that fits is not laid out at all.
 #[test]
 fn e40_nfr1_a_key_measures_its_line_only() {

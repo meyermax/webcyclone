@@ -176,6 +176,29 @@ fn r3_the_name_of_a_test_in_a_run() {
     }
 }
 
+/// RN-68, RN-37: the arrow stands after the number of its line, so a press on the number sets a breakpoint there and runs
+/// nothing.
+#[test]
+fn r13_rn68_the_arrow_of_a_test_stands_after_the_number() {
+    let project = project();
+    let mut rt = window(&project, true);
+    let id = rt.state.editor.front().unwrap().id;
+    let [left, ..] = rect(&rt, &format!("editor-gutter-{id}"));
+    let digits = 3. * rune::text::advance("0", rt.state.code_font.style());
+    let [arrow, top, _, height] = rect(&rt, &mark_key(1));
+    assert!(arrow > left + digits, "{arrow} {left} {digits}");
+    let (x, y) = (left + digits - 4., top + height / 2.);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    let debugger = &rt.state.project.as_ref().unwrap().debugger;
+    let lines: Vec<u32> = (debugger.breakpoints.lock().all().iter())
+        .map(|it| it.line)
+        .collect();
+    assert_eq!(lines, [1]);
+    assert!(!project.root().join("arguments.log").exists());
+}
+
 /// RN-68: a press on the arrow of a test runs it alone, by its names; then the arrows say how the tests went. The keys run
 /// the one at the caret.
 #[test]
@@ -354,6 +377,13 @@ fn r14_rn73_the_window_of_a_run() {
     click(&mut rt, &row_key(suite));
     assert_eq!(selected(&rt).as_deref(), Some("Shop"));
     assert_eq!(lines(&rt)[0], Line::Title("Shop › fails".into()));
+    // Into an open group, and back to it.
+    press_keys(&mut rt, "right");
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt).as_deref(), Some("Shop adds"));
+    press_keys(&mut rt, "left");
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt).as_deref(), Some("Shop"));
     press_keys(&mut rt, "left");
     settle(&mut rt, 2);
     assert_eq!(rows(&rt).len(), 3);
@@ -440,6 +470,51 @@ fn r23_rn77_a_run_is_made_again_after_a_change() {
         last.contains("--updateSnapshot --testNamePattern=^Shop fails$"),
         "{last}"
     );
+}
+
+/// RN-77: only the runs that the person turned it on for are made again; what a run or a build writes is no change.
+#[test]
+fn r23_rn77_the_other_runs_stay() {
+    let project = project().settings("\"tests.auto-test-delay\" = 0\n");
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::RUN_FILE);
+    let file = until_over(&mut rt, 0);
+    click(&mut rt, &mark_key(1));
+    let one = until_over(&mut rt, file.id);
+    assert_ne!(one.title, file.title);
+    run(&mut rt, plugin::REPEAT);
+    let before = asked(&project).len();
+    let changed = project.root().join("shop.ts");
+    fs::write(&changed, "export const one = 1;\n").unwrap();
+    let watcher = rt.state.project.as_ref().unwrap().watcher.clone();
+    watcher.saw(&changed, true);
+    until_over(&mut rt, one.id);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    settle(&mut rt, 5);
+    assert_eq!(asked(&project).len(), before + 1);
+    for (path, is_a_source) in [
+        ("src/a.ts", true),
+        ("src/a.css", false),
+        ("coverage/a.js", false),
+        ("node_modules/x/b.js", false),
+        (".cache/a.ts", false),
+    ] {
+        assert_eq!(super::is_a_source(path), is_a_source, "{path}");
+    }
+}
+
+/// RN-68: two tests of one line have one arrow, the one of the first of them.
+#[test]
+fn r13_rn68_a_line_has_one_arrow() {
+    let project = project().file(
+        "shop.test.ts",
+        "it('one', () => {}); it('two', () => {});\nit('three', () => {});\n",
+    );
+    let mut rt = window(&project, true);
+    let says = element(&rt, &mark_key(0)).label.unwrap_or_default();
+    assert!(says.contains("one"), "{says}");
+    click(&mut rt, &mark_key(0));
+    assert_eq!(until_over(&mut rt, 0).title, "one", "what the arrow says");
 }
 
 /// RN-82: the lines have a strip each after a run with coverage; an edit takes them away, as nobody knows them any more.
@@ -704,6 +779,11 @@ fn g40_rn81_the_tests_before_a_commit() {
     let said = asked(&project).remove(0);
     assert!(said.contains(" --findRelatedTests ") && said.ends_with("/src/shop.ts"));
     assert_eq!(shown(&rt.state).unwrap().title, "Tests of the Commit");
+    // No test failed, and the program did not end well.
+    jest(project.root(), &EVENTS[..2], "exit 2\n");
+    let failed = check(&mut rt, &["src/shop.ts"]);
+    assert_eq!(failed, [":0 “Tests of the Commit” ended with code 2"]);
+    jest(project.root(), &EVENTS, "echo written\nexit 1\n");
 
     let parts = rt.state.project.as_ref().unwrap().runs.clone();
     let tests = webcyclone_core::run_configurations::Tests {

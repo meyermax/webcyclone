@@ -104,7 +104,9 @@ fn u28_ui148_a_tab_goes_to_the_editors_and_back() {
     let tab = to_the_editors(&mut rt);
     let there = in_editor_tab(SCREEN, &tab);
     assert_eq!(title(&rt), "Local (2)");
-    assert!(screen_of(&rt, &there).contains("hello"));
+    until(&mut rt, "its output there", |rt| {
+        screen_of(rt, &there).contains("hello")
+    });
     assert!(is_shown(&rt), "the window has another tab");
     assert_eq!(tabs(&rt), ["Local*"]);
     assert!(!screen_of(&rt, SCREEN).contains("hello"));

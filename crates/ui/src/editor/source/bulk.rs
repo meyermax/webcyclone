@@ -76,9 +76,9 @@ pub const IMPORTS: &str = "reformat-files-imports";
 pub const MASK: &str = "reformat-files-mask";
 
 /// How many files are asked about at once.
-const AT_ONCE: usize = 4;
+pub(super) const AT_ONCE: usize = 4;
 /// How many of the files that failed the window names.
-const NAMED: usize = 6;
+pub(super) const NAMED: usize = 6;
 /// What nobody formats, also when version control does not say so.
 const PASSED: [&str; 4] = [".git", ".hg", ".svn", "node_modules"];
 
@@ -162,7 +162,7 @@ enum Stage {
 }
 
 /// A file and why it stays as it is.
-type Failed = (String, String);
+pub(super) type Failed = (String, String);
 
 #[derive(Default)]
 struct Running {
@@ -180,10 +180,17 @@ struct Running {
 
 /// The new text of a file that has no tab.
 pub(in crate::editor) struct Ready {
-    path: String,
+    pub(super) path: String,
     /// Of the text the edits are for.
     hash: u64,
-    edits: Vec<Edit>,
+    pub(super) edits: Vec<Edit>,
+}
+
+impl Ready {
+    /// Whether the edits are for this text.
+    pub(super) fn is_for(&self, text: &str) -> bool {
+        hash(text) == self.hash
+    }
 }
 
 /// What the tasks say.
@@ -531,27 +538,32 @@ pub(super) fn of_file(
         };
         return ask(editor, task);
     }
+    let work = work(editor, &file, steps)?;
+    ask(editor, async move {
+        let found = work.done(&file).await;
+        say(Found::File(file, found))
+    })
+}
+
+/// The steps of a file without a tab.
+pub(super) fn work(editor: &Editor, file: &str, steps: Vec<Step>) -> Option<Work> {
     let services = tools::services(editor)?;
     let link = editor.link.as_ref()?;
     let says = is_on(&link.settings, saving::EDITORCONFIG);
     let detects = is_on(&link.settings, kinds::settings::DETECTS);
     let by_default = kinds::settings::indentation_of(editor, indents::Said::default());
-    let work = Work {
+    Some(Work {
         services,
         paths: link.paths.clone(),
         store: link.store.clone(),
-        language: language_of(editor, &file),
-        indentation: move |mut said: indents::Said| {
+        language: language_of(editor, file),
+        indentation: Box::new(move |mut said: indents::Said| {
             if !says {
                 said.properties = Default::default();
             }
             said.with(by_default, detects)
-        },
+        }),
         steps,
-    };
-    ask(editor, async move {
-        let found = work.done(&file).await;
-        say(Found::File(file, found))
     })
 }
 
@@ -593,26 +605,35 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
 
 // A file without a tab.
 
-struct Work<F> {
+pub(super) struct Work {
     services: Services,
     paths: Arc<ProjectPaths>,
     store: DocumentStore,
     language: String,
-    indentation: F,
+    indentation: Box<dyn Fn(indents::Said) -> Indentation + Send + Sync>,
     steps: Vec<Step>,
 }
 
 /// A document that is open for the providers only. It is closed for them when this is dropped, also when a person stops
 /// everything; the tab that somebody opened meanwhile stays.
-struct Hidden {
+pub(super) struct Hidden {
     store: DocumentStore,
     calls: Calls,
     record: Record,
 }
 
 impl Hidden {
+    /// Nobody sees it until it has a text.
+    pub(super) fn new(store: DocumentStore, calls: Calls, record: Record) -> Self {
+        Self {
+            store,
+            calls,
+            record,
+        }
+    }
+
     /// The next version of the text.
-    fn put(&mut self, text: &Arc<str>) {
+    pub(super) fn put(&mut self, text: &Arc<str>) {
         self.record.version = self.store.next_version();
         self.store.put(OpenDocument {
             document: self.record.clone(),
@@ -639,8 +660,8 @@ impl Drop for Hidden {
     }
 }
 
-impl<F: Fn(indents::Said) -> Indentation> Work<F> {
-    async fn done(self, path: &str) -> Result<Option<Ready>, String> {
+impl Work {
+    pub(super) async fn done(self, path: &str) -> Result<Option<Ready>, String> {
         let opened = plugin::read(&self.paths, &EditorConfigs::new(), path);
         let opened = opened.map_err(|error| error.message)?;
         let before: Arc<str> = opened.read.file.text.as_str().into();

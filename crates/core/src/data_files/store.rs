@@ -48,7 +48,8 @@ const OLD: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// What is known of a schema.
 #[derive(Clone)]
 enum Kept {
-    Reading,
+    /// By the reading with this number.
+    Reading(u64),
     Read(Arc<Library>),
     /// It is not on this computer.
     Absent,
@@ -84,6 +85,36 @@ struct Known {
     failed: Option<(String, Reason)>,
     /// Grows with whatever the window shows.
     version: u64,
+    /// The number of the last reading.
+    readings: u64,
+}
+
+impl Known {
+    /// A schema is read from now on: the number of this reading.
+    fn begins(&mut self, address: &str) -> u64 {
+        self.readings += 1;
+        let reading = Kept::Reading(self.readings);
+        self.libraries.insert(address.to_owned(), reading);
+        self.readings
+    }
+
+    /// What a reading has found; `false`: a later one is asked, the file has changed since.
+    fn ends(&mut self, address: &str, reading: u64, kept: Kept) -> bool {
+        let own = self.libraries.get(address);
+        let is_the_last = matches!(own, Some(Kept::Reading(last)) if *last == reading);
+        if is_the_last {
+            self.libraries.insert(address.to_owned(), kept);
+        }
+        is_the_last
+    }
+}
+
+/// The looks at the open files. Several threads look at them: the one of the events, and each one that has read a schema.
+#[derive(Default)]
+struct Looks {
+    last: u64,
+    /// The look whose words stand, by the path of the file.
+    said: HashMap<String, u64>,
 }
 
 struct Shared {
@@ -93,6 +124,7 @@ struct Shared {
     /// Of the schemas that came; `None`: the program has no place for files.
     directory: Option<PathBuf>,
     known: Mutex<Known>,
+    looks: Mutex<Looks>,
     aside: Aside,
     /// Something came: the open documents are looked at again, and the window is drawn.
     news: Box<dyn Fn(&Schemas) + Send + Sync>,
@@ -126,6 +158,7 @@ impl Schemas {
             root,
             directory: data.map(|data| data.join(DIRECTORY)),
             known: Mutex::default(),
+            looks: Mutex::default(),
             aside,
             news: Box::new(news),
         }))
@@ -137,6 +170,29 @@ impl Schemas {
 
     pub fn version(&self) -> u64 {
         self.lock().version
+    }
+
+    fn looks(&self) -> MutexGuard<'_, Looks> {
+        self.0.looks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Somebody begins to look at an open file, before its text and its schema are asked for: the number for [`Self::say`].
+    pub fn begin_to_look(&self) -> u64 {
+        let mut looks = self.looks();
+        looks.last += 1;
+        looks.last
+    }
+
+    /// Says what a look at a file has found, unless a look that began later has said it already: the older one may have no
+    /// schema yet, and nobody looks again before the next edit.
+    pub fn say(&self, path: &str, look: u64, say: impl FnOnce()) {
+        let mut looks = self.looks();
+        let last = looks.said.entry(path.to_owned()).or_default();
+        if look >= *last {
+            *last = look;
+            // Under the lock: no other look says anything in between.
+            say();
+        }
     }
 
     /// The address of the schema a file waits for, when the person may let it come; with why it did not the last time.
@@ -283,7 +339,7 @@ impl Schemas {
         let mut known = self.lock();
         known
             .libraries
-            .retain(|_, kept| matches!(kept, Kept::Reading | Kept::Read(_)));
+            .retain(|_, kept| matches!(kept, Kept::Reading(_) | Kept::Read(_)));
         known.is_catalog_asked = known.catalog.is_some();
         known.version += 1;
         drop(known);
@@ -331,7 +387,7 @@ impl Schemas {
     }
 
     fn start(&self, address: String, may_ask: bool) {
-        self.lock().libraries.insert(address.clone(), Kept::Reading);
+        let reading = self.lock().begins(&address);
         let own = self.clone();
         (self.0.aside)(Box::new(move || {
             let kept = match own.library(&address, may_ask) {
@@ -339,11 +395,17 @@ impl Schemas {
                 Err(Missing::NotHere) => Kept::Absent,
                 Err(Missing::Wrong(reason)) => Kept::Failed(reason),
             };
+            let failed = match &kept {
+                Kept::Failed(reason) => Some((address.clone(), reason.clone())),
+                _ => None,
+            };
             let mut known = own.lock();
-            if let Kept::Failed(reason) = &kept {
-                known.failed = Some((address.clone(), reason.clone()));
+            if !known.ends(&address, reading, kept) {
+                return;
             }
-            known.libraries.insert(address, kept);
+            if failed.is_some() {
+                known.failed = failed;
+            }
             drop(known);
             own.is_news();
         }));
@@ -484,6 +546,22 @@ fn file_name(address: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// L3: a schema that changes while it is read is read again, and the older reading says nothing when it ends last.
+    #[test]
+    fn l3_lg062_the_last_reading_of_a_schema_stands() {
+        let read = |known: &Known| matches!(known.libraries.get("a"), Some(Kept::Read(_)));
+        let library = || Kept::Read(Arc::new(Library::default()));
+        let mut known = Known::default();
+        let first = known.begins("a");
+        known.libraries.remove("a");
+        assert!(!known.ends("a", first, library()), "nobody waits for it");
+        let first = known.begins("a");
+        let second = known.begins("a");
+        assert!(!known.ends("a", first, library()) && !read(&known));
+        assert!(known.ends("a", second, library()) && read(&known));
+        assert!(!known.ends("a", first, Kept::Absent) && read(&known));
+    }
 
     #[test]
     fn l3_sec2_the_addresses_of_the_network() {

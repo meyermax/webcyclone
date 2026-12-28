@@ -1831,7 +1831,7 @@ fn rs5_ui24_the_tree_has_the_branches_with_their_numbers() {
     ];
     assert_eq!(window.tree(BRANCHES), tree);
     let spoken = label(&window.rt, &branch_key(MAIN));
-    let words = "main, the current branch, 2 commits behind and 3 ahead of origin/main";
+    let words = "main, the current branch, 2 behind and 3 ahead of origin/main";
     assert_eq!(spoken.as_deref(), Some(words));
     // A branch that was made elsewhere comes with the news of the repository.
     let mut window = window;
@@ -2281,6 +2281,39 @@ fn rs5_ui26_nothing_is_over_another_in_a_low_and_in_a_narrow_window() {
     }
 }
 
+/// UI-26, G22: in a narrow bar the field gives its room first, then the filter with a long value, the names of the others
+/// last: Update Info opens the log with a range of commits.
+#[test]
+fn g22_ui26_a_long_filter_gives_way_to_the_names_of_the_others() {
+    let mut only_the_value = 0;
+    for width in [1100., 1000., 920., 860., 800.] {
+        let mut window = open_with(20, (width, 500.), false);
+        let branch = "refs/remotes/origin/some-branch";
+        window.source.state.set_branch(Some(branch.into()));
+        window.settle();
+        let is_cut = |command: &str| {
+            let button = element(&window.rt, &filter_key(command));
+            let inside = window.rt.elements().into_iter();
+            let mut words = inside.filter(|element| element.path.starts_with(&button.path));
+            words
+                .find(|element| element.text.is_some())
+                .unwrap()
+                .text_cut
+        };
+        let field = window.rect("git-log-search-place")[2];
+        let value = window.rect(&filter_key(CHOOSE_BRANCH))[2];
+        let value_is_cut = is_cut(CHOOSE_BRANCH);
+        let name_is_cut = [CHOOSE_USER, CHOOSE_DATE, CHOOSE_PATHS]
+            .into_iter()
+            .any(is_cut);
+        let of = format!("{width}: the field {field}, the value {value}");
+        assert!(!value_is_cut || field <= 120.5, "{of}");
+        assert!(!name_is_cut || value <= 19., "{of}");
+        only_the_value += usize::from(value_is_cut && !name_is_cut);
+    }
+    assert!(only_the_value > 0);
+}
+
 /// RS-5, UI-24, UI-26: the look of the window as in the reference: the ground of the editor under both tabs; the commits and
 /// the files are lines of 22 and 20 points over the whole width, the selected one a rectangle that stays as it is when the
 /// focus goes elsewhere; the branches are plates of 24 points with their icons, HEAD and the groups bold; the files are
@@ -2460,6 +2493,46 @@ fn rs5_ar4_fifty_thousand_commits() {
         let rows = rows_of(&window.rt, LIST).len();
         assert!((10..60).contains(&rows), "{rows} rows");
         assert!(window.selected().is_some(), "in sight");
+    }
+}
+
+/// U14: in Compact Mode a page of the branches is the lower rows in sight but one, and the row the keys come to under the
+/// edge stands at it.
+#[test]
+fn u14_the_branches_scroll_by_the_rows_of_compact_mode() {
+    let source = Fake::new();
+    let mut branches = listing();
+    let more = (0..80).map(|number| Local {
+        name: format!("b{number:02}"),
+        upstream: None,
+        ahead_behind: None,
+    });
+    branches.local.extend(more);
+    *source.branches.lock().unwrap() = Some(Ok(branches));
+    let mut window = open_of(&source, (1200., 500.), false);
+    window.rt.state.look.is_compact = true;
+    source.give_all(0, 5);
+    focus(&mut window.rt, BRANCHES);
+    window.press(&[Key::Home]);
+    let selected = |window: &Opened| {
+        let rows = rows_of(&window.rt, BRANCHES).into_iter();
+        let keys = rows.filter_map(|row| row.key);
+        let mut selected = keys.filter(|key| is_selected(&window.rt, key));
+        window.rect(&selected.next().expect("a selected row in sight"))
+    };
+    let (first, list) = (selected(&window), window.rect(BRANCHES));
+    assert_eq!(first[3], 20., "the rows of Compact Mode");
+    let page = (list[3] / 20.) as usize - 1;
+    window.press(&[Key::PageDown]);
+    let went = (selected(&window)[1] - first[1]) / 20.;
+    assert!((went - page as f32).abs() < 0.1, "{went} rows, not {page}");
+    for _ in 0..2 {
+        window.press(&[Key::PageDown]);
+        let row = selected(&window);
+        assert!(
+            (bottom(row) - bottom(list)).abs() < 1.,
+            "{row:?} at the end of {list:?}"
+        );
     }
 }
 

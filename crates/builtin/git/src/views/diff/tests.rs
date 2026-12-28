@@ -332,7 +332,7 @@ fn sides(old: &str, new: &str) -> Sides {
     }
 }
 
-/// The tab of a key on the stage, with its sides read.
+/// The tab of a key on the stage, with its sides and the list of the files read.
 fn open(source: &Arc<Fake>, key: &DiffKey) -> (Runtime<Stage>, Rc<DiffView>, Rc<FakeHost>) {
     open_in(source, key, false)
 }
@@ -347,6 +347,11 @@ fn open_in(
     let (mut rt, host) = stage_of(view.clone(), SIZE, dark);
     if source.gate.lock().unwrap().open {
         read(&mut rt, &view, 1);
+        // The list has a thread of its own, which may be later than the sides.
+        let files = source.files.lock().unwrap().clone();
+        wait_until(&mut rt, "the list of the files", |_| {
+            view.core.inner.borrow().files == files
+        });
     }
     (rt, view, host)
 }

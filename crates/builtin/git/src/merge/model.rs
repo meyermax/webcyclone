@@ -429,6 +429,11 @@ mod tests {
         assert_eq!(merge.result(), done);
         assert!(merge.undo() && merge.write(0, "1\n"));
         assert!(!merge.redo(), "another way was taken");
+        // What is there already is an answer too, once.
+        let mut kept = self::merge();
+        assert!(kept.write(1, "three\n"));
+        assert_eq!(waiting(&kept), (2, 0));
+        assert!(!kept.write(1, "three\n"));
     }
 
     /// GT-151: a last line without a line break does not run into the one after it.
