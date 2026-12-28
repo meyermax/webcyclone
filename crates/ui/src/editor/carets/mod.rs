@@ -253,7 +253,11 @@ fn clone(editor: &mut Editor, above: bool) -> bool {
 
 /// The structure of the text in the field: it may be newer than what the documents have.
 fn structure_of(tab: &Tab) -> Structure {
-    Structure::of(&tab.language, &tab.edit.text)
+    let known = tab.parts.grammars.known();
+    match known.filter(|_| *tab.edit.text == *tab.snapshot) {
+        Some(known) => Structure::by_a_grammar(&tab.language, &tab.edit.text, &known),
+        None => Structure::of(&tab.language, &tab.edit.text),
+    }
 }
 
 /// Extend Selection (E10). The window stays: what is selected may be longer than it.

@@ -322,6 +322,22 @@ pub const CLOSED: &[Closed] = &[
         "plugins.list gives the folder",
     ),
     person(
+        "app.install-plugin",
+        "asks the person for a folder and installs the plugin in it",
+        "plugins.create makes a new plugin; ask the person to install one that is there",
+    ),
+    person("plugins.remove", "asks the person to remove a plugin", ASK),
+    person(
+        "plugins.remove-confirmed",
+        "is the answer of the question of Remove",
+        ASK,
+    ),
+    person(
+        "app.remove-plugin",
+        "moves the folder of a plugin to the Trash",
+        ASK,
+    ),
+    person(
         "app.roll-back-agent-change",
         "rolls back as the person",
         "call changes.rollback",
@@ -2616,7 +2632,7 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 5] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
@@ -2624,6 +2640,10 @@ pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
     ClosedSetting {
         key: "data-files.schemas-from-the-network",
         why: "lets the schemas that a file names come from the network",
+    },
+    ClosedSetting {
+        key: "editor.files-of-plugins",
+        why: "gives a plugin the files that the program has a language for",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",

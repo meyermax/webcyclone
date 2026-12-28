@@ -12,7 +12,8 @@
 //! - a command that did not work or could not run is a card of its own text, which hides by itself like a notification
 //!   that informs; the same text again replaces it;
 //! - the refusal of the system to write is one card for the window while it lasts;
-//! - the question of an agent stands above all of them until it is answered (L13, [`crate::agent_questions`]).
+//! - the question of an agent stands above all of them until it is answered (L13, [`crate::agent_questions`]), and under
+//!   it the one of WebCyclone itself (PL-15, [`super::consents`]).
 //!
 //! A card springs in from the right and out to the right (`Transition` with a `SpringPair`); the window on GPUI showed
 //! and hid them at once.
@@ -42,7 +43,7 @@ use webcyclone_core::{
 
 use crate::{
     agent_questions::{Difference, Front, LINES},
-    icons,
+    consents, icons,
     messages::{Message, MessageKind, error_line},
     project::Project,
     scroll_bars,
@@ -163,6 +164,8 @@ pub struct Cards {
     pub refusal_closed: bool,
     /// What an agent asks (L13).
     pub question: Option<Front>,
+    /// What WebCyclone asks (PL-15).
+    pub consent: Option<consents::Shown>,
 }
 
 impl Cards {
@@ -190,6 +193,24 @@ impl Cards {
         let is_another = number(&self.question) != number(&next);
         self.question = next;
         is_another
+    }
+
+    /// The same of the questions of WebCyclone.
+    pub fn read_consent(&mut self, project: &Project) -> bool {
+        let next = consents::Shown::next(self.consent.as_ref(), &project.consents, Instant::now());
+        let number = |shown: &Option<consents::Shown>| shown.as_ref().map(|it| it.front.number);
+        let is_another = number(&self.consent) != number(&next);
+        self.consent = next;
+        is_another
+    }
+
+    /// The button of the question in front that does no harm.
+    pub fn refusal_key(&self) -> Option<&'static str> {
+        match (&self.question, &self.consent) {
+            (Some(_), _) => Some(DENY_KEY),
+            (None, Some(_)) => Some(super::consents::REFUSE_KEY),
+            (None, None) => None,
+        }
     }
 
     /// A message of the core.
@@ -321,6 +342,9 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     if let Some(front) = &cards.question {
         stack.push(question_card(s, front));
     }
+    if let Some(shown) = &cards.consent {
+        stack.push(super::consents::card(s, shown));
+    }
     if cards.refused && !cards.refusal_closed {
         stack.push(refusal(s));
     }
@@ -365,7 +389,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
 
 /// The frame of a card: the colors of a popup, a soft shadow, the spring in and out, the time that stops under the
 /// pointer.
-fn frame(look: &Look, key: &str, role: &'static str, label: String) -> El {
+pub(super) fn frame(look: &Look, key: &str, role: &'static str, label: String) -> El {
     let hovered = key.to_owned();
     col()
         .key(key.to_owned())
@@ -392,17 +416,6 @@ fn frame(look: &Look, key: &str, role: &'static str, label: String) -> El {
 /// The first row of a card: the icon of its severity, its text, the cross.
 fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) -> El {
     let look = &s.look;
-    let close = el()
-        .key(close_key(card))
-        .size(20., 20.)
-        .radius(CONTROL_RADIUS)
-        .center()
-        .hover(look.button_hover())
-        .role("button")
-        .label(t!("notifications.close").into_owned())
-        .keyboard_focus_only()
-        .on_press(move |s: &mut State, _tx: &mut Tx| close(s))
-        .child(icons::close().element(look.dark, 14., None).a11y_hidden());
     row()
         .w_full()
         .gap(8.)
@@ -411,10 +424,24 @@ fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) ->
                 .child(icons::element(&Icon::Severity(severity), look.dark, 14.).a11y_hidden()),
         )
         .child(title.grow(1.).min_w(0.))
-        .child(close)
+        .child(close_button(look, card, close))
 }
 
-type Closing = Box<dyn Fn(&mut State)>;
+/// The cross of a card.
+pub(super) fn close_button(look: &Look, card: &str, close: Closing) -> El {
+    el().key(close_key(card))
+        .size(20., 20.)
+        .radius(CONTROL_RADIUS)
+        .center()
+        .hover(look.button_hover())
+        .role("button")
+        .label(t!("notifications.close").into_owned())
+        .keyboard_focus_only()
+        .on_press(move |s: &mut State, _tx: &mut Tx| close(s))
+        .child(icons::close().element(look.dark, 14., None).a11y_hidden())
+}
+
+pub(super) type Closing = Box<dyn Fn(&mut State)>;
 
 /// The question of an agent: who asks what, all of the files or of the command, and the answers. It has no cross: not to
 /// answer is an answer too, after a while.
@@ -530,7 +557,7 @@ fn show(s: &State, difference: &Difference) {
     }
 }
 
-fn body_text(look: &Look, card: &str, text_: &str, weight: f32) -> El {
+pub(super) fn body_text(look: &Look, card: &str, text_: &str, weight: f32) -> El {
     let words = text(text_.to_owned())
         .wrap_anywhere()
         .font(TextStyle::new(13., weight))

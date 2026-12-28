@@ -40,6 +40,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.revoke-permissions` | takes back what a person allowed a plugin | ask the person to do it in WebCyclone |
 | `plugins.revoke-confirmed` | is the answer of the question of Revoke | ask the person to do it in WebCyclone |
 | `plugins.show-folder` | opens the folder of a plugin in the system | plugins.list gives the folder |
+| `app.install-plugin` | asks the person for a folder and installs the plugin in it | plugins.create makes a new plugin; ask the person to install one that is there |
+| `plugins.remove` | asks the person to remove a plugin | ask the person to do it in WebCyclone |
+| `plugins.remove-confirmed` | is the answer of the question of Remove | ask the person to do it in WebCyclone |
+| `app.remove-plugin` | moves the folder of a plugin to the Trash | ask the person to do it in WebCyclone |
 | `app.roll-back-agent-change` | rolls back as the person | call changes.rollback |
 | `app.undo-agent-changes` | rolls back as the person | call changes.rollback with `since` |
 | `app.redo-agent-changes` | rolls back a rollback of the person | call changes.rollback with the change of a rollback of an agent |
@@ -882,6 +886,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | --- | --- |
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `data-files.schemas-from-the-network` | lets the schemas that a file names come from the network |
+| `editor.files-of-plugins` | gives a plugin the files that the program has a language for |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 | `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 

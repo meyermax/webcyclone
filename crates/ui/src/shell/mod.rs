@@ -32,6 +32,7 @@
 pub mod away;
 pub mod cards;
 pub mod compact;
+pub mod consents;
 pub mod frame;
 pub mod history;
 pub mod last_message;
@@ -173,6 +174,7 @@ impl Shell {
         shell.history.borrow_mut().read_the_choices(project);
         shell.cards.read_notifications(project);
         shell.cards.read_question(project);
+        shell.cards.read_consent(project);
         shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
         shell
@@ -408,6 +410,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         moved |= s.shell.cards.read_notifications(project);
     }
     moved |= s.shell.cards.read_question(project);
+    moved |= s.shell.cards.read_consent(project);
     if writes {
         let refused = writes::is_refused();
         moved |= s.shell.cards.refused != refused;
@@ -472,9 +475,8 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
         cards::GO_TO_QUESTION => {
-            if s.shell.cards.question.is_some() {
-                // The one that does no harm.
-                tx.focus(cards::DENY_KEY, true);
+            if let Some(refusal) = s.shell.cards.refusal_key() {
+                tx.focus(refusal, true);
             }
             None
         }

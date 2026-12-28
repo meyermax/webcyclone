@@ -1324,6 +1324,16 @@ pub const CORE: &[CoreCode] = &[
         fix: "fix what the message and the state in plugins.list say, then call plugins.freeze again",
     },
     CoreCode {
+        code: ErrorCode::PluginNotInstalled,
+        meaning: "a folder a person chose is not installed as a plugin: it has no plugin.toml, more than a plugin, a link out of it, or changed while it was copied",
+        fix: "ask the person to choose the folder of the plugin alone; plugins.create makes a new plugin",
+    },
+    CoreCode {
+        code: ErrorCode::PluginNotRemoved,
+        meaning: "the folder of a plugin that a person removes did not go to the Trash: it is where it was",
+        fix: "ask the person to turn the plugin off, or to delete its folder in the Finder",
+    },
+    CoreCode {
         code: ErrorCode::PluginNotNow,
         meaning: "the plugin cannot be reloaded, frozen, tested or recorded now, or its command run: safe mode, an untrusted project or it is off; to be frozen, tested, recorded or run, also when it waits for permissions, failed to load or has no code. `plugins.reload` of a plugin that waits for permissions or failed is not refused: it answers that state",
         fix: "do what the `fix` of the error says for the state it names: a person answers the question about the permissions, turns the plugin on, trusts the project or starts WebCyclone without --safe-mode — an agent asks them to; a failed plugin is fixed in its files",

@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod check;
+mod languages;
 mod plugin;
 mod subscription;
 mod tables;
@@ -32,6 +33,7 @@ mod tables;
 mod tests;
 
 pub use check::{third_party_plugin_id, third_party_plugin_name};
+pub use languages::{Contested, OfAPlugin};
 use plugin::CallsEnded;
 pub(crate) use plugin::PluginRecord;
 pub use plugin::{PluginCode, PluginInfo, PluginStats, REQUESTED_DEPTH_HOLDS};
@@ -67,6 +69,8 @@ pub struct Registry {
     /// Who wants to know that what a person allowed a plugin changed: what it started with the permissions it
     /// lost ends (docs/decisions/0084).
     granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
+    /// The same for a plugin that was allowed more: what it could not start may start now (docs/decisions/0215).
+    granted_more: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
     /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
     /// Where the operations of the plugins of this registry go, once the application says (UI-10).
@@ -101,6 +105,8 @@ struct State {
     subscribers: Subscribers,
     /// The pictures of the third-party plugins, by the plugin and the path of the file.
     pictures: BTreeMap<String, Pictures>,
+    /// The languages of plugins that the person gave files of the program ([`Registry::give_the_files_to`]).
+    given: BTreeSet<OfAPlugin>,
 }
 
 /// The pictures of a plugin by their paths in its folder, checked: `icons/words.svg` (docs/decisions/0216, section 5).
@@ -127,6 +133,7 @@ impl Registry {
             own: Arc::default(),
             calls: Arc::default(),
             granted_changed: Arc::default(),
+            granted_more: Arc::default(),
             agent_rule: Arc::default(),
             operations: Arc::default(),
             associations: Arc::default(),
@@ -413,17 +420,20 @@ impl Registry {
         let Ok(record) = self.record(plugin) else {
             return false;
         };
-        let narrower = {
-            let before = record.granted();
-            crate::permissions::Permission::all(&before)
-                .iter()
-                .any(|permission| !permission.is_in(&crate::permissions::Permission::all(&granted)))
-        };
+        let before = crate::permissions::Permission::all(&record.granted());
+        let after = crate::permissions::Permission::all(&granted);
         record.set_granted(granted);
-        if narrower {
-            let id = record.info.id.clone();
-            lock(&self.granted_changed)
-                .retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+        let is_less = before.iter().any(|permission| !permission.is_in(&after));
+        let is_more = after.iter().any(|permission| !permission.is_in(&before));
+        let changes = [
+            (is_less, &self.granted_changed),
+            (is_more, &self.granted_more),
+        ];
+        for (is_so, subscribers) in changes {
+            if is_so {
+                let id = record.info.id.clone();
+                lock(subscribers).retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+            }
         }
         true
     }
@@ -433,6 +443,14 @@ impl Registry {
     pub fn subscribe_narrowed(&self) -> async_channel::Receiver<PluginId> {
         let (sender, receiver) = async_channel::unbounded();
         lock(&self.granted_changed).push(sender);
+        receiver
+    }
+
+    /// The plugins that a person allowed more than before, from now on: a language server whose program was refused may
+    /// start (docs/decisions/0215).
+    pub fn subscribe_widened(&self) -> async_channel::Receiver<PluginId> {
+        let (sender, receiver) = async_channel::unbounded();
+        lock(&self.granted_more).push(sender);
         receiver
     }
 
@@ -757,11 +775,9 @@ impl Registry {
         if built_in != crate::languages::PLAIN_TEXT {
             return built_in.to_owned();
         }
-        let mut languages = self.all::<Language>();
-        // The ones of the program give way to the ones of the person.
-        languages.sort_by_key(|entry| !entry.plugin.as_str().contains('.'));
-        let of_plugins = languages.iter().map(|entry| &entry.value);
-        let found = crate::languages::language_of_plugins(path, of_plugins);
+        let languages = self.languages_by_rank();
+        let found =
+            crate::languages::language_of_plugins(path, languages.iter().map(|entry| &entry.value));
         let usual = || crate::file_types::usual(path).filter(|usual| self.has_language(usual));
         found.or_else(usual).unwrap_or(built_in).to_owned()
     }
@@ -862,6 +878,9 @@ impl State {
         let id = ContributionId(self.last_contribution);
         let point = ExtensionPoint::of(&contribution);
         self.tables.insert(id, plugin, contribution);
+        if point == ExtensionPoint::Languages {
+            self.rank_the_languages();
+        }
         self.contributions.insert(id, (point, plugin.clone()));
         self.subscribers.notify(Change::Added {
             point,
@@ -876,6 +895,9 @@ impl State {
             return false;
         };
         self.tables.remove(point, id);
+        if point == ExtensionPoint::Languages {
+            self.rank_the_languages();
+        }
         self.subscribers
             .notify(Change::Removed { point, id, plugin });
         true
