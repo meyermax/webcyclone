@@ -34,6 +34,7 @@ const PEOPLE = ["Ada", "Grace", "Edsger"];
 let broken = false;
 
 const text = (value: string) => ({ tag: "data" as const, val: value });
+const picture = (name: string) => ({ tag: "picture" as const, val: `icons/${name}.svg` });
 
 function argument(args: readonly Argument[], name: string): string | undefined {
   const value = args.find((it) => it.name === name)?.value;
@@ -49,7 +50,7 @@ function show(): void {
     tooltip: { key: "status.tooltip", arguments: [] },
     level: "normal",
     command: "acme.board.toggle-tasks",
-    icon: { tag: "action", val: "tag" },
+    icon: picture("board"),
   });
 }
 
@@ -87,7 +88,7 @@ function check(path: string): void {
   })));
   decorations.set("acme.board.marks", path, now.version, found.map((range) => ({
     range,
-    kind: { tag: "gutter-icon" as const, val: { icon: { tag: "action" as const, val: "tag" as const }, tooltip: { key: "marks.fixme", arguments: [] } } },
+    kind: { tag: "gutter-icon" as const, val: { icon: picture("board"), tooltip: { key: "marks.fixme", arguments: [] } } },
   })));
 }
 
@@ -154,11 +155,11 @@ export default {
           expandable: true, expanded: true, icon: { tag: "directory" }, detail: String(tasks.filter((task) => task.group === it).length),
         }));
       }
-      return tasks.filter((it) => it.group === parent).map((it) => node(it.id, it.title, { check: it.done, detail: `${it.days} days` }));
+      return tasks.filter((it) => it.group === parent).map((it) => node(it.id, it.title, { check: it.done, icon: picture("task"), detail: `${it.days} days` }));
     },
     listItems(): ListItem[] {
       works();
-      return tasks.length === 0 ? [] : PEOPLE.map((it) => ({ id: it, label: text(it), matches: [], detail: it === "Ada" ? "owner" : undefined }));
+      return tasks.length === 0 ? [] : PEOPLE.map((it) => ({ id: it, label: text(it), matches: [], icon: picture("person"), detail: it === "Ada" ? "owner" : undefined }));
     },
     text(): string {
       works();
@@ -173,7 +174,7 @@ export default {
       const rows = sorted.slice(first, first + count).map((it): TableRow => ({
         id: it.id,
         cells: [
-          { tag: "icon", val: { icon: { tag: "severity", val: it.done ? "information" : "warning" }, label: text(it.done ? "Finished" : "To do") } },
+          { tag: "icon", val: { icon: it.done ? picture("done") : { tag: "severity", val: "warning" }, label: text(it.done ? "Finished" : "To do") } },
           { tag: "label", val: text(it.title) },
           { tag: "number", val: it.days },
           { tag: "check", val: it.done },
@@ -226,7 +227,7 @@ export default {
     search(_source, query) {
       const found = tasks.filter((it) => it.title.toLowerCase().includes(query.text.toLowerCase()));
       search.add(query.run, found.map((it) => ({
-        label: it.title, matches: [], detail: "Task Board", rank: 0,
+        label: it.title, matches: [], detail: "Task Board", icon: picture("task"), rank: 0,
         target: { tag: "command", val: { command: "acme.board.toggle-tasks", arguments: [] } },
       })));
     },

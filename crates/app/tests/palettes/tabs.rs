@@ -122,7 +122,7 @@ fn n34_nv56_the_classes_have_a_tab_of_their_own() {
     let palette = rt.state.palettes.open.as_ref().unwrap();
     assert_eq!(palette.kind, Kind::Everywhere(Tab::Classes));
     let icon = palette.rows[1].decor.icon.clone();
-    assert_eq!(icon, Some(Icon::Symbol(SymbolKind::Interface)));
+    assert_eq!(icon, Some(Icon::Symbol(SymbolKind::Interface).into()));
     open(&mut rt, Kind::Everywhere(Tab::Symbols));
     wait_until(&mut rt, "every symbol", |s| palettes::labels(s).len() == 6);
     open(&mut rt, Kind::Everywhere(Tab::All));
@@ -258,7 +258,11 @@ fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
             Some("src/shop"),
             "{query}"
         );
-        assert_eq!(palette.rows[0].decor.icon, Some(Icon::Directory), "{query}");
+        assert_eq!(
+            palette.rows[0].decor.icon,
+            Some(Icon::Directory.into()),
+            "{query}"
+        );
     }
     press(&mut rt, Key::Enter);
     wait_until(&mut rt, "the tree", |s| {

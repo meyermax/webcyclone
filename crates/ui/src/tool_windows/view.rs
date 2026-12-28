@@ -431,7 +431,13 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .size(size, size)
             .center()
             .radius(CONTROL_RADIUS)
-            .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
+            .child(
+                icons::of_plugin(registry, panel.entry.plugin.as_str(), &action.icon).element(
+                    s.look.dark,
+                    ICON_SIZE,
+                    None,
+                ),
+            );
         if available {
             button =
                 button
@@ -645,10 +651,15 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let is_root = window == options::PROJECT && element.path.as_deref() == Some("");
             // The branch at the root of the project (G36, docs/decisions/0195).
             let branch = title_branch::words(s).filter(|_| is_root);
+            let project = s.project.as_ref();
+            let icon = element.icon.as_ref().zip(project).map(|(icon, project)| {
+                icons::of_plugin(&project.registry, panel.entry.plugin.as_str(), icon)
+            });
             let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
+                icon.as_ref(),
                 depth,
                 expanded,
                 selected,
@@ -716,6 +727,7 @@ fn element_row(
     window: &str,
     is_tree: bool,
     element: &Element,
+    icon: Option<&icons::Shown>,
     depth: usize,
     expanded: bool,
     selected: bool,
@@ -796,9 +808,9 @@ fn element_row(
     // Busy: the mark in place of the icon (`tree-node.busy`).
     if element.busy {
         plate = plate.child(busy_mark(look).key(format!("{key}/{BUSY_ID}")).mr(ICON_GAP));
-    } else if let Some(icon) = &element.icon {
+    } else if let Some(icon) = icon {
         plate = plate.child(
-            icons::element(icon, look.dark, ICON_SIZE)
+            icon.element(look.dark, ICON_SIZE, None)
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );

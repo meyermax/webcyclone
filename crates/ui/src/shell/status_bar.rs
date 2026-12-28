@@ -265,22 +265,27 @@ struct Item {
     tooltip: Option<String>,
     level: StatusLevel,
     command: Option<String>,
-    icon: Option<webcyclone_core::api::icons::Icon>,
+    icon: Option<icons::Shown>,
     /// `status` is read aloud when it changes; the place of the caret, which every key changes, is not.
     role: &'static str,
 }
 
 impl Item {
     fn of_plugin(item: &ShownStatusItem, project: Option<&Project>) -> Self {
+        let of = project.and_then(|project| {
+            let entry = project.registry.find::<StatusItem>(&item.id)?;
+            Some((&project.registry, entry.plugin.clone()))
+        });
         // An item of a third-party plugin says whose it is where there is room for it (docs/decisions/0213).
-        let whose = project.and_then(|project| {
-            let registry = &project.registry;
-            let entry = registry.find::<StatusItem>(&item.id)?;
-            let plugin = entry.plugin.as_str();
-            match &item.tooltip {
-                Some(tooltip) => Some(whose::said_with(registry, plugin, tooltip)),
-                None => whose::full(registry, plugin),
-            }
+        let whose = of
+            .as_ref()
+            .and_then(|(registry, plugin)| match &item.tooltip {
+                Some(tooltip) => Some(whose::said_with(registry, plugin.as_str(), tooltip)),
+                None => whose::full(registry, plugin.as_str()),
+            });
+        let icon = item.icon.as_ref().map(|icon| match &of {
+            Some((registry, plugin)) => icons::of_plugin(registry, plugin.as_str(), icon),
+            None => icon.clone().into(),
         });
         Self {
             key: item_key(&item.id),
@@ -290,7 +295,7 @@ impl Item {
             tooltip: whose.or_else(|| item.tooltip.clone()),
             level: item.level,
             command: item.command.clone(),
-            icon: item.icon.clone(),
+            icon,
             role: if item.command.is_some() {
                 "button"
             } else {
@@ -344,11 +349,7 @@ impl Item {
             );
         }
         if let Some(icon) = &self.icon {
-            item = item.child(
-                icons::picture(icon)
-                    .element(look.dark, 13., Some(color))
-                    .a11y_hidden(),
-            );
+            item = item.child(icon.element(look.dark, 13., Some(color)).a11y_hidden());
         }
         item = item.child(
             text(self.text)
@@ -464,7 +465,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
             items.push(Item {
                 command: Some(TOGGLE_READ_ONLY.to_owned()),
                 role: "button",
-                icon: Some(Icon::Action(ActionIcon::Locked)),
+                icon: Some(Icon::Action(ActionIcon::Locked).into()),
                 ..Item::of_editor(
                     LOCK_KEY,
                     LOCK_ORDER,

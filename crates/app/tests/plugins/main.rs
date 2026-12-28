@@ -10,6 +10,7 @@ mod again;
 mod board;
 mod examples;
 mod kit;
+mod pictures;
 mod questions;
 // The programs of the plugin are scripts of the shell.
 #[cfg(unix)]
