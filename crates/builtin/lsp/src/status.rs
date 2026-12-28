@@ -24,6 +24,11 @@ pub(crate) enum Shown {
     Restarting,
     Stopped,
     Missing,
+    /// Of a server of a plugin: the person has not allowed its program, or does not trust the project (docs/decisions/0215).
+    Refused {
+        reason: String,
+        is_untrusted: bool,
+    },
     Downloading,
     /// The person turned the server off in the settings (docs/decisions/0120).
     Off,
@@ -208,6 +213,15 @@ impl Lsp {
                     false => restart,
                 }),
             ),
+            Shown::Refused { reason, .. } => {
+                let tooltip = message("status.refused-tooltip").with("reason", reason);
+                (
+                    message("status.refused"),
+                    Some(tooltip),
+                    StatusLevel::Warning,
+                    Some(restart),
+                )
+            }
             Shown::Downloading => {
                 let text = message("status.downloading").with("version", PINNED);
                 (text, None, StatusLevel::Busy, None)

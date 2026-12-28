@@ -64,9 +64,10 @@ kept = "%{names} are %{language}; the plugin has them once this is checked"
 
 # Who answers for TypeScript and JavaScript when a plugin has a language server for them.
 [editor.kinds.servers]
-both = "TypeScript of the project, then %{names}"
-program = "TypeScript of the project only"
-only = "%{name} only, no symbols of the project in Go to Symbol"
+both = "Both, the project first"
+program = "Only the project"
+only = "Only %{name}"
+no_symbols = "Go to Symbol has no symbols of the project while only %{name} answers"
 restart = "Restart %{name}"
 none = "No plugin has a language server for TypeScript"
 

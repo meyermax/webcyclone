@@ -17,7 +17,10 @@ use webcyclone_core::{
 
 use super::lists;
 use crate::{
-    editor::menu::view::{List, open_list},
+    editor::{
+        language::tools,
+        menu::view::{List, open_list},
+    },
     menus::{Item, Line},
     whose,
     window::State,
@@ -49,7 +52,7 @@ pub fn is_for_typescript(server: &LanguageServer) -> bool {
 }
 
 /// The servers of plugins for the languages: their ids and names, in the order they came.
-fn servers(s: &State) -> Vec<(String, String)> {
+fn servers_of(s: &State) -> Vec<(String, String)> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
@@ -79,7 +82,7 @@ fn chosen(s: &State) -> String {
 
 /// The list; `false`: no plugin has such a server, or there is no text in front.
 pub(super) fn choose(s: &mut State) -> bool {
-    let servers = servers(s);
+    let servers = servers_of(s);
     if servers.is_empty() {
         return false;
     }
@@ -87,8 +90,7 @@ pub(super) fn choose(s: &mut State) -> bool {
     let is_there = |id: &str| servers.iter().any(|(server, _)| server == id);
     // A choice of a server that is not here says nothing here.
     let now = Some(now).filter(|now| now == PROGRAM || is_there(now));
-    let names: Vec<&str> = servers.iter().map(|(_, name)| name.as_str()).collect();
-    let both = t!("editor.kinds.servers.both", names = names.join(", ")).into_owned();
+    let both = t!("editor.kinds.servers.both").into_owned();
     let program = t!("editor.kinds.servers.program").into_owned();
     let mut lines = vec![
         lists::row(BOTH.into(), both, now.is_none()),
@@ -126,6 +128,11 @@ pub(super) fn choose(s: &mut State) -> bool {
                 && let Some(project) = &s.project
             {
                 project.messages.command_failed(error);
+            }
+            // What the person loses with the choice, where they look now.
+            if let Some((_, name)) = servers_of(s).into_iter().find(|(id, _)| id == to) {
+                let words = t!("editor.kinds.servers.no_symbols", name = name).into_owned();
+                tools::say(&mut s.editor, words);
             }
             true
         }),

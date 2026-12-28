@@ -92,6 +92,7 @@ fn of_a_plugin(languages: &[&str], left_out: &[&str]) -> lsp::Described {
         folder: None,
         permit: Arc::new(|_| Ok(())),
         environment: Vec::new(),
+        owner: "acme.shapes".into(),
         left_out: named(left_out),
     }
 }

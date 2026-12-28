@@ -19,7 +19,7 @@ use serde_json::Value;
 use webcyclone_plugin_api::{
     Handlers, Host, Plugin, VERSION,
     background::BackgroundTask,
-    commands::Command,
+    commands::{Argument, Command},
     diagnostics::Severity,
     documents::DocumentEvent,
     downloads::Download,
@@ -56,6 +56,8 @@ pub struct Described {
     pub folder: Option<String>,
     /// Asked before a program starts and before a download.
     pub permit: Permit,
+    /// The plugin that describes the server: the person is asked about its rights.
+    pub owner: String,
     /// The languages of the server that somebody else answers for, as the person chose (docs/decisions/0215): the server is
     /// not asked about their files, and its item says so.
     pub left_out: Vec<String>,
@@ -105,6 +107,7 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
         server,
         folder,
         permit,
+        owner,
         left_out,
         environment,
     } = described;
@@ -118,6 +121,7 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
         description: format!("the language server {title}"),
         languages: served(&server, &left_out),
         left_out,
+        owner,
         source: Source::Described(server.program),
         folder,
         initialization,
@@ -159,6 +163,7 @@ pub(crate) fn client(host: Host, client: Client) -> Plugin {
         description: format!("the language server of {}", client.title),
         languages,
         left_out: Vec::new(),
+        owner: String::new(),
         source: Source::Package(client.own),
         folder: None,
         initialization: None,
@@ -248,6 +253,9 @@ fn toml_text(text: &str) -> String {
     }
     out
 }
+
+/// The code of the refusal of a program where the project is not trusted (`webcyclone_core::untrusted_program`).
+const UNTRUSTED: &str = "processes.untrusted";
 
 /// What the client contributes: the provider of the features of the description without the marks of the
 /// lines (they ask TypeScript), no Prettier, no symbols of the project.
@@ -369,7 +377,13 @@ fn around(ids: &Ids, languages: Vec<String>) -> Vec<Contribution> {
             "notifications.cannot-start",
             &[("actions.start", &ids.restart)],
         ),
-        notification(&ids.refused, Severity::Error, "notifications.refused", &[]),
+        notification(
+            &ids.refused,
+            Severity::Error,
+            "notifications.refused",
+            // The restart of a server that may not run asks the person for what it lacks.
+            &[("actions.review", &ids.restart)],
+        ),
         notification(
             &ids.crashed,
             Severity::Error,
@@ -447,6 +461,8 @@ pub(crate) struct Server {
     languages: Vec<String>,
     /// The languages that somebody else answers for.
     left_out: Vec<String>,
+    /// The plugin that describes it; empty for the one of a package.
+    owner: String,
     source: Source,
     folder: Option<String>,
     /// `initializationOptions`.
@@ -758,13 +774,58 @@ impl Lsp {
             .show(self.ids.cannot_start.clone(), vec![reason])
     }
 
-    /// The application did not allow it (step 5 of stage 4).
+    /// Why the program of a described server may not run now, before it waits for its turn. A program of the project says it by
+    /// itself where the project is not trusted.
+    pub(crate) fn refusal(&self) -> Option<ApiError> {
+        let server = self.described()?;
+        let program = match &server.source {
+            Source::Described(ServerProgram::Command(command)) => {
+                let is_of_project = command.place == ProgramPlace::Project;
+                if is_of_project && !self.host.project.is_trusted() {
+                    return None;
+                }
+                &command.program
+            }
+            Source::Described(ServerProgram::Download(download)) => {
+                download.runner.as_ref().unwrap_or(&download.file)
+            }
+            Source::Package(_) => return None,
+        };
+        (server.permit)(Asked::Program(program)).err()
+    }
+
+    /// The application did not allow it (step 5 of stage 4). Every question to the server comes here: the person hears it once.
     pub(crate) fn tell_refused(&self, error: &ApiError) -> Result<(), ApiError> {
-        self.show(Shown::Missing)?;
-        let reason = argument("reason", &shorten(&error.message));
+        let reason = shorten(&error.message);
+        let refused = Shown::Refused {
+            reason: reason.clone(),
+            is_untrusted: error.code == UNTRUSTED,
+        };
+        if self.state().shown == refused {
+            return Ok(());
+        }
+        self.show(refused)?;
         self.host
             .notifications
-            .show(self.ids.refused.clone(), vec![reason])
+            .show(self.ids.refused.clone(), vec![argument("reason", &reason)])
+    }
+
+    /// The question to the person about what the server lacks to run: the rights of its plugin, or the trust of the project.
+    /// `false`: it lacks nothing.
+    pub(crate) fn ask_the_person(&self) -> Result<bool, ApiError> {
+        let shown = self.state().shown.clone();
+        let (Some(server), Shown::Refused { is_untrusted, .. }) = (self.described(), shown) else {
+            return Ok(false);
+        };
+        let (command, args) = match is_untrusted {
+            true => ("app.trust-project", Vec::new()),
+            false => {
+                let plugin = Argument::new("plugin", server.owner.clone());
+                ("app.plugin-permissions", vec![plugin])
+            }
+        };
+        self.host.commands.execute(command.into(), args)?;
+        Ok(true)
     }
 }
 
@@ -779,6 +840,7 @@ mod tests {
             description: "the language server JSON".into(),
             languages: vec!["json".into()],
             left_out: Vec::new(),
+            owner: "acme.json".into(),
             source: Source::Described(ServerProgram::Command(
                 webcyclone_plugin_api::language_servers::ServerCommand {
                     program: "server".into(),

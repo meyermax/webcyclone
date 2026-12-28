@@ -155,6 +155,11 @@ impl Lsp {
                     }
                 }
             }
+            // Nobody allowed its program: it waits for no turn, and its item says why.
+            if let Some(refused) = self.refusal() {
+                self.end_turn();
+                return self.tell_refused(&refused);
+            }
             // One server of the process starts at a time, only for a project on the screen or one somebody waits for
             // (docs/decisions/0119). Meanwhile nothing goes on, and the indicator of operations shows nothing (UI-10).
             self.show(Shown::Waiting)?;

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use webcyclone_app::language_servers::{self, FolderOf};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    TrustLevel,
+    SettingsFiles, SettingsStore, TrustLevel,
     api::{
         Handlers, Plugin,
         documents::{Document, Documents as _},
@@ -62,15 +62,16 @@ impl Plugged {
         let problems = Arc::new(Mutex::new(Vec::new()));
         let told = problems.clone();
         let report = Arc::new(move |error| told.lock().unwrap().push(error));
-        language_servers::follow(
-            &host.registry,
-            &host.host(),
-            &host.trust,
-            folders,
-            report,
-            Default::default(),
-            &*runtime,
-        );
+        let files = SettingsFiles::default();
+        let settings = SettingsStore::new(host.calls.clone(), runtime.clone(), files);
+        let of = language_servers::Of {
+            registry: &host.registry,
+            host: &host.host(),
+            trust: &host.trust,
+            settings: &settings,
+            runtime: &*runtime,
+        };
+        language_servers::follow(&of, folders, report, Default::default());
         Self { host, problems }
     }
 
@@ -874,6 +875,8 @@ fn pl14_the_place_of_the_permission_of_the_program_refuses_before_the_start() {
         server: taplo(command("taplo", ProgramPlace::System)),
         folder: None,
         environment: Vec::new(),
+        owner: "acme.toml".into(),
+        left_out: Vec::new(),
         permit: Arc::new(move |asked: lsp::Asked<'_>| {
             seen.lock().unwrap().push(format!("{asked:?}"));
             Err(ApiError {
@@ -930,6 +933,20 @@ fn pl14_a_server_of_a_plugin_runs_only_what_a_person_allowed() {
         notifications[0].1.contains("may not run the program taplo"),
         "{notifications:?}"
     );
+    // It waits for nothing, and the item leads to the question about this plugin.
+    let refused = Some(("Taplo: not allowed to run".into(), StatusLevel::Warning));
+    assert_eq!(plugged.status(TAPLO), refused);
+    let document = plugged.document(CARGO);
+    let asked = plugged.host.calls.hover(&document, Position::new(0, 1));
+    let _ = plugged.result(asked.unwrap(), runtime);
+    assert_eq!(plugged.status(TAPLO), refused);
+    assert_eq!(plugged.notifications().len(), 1, "it is said once");
+    plugged.host.take_log();
+    plugged.run(&format!("{TAPLO}.restart"), runtime).unwrap();
+    runtime.run();
+    let log = plugged.host.take_log();
+    assert!(log.iter().any(|line| line.contains("acme.toml")), "{log:?}");
+    assert!(plugged.processes().is_empty());
 
     // A download from a host that was not allowed is not fetched.
     let other = Plugged::new(runtime);
@@ -984,6 +1001,12 @@ fn sec2_a_server_of_a_third_party_plugin_runs_nothing_in_an_untrusted_project() 
         notifications[0].1.contains("not trusted"),
         "{notifications:?}"
     );
+    let refused = Some(("Taplo: not allowed to run".into(), StatusLevel::Warning));
+    assert_eq!(plugged.status(TAPLO), refused);
+    // The item leads to the question about the trust, and the server runs with it.
+    plugged.run(&format!("{TAPLO}.restart"), runtime).unwrap();
+    runtime.run();
+    assert_eq!(plugged.processes().len(), 1);
 }
 
 /// Review A, finding A-9 (PL-15): when a person takes back the program of the server of a plugin, the server ends,

@@ -573,7 +573,8 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
         is_ready(shown().0, "7.0.2")
     });
     desk.settle(30);
-    assert!(!is_ready(shown().1, "1.0"));
+    let refused = shown().1.unwrap_or_default();
+    assert!(refused.contains("not allowed to run"), "{refused}");
     assert_eq!((of_project(), of_plugin()), (2, 1));
     // With the right the choice holds again.
     answer.is(true);

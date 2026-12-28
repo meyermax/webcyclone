@@ -295,6 +295,7 @@ mod clients {
                     is_refused.store(answer.is_err(), Ordering::SeqCst);
                     answer
                 }),
+                owner: owner.to_string(),
                 left_out: left_out.clone(),
                 // PL-12, PL-14: the server of a third-party plugin is a process of it: a clean environment, as
                 // the core gives its other processes (docs/decisions/0073).

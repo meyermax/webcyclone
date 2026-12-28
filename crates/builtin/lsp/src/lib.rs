@@ -1369,6 +1369,9 @@ impl CommandHandler for Lsp {
                 // The user asks: it starts also when no document needs it.
                 // A person or an agent waits for it: it starts also off the screen (docs/decisions/0119).
                 command if command == ids.restart => {
+                    if self.ask_the_person()? {
+                        return Ok(());
+                    }
                     for server in self.servers() {
                         let is_running = {
                             let mut state = server.state();

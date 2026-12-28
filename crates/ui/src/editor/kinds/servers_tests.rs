@@ -107,6 +107,8 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
 
     assert_eq!(current(&mut rt), [0]);
     chooses(&mut rt, "only:acme.tools.strict", "acme.tools.strict");
+    let note = rt.state.editor.language.tools.note();
+    assert!(note.is_some_and(|note| note.contains("Go to Symbol")));
     assert_eq!(current(&mut rt), [3]);
     chooses(&mut rt, PROGRAM, PROGRAM);
     assert_eq!(current(&mut rt), [1]);
