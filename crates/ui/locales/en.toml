@@ -6,6 +6,7 @@ application = "Application"
 # What WebCyclone asks before a plugin gets something (PL-15, docs/decisions/0214).
 [consents]
 of_the_plugin = "The plugin says: “%{words}”"
+below = "%{count} More Below"
 
 # An agent asks before it changes the code or runs a program (L13, docs/decisions/0212).
 [agent_questions]
