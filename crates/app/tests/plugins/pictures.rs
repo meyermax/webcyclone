@@ -67,8 +67,9 @@ fn s7_ui18_a_picture_of_a_plugin_is_drawn_wherever_it_names_one() {
     assert_eq!(own(&running, &table_row_key(SIZES, 1)), ["icons/done.svg"]);
 
     running.open_file(FILE);
-    running.until("the mark", |running| running.shows(&icon_key(2)));
-    assert_eq!(own(&running, &icon_key(2)), ["icons/board.svg"]);
+    let mark = icon_key(1);
+    running.until("the mark", |running| running.shows(&mark));
+    assert_eq!(own(&running, &mark), ["icons/board.svg"]);
 
     running.execute_by_person(MORE_TOOL_WINDOWS, Vec::new());
     let row = palette_row(&running, "Tasks");
@@ -104,7 +105,10 @@ fn s7_ui142_a_picture_of_a_plugin_has_the_color_of_the_theme() {
     assert_eq!(tints(&button), [Some(plain)], "the window is closed");
     press_button(&running, TASKS);
     running.until("the tasks", |running| !rows(running, TASKS).is_empty());
-    assert_eq!(tints(&button), [Some(on_the_accent)], "it has the focus");
+    // The color changes little by little.
+    running.until("the button of the window with the focus", |_| {
+        tints(&button) == [Some(on_the_accent)]
+    });
     // The file of this picture is blue.
     let row = row_key(TASKS, "login");
     let task = icons(&running, &row).into_iter();
