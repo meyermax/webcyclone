@@ -393,6 +393,14 @@ impl Elements {
         }
     }
 
+    /// Why there is not even the top level.
+    pub(super) fn failure(&self) -> Option<&SharedString> {
+        match (self.row_count(), self.row(0)?) {
+            (1, RowView::Failed { reason, .. }) => Some(reason),
+            _ => None,
+        }
+    }
+
     pub(super) fn row(&self, row: usize) -> Option<RowView<'_>> {
         Some(match *self.rows.get(row)? {
             Row::Loading { depth } => RowView::Loading { depth },
