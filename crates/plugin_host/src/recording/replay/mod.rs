@@ -482,6 +482,10 @@ impl Project for Nothing {
         Box::pin(async { Err(Self::refused("project")) })
     }
 
+    fn absolute_path(&self, _path: String) -> Result<String, ApiError> {
+        Err(Self::refused("project"))
+    }
+
     fn is_trusted(&self) -> bool {
         false
     }

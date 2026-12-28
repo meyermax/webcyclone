@@ -509,6 +509,11 @@ impl Project for MemoryProject {
         })
     }
 
+    fn absolute_path(&self, path: String) -> Result<String, ApiError> {
+        let absolute = self.paths.at_home(&path, Some(Path::new("/home/ada")))?;
+        Ok(absolute.to_string_lossy().into_owned())
+    }
+
     /// The files have no times: each entry was changed a second after the one before it, by the names.
     fn read_times(&self, path: String) -> BoxFuture<'_, Result<Vec<EntryTime>, ApiError>> {
         Box::pin(async move {

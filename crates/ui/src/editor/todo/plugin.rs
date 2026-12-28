@@ -655,7 +655,7 @@ impl ProjectHandler for Handler {
                 }
             }),
             ProjectEvent::Rescan(_) => self.parts.heard(Notes::all_changed),
-            ProjectEvent::TrustChanged(_) => {}
+            ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }

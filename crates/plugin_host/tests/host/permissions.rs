@@ -401,6 +401,15 @@ fn permission_pairs() -> Vec<Pair> {
             ),
         ),
         pair(
+            "project.absolute-path",
+            (nothing, "project.absolute-path|src/b.ts", NOT_GRANTED),
+            (
+                reads_project,
+                "project.absolute-path|src/b.ts",
+                Expect::Passes,
+            ),
+        ),
+        pair(
             "documents.open-documents",
             (nothing, "documents.open-documents", Expect::Is("ok:[]")),
             (

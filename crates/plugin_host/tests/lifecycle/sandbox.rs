@@ -457,11 +457,11 @@ fn pl14_a_document_that_changes_while_a_call_runs_is_not_read_in_it() {
 }
 
 /// AG-7 (review B of stage 5, finding B1): what the overview of `docs/agent` and the page of the service `system` say
-/// of the sandbox, as the code of a plugin finds it — no `Intl`, no `TextEncoder` or `TextDecoder`, no `fetch`, nothing
+/// of the sandbox, as the code of a plugin finds it — `TextEncoder` and `TextDecoder`, no `Intl`, no `fetch`, nothing
 /// of Node; `Date` is the real time in UTC, whatever zone the machine has: an agent that shows the local time must ask
 /// the person for their offset.
 #[test]
-fn ag7_the_sandbox_has_utc_time_and_no_intl_text_encoding_fetch_or_node() {
+fn ag7_the_sandbox_has_utc_time_and_no_intl_fetch_or_node() {
     let id = "acme.sandbox";
     let main = "import type { Plugin } from \"webcyclone:plugin\";\n\
                 export default { commandHandler: { run(): void {\n  \
@@ -489,9 +489,66 @@ fn ag7_the_sandbox_has_utc_time_and_no_intl_text_encoding_fetch_or_node() {
     assert_eq!(
         said,
         [
-            "Intl=undefined TextEncoder=undefined TextDecoder=undefined fetch=undefined require=undefined \
+            "Intl=undefined TextEncoder=function TextDecoder=function fetch=undefined require=undefined \
              process=undefined offset=0 utc=true year=true epoch=1970-01-01T00:00:00.000Z"
         ],
         "what the sandbox has"
+    );
+}
+
+/// PL-12, AG-7 (docs/decisions/0216, section 5): the text of a program is bytes in UTF-8. A text goes into bytes and back
+/// whole wherever its bytes are cut between two parts; what is broken is U+FFFD, or an error for who asked for it; the mark
+/// at the beginning goes; another encoding is refused, not guessed.
+#[test]
+fn s7_pl12_a_text_goes_into_bytes_and_back_wherever_it_is_cut() {
+    let id = "acme.words";
+    let main = r#"import type { Plugin } from "webcyclone:plugin";
+const words = "Привет, 🌍 a\u0000b";
+const bytes = new TextEncoder().encode(words);
+function name(act: () => unknown): string { try { return JSON.stringify(act()); } catch (error) { return (error as Error).name; } }
+export default { commandHandler: { run(): void {
+  let whole = 0;
+  for (let at = 0; at <= bytes.length; at++) {
+    const decoder = new TextDecoder();
+    const text = decoder.decode(bytes.subarray(0, at), { stream: true }) + decoder.decode(bytes.subarray(at));
+    if (text === words) whole++;
+  }
+  const byOne = new TextDecoder();
+  let letters = "";
+  for (const byte of bytes) letters += byOne.decode(Uint8Array.of(byte), { stream: true });
+  const long = "я".repeat(100000);
+  console.log(`bytes ${bytes.length}, cut ${whole === bytes.length + 1}, by one ${letters + byOne.decode() === words}, long ${new TextDecoder().decode(new TextEncoder().encode(long)) === long}`);
+  const broken = Uint8Array.of(97, 255, 98, 208);
+  console.log([
+    name(() => new TextDecoder().decode(broken)),
+    name(() => new TextDecoder("utf-8", { fatal: true }).decode(broken)),
+    name(() => new TextDecoder().decode(Uint8Array.of(239, 187, 191, 97))),
+    name(() => new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.of(239, 187, 191, 97)).length),
+    name(() => new TextDecoder("windows-1251" as "utf-8")),
+    name(() => new TextDecoder().decode("text" as unknown as Uint8Array)),
+    name(() => [...new TextEncoder().encode("\ud800")]),
+    name(() => new TextDecoder().decode(new Uint8Array([120, 97, 98]).buffer)),
+  ].join(" "));
+} } } satisfies Plugin;
+"#;
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &command(id), main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    world.run("acme.words.go").unwrap();
+    let lines = world.plugins.console(id, 10).unwrap_or_default();
+    let said: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "bytes 22, cut true, by one true, long true",
+            "\"a\u{FFFD}b\u{FFFD}\" TypeError \"a\" 2 RangeError TypeError [239,191,189] \"xab\"",
+        ]
     );
 }

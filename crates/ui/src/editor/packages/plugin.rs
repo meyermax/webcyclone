@@ -499,6 +499,7 @@ impl ProjectHandler for Packages {
                 files.any(|file| installed::is_about_packages(&file.path))
             }
             ProjectEvent::Rescan(_) | ProjectEvent::TrustChanged(_) => true,
+            ProjectEvent::ProgramEnded(_) => false,
         };
         if is_about {
             self.look_soon();

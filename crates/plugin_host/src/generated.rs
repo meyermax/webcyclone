@@ -2716,6 +2716,58 @@ impl crate::size::Size for wit::project::EntryTime {
     }
 }
 
+impl From<wit::project::EndedProgram> for api::project::EndedProgram {
+    fn from(value: wit::project::EndedProgram) -> Self {
+        match value {
+            wit::project::EndedProgram::Process(value) => Self::Process(value),
+            wit::project::EndedProgram::Run(value) => Self::Run(value),
+        }
+    }
+}
+
+impl From<api::project::EndedProgram> for wit::project::EndedProgram {
+    fn from(value: api::project::EndedProgram) -> Self {
+        match value {
+            api::project::EndedProgram::Process(value) => Self::Process(value),
+            api::project::EndedProgram::Run(value) => Self::Run(value),
+        }
+    }
+}
+
+impl crate::size::Size for wit::project::EndedProgram {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Process(value) => value.size(),
+            Self::Run(value) => value.size(),
+        }
+    }
+}
+
+impl From<wit::project::ProgramEnd> for api::project::ProgramEnd {
+    fn from(value: wit::project::ProgramEnd) -> Self {
+        Self {
+            program: value.program.into(),
+            code: value.code,
+        }
+    }
+}
+
+impl From<api::project::ProgramEnd> for wit::project::ProgramEnd {
+    fn from(value: api::project::ProgramEnd) -> Self {
+        Self {
+            program: value.program.into(),
+            code: value.code,
+        }
+    }
+}
+
+impl crate::size::Size for wit::project::ProgramEnd {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.program.size())
+            .saturating_add(self.code.size())
+    }
+}
+
 impl From<wit::project::ChangeKind> for api::project::ChangeKind {
     fn from(value: wit::project::ChangeKind) -> Self {
         match value {
@@ -2775,6 +2827,7 @@ impl From<wit::project::ProjectEvent> for api::project::ProjectEvent {
                 Self::FilesChanged(value.into_iter().map(|value| value.into()).collect())
             }
             wit::project::ProjectEvent::Rescan(value) => Self::Rescan(value),
+            wit::project::ProjectEvent::ProgramEnded(value) => Self::ProgramEnded(value.into()),
         }
     }
 }
@@ -2787,6 +2840,7 @@ impl From<api::project::ProjectEvent> for wit::project::ProjectEvent {
                 Self::FilesChanged(value.into_iter().map(|value| value.into()).collect())
             }
             api::project::ProjectEvent::Rescan(value) => Self::Rescan(value),
+            api::project::ProjectEvent::ProgramEnded(value) => Self::ProgramEnded(value.into()),
         }
     }
 }
@@ -2797,6 +2851,7 @@ impl crate::size::Size for wit::project::ProjectEvent {
             Self::TrustChanged(value) => value.size(),
             Self::FilesChanged(value) => value.size(),
             Self::Rescan(value) => value.size(),
+            Self::ProgramEnded(value) => value.size(),
         }
     }
 }
@@ -4998,6 +5053,27 @@ impl wit::tool_windows::Host for State {
 }
 
 impl wit::project::Host for State {
+    fn absolute_path(
+        &mut self,
+        path: String,
+    ) -> wasmtime::Result<Result<String, wit::errors::ApiError>> {
+        let path: String = path;
+        let recorded = match self.record("project.absolute-path", || vec![("path", path.to_json())])
+        {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<String>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
+        if let Err(error) = self.checks.project_absolute_path(&path) {
+            recording::refused(recorded, &error);
+            return Ok(Err(error.into()));
+        }
+        let answer = self.services.project.absolute_path(path);
+        recording::answered(recorded, &answer);
+        Ok(answer.map_err(|value| value.into()))
+    }
     fn is_trusted(&mut self) -> wasmtime::Result<bool> {
         let recorded = match self.record("project.is-trusted", Vec::new) {
             recording::Hook::Answer(given) => {
@@ -6927,6 +7003,8 @@ pub(crate) trait Checks: Send + Sync + 'static {
         &self,
         path: &str,
     ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `project.absolute-path`.
+    fn project_absolute_path(&self, path: &str) -> Result<(), api::errors::ApiError>;
     /// `project.is-trusted`.
     fn project_is_trusted(&self, answer: bool) -> bool;
     /// `search.add`.
@@ -7220,6 +7298,7 @@ pub const SERVICES: &[&str] = &[
     "project.root",
     "project.read-directory",
     "project.read-times",
+    "project.absolute-path",
     "project.is-trusted",
     "search.add",
     "status-bar.update",
