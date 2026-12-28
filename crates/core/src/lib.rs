@@ -44,6 +44,7 @@ mod notifications;
 pub mod offers;
 mod operations;
 mod own;
+pub mod package_registry;
 pub mod package_versions;
 mod paths;
 mod permissions;
