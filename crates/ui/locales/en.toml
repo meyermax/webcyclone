@@ -622,7 +622,22 @@ cut = "cut"
 [tool_windows.trouble]
 restart = "Restart Plugin"
 log = "Show Log"
-permissions = "Review Permissions…"
+
+# Under the title of a window of a third-party plugin that may not do all it asks for (docs/decisions/0213).
+[tool_windows.refused]
+these = "Not allowed: %{what}"
+and_more = "Not allowed: %{what} and %{count} more"
+run = "run %{what}"
+read = "read %{what}"
+write = "change %{what}"
+project = "the files of the project"
+network = "reach %{what}"
+clipboard_read = "read the clipboard"
+clipboard_write = "write the clipboard"
+secrets = "keep secrets"
+command = "run the action %{what}"
+review = "Review Permissions…"
+close = "Hide"
 
 [tool_windows.table]
 ascending = "Sorted in ascending order"

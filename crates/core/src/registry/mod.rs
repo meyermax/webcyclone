@@ -67,6 +67,8 @@ pub struct Registry {
     /// Who wants to know that what a person allowed a plugin changed: what it started with the permissions it
     /// lost ends (docs/decisions/0084).
     granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
+    /// Who hears of every other answer about what a plugin may do.
+    allowed_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
     /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
     /// Where the operations of the plugins of this registry go, once the application says (UI-10).
@@ -122,6 +124,7 @@ impl Registry {
             own: Arc::default(),
             calls: Arc::default(),
             granted_changed: Arc::default(),
+            allowed_changed: Arc::default(),
             agent_rule: Arc::default(),
             operations: Arc::default(),
             associations: Arc::default(),
@@ -403,6 +406,7 @@ impl Registry {
         let Ok(record) = self.record(plugin) else {
             return false;
         };
+        let is_another = *record.granted() != granted;
         let narrower = {
             let before = record.granted();
             crate::permissions::Permission::all(&before)
@@ -415,7 +419,20 @@ impl Registry {
             lock(&self.granted_changed)
                 .retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
         }
+        if is_another {
+            let id = record.info.id.clone();
+            lock(&self.allowed_changed)
+                .retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+        }
         true
+    }
+
+    /// The plugins that may do more or less than before, from now on: what shows it to the person is drawn again
+    /// (docs/decisions/0213).
+    pub fn subscribe_allowed(&self) -> async_channel::Receiver<PluginId> {
+        let (sender, receiver) = async_channel::unbounded();
+        lock(&self.allowed_changed).push(sender);
+        receiver
     }
 
     /// The plugins whose permissions a person took back or narrowed, from now on: the processes, the runs in the

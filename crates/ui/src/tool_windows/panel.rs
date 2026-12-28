@@ -299,6 +299,8 @@ pub(crate) struct Panel {
     trouble: Option<ApiError>,
     /// The person restarts the plugin from the window: until it is done, the window says so instead of the error.
     is_restarting: bool,
+    /// What was not allowed when the person closed the bar that says so: it stays closed until that is something else.
+    pub(super) closed_refusal: Option<Vec<webcyclone_core::Permission>>,
 }
 
 /// What a window has to show.
@@ -349,6 +351,7 @@ impl Panel {
             search: None,
             trouble: None,
             is_restarting: false,
+            closed_refusal: None,
         }
     }
 

@@ -11,5 +11,8 @@ mod board;
 mod examples;
 mod kit;
 mod questions;
+// The programs of the plugin are scripts of the shell.
+#[cfg(unix)]
+mod remote;
 mod third_party;
 mod trouble;

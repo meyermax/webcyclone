@@ -7,6 +7,7 @@
 //! tests; the panel (`panel`) asks the plugin on the tasks of the project and takes the answers in [`poll`]; the views
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
+mod allowed;
 pub mod dropped;
 mod elements;
 pub(crate) mod errors;
@@ -45,6 +46,7 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::NativeViews;
 
+pub use allowed::{REFUSED_ID, REVIEW_ID};
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
@@ -120,6 +122,8 @@ pub struct ToolWindows {
     diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
+    /// The news of what plugins may do: a bar in their windows says what they may not.
+    allowed: Option<Inbox<webcyclone_core::PluginId>>,
     /// The commands of windows that ended with an error, until it is known whether the window itself shows it.
     failed: Vec<(String, ApiError)>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -144,6 +148,12 @@ impl ToolWindows {
                 bell,
                 project.services.diagnostics.subscribe(),
                 |paths| Box::pin(paths.next()),
+            )),
+            allowed: Some(forward(
+                &*project.runtime,
+                bell,
+                project.registry.subscribe_allowed(),
+                |plugins| Box::pin(async move { plugins.recv().await.ok() }),
             )),
             errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
@@ -514,6 +524,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     say_what_failed(tool_windows, &project, &shown);
+    let allowed = tool_windows.allowed.as_ref().map(Inbox::drain);
+    changed |= allowed.is_some_and(|plugins| !plugins.is_empty());
     // New statuses of version control: the rows of the trees are built again with their colors.
     let news = tool_windows
         .statuses

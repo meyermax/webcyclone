@@ -1,0 +1,9 @@
+#!/bin/sh
+# What `ssh <host> <command>` is in the tests: the command runs in the folder `server/<host>` beside this script. A host
+# without a folder is not reached. The file `ran` has the number of each program and what it was asked.
+here=$(cd "$(dirname "$0")" && pwd)
+host=$1
+shift
+echo "$$ $*" >> "$here/ran"
+cd "$here/server/$host" 2>/dev/null || { echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255; }
+exec /bin/sh -c "$*"

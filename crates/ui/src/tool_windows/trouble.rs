@@ -1,12 +1,12 @@
 //! What a window of a third-party plugin shows when its plugin gave no content (docs/decisions/0213): what went wrong,
-//! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log,
-//! answer what it asks to be allowed. The commands are the ones of the window Plugins; a build without them has none of the
-//! buttons.
+//! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log.
+//! The commands are the ones of the window Plugins; a build without them has none of the buttons. What the plugin may not
+//! do is said over the page ([`super::allowed`]).
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
-    ErrorCode, Registry,
+    Registry,
     api::{
         commands::{Argument, Command},
         errors::ApiError,
@@ -28,13 +28,11 @@ use crate::{
 /// The commands of the window Plugins about one plugin, which they get as `plugin`.
 const RELOAD: &str = "plugins.reload";
 const SHOW_LOG: &str = "plugins.show-log";
-const REVIEW_PERMISSIONS: &str = "plugins.review-permissions";
 
 /// The parts that the tests and the scenarios find, after the key of the page.
 pub const TROUBLE_ID: &str = "trouble";
 pub const RESTART_ID: &str = "restart";
 const LOG_ID: &str = "log";
-const PERMISSIONS_ID: &str = "permissions";
 const WHERE_ID: &str = "where";
 
 /// The key of a part of the page of the window `id`: [`TROUBLE_ID`] is the page itself.
@@ -82,15 +80,10 @@ fn words(reason: &SharedString, look: &Look) -> El {
 }
 
 fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
-    let is_not_allowed = |error: &ApiError| error.code == ErrorCode::PermissionsNotGranted.as_str();
     let mut parts = vec![
         (RESTART_ID, RELOAD, t!("tool_windows.trouble.restart")),
         (LOG_ID, SHOW_LOG, t!("tool_windows.trouble.log")),
     ];
-    if panel.trouble().is_some_and(is_not_allowed) {
-        let review = t!("tool_windows.trouble.permissions");
-        parts.insert(0, (PERMISSIONS_ID, REVIEW_PERMISSIONS, review));
-    }
     parts.retain(|(_, command, _)| registry.find::<Command>(command).is_some());
     let buttons = parts
         .into_iter()

@@ -27,7 +27,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
-    Panel, ToolWindows,
+    Panel, ToolWindows, allowed,
     elements::{Element, RowView},
     errors, form_view, options,
     panel::{Content, Has, Native, Text},
@@ -203,6 +203,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
         })
         .child(title_bar(s, id, Some(panel), cx))
+        .children(registry.and_then(|registry| allowed::bar(registry, panel, look)))
         .child(
             crate::editor::debugger::frames::beside(
                 s,
