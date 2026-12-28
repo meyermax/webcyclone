@@ -22,7 +22,7 @@ use webcyclone_core::{
 use webcyclone_plugin_host::lifecycle::{Answers, Origin, PluginStatus, ProjectPlugins, Says};
 use webcyclone_ui::{
     bell::Bell,
-    consents::{self, Choice, Consent, Consents},
+    consents::{self, Choice, Consent, Consents, Risk},
     messages::Messages,
 };
 
@@ -262,6 +262,7 @@ struct About {
     origin: Origin,
     name: String,
     version: String,
+    author: Option<String>,
     folder: String,
     place: GrantPlace,
     code: String,
@@ -293,6 +294,12 @@ pub(crate) fn name_to_ask(id: &str, name: Option<&str>) -> String {
     name.unwrap_or(id).to_owned()
 }
 
+/// The line of a question that says who made a plugin; nothing when it does not say, or says it as the program would.
+pub(crate) fn made_by(id: &str, author: Option<&str>) -> Option<String> {
+    let author = author.filter(|it| webcyclone_core::third_party_plugin_name(it, id).is_ok())?;
+    Some(t!("permissions.author", author = author).into_owned())
+}
+
 impl PluginPermissions {
     /// What the plugin is asked about now; `None`: it is gone, off, not read, or asks for nothing.
     fn about(&self, id: &str, origin: Origin) -> Option<About> {
@@ -319,6 +326,7 @@ impl PluginPermissions {
         Some(About {
             name: name_to_ask(id, status.name.as_deref()),
             version: status.version.clone().unwrap_or_default(),
+            author: status.author.clone(),
             folder: folder_of_a_person(&status.folder),
             by_agents: (
                 self.made_by_agent(&status),
@@ -385,7 +393,33 @@ impl PluginPermissions {
     }
 }
 
+/// A program reaches everything the person does, whatever else was allowed or refused; the rest of what is dangerous
+/// reaches what it names.
+fn risk_of(permission: &Permission) -> Risk {
+    match permission {
+        Permission::Process(_) => Risk::High,
+        permission if permission.is_dangerous() => Risk::Caution,
+        _ => Risk::Ordinary,
+    }
+}
+
+/// Whether the place outside of the project that a permission names is not on the disk: it may come, and then it is
+/// allowed as well. Looks at the disk.
+fn is_not_there(permission: &Permission) -> bool {
+    let (Permission::ReadFiles(Scope::Path(path)) | Permission::WriteFiles(Scope::Path(path))) =
+        permission
+    else {
+        return false;
+    };
+    let place = match path.strip_prefix("~/") {
+        Some(rest) => std::env::home_dir().map(|home| home.join(rest)),
+        None => Some(path.into()),
+    };
+    place.is_some_and(|place| std::fs::symlink_metadata(place).is_err())
+}
+
 impl About {
+    /// The question. Looks at the disk: not on the thread that draws.
     fn consent(&self) -> Consent {
         let name = &self.name;
         let (title, note, refuse) = match self.why {
@@ -419,6 +453,7 @@ impl About {
             )
             .into_owned(),
         ];
+        who.extend(made_by(&self.id, self.author.as_deref()));
         match self.by_agents {
             (true, _) => who.push(t!("permissions.made_by_an_agent").into_owned()),
             (false, true) => who.push(t!("permissions.changed_by_an_agent").into_owned()),
@@ -440,10 +475,15 @@ impl About {
             if self.why == Why::OtherCode && is_allowed {
                 choice.marks.push(t!("permissions.before").into_owned());
             }
-            if line.is_dangerous {
-                choice.marks.push(t!("permissions.caution").into_owned());
+            if is_not_there(permission) {
+                choice.marks.push(t!("permissions.not_there").into_owned());
             }
-            choice.is_dangerous = line.is_dangerous;
+            choice.risk = risk_of(permission);
+            match choice.risk {
+                Risk::High => choice.marks.push(t!("permissions.high_risk").into_owned()),
+                Risk::Caution => choice.marks.push(t!("permissions.caution").into_owned()),
+                Risk::Ordinary => {}
+            }
             choice.is_ticked = is_allowed;
             // Who may change files may read them.
             if let Permission::ReadFiles(place) = permission {

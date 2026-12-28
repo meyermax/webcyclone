@@ -15,6 +15,17 @@ use crate::questions;
 const LONGEST_LINE: usize = 4000;
 const LONGEST_WORDS: usize = 200;
 
+/// How far a thing reaches: what reaches everything does not look like what reaches one directory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Risk {
+    #[default]
+    Ordinary,
+    /// It leaves the project, or changes something of the person.
+    Caution,
+    /// It can do whatever the person can: a program that runs with their rights.
+    High,
+}
+
 /// One thing the person agrees to, or not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
@@ -22,8 +33,7 @@ pub struct Choice {
     words: Option<String>,
     /// Short words after it: "New", "Caution".
     pub marks: Vec<String>,
-    /// It is drawn as a warning.
-    pub is_dangerous: bool,
+    pub risk: Risk,
     pub is_ticked: bool,
     /// The number of another choice that gives this one too.
     pub comes_with: Option<usize>,
