@@ -238,9 +238,11 @@ impl TestHost {
         let trust_project = command("app.trust-project", Vec::new());
         let path = parameter("path", ValueKind::Text, true);
         let open_directory = command("app.open-directory", vec![path]);
+        let plugin = parameter("plugin", ValueKind::Text, false);
+        let permissions = command("app.plugin-permissions", vec![plugin]);
         for (id, contributions) in [
             ("editor", vec![open_file, delete_file, prepare_files]),
-            ("app", vec![trust_project, open_directory]),
+            ("app", vec![trust_project, open_directory, permissions]),
         ] {
             let plugin = Plugin {
                 manifest: Manifest {
@@ -338,6 +340,13 @@ impl CommandHandler for CoreCommands {
                         let line = format!("open-directory {path}");
                         self.log.lock().unwrap().push(line);
                     }
+                    Ok(())
+                }
+                // The question about the rights of a plugin: the test sees of which one.
+                "app.plugin-permissions" => {
+                    let plugin = args.first().map(|argument| argument.value.clone());
+                    let line = format!("permissions {plugin:?}");
+                    self.log.lock().unwrap().push(line);
                     Ok(())
                 }
                 // The question of the core: the test sees what it is about.

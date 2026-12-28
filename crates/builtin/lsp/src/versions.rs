@@ -13,6 +13,7 @@ use webcyclone_plugin_api::{documents::Document, errors::ApiError};
 use crate::{
     Ids, Kind, Lsp, PROVIDER,
     locate::{Wanted, directories_above, join},
+    status::Shown,
     tsserver,
 };
 
@@ -124,7 +125,6 @@ impl Lsp {
         self.place == Place::Second
     }
 
-    #[expect(dead_code, reason = "the list of the services will offer the choice")]
     pub(crate) fn answering(&self) -> Answering {
         self.versions().answering.clone()
     }
@@ -145,6 +145,17 @@ impl Lsp {
         for server in self.servers() {
             // The conversation looks anew who answers.
             server.restart()?;
+            // One that waits for its turn looks when that comes; its item does not wait.
+            let is_between_starts = {
+                let state = server.state();
+                state.is_talking && state.process.is_none() && !state.holds_turn
+            };
+            if is_between_starts {
+                server.show(match instead.is_some() {
+                    true => Shown::Nothing,
+                    false => Shown::Waiting,
+                })?;
+            }
         }
         Ok(())
     }

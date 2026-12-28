@@ -30,6 +30,7 @@ associate_with_file_type = "Associate with File Type…"
 edit_file_types = "Edit File Types"
 highlighting_level = "Highlighting Level…"
 toggle_read_only = "Toggle Read-Only Attribute"
+choose_typescript_server = "Who Answers for TypeScript…"
 
 [editor.kinds.level]
 none = "None"
@@ -45,6 +46,7 @@ not_associated = "No Type for %{pattern}"
 [editor.kinds.settings]
 file_types = "The types of files by their names, with commas between them: *.foo = typescript, Jakefile = javascript"
 files_of_plugins = "Which plugins have the files that the program has a language for too: acme.toml/toml = plugin, acme.yaml/yaml = program. The page Editor | File Types has a switch for each"
+typescript_answers = "The language server of a plugin that answers for TypeScript and JavaScript alone, by its id; program: the TypeScript of the project alone; empty: both, the one of the project first. Who Answers for TypeScript… has the list"
 indent_size = "How many spaces a level of the indentation is, or how wide a tab is shown, from 1 to 16, in the files that say nothing about it; the standard one is 4"
 indent_with_tabs = "Indent the files that say nothing about it with tabs"
 detect_indents = "Take the indentation from the text of a file when `.editorconfig` does not say it"
@@ -59,6 +61,15 @@ title = "Files that plugins want"
 line = "“%{language}” of the plugin “%{plugin}” (%{id})"
 given = "The plugin has %{names}"
 kept = "%{names} are %{language}; the plugin has them once this is checked"
+
+# Who answers for TypeScript and JavaScript when a plugin has a language server for them.
+[editor.kinds.servers]
+both = "Both, the project first"
+program = "Only the project"
+only = "Only %{name}"
+no_symbols = "Go to Symbol has no symbols of the project while only %{name} answers"
+restart = "Restart %{name}"
+none = "No plugin has a language server for TypeScript"
 
 # Under the settings of the page Editor | File Types.
 [editor.kinds.page]

@@ -20,7 +20,10 @@ use crate::{
 
 /// The window of a project whose history has begun.
 fn window(project: &TestProject) -> Runtime<State> {
-    let mut rt = headless(State::opening(project.startup(), None), false);
+    let mut startup = project.startup();
+    // It may tell of the first of several files before the last one is written: then one change is two.
+    startup.watch_the_disk = false;
+    let mut rt = headless(State::opening(startup, None), false);
     until_open(&mut rt);
     settle(&mut rt, 2);
     let (history, wanted) = {

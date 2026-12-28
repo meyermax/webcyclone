@@ -19,8 +19,9 @@ use serde_json::Value;
 use webcyclone_plugin_api::{
     Handlers, Host, Plugin, VERSION,
     background::BackgroundTask,
-    commands::Command,
+    commands::{Argument, Command},
     diagnostics::Severity,
+    documents::DocumentEvent,
     downloads::Download,
     errors::ApiError,
     language_servers::{LanguageServer, ProgramPlace, ServerProgram},
@@ -34,12 +35,16 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Ids, Kind, Lsp,
+    Ids, Kind, LANGUAGES, Lsp,
     conversation::has,
     locate::{Origin, Program},
     package_servers::Own,
     status::{Shown, argument, shorten},
 };
+
+/// Where the folder of a plugin is now: asked at every start of a program from it, since a plugin may come before its folder is
+/// known, or be frozen meanwhile.
+pub type Folder = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// What the application says about a server that a plugin describes.
 #[derive(Clone)]
@@ -52,9 +57,14 @@ pub struct Described {
     pub server: LanguageServer,
     /// The folder of the plugin that describes the server, absolute, for a program of the place `plugin`;
     /// absent when the application does not know it.
-    pub folder: Option<String>,
+    pub folder: Folder,
     /// Asked before a program starts and before a download.
     pub permit: Permit,
+    /// The plugin that describes the server: the person is asked about its rights.
+    pub owner: String,
+    /// The languages of the server that somebody else answers for, as the person chose (docs/decisions/0215): the server is
+    /// not asked about their files, and its item says so.
+    pub left_out: Vec<String>,
     /// Changes of the environment of the process of the server, after the ones of the core: the application
     /// makes it clean for a server of a third-party plugin, as for its other processes (PL-12, PL-14).
     pub environment: Vec<EnvironmentVariable>,
@@ -101,17 +111,21 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
         server,
         folder,
         permit,
+        owner,
+        left_out,
         environment,
     } = described;
     let place = format!("plugin {plugin}, language server {}", server.id);
     let initialization = json_object(&place, "initialization", server.initialization.as_deref())?;
     let settings = json_object(&place, "settings", server.settings.as_deref())?;
     let ids = Ids::of(&plugin, &format!("{plugin}.server"));
-    let contributions = contributions(&ids, &server);
+    let contributions = contributions(&ids, &server, &left_out);
     let texts = include_str!("../locales/server.toml").to_owned();
     let server = Server {
         description: format!("the language server {title}"),
-        languages: server.languages,
+        languages: served(&server, &left_out),
+        left_out,
+        owner,
         source: Source::Described(server.program),
         folder,
         initialization,
@@ -152,8 +166,10 @@ pub(crate) fn client(host: Host, client: Client) -> Plugin {
     let server = Server {
         description: format!("the language server of {}", client.title),
         languages,
+        left_out: Vec::new(),
+        owner: String::new(),
         source: Source::Package(client.own),
-        folder: None,
+        folder: Arc::new(|| None),
         initialization: None,
         settings: client.own.settings(),
         // It is asked about its trust before it is looked for.
@@ -243,10 +259,13 @@ fn toml_text(text: &str) -> String {
     out
 }
 
+/// The code of the refusal of a program where the project is not trusted (`webcyclone_core::untrusted_program`).
+const UNTRUSTED: &str = "processes.untrusted";
+
 /// What the client contributes: the provider of the features of the description without the marks of the
 /// lines (they ask TypeScript), no Prettier, no symbols of the project.
-fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
-    let languages = server.languages.clone();
+fn contributions(ids: &Ids, server: &LanguageServer, left_out: &[String]) -> Vec<Contribution> {
+    let languages = served(server, left_out);
     let mut features = server.features.clone();
     features.retain(|feature| *feature != Feature::LineMarks);
     // Whether the server knows them it says itself.
@@ -258,14 +277,18 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         Feature::TypeHierarchy,
         Feature::CodeActionPreviews,
     ]);
-    let mut contributions = around(ids, languages.clone());
-    contributions.push(provider(
-        ids,
-        languages,
-        features,
-        server.completion_triggers.clone(),
-        server.signature_triggers.clone(),
-    ));
+    // It hears of the files it is left out of too: its item says so while one is open.
+    let mut contributions = around(ids, server.languages.clone());
+    // A provider without languages would be one for all of them.
+    if !languages.is_empty() {
+        contributions.push(provider(
+            ids,
+            languages,
+            features,
+            server.completion_triggers.clone(),
+            server.signature_triggers.clone(),
+        ));
+    }
     if let ServerProgram::Download(download) = &server.program {
         contributions.extend([
             task(&ids.installation, false),
@@ -292,6 +315,13 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         ]);
     }
     contributions
+}
+
+/// The languages whose files go to the server.
+fn served(server: &LanguageServer, left_out: &[String]) -> Vec<String> {
+    let languages = server.languages.iter();
+    let served = languages.filter(|language| !left_out.contains(language));
+    served.cloned().collect()
 }
 
 fn task(id: &str, at_start: bool) -> Contribution {
@@ -352,7 +382,13 @@ fn around(ids: &Ids, languages: Vec<String>) -> Vec<Contribution> {
             "notifications.cannot-start",
             &[("actions.start", &ids.restart)],
         ),
-        notification(&ids.refused, Severity::Error, "notifications.refused", &[]),
+        notification(
+            &ids.refused,
+            Severity::Error,
+            "notifications.refused",
+            // The restart of a server that may not run asks the person for what it lacks.
+            &[("actions.review", &ids.restart)],
+        ),
         notification(
             &ids.crashed,
             Severity::Error,
@@ -428,8 +464,12 @@ pub(crate) struct Server {
     /// What the errors call it: `the language server Taplo`.
     pub(crate) description: String,
     languages: Vec<String>,
+    /// The languages that somebody else answers for.
+    left_out: Vec<String>,
+    /// The plugin that describes it; empty for the one of a package.
+    owner: String,
     source: Source,
-    folder: Option<String>,
+    folder: Folder,
     /// `initializationOptions`.
     initialization: Option<Value>,
     /// What `workspace/configuration` and `workspace/didChangeConfiguration` give, by section.
@@ -441,6 +481,12 @@ pub(crate) struct Server {
 impl Server {
     pub(crate) fn serves(&self, language: &str) -> bool {
         self.languages.iter().any(|served| served == language)
+    }
+
+    /// Whether the person chooses if it answers: it knows a language that the program has a server for.
+    pub(crate) fn is_a_choice(&self) -> bool {
+        let mut languages = self.languages.iter().chain(&self.left_out);
+        self.own().is_none() && languages.any(|language| LANGUAGES.contains(&language.as_str()))
     }
 
     pub(crate) fn is_downloaded(&self) -> bool {
@@ -554,7 +600,7 @@ impl Lsp {
                         )
                     }
                     ProgramPlace::Plugin => {
-                        let Some(folder) = &server.folder else {
+                        let Some(folder) = (server.folder)() else {
                             self.tell_cannot_start(&ApiError {
                                 code: "lsp.unknown-folder".into(),
                                 place: format!("plugin {}", self.ids.plugin),
@@ -630,9 +676,50 @@ impl Lsp {
     /// The task that runs when the client is registered: a document of its languages that is open already
     /// starts the server, as one that opens later does.
     pub(crate) fn look(&self) -> Result<(), ApiError> {
+        self.say_who_is_left_out()?;
         match self.wants_server() {
             true => self.talk(),
             false => Ok(()),
+        }
+    }
+
+    /// Whether an event is about a file that another server answers for; the item of this one says so while such a file is
+    /// open, or nobody would find the way back.
+    pub(crate) fn leaves_out(&self, event: &DocumentEvent) -> Result<bool, ApiError> {
+        let Some(server) = self
+            .described()
+            .filter(|server| !server.left_out.is_empty())
+        else {
+            return Ok(false);
+        };
+        let language = match event {
+            DocumentEvent::Opened(document) | DocumentEvent::Saved(document) => {
+                document.language.clone()
+            }
+            DocumentEvent::Changed(change) => self.host.documents.language_of(change.path.clone()),
+            DocumentEvent::Closed(path) => self.host.documents.language_of(path.clone()),
+            _ => return Ok(false),
+        };
+        self.say_who_is_left_out()?;
+        Ok(server.left_out.contains(&language))
+    }
+
+    fn say_who_is_left_out(&self) -> Result<(), ApiError> {
+        let Some(server) = self
+            .described()
+            .filter(|server| !server.left_out.is_empty())
+        else {
+            return Ok(());
+        };
+        let open = self.host.documents.open_documents().into_iter();
+        let mut left_out = open.filter(|document| server.left_out.contains(&document.language));
+        let is_one_open = left_out.next().is_some();
+        let shown = self.state().shown.clone();
+        // One that runs for another language of its own says what it does.
+        match (is_one_open, shown) {
+            (true, Shown::Nothing) => self.show(Shown::LeftOut),
+            (false, Shown::LeftOut) => self.show(Shown::Nothing),
+            _ => Ok(()),
         }
     }
 
@@ -692,13 +779,58 @@ impl Lsp {
             .show(self.ids.cannot_start.clone(), vec![reason])
     }
 
-    /// The application did not allow it (step 5 of stage 4).
+    /// Why the program of a described server may not run now, before it waits for its turn. A program of the project says it by
+    /// itself where the project is not trusted.
+    pub(crate) fn refusal(&self) -> Option<ApiError> {
+        let server = self.described()?;
+        let program = match &server.source {
+            Source::Described(ServerProgram::Command(command)) => {
+                let is_of_project = command.place == ProgramPlace::Project;
+                if is_of_project && !self.host.project.is_trusted() {
+                    return None;
+                }
+                &command.program
+            }
+            Source::Described(ServerProgram::Download(download)) => {
+                download.runner.as_ref().unwrap_or(&download.file)
+            }
+            Source::Package(_) => return None,
+        };
+        (server.permit)(Asked::Program(program)).err()
+    }
+
+    /// The application did not allow it (step 5 of stage 4). Every question to the server comes here: the person hears it once.
     pub(crate) fn tell_refused(&self, error: &ApiError) -> Result<(), ApiError> {
-        self.show(Shown::Missing)?;
-        let reason = argument("reason", &shorten(&error.message));
+        let reason = shorten(&error.message);
+        let refused = Shown::Refused {
+            reason: reason.clone(),
+            is_untrusted: error.code == UNTRUSTED,
+        };
+        if self.state().shown == refused {
+            return Ok(());
+        }
+        self.show(refused)?;
         self.host
             .notifications
-            .show(self.ids.refused.clone(), vec![reason])
+            .show(self.ids.refused.clone(), vec![argument("reason", &reason)])
+    }
+
+    /// The question to the person about what the server lacks to run: the rights of its plugin, or the trust of the project.
+    /// `false`: it lacks nothing.
+    pub(crate) fn ask_the_person(&self) -> Result<bool, ApiError> {
+        let shown = self.state().shown.clone();
+        let (Some(server), Shown::Refused { is_untrusted, .. }) = (self.described(), shown) else {
+            return Ok(false);
+        };
+        let (command, args) = match is_untrusted {
+            true => ("app.trust-project", Vec::new()),
+            false => {
+                let plugin = Argument::new("plugin", server.owner.clone());
+                ("app.plugin-permissions", vec![plugin])
+            }
+        };
+        self.host.commands.execute(command.into(), args)?;
+        Ok(true)
     }
 }
 
@@ -712,6 +844,8 @@ mod tests {
         Server {
             description: "the language server JSON".into(),
             languages: vec!["json".into()],
+            left_out: Vec::new(),
+            owner: "acme.json".into(),
             source: Source::Described(ServerProgram::Command(
                 webcyclone_plugin_api::language_servers::ServerCommand {
                     program: "server".into(),
@@ -719,7 +853,7 @@ mod tests {
                     arguments: Vec::new(),
                 },
             )),
-            folder: None,
+            folder: Arc::new(|| None),
             initialization: None,
             settings,
             permit: Arc::new(|_| Ok(())),
