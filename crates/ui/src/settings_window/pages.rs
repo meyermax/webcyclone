@@ -1069,6 +1069,13 @@ const ONLY_YOURS: &[&str] = &[
     "ui.quiet-notifications",
 ];
 
+/// The settings that their page shows in its own way, not as a row: a switch for each plugin on Editor | File Types.
+const OF_THE_PAGE: &[&str] = &["editor.files-of-plugins"];
+
+pub fn is_of_the_page(key: &str) -> bool {
+    OF_THE_PAGE.contains(&key)
+}
+
 pub fn is_only_yours(key: &str) -> bool {
     ONLY_YOURS.contains(&key)
 }
