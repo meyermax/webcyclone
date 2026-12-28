@@ -11,8 +11,14 @@
 //! - typing: a character typed in the middle of the file and the frame after it — the field, the new version of the
 //!   document for the core, the view — on the processor of the main thread, 300 of them;
 //! - scroll: a wheel step of 120 points and the frame after it, 120 of them.
+//!
+//! Then what of it are the walks over the whole text (webcyclone-d2x.2): each walk by itself on the same text, the least of
+//! 200 runs — a machine with other work makes a run longer, never shorter —, and the key and the frame after it apart, for
+//! letters, Return, an arrow and a frame in which nothing happens.
 
 use std::{
+    hint::black_box,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -21,7 +27,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
-    editor::{plugin, sample::typescript},
+    editor::{plugin, sample::typescript, text},
     testing::{TestProject, headless, settle, wait_until},
 };
 
@@ -36,8 +42,11 @@ fn main() {
         lines
     };
     println!("lines    open ms   type p50   type p99   type max   scroll p50   scroll p99");
+    for lines in &lines {
+        measure(*lines);
+    }
     for lines in lines {
-        measure(lines);
+        walks(lines);
     }
 }
 
@@ -130,7 +139,99 @@ fn measure(lines: usize) {
         quantile(&mut scroll, 0.5),
         quantile(&mut scroll, 0.99),
     );
+    println!(
+        "{:<10} {:>9} {:>9} {:>9} {:>9}",
+        "", "key p50", "key p99", "frame p50", "frame p99"
+    );
+    let letters = "const value = other;".chars().cycle().take(400);
+    let letters = letters.map(|letter| Some(Key::Text(letter.to_string())));
+    apart(&mut rt, "letters", letters);
+    apart(&mut rt, "Return", (0..100).map(|_| Some(Key::Enter)));
+    apart(&mut rt, "an arrow", (0..200).map(|_| Some(Key::Down)));
+    apart(&mut rt, "nothing", (0..200).map(|_| None));
     drop::<Runtime<State>>(rt);
+}
+
+/// The key and the frame after it, each by itself.
+fn apart(rt: &mut Runtime<State>, name: &str, keys: impl Iterator<Item = Option<Key>>) {
+    let (mut on_key, mut on_frame) = (Vec::new(), Vec::new());
+    for key in keys {
+        let started = Instant::now();
+        if let Some(key) = key {
+            let mods = Mods::default();
+            rt.key(KeyEvent { key, mods });
+        }
+        on_key.push(ms(started));
+        let started = Instant::now();
+        rt.frame(1. / 60.);
+        on_frame.push(ms(started));
+    }
+    println!(
+        "{name:<10} {:>9.3} {:>9.3} {:>9.3} {:>9.3}",
+        quantile(&mut on_key, 0.5),
+        quantile(&mut on_key, 0.99),
+        quantile(&mut on_frame, 0.5),
+        quantile(&mut on_frame, 0.99),
+    );
+}
+
+/// The least time of a run, in microseconds.
+fn least<T>(mut run: impl FnMut() -> T) -> f64 {
+    let runs = (0..200).map(|_| {
+        let started = Instant::now();
+        black_box(run());
+        started.elapsed().as_secs_f64() * 1e6
+    });
+    runs.fold(f64::INFINITY, f64::min)
+}
+
+fn walks(lines: usize) {
+    let before = typescript(lines);
+    let middle = before[..before.len() / 2]
+        .rfind('\n')
+        .map_or(0, |at| at + 1);
+    let mut after = before.clone();
+    after.insert(middle, 'x');
+    let same: Arc<str> = Arc::from(before.as_str());
+    let anchor = (middle, text::count_line_feeds(&before.as_bytes()[..middle]));
+    println!(
+        "\n{lines} lines, {} bytes, an edit in the middle",
+        before.len()
+    );
+    let print = |name: &str, time: f64| println!("{name:<44} {time:>10.1} us");
+    print(
+        "the text is the one before (==)",
+        least(|| *black_box(&before) == *black_box(&*same)),
+    );
+    print(
+        "text::difference",
+        least(|| text::difference(&before, &after)),
+    );
+    print(
+        "text::change, the line of the caret known",
+        least(|| text::change(&before, &after, anchor)),
+    );
+    print(
+        "a copy for the store (Arc<str>)",
+        least(|| Arc::<str>::from(after.as_str())),
+    );
+    print(
+        "text::position from the start",
+        least(|| text::position(&before, middle)),
+    );
+    print(
+        "text::position_near",
+        least(|| text::position_near(&before, middle + 40, anchor)),
+    );
+    let place = text::position(&before, middle);
+    print(
+        "text::offset from the start",
+        least(|| text::offset(&before, place)),
+    );
+    print(
+        "text::offset_near",
+        least(|| text::offset_near(&before, place, anchor)),
+    );
 }
 
 fn ms(started: Instant) -> f64 {
