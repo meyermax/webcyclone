@@ -4,7 +4,7 @@
 //!
 //! The edits of agents and of plugins do not ask: they name the file themselves, nobody pressed a key by accident.
 
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, ops::Range, path::Path};
 
 use rune::{Caret, El, Key, KeyEvent, Tx};
 use rust_i18n::t;
@@ -13,6 +13,7 @@ use super::{foreign::Allow, lock};
 use crate::{
     dialog::{self, Words},
     editor::{Editor, Tab, edits, plugin, take_focus},
+    shell::title_bar::home_relative,
     window::State,
 };
 
@@ -171,7 +172,7 @@ pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
     let look = &s.look;
     // First whether it is the person's own, then what the disk says (E57).
     let is_foreign = !s.editor.parts.kinds.allowed.may_edit(&asking.name);
-    let name = &asking.name;
+    let name = &home_relative(Path::new(&asking.name));
     let (title, detail) = match is_foreign {
         true => (
             t!("editor.kinds.protection.title"),

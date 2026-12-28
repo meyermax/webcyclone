@@ -153,7 +153,7 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
         let error = text(error.as_str())
             .key(ERROR_ID)
             .role("alert")
-            .wrap()
+            .wrap_anywhere()
             .font(TEXT)
             .color(look.color(ColorRole::Error));
         field = field.child(error);
@@ -228,7 +228,7 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
     )
     .child(
         text(label)
-            .wrap()
+            .wrap_anywhere()
             .font(TEXT)
             .color(look.text())
             .a11y_hidden(),

@@ -557,10 +557,10 @@ fn about(open: &Open, look: &Look) -> El {
         (None, Some(own)) => (own.description.clone(), None),
         (None, None) => (String::new(), None),
     };
-    let detail = text(detail).font(BODY).color(look.muted()).wrap();
+    let detail = text(detail).font(BODY).color(look.muted()).wrap_anywhere();
     let line = line.map(|line| {
         let runs = t!("new_project.runs", line = line).into_owned();
-        text(runs).font(SMALL).color(look.text()).wrap()
+        text(runs).font(SMALL).color(look.text()).wrap_anywhere()
     });
     let forget = open.own().map(|_| {
         let label = t!("new_project.forget").into_owned();
@@ -628,7 +628,7 @@ fn repository(open: &Open, look: &Look) -> El {
 fn status(open: &Open, look: &Look) -> Option<El> {
     let error = open.error.as_deref()?;
     let line = text(error).font(BODY).color(look.color(ColorRole::Error));
-    Some(line.wrap().key(STATUS_ID).role("alert"))
+    Some(line.wrap_anywhere().key(STATUS_ID).role("alert"))
 }
 
 fn buttons(open: &Open, look: &Look) -> El {

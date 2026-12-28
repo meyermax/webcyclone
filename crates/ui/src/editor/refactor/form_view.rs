@@ -95,7 +95,7 @@ fn card(form: &Form, look: &Look) -> El {
         let error = text(error.as_str())
             .key(ERROR_ID)
             .role("alert")
-            .wrap()
+            .wrap_anywhere()
             .font(TEXT)
             .color(look.color(ColorRole::Error));
         body = body.child(error);
@@ -111,7 +111,7 @@ fn card(form: &Form, look: &Look) -> El {
             .children(form.lines.iter().map(|line| {
                 text(line.as_str())
                     .role("listitem")
-                    .wrap()
+                    .wrap_anywhere()
                     .font(TEXT)
                     .color(look.text())
             }));
@@ -180,7 +180,7 @@ fn card(form: &Form, look: &Look) -> El {
     )
     .child(
         text(form.text.as_str())
-            .wrap()
+            .wrap_anywhere()
             .font(TEXT)
             .color(look.text()),
     )

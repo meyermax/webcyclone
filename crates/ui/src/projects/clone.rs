@@ -497,7 +497,7 @@ fn own_view(open: &Open, look: &Look) -> Option<El> {
             .color(look.muted());
         lines.push(head.role("heading").truncate().px(8.).pt(4.));
         if let Err(why) = &server.repositories {
-            let why = text(why.as_str()).font(SMALL).wrap().px(8.);
+            let why = text(why.as_str()).font(SMALL).wrap_anywhere().px(8.);
             lines.push(why.role("alert").color(look.color(ColorRole::Error)));
         }
         lines.extend(own.into_iter().map(|own| own_row(open, own, look)));
@@ -639,7 +639,7 @@ fn status(open: &Open, look: &Look) -> Option<El> {
         (None, Some(_)) => ("status", open.step.as_str(), look.muted()),
         (None, None) => return None,
     };
-    let line = text(words).font(BODY).color(color).wrap();
+    let line = text(words).font(BODY).color(color).wrap_anywhere();
     Some(line.key(STATUS_ID).role(role))
 }
 

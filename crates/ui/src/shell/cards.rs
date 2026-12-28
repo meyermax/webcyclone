@@ -43,7 +43,7 @@ use webcyclone_core::{
 
 use crate::{
     agent_questions::{Difference, Front, LINES},
-    consents, icons,
+    consents, icons, look,
     messages::{Message, MessageKind, error_line},
     project::Project,
     scroll_bars,
@@ -64,6 +64,10 @@ const LONGEST_BUTTON: usize = 40;
 /// The width of a card, and how far it is from the edge of the window.
 pub const WIDTH: f32 = 380.;
 const EDGE: f32 = 12.;
+/// Between two cards, and between the last one and the status bar.
+const GAP: f32 = 8.;
+/// However many cards there are, the question of WebCyclone has so much of the height of the window.
+const LEAST: f32 = 340.;
 
 /// Commands that close the card at the top, and all of them (U40, UI-89).
 pub const CLOSE_FIRST: &str = "ui.close-first-notification";
@@ -336,14 +340,14 @@ pub fn lines(messages: &[Message]) -> String {
 }
 
 /// The stack of the cards over the corner, or nothing.
-pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let cards = &s.shell.cards;
     let mut stack: Vec<El> = Vec::new();
     if let Some(front) = &cards.question {
         stack.push(question_card(s, front));
     }
     if let Some(shown) = &cards.consent {
-        stack.push(super::consents::card(s, shown));
+        stack.push(super::consents::card(s, shown, room_of_the_consent(s, cx)));
     }
     if cards.refused && !cards.refusal_closed {
         stack.push(refusal(s));
@@ -377,14 +381,29 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
             None,
             None,
             Some(EDGE),
-            Some(s.look.measures().status_bar + 8.),
+            Some(s.look.measures().status_bar + GAP),
         )
         .w(WIDTH)
-        .gap(8.);
+        .gap(GAP);
     for card in stack {
         column = column.child(card);
     }
     Some(column)
+}
+
+/// How high the question of WebCyclone may be: the window between its title bar and its status bar, without what the other
+/// cards take of it.
+fn room_of_the_consent(s: &State, cx: &Cx<State>) -> f32 {
+    let around = look::TITLE_BAR_HEIGHT + s.look.measures().status_bar + GAP + EDGE;
+    let height = |key: &str| cx.layout_size(key).map(|[_, height]| height);
+    let all = height(STACK_KEY).unwrap_or_default();
+    let others = match height(super::consents::CONSENT_KEY) {
+        Some(own) => all - own,
+        // It is about to stand among them.
+        None if all > 0. => all + GAP,
+        None => 0.,
+    };
+    (cx.window_size().1 - around - others.max(0.)).max(LEAST)
 }
 
 /// The frame of a card: the colors of a popup, a soft shadow, the spring in and out, the time that stops under the
@@ -494,7 +513,7 @@ fn question_card(s: &State, front: &Front) -> El {
             .items_start()
             .scroll(ScrollSpec::default())
             .children(shown.chain(more));
-        card = card.child(scroll_bars::down(lines, look));
+        card = card.child(scroll_bars::always(lines, look));
     }
     let button = |key: &str, title: Cow<'_, str>, face, pressed: TxHandler| {
         let title = title.into_owned();

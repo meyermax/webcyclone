@@ -427,12 +427,17 @@ fn view(core: &Rc<Core>, look: &Look) -> El {
                     .key(SAYS)
                     .role("status")
                     .color(look.text())
-                    .wrap(),
+                    .wrap_anywhere(),
             ),
         );
     if let Some(note) = &inner.note {
         let note = small(note.clone(), look.color(ColorRole::Error));
-        root = root.child(note.key("git-conflicts-note").role("alert").px(12.).wrap());
+        root = root.child(
+            note.key("git-conflicts-note")
+                .role("alert")
+                .px(12.)
+                .wrap_anywhere(),
+        );
     }
     root.child(bar(core, &inner, look))
         .child(header(given, look))

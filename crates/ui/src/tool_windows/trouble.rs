@@ -67,7 +67,7 @@ pub(super) fn page(registry: &Registry, panel: &Panel, look: &Look) -> Option<El
                 .label(place)
                 .font(TextStyle::new(12., 400.))
                 .color(look.muted())
-                .wrap(),
+                .wrap_anywhere(),
         )
         .child(buttons(registry, panel, look));
     Some(scroll_bars::down(page, look))
@@ -78,7 +78,7 @@ fn words(reason: &SharedString, look: &Look) -> El {
         .role("alert")
         .label(reason.to_string())
         .color(look.color(ColorRole::Error))
-        .wrap()
+        .wrap_anywhere()
 }
 
 fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
