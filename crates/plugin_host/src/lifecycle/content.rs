@@ -319,9 +319,9 @@ mod tests {
         is_new("a hidden file");
         write(folder, "src/frozen/a.ts", "1");
         is_new("a folder that is only named like a snapshot");
-        fs::rename(folder.join("bin/server.js"), folder.join("bin/other.js")).unwrap();
-        is_new("another name");
-        fs::remove_file(folder.join("bin/other.js")).unwrap();
+        fs::rename(folder.join("bin/server.js"), folder.join("bin/source.js")).unwrap();
+        is_new("another name that is as long as before");
+        fs::remove_file(folder.join("bin/source.js")).unwrap();
         is_new("a file less");
         #[cfg(unix)]
         for target in ["/usr/bin/true", "/usr/bin/false"] {
