@@ -188,7 +188,9 @@ pub fn folds(
         while let Some(found) = matches.next() {
             for capture in found.captures {
                 let start = capture.node.start_position().row;
-                let end = capture.node.end_position().row;
+                let end = capture.node.end_position();
+                // A node with its line feed ends at the start of the next line, which is not its own.
+                let end = end.row - usize::from(end.column == 0 && end.row > start);
                 if end.saturating_sub(start) >= 2 {
                     folds.entry(start).or_insert(end);
                 }

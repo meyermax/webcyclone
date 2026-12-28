@@ -11,8 +11,15 @@ const QUERY: &str = r#"
 "#;
 
 fn started(query: &str) -> Grammar {
+    started_with(Queries {
+        highlights: query.to_owned(),
+        ..Queries::default()
+    })
+}
+
+fn started_with(queries: Queries) -> Grammar {
     let mut grammar = Grammar::new(tree_sitter_json::LANGUAGE.into());
-    let (kind, _) = grammar.start(query, None);
+    let (kind, _) = grammar.start(&queries);
     assert_eq!(kind, protocol::STARTED);
     grammar
 }
@@ -182,19 +189,113 @@ fn read_regions(payload: &[u8]) -> Vec<Range<usize>> {
 /// PL-11: a query that does not compile is told with its place.
 #[test]
 fn pl11_a_query_with_an_error_says_where() {
-    let mut grammar = Grammar::new(tree_sitter_json::LANGUAGE.into());
-    let (kind, payload) = grammar.start("(string) @string\n(nothing) @x\n", None);
-    assert_eq!(kind, protocol::INVALID_QUERY);
-    let number = |at: usize| u32::from_le_bytes(payload[at..at + 4].try_into().unwrap());
-    assert_eq!((number(0), number(4), number(8)), (0, 1, 1));
+    let wrong = || Some("(string) @string\n(nothing) @x\n".to_owned());
+    let queries = |at: u32| Queries {
+        highlights: wrong().filter(|_| at == 0).unwrap_or_default(),
+        folds: wrong().filter(|_| at == 1),
+        structure: wrong().filter(|_| at == 2),
+        injections: wrong().filter(|_| at == 3),
+    };
+    for query in 0..4 {
+        let mut grammar = Grammar::new(tree_sitter_json::LANGUAGE.into());
+        let (kind, payload) = grammar.start(&queries(query));
+        assert_eq!(kind, protocol::INVALID_QUERY);
+        let number = |at: usize| u32::from_le_bytes(payload[at..at + 4].try_into().unwrap());
+        assert_eq!((number(0), number(4), number(8)), (query, 1, 1));
+    }
+}
+
+/// PL-11: the queries of `tags.scm` and `injections.scm`: what a text declares, the wider first, and its pieces in other
+/// languages, named by the query or by a word of the text. They are of the text of the last parse.
+#[test]
+fn pl11_a_look_says_the_declarations_and_the_pieces() {
+    let mut grammar = started_with(Queries {
+        highlights: QUERY.to_owned(),
+        structure: Some(
+            "(pair key: (string (string_content) @name) value: (object)) @definition.class\n\
+             (pair key: (string (string_content) @name)) @definition.field\n\
+             (array) @definition.list\n"
+                .to_owned(),
+        ),
+        injections: Some(
+            "((pair key: (string (string_content) @_key) value: (string (string_content) @injection.content))\n \
+             (#eq? @_key \"query\") (#set! injection.language \"sql\"))\n\
+             (array . (string (string_content) @injection.language) (string (string_content) @injection.content))\n"
+                .to_owned(),
+        ),
+        ..Queries::default()
+    });
+    assert_eq!(grammar.look().0, protocol::FAILED, "before a text");
+    let text = r#"{"a": {"query": "select 1"}, "b": ["css", "x {}"], "c": 1}"#;
+    grammar.parse(&[], b"{}");
+    let answer = grammar.answer(Request::Parse {
+        edits: Vec::new(),
+        text: text.as_bytes().to_vec(),
+    });
+    assert_eq!(answer.0, protocol::COLOURED);
+    assert_eq!(grammar.look().0, protocol::LOOKED);
+    let tree = grammar.tree.as_ref().unwrap();
+    let query = grammar.structure.as_ref().unwrap();
+    let symbols = looks::symbols(query, tree, &grammar.text).into_iter();
+    let symbols: Vec<_> = symbols
+        .map(|symbol| {
+            let kind = query.capture_names()[symbol.capture as usize];
+            (kind, &text[symbol.name], &text[symbol.range])
+        })
+        .collect();
+    let expected = [
+        ("definition.class", "a", r#""a": {"query": "select 1"}"#),
+        ("definition.field", "query", r#""query": "select 1""#),
+        ("definition.field", "b", r#""b": ["css", "x {}"]"#),
+        ("definition.field", "c", r#""c": 1"#),
+    ];
+    assert_eq!(symbols, expected);
+    let query = grammar.injections.as_ref().unwrap();
+    let pieces = looks::pieces(query, tree, &grammar.text).into_iter();
+    let pieces: Vec<_> = pieces
+        .map(|piece| (piece.language, &text[piece.range]))
+        .collect();
+    let expected = [("sql".to_owned(), "select 1"), ("css".to_owned(), "x {}")];
+    assert_eq!(pieces, expected);
+}
+
+/// PL-11: a host of the version 1 sends no more than the two queries it knows.
+#[test]
+fn pl11_the_start_of_the_version_1_is_read() {
+    let mut writer = Writer::default();
+    writer.u32(1);
+    writer.bytes(b"(string) @string");
+    writer.u32(1);
+    writer.bytes(b"(object) @fold");
+    let mut bytes = Vec::new();
+    protocol::write_answer(&mut bytes, protocol::START, &writer.0).unwrap();
+    let read = |bytes: &[u8]| match protocol::read_request(&mut &*bytes) {
+        Ok(Some(Request::Start { queries, .. })) => queries,
+        _ => panic!("no start"),
+    };
+    let mut expected = Queries {
+        highlights: "(string) @string".to_owned(),
+        folds: Some("(object) @fold".to_owned()),
+        ..Queries::default()
+    };
+    assert_eq!(read(&bytes), expected);
+    writer.u32(0);
+    writer.u32(1);
+    writer.bytes(b"(string) @injection.content");
+    bytes.clear();
+    protocol::write_answer(&mut bytes, protocol::START, &writer.0).unwrap();
+    expected.injections = Some("(string) @injection.content".to_owned());
+    assert_eq!(read(&bytes), expected);
 }
 
 /// PL-11: the lines that fold are the nodes of the query over three lines or more.
 #[test]
 fn pl11_folds_are_the_nodes_of_their_query() {
-    let mut grammar = Grammar::new(tree_sitter_json::LANGUAGE.into());
-    let (kind, _) = grammar.start(QUERY, Some("(object) @fold (array) @fold"));
-    assert_eq!(kind, protocol::STARTED);
+    let mut grammar = started_with(Queries {
+        highlights: QUERY.to_owned(),
+        folds: Some("(object) @fold (array) @fold (document) @fold".to_owned()),
+        ..Queries::default()
+    });
     let text = "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": [1, 2]\n}\n";
     grammar.parse(&[], text.as_bytes());
     let folds = colours::folds(
@@ -203,6 +304,7 @@ fn pl11_folds_are_the_nodes_of_their_query() {
         text.as_bytes(),
         std::slice::from_ref(&(0..text.len())),
     );
+    // The document ends with its line feed, at the start of a line that it does not have.
     assert_eq!(folds, [(0, 6), (1, 4)]);
 }
 

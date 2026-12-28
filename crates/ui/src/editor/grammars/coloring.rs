@@ -88,10 +88,20 @@ impl Answer {
     }
 }
 
+/// The pieces of a text that are written in other languages, in its order and apart, with the colors of those languages.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Pieces {
+    pub ranges: Vec<Range<usize>>,
+    pub runs: Vec<Run>,
+}
+
 /// The colors of the text of a tab, moved by its edits.
 #[derive(Default)]
 pub struct Coloring {
     runs: Vec<Run>,
+    pieces: Pieces,
+    /// The runs with the ones of the pieces in their places; `None`: there are no pieces.
+    painted: Option<Vec<Run>>,
     /// The lines that fold, the first and the last; `None`: the grammar does not say what folds.
     folds: Option<Vec<(usize, usize)>>,
     /// The text the runs are of now.
@@ -117,8 +127,25 @@ impl Coloring {
         &self.text
     }
 
+    /// What the grammar of the text itself has found.
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+
+    /// What is painted: a piece in another language has the colors of that one.
+    pub fn painted(&self) -> &[Run] {
+        self.painted.as_ref().unwrap_or(&self.runs)
+    }
+
+    /// The pieces of the text as it is now.
+    pub fn has_pieces(&mut self, pieces: Pieces) {
+        self.pieces = pieces;
+        self.paint();
+    }
+
+    fn paint(&mut self) {
+        let Pieces { ranges, runs } = &self.pieces;
+        self.painted = (!ranges.is_empty()).then(|| with(self.runs.clone(), ranges, runs.clone()));
     }
 
     pub fn folds(&self) -> Option<&[(usize, usize)]> {
@@ -134,6 +161,12 @@ impl Coloring {
     pub fn edited(&mut self, change: TextChange, text: Arc<str>) {
         self.text = text;
         self.runs = moved_runs(std::mem::take(&mut self.runs), &change);
+        self.pieces.runs = moved_runs(std::mem::take(&mut self.pieces.runs), &change);
+        for range in &mut self.pieces.ranges {
+            *range = change.moved(range.start, false)..change.moved(range.end, true);
+        }
+        self.pieces.ranges.retain(|range| !range.is_empty());
+        self.paint();
         if let Some(folds) = &mut self.folds {
             for (first, last) in folds.iter_mut() {
                 *first = change.moved_line(*first);
@@ -191,6 +224,7 @@ impl Coloring {
             runs = moved_runs(runs, change);
         }
         self.runs = with(std::mem::take(&mut self.runs), &regions, runs);
+        self.paint();
         let Some(folds) = folds else {
             return self.folds.take().is_some();
         };
@@ -228,6 +262,7 @@ impl Coloring {
     /// The grammar failed: the text has no colors and folds by itself again. Whether other lines fold now.
     pub fn failed(&mut self) -> bool {
         self.runs = Vec::new();
+        self.has_pieces(Pieces::default());
         self.pending = Vec::new();
         self.since = None;
         self.folds.take().is_some()
