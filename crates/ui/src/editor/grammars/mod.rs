@@ -20,7 +20,7 @@ use std::{ops::Range, sync::Arc};
 
 use rune::{Color, TextHighlight, Tx};
 use webcyclone_core::{
-    Change as OfTheRegistry, ContributionId, ExtensionPoint,
+    Change as OfTheRegistry, ContributionId, Entry, ExtensionPoint,
     api::{
         BoxFuture,
         errors::ApiError,
@@ -445,11 +445,10 @@ pub(in crate::editor) fn the_languages_are_others(editor: &mut Editor, project: 
 
 /// The windows ask about the files of the languages that plugins of the person bring with a grammar.
 fn ask_about_the_structure(editor: &mut Editor, project: &Project) {
-    let all = project.registry.all::<Language>().into_iter();
+    let all = that_count(project).into_iter();
     let with_one = all.filter(|entry| entry.value.grammar.is_some());
     let mut languages: Vec<String> = with_one.map(|entry| entry.value.id.clone()).collect();
     languages.sort();
-    languages.dedup();
     let own = &mut editor.parts.grammars;
     if own.with_a_structure == languages {
         return;
@@ -467,15 +466,24 @@ fn ask_about_the_structure(editor: &mut Editor, project: &Project) {
     }
 }
 
+/// The languages that their files are in: one that a plugin shares with the program is the plugin's once the person gave it
+/// the files.
+fn that_count(project: &Project) -> Vec<Arc<Entry<Language>>> {
+    let registry = &project.registry;
+    let mut all = registry.all::<Language>();
+    all.retain(|entry| {
+        let counts = registry.find::<Language>(&entry.value.id);
+        counts.is_some_and(|counts| counts.id == entry.id)
+    });
+    all
+}
+
 /// The brackets, the quotes and the comments of the languages that are not of the program: of the plugins of the person and
 /// the types of files the person described.
 fn say_the_rules(project: &Project) {
-    let all = project.registry.all::<Language>().into_iter();
-    let own = all.filter(|entry| {
+    let own = that_count(project).into_iter().filter(|entry| {
         let plugin = entry.plugin.as_str();
-        let counts = project.registry.find::<Language>(&entry.value.id);
-        let counts = counts.is_some_and(|counts| counts.id == entry.id);
-        counts && (plugin.contains('.') || plugin == own_types::PLUGIN)
+        plugin.contains('.') || plugin == own_types::PLUGIN
     });
     rules::say(own.map(|entry| (entry.value.id.clone(), Rules::of(&entry.value))));
 }
