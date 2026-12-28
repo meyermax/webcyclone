@@ -629,3 +629,58 @@ fn l2_a_server_that_is_off_leaves_the_format_to_others() {
     let formatted = played.host.calls.format(&document, None).unwrap();
     assert!(wait(formatted).unwrap().is_none());
 }
+
+/// Both versions of a project give way together, and each comes back with its own documents, also when the trust went and came
+/// meanwhile.
+#[test]
+fn l2_pl11_two_versions_give_way_and_come_back() {
+    let old = "packages/old/node_modules/typescript";
+    let played = Played::trusted(&[(old, "5.9.3")]);
+    let seven = has_typescript(&played.host, "node_modules/typescript", "7.0.2");
+    let path = "packages/old/src/b.ts";
+    played.host.documents.add_file(path, TEXT);
+    let calls = &played.host.calls;
+    let answering = |instead: &str| {
+        let args = vec![
+            Argument::new(lsp::INSTEAD, instead),
+            Argument::new(lsp::BESIDE, true),
+        ];
+        wait(calls.run_command(lsp::ANSWERING, args).unwrap()).unwrap();
+    };
+    let run = || {
+        let processes = played.host.processes.started().into_iter();
+        let run = processes.filter(|process| !process.has_exited());
+        let mut run: Vec<String> = run.map(|process| process.command.program).collect();
+        run.sort();
+        run
+    };
+    let both = {
+        let mut both = vec![seven, "node".to_owned()];
+        both.sort();
+        both
+    };
+    played.host.documents.open(A);
+    eventually(|| played.status() == "TypeScript 7.0.2");
+    played.host.documents.open(path);
+    eventually(|| played.second() == "TypeScript 5.9.3" && played.problems(path).len() == 1);
+    assert_eq!(run(), both);
+
+    answering("Vue");
+    eventually(|| run().is_empty());
+    eventually(|| played.status().is_empty() && played.second().is_empty());
+    assert!(played.problems(path).is_empty());
+    // Neither the trust that goes and comes nor a file of the package starts anything.
+    played.host.trust.set(false);
+    played.host.trust.set(true);
+    let other = "packages/old/src/c.ts";
+    played.host.documents.add_file(other, TEXT);
+    played.host.documents.open(other);
+    thread::sleep(Duration::from_millis(300));
+    assert!(run().is_empty());
+
+    answering("");
+    eventually(|| run() == both);
+    eventually(|| played.status() == "TypeScript 7.0.2" && played.second() == "TypeScript 5.9.3");
+    eventually(|| played.problems(path).len() == 1 && played.problems(other).len() == 1);
+    assert!(played.problems(A).is_empty());
+}
