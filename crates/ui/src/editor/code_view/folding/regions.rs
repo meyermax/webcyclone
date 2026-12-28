@@ -71,6 +71,35 @@ pub fn regions_of(structure: &Structure, language: &str, text: &str) -> Vec<Regi
     regions.collect()
 }
 
+/// What the grammar of a plugin says folds in a text of its language, by the lines (PL-11): from the end of the first line to
+/// the end of the last one, or to the closing bracket that the last one begins with, which is seen behind the placeholder.
+pub fn of_the_grammar(text: &str, folds: &[(usize, usize)], closing: &[String]) -> Vec<Region> {
+    let lines = Lines::of(text);
+    let whole = |line: usize| {
+        let start = *lines.0.get(line)?;
+        let end = lines.0.get(line + 1).map_or(text.len(), |next| next - 1);
+        Some(start..end)
+    };
+    let regions = folds.iter().filter_map(|(first, last)| {
+        let (from, to) = (whole(*first)?.end, whole(*last)?);
+        let content = text[to.clone()].trim_start();
+        let is_closed = closing
+            .iter()
+            .any(|close| content.starts_with(close.as_str()));
+        let end = match is_closed {
+            true => to.end - content.len(),
+            false => to.end,
+        };
+        (first < last).then_some(Region {
+            kind: Kind::Section,
+            hidden: from..end,
+            first: *first,
+            last: *last,
+        })
+    });
+    regions.collect()
+}
+
 /// Where the lines of a text begin.
 struct Lines(Vec<usize>);
 

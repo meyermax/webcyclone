@@ -276,8 +276,9 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
     let pressed = window.to_owned();
     let menu = window.to_owned();
     row.on_press(move |s: &mut State, tx: &mut Tx| on_press(s, &pressed, index, tx))
-        .on_secondary_press(move |s: &mut State, _press: PointerPress, tx: &mut Tx| {
-            on_press(s, &menu, index, tx);
+        .on_secondary_press(move |s: &mut State, press: PointerPress, tx: &mut Tx| {
+            select(s, &menu, index, tx);
+            super::menu::open_of_table(s, &menu, (press.x, press.y), tx);
         })
 }
 
@@ -327,18 +328,24 @@ fn cell_of(
 
 /// A press on a row selects it and gives the focus to the window; the second press of a double click activates it.
 fn on_press(s: &mut State, window: &str, index: usize, tx: &mut Tx) {
-    super::take_focus(s, window, tx);
-    let clicks = tx.press_clicks();
+    select(s, window, index, tx);
     let tool_windows = &mut s.tool_windows;
-    let Some(requester) = tool_windows.requester.clone() else {
-        return;
-    };
-    let Some(panel) = tool_windows.panels.get_mut(window) else {
-        return;
-    };
-    panel.act_table(&requester, |table| table.select(index as u32));
-    if clicks == 2 {
+    if tx.press_clicks() == 2
+        && let Some(requester) = tool_windows.requester.clone()
+        && let Some(panel) = tool_windows.panels.get_mut(window)
+    {
         panel.confirm(&requester);
+    }
+}
+
+/// The row is the selected one, and the window has the focus.
+fn select(s: &mut State, window: &str, index: usize, tx: &mut Tx) {
+    super::take_focus(s, window, tx);
+    let tool_windows = &mut s.tool_windows;
+    if let Some(requester) = tool_windows.requester.clone()
+        && let Some(panel) = tool_windows.panels.get_mut(window)
+    {
+        panel.act_table(&requester, |table| table.select(index as u32));
     }
 }
 

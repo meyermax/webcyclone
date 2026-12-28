@@ -10,7 +10,10 @@ use webcyclone_core::{
     },
 };
 
-use crate::messages::Messages;
+use crate::{
+    messages::Messages,
+    tool_windows::{Press, Presses},
+};
 
 /// Runs commands for the user, by keys or from a palette, and for plugins: it is the service `commands`
 /// of the host. Nobody waits for such a command, so the user is told what went wrong with it (REL-1).
@@ -22,6 +25,8 @@ pub struct CommandRunner {
     catalog: CommandCatalog,
     runtime: Arc<dyn Runtime>,
     messages: Messages,
+    /// Who shows a window of a third-party plugin before the code of the plugin answers.
+    presses: Option<Presses>,
 }
 
 impl CommandRunner {
@@ -31,7 +36,19 @@ impl CommandRunner {
             calls,
             runtime,
             messages,
+            presses: None,
         }
+    }
+
+    /// The command of a window of a third-party plugin shows and hides the window at once (docs/decisions/0213).
+    pub fn with_presses(mut self, presses: Presses) -> Self {
+        self.presses = Some(presses);
+        self
+    }
+
+    /// The person runs `command`, and it can be run: before its call begins.
+    fn press(&self, command: &str) -> Option<Press> {
+        self.presses.as_ref()?.press(command)
     }
 
     pub fn catalog(&self) -> &CommandCatalog {
@@ -48,7 +65,7 @@ impl CommandRunner {
     pub fn run(&self, command: &str, context: &ContextKeys) {
         let ran = self.catalog.run_by_person(command, Vec::new(), context);
         match ran {
-            Ok(call) => self.watch(call),
+            Ok(call) => self.watch(call, self.press(command)),
             Err(error) => self.messages.command_refused(error),
         }
     }
@@ -58,7 +75,7 @@ impl CommandRunner {
     pub fn run_with(&self, command: &str, args: Vec<Argument>) {
         let ran = self.calls.run_command_by_person(command, args);
         match ran {
-            Ok(call) => self.watch(call),
+            Ok(call) => self.watch(call, self.press(command)),
             Err(error) => self.messages.command_refused(error),
         }
     }
@@ -85,7 +102,7 @@ impl CommandRunner {
     /// (docs/decisions/0084, 0087).
     pub fn execute_by_person(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
         let call = self.calls.run_command_by_person(&command, args)?;
-        self.watch(call);
+        self.watch(call, self.press(&command));
         Ok(())
     }
 
@@ -112,16 +129,19 @@ impl CommandRunner {
     /// run it (docs/decisions/0084).
     pub fn run_confirmed(&self, confirmation: &str, args: Vec<Argument>) {
         match self.calls.run_confirmed(confirmation, args) {
-            Ok(call) => self.watch(call),
+            Ok(call) => self.watch(call, None),
             Err(error) => self.messages.command_refused(error),
         }
     }
 
-    fn watch(&self, call: Call<()>) {
+    fn watch(&self, call: Call<()>, press: Option<Press>) {
         let messages = self.messages.clone();
         self.runtime.spawn(Box::pin(async move {
-            if let Err(error) = call.await {
-                messages.command_failed(error);
+            let error = call.await.err();
+            match (press, error) {
+                (Some(press), error) => press.ended(error),
+                (None, Some(error)) => messages.command_failed(error),
+                (None, None) => {}
             }
         }));
     }
@@ -130,7 +150,7 @@ impl CommandRunner {
 impl Commands for CommandRunner {
     fn execute(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
         let call = self.calls.run_command(&command, args)?;
-        self.watch(call);
+        self.watch(call, None);
         Ok(())
     }
 }

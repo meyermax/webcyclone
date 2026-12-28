@@ -1,0 +1,59 @@
+name = "Task Board"
+
+[commands]
+toggle-tasks = "Tasks"
+toggle-people = "People"
+toggle-sizes = "Sizes of Tasks"
+toggle-notes = "Notes"
+toggle-new = "New Task"
+refresh = "Refresh Tasks"
+finish = "Finish the Task"
+finished = "Show Finished Tasks"
+create = "Create a Task"
+clear = "Clear the Board"
+break = "Break the Board"
+loop = "Loop for Ever"
+check = "Check a Document"
+
+[windows]
+tasks = "Tasks"
+people = "People"
+sizes = "Sizes"
+notes = "Notes"
+new = "New Task"
+
+[columns]
+state = "State"
+task = "Task"
+days = "Days"
+done = "Done"
+
+[status]
+idle = "Board"
+left = "Board: %{count} left"
+tooltip = "The tasks that are not finished"
+
+[notifications]
+finished = "%{task} is finished"
+late = "%{count} tasks are late"
+show = "Show Tasks"
+
+[settings]
+show-finished = "Show the finished tasks in the window Tasks"
+owner = "Whose tasks the board has"
+days = "How many days a new task has"
+level = "How a line with FIXME is marked"
+warning = "Warning"
+error = "Error"
+
+[fields]
+title = "Title"
+title-help = "What is to be done, in a few words"
+title-empty = "Write the tests"
+days = "Days"
+urgent = "Urgent"
+person = "Person"
+create = "Create"
+
+[marks]
+fixme = "Left to fix: click to take the mark out"

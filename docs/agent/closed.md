@@ -686,6 +686,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `lsp.inspect-code` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees |
+| `lsp.answering` | says who answers about TypeScript, which a person chooses | ask the person to do it in WebCyclone |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | call code.format with the files: the person is asked first |
 | `project-tree.optimize-imports` | opens a list where a person chooses | edit the files yourself |
@@ -886,6 +887,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | --- | --- |
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `data-files.schemas-from-the-network` | lets the schemas that a file names come from the network |
+| `editor.files-of-plugins` | gives a plugin the files that the program has a language for |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 | `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 

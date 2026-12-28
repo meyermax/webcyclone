@@ -12,6 +12,7 @@ pub mod lens;
 pub mod level;
 pub mod lists;
 pub mod lock;
+pub mod of_plugins;
 pub mod own_types;
 pub mod picture;
 pub mod protection;
@@ -24,6 +25,8 @@ pub mod viewer;
 mod level_tests;
 #[cfg(test)]
 mod lists_tests;
+#[cfg(test)]
+mod of_plugins_tests;
 #[cfg(test)]
 mod own_types_tests;
 #[cfg(test)]

@@ -33,7 +33,7 @@ use super::{
     places::{Half, Slot},
 };
 use crate::{
-    icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
+    icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS, whose,
     window::State,
 };
 
@@ -204,6 +204,8 @@ pub fn tooltip_text(title: &str, shortcut: Option<&Keys>) -> String {
 struct Button {
     id: String,
     title: String,
+    /// The title, and of a third-party plugin its name.
+    tooltip: String,
     icon: Option<webcyclone_core::api::icons::Icon>,
     command: String,
     shortcut: Option<Keys>,
@@ -230,8 +232,10 @@ fn buttons_of(s: &State, project: &Project, slot: Slot) -> Vec<Button> {
             .registry
             .text(entry.plugin.as_str(), &entry.value.title_key, "en");
         let command = entry.value.toggle_command.clone();
+        let tooltip = whose::said_with(&project.registry, entry.plugin.as_str(), &title);
         Some(Button {
             id: window.id.clone(),
+            tooltip,
             title,
             icon: entry.value.icon.clone(),
             shortcut: keymap.shortcuts(&command).first().cloned(),
@@ -565,7 +569,7 @@ fn button_view(s: &State, button: Button) -> El {
     let (m, width) = (&measures(s), button_width(s));
     let look = look_of(s, &button.id);
     let (background, foreground) = look.colors(&s.look);
-    let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
+    let tooltip = tooltip_text(&button.tooltip, button.shortcut.as_ref());
     let is_history = button.id == history::WINDOW;
     let picture = icons::of_window(&button.id, button.icon.as_ref());
     let unread = is_history

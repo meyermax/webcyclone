@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    grey, guides, parts, run_marks, runs,
+    grey, guides, parts, plugin_marks, run_marks, runs,
     splits::view::enter_tab,
     test_runs, words,
 };
@@ -132,6 +132,8 @@ pub(super) struct Gutter {
     arrows: f32,
     /// The marks of inheritance (E15) or of what a line runs.
     marks: f32,
+    /// The icons of plugins (PL-8).
+    plugins: f32,
 }
 
 impl Gutter {
@@ -156,6 +158,7 @@ impl Gutter {
                 tab.parts.code_view.marks.is_on() || run_marks::has_a_lane(tab),
                 marks::LANE,
             ),
+            plugins: when(tab.parts.plugin_marks.has_a_lane(), plugin_marks::LANE),
             strip: when(
                 tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
                 changes_view::STRIP + STRIP_GAP,
@@ -178,14 +181,14 @@ impl Gutter {
 
     /// The gap between the numbers and what a line has after its number.
     fn gap(&self) -> f32 {
-        match self.arrows + self.marks > 0. {
+        match self.arrows + self.marks + self.plugins > 0. {
             true => GAP_AFTER_NUMBERS,
             false => 0.,
         }
     }
 
     fn after_the_numbers(&self) -> f32 {
-        self.gap() + self.arrows + self.marks + GUTTER_RIGHT
+        self.gap() + self.arrows + self.marks + self.plugins + GUTTER_RIGHT
     }
 
     fn before_the_arrows(&self) -> f32 {
@@ -194,6 +197,10 @@ impl Gutter {
 
     fn before_the_marks(&self) -> f32 {
         self.before_the_arrows() + self.arrows
+    }
+
+    fn before_the_plugins(&self) -> f32 {
+        self.before_the_marks() + self.marks
     }
 
     /// The numbers the lines have; a text in the middle of its place has none.
@@ -333,6 +340,14 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             let root = project.tests.root();
             test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_arrows)
         }))
+        .children(plugin_marks::icons_of(
+            tab,
+            rows,
+            look,
+            gutter.before_the_plugins(),
+            line,
+            s.editor.height.points_of(id),
+        ))
         .children(run_marks::view(
             s,
             tab,

@@ -496,11 +496,11 @@ impl Server {
 }
 
 impl Lsp {
-    /// Whether the server says it can answer a request of this capability. TypeScript, and a server that has
-    /// not said hello yet, are asked: the answer says what there is.
+    /// Whether the server says it can answer a request of this capability. TypeScript, unless its files are given to another
+    /// server, and a server that has not said hello yet, are asked: the answer says what there is.
     pub(crate) fn can(&self, capability: &str) -> bool {
         if self.described().is_none() {
-            return true;
+            return !self.is_given_away();
         }
         let state = self.state();
         let Some(ready) = &state.ready else {

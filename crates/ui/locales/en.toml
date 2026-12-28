@@ -622,6 +622,12 @@ has_errors = "has errors"
 # After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
 cut = "cut"
 
+# In place of the content of a window of a third-party plugin that gave none (docs/decisions/0213).
+[tool_windows.trouble]
+restart = "Restart Plugin"
+log = "Show Log"
+permissions = "Review Permissions…"
+
 [tool_windows.table]
 ascending = "Sorted in ascending order"
 descending = "Sorted in descending order"

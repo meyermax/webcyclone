@@ -128,6 +128,7 @@ pub mod status;
 
 // --- The part `grey`.
 
+pub mod grammars;
 pub mod grey;
 
 // --- The part `meaning`.
@@ -176,6 +177,9 @@ pub mod test_runs;
 // --- The plugin `packages`.
 
 pub mod packages;
+
+// What plugins mark in the text (PL-8, S7).
+pub mod plugin_marks;
 
 // --- The plugin `styles`.
 
@@ -415,6 +419,7 @@ impl Editor {
             calls: project.calls.clone(),
             told: history::Told {
                 calls: project.calls.clone(),
+                decorations: project.services.decorations.clone(),
                 history: history.clone(),
             },
             paths: project.paths.clone(),

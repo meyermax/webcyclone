@@ -1,0 +1,149 @@
+//! What a window of a third-party plugin shows when its plugin gave no content (docs/decisions/0213): what went wrong,
+//! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log,
+//! answer what it asks to be allowed. The commands are the ones of the window Plugins; a build without them has none of the
+//! buttons.
+
+use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
+use rust_i18n::t;
+use webcyclone_core::{
+    ErrorCode, Registry,
+    api::{
+        commands::{Argument, Command},
+        errors::ApiError,
+        themes::ColorRole,
+        values::Value,
+    },
+};
+use webcyclone_view_api::Look;
+
+use super::{Panel, text::SharedString};
+use crate::{
+    look::PADDING,
+    scroll_bars,
+    surface::{self, Face},
+    whose,
+    window::State,
+};
+
+/// The commands of the window Plugins about one plugin, which they get as `plugin`.
+const RELOAD: &str = "plugins.reload";
+const SHOW_LOG: &str = "plugins.show-log";
+const REVIEW_PERMISSIONS: &str = "plugins.review-permissions";
+
+/// The parts that the tests and the scenarios find, after the key of the page.
+pub const TROUBLE_ID: &str = "trouble";
+pub const RESTART_ID: &str = "restart";
+const LOG_ID: &str = "log";
+const PERMISSIONS_ID: &str = "permissions";
+const WHERE_ID: &str = "where";
+
+/// The key of a part of the page of the window `id`: [`TROUBLE_ID`] is the page itself.
+pub fn trouble_key(id: &str, part: &str) -> String {
+    format!("tool-window-{part}-{id}")
+}
+
+/// The page, for a window of a third-party plugin that has nothing else to show.
+pub(super) fn page(registry: &Registry, panel: &Panel, look: &Look) -> Option<El> {
+    let reason = panel.failure()?;
+    let whose = whose::full(registry, panel.entry.plugin.as_str())?;
+    let id = panel.id();
+    let place = match panel.trouble().and_then(|error| error.source.as_ref()) {
+        Some(at) => format!("{whose}, {}:{}", at.path, at.position.line + 1),
+        None => whose,
+    };
+    let page = col()
+        .key(trouble_key(id, TROUBLE_ID))
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .padding(PADDING)
+        .gap(6.)
+        .scroll(rune::ScrollSpec::default())
+        .child(words(reason, look))
+        .child(
+            text(place.clone())
+                .key(trouble_key(id, WHERE_ID))
+                .role("status")
+                .label(place)
+                .font(TextStyle::new(12., 400.))
+                .color(look.muted())
+                .wrap(),
+        )
+        .child(buttons(registry, panel, look));
+    Some(scroll_bars::down(page, look))
+}
+
+fn words(reason: &SharedString, look: &Look) -> El {
+    text(reason.to_string())
+        .role("alert")
+        .label(reason.to_string())
+        .color(look.color(ColorRole::Error))
+        .wrap()
+}
+
+fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
+    let is_not_allowed = |error: &ApiError| error.code == ErrorCode::PermissionsNotGranted.as_str();
+    let mut parts = vec![
+        (RESTART_ID, RELOAD, t!("tool_windows.trouble.restart")),
+        (LOG_ID, SHOW_LOG, t!("tool_windows.trouble.log")),
+    ];
+    if panel.trouble().is_some_and(is_not_allowed) {
+        let review = t!("tool_windows.trouble.permissions");
+        parts.insert(0, (PERMISSIONS_ID, REVIEW_PERMISSIONS, review));
+    }
+    parts.retain(|(_, command, _)| registry.find::<Command>(command).is_some());
+    let buttons = parts
+        .into_iter()
+        .enumerate()
+        .map(|(index, (part, command, title))| {
+            let face = match index {
+                0 => Face::Main,
+                _ => Face::Plain,
+            };
+            let window = panel.id().to_owned();
+            let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| run(s, &window, command));
+            let key = trouble_key(panel.id(), part);
+            surface::small(surface::button(
+                &key,
+                title.into_owned(),
+                face,
+                look,
+                pressed,
+            ))
+        });
+    row()
+        .w_full()
+        .flex_wrap()
+        .gap(8.)
+        .pt(4.)
+        .children(buttons.collect::<Vec<_>>())
+}
+
+/// Runs a command about the plugin of the window. After a restart the window asks the plugin for its content again.
+fn run(s: &mut State, window: &str, command: &'static str) {
+    let Some(project) = s.project.clone() else {
+        return;
+    };
+    let Some(panel) = s.tool_windows.panels.get_mut(window) else {
+        return;
+    };
+    let args = vec![Argument {
+        name: "plugin".into(),
+        value: Value::Text(panel.entry.plugin.to_string()),
+    }];
+    if command != RELOAD {
+        project.runner.run_with(command, args);
+        return;
+    }
+    panel.restart();
+    let (tool_windows, id) = (project.host.tool_windows.clone(), window.to_owned());
+    let ended = move |_: Option<&ApiError>| {
+        // The window went meanwhile with its plugin: there is nothing to ask for.
+        let _ = tool_windows.refresh(id, None);
+    };
+    let runner = &project.runner;
+    if let Err(error) = runner.execute_by_person_then(command.into(), args, ended) {
+        project.messages.command_failed(error);
+        let _ = project.host.tool_windows.refresh(window.to_owned(), None);
+    }
+}

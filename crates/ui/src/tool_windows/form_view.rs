@@ -12,7 +12,13 @@ use super::{
     panel::{Content, FormState},
     view::{check_box, message},
 };
-use crate::{look::PADDING, scroll_bars, theme::TEXT_SIZE, window::State};
+use crate::{
+    icons,
+    look::{CHEVRON_SIZE, PADDING},
+    scroll_bars, surface,
+    theme::TEXT_SIZE,
+    window::State,
+};
 
 /// The key of a field of a form.
 pub fn field_key(window: &str, field: &str) -> String {
@@ -197,16 +203,11 @@ fn text_field(
     let lens = (window.to_owned(), id.to_owned());
     let changed = lens.clone();
     let submitted = window.to_owned();
-    text_input(edit, TextStyle::new(TEXT_SIZE, 400.))
+    let input = text_input(edit, TextStyle::new(TEXT_SIZE, 400.))
         .key(input_key(window, id))
         .label(label.to_owned())
         .single_line()
-        .w_full()
-        .h(26.)
-        .px(8.)
-        .radius(5.)
-        .border(1., look.field_border())
-        .fill(look.editor_card())
+        .grow(1.)
         .color(look.panel_text())
         .placeholder(placeholder.to_owned(), look.muted())
         .on_edit_opt(move |s: &mut State| {
@@ -233,7 +234,13 @@ fn text_field(
             panel.set_field(&changed.1, value);
             panel.version = panel.version.wrapping_add(1);
         })
-        .on_submit(move |s: &mut State, _tx: &mut Tx| submit(s, &submitted))
+        .on_submit(move |s: &mut State, _tx: &mut Tx| submit(s, &submitted));
+    // The box has the height, the text stands in its middle.
+    surface::field_box(false, look)
+        .w_full()
+        .h(26.)
+        .px(8.)
+        .child(input)
 }
 
 /// A choice: the chosen one, and the list of the others under it while it is open.
@@ -266,7 +273,7 @@ fn choice(
         .radius(5.)
         .border(1., look.field_border())
         .child(text(shown).color(look.panel_text()))
-        .child(text("▾").color(look.muted()))
+        .child(icons::chevron(true).element(look.dark, CHEVRON_SIZE, None))
         .on_press(move |s: &mut State, _tx: &mut Tx| {
             if let Some(panel) = s.tool_windows.panels.get_mut(&toggled)
                 && let Content::Form(state) = &mut panel.content

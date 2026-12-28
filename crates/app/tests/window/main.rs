@@ -15,6 +15,8 @@ mod find;
 mod git_views;
 #[path = "../palettes/main.rs"]
 mod palettes;
+#[path = "../plugins/main.rs"]
+mod plugins;
 #[path = "../projects/main.rs"]
 mod projects;
 #[path = "../shell/main.rs"]

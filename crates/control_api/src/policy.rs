@@ -2131,6 +2131,11 @@ pub const CLOSED: &[Closed] = &[
         "opens a list where a person chooses what to do with the language services",
         "lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees",
     ),
+    asks(
+        "lsp.answering",
+        "says who answers about TypeScript, which a person chooses",
+        ASK,
+    ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks("project-tree.reformat-code", CHOOSE, FORMAT_THE_FILES),
     asks(
@@ -2632,7 +2637,7 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 5] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
@@ -2640,6 +2645,10 @@ pub const CLOSED_SETTINGS: [ClosedSetting; 4] = [
     ClosedSetting {
         key: "data-files.schemas-from-the-network",
         why: "lets the schemas that a file names come from the network",
+    },
+    ClosedSetting {
+        key: "editor.files-of-plugins",
+        why: "gives a plugin the files that the program has a language for",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",
