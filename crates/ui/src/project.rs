@@ -371,8 +371,9 @@ pub fn open(
     };
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
     let (messages, message_requests) = messages();
+    let (tool_windows, tool_window_requests, presses) = tool_windows(registry.clone());
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
-    let (tool_windows, tool_window_requests) = tool_windows(registry.clone());
+    let runner = runner.with_presses(presses);
     let (view_tabs, view_requests) = editor::views::native_views(registry.clone());
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 

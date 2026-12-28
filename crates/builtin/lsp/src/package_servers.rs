@@ -405,6 +405,7 @@ impl Lsp {
     pub(crate) fn take_back_the_problems(&self) {
         let said = std::mem::take(&mut self.state().diagnostics);
         for path in said.into_keys() {
+            self.forget_own(&path);
             let provider = self.ids.provider.clone();
             let publish = &self.host.diagnostics;
             let _ = publish.publish(provider, path, None, Vec::new());

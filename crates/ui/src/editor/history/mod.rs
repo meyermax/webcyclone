@@ -17,7 +17,7 @@ mod tests;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
 
 use webcyclone_core::{
-    Calls,
+    Calls, DecorationsStore,
     api::{
         commands::Argument,
         documents::{ActiveEditor, DocumentEvent},
@@ -86,12 +86,15 @@ pub struct Before {
 #[derive(Clone)]
 pub(super) struct Told {
     pub calls: Calls,
+    /// It moves the marks a plugin sets for an earlier version, so it hears of an edit before the plugins do.
+    pub decorations: DecorationsStore,
     pub history: Rc<RefCell<History>>,
 }
 
 impl Told {
     pub fn document_event(&self, language: &str, event: DocumentEvent) {
         self.history.borrow_mut().heard(&event);
+        self.decorations.heard(&event);
         self.calls.document_event(language, event);
     }
 }

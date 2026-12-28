@@ -55,6 +55,7 @@ pub mod terminal;
 pub mod theme;
 pub mod tool_windows;
 pub mod view_modes;
+mod whose;
 pub mod window;
 
 #[cfg(any(test, feature = "testing"))]

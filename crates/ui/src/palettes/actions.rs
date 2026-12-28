@@ -9,6 +9,7 @@ use rune::Tx;
 use webcyclone_core::{
     ContextKeys,
     api::{
+        commands::Command,
         icons::{ActionIcon, Icon},
         tool_windows::ToolWindow,
     },
@@ -24,6 +25,7 @@ use crate::{
         menu::{follow, table},
     },
     settings_window::listed,
+    whose,
     window::State,
 };
 
@@ -86,10 +88,16 @@ pub(super) fn rows(
     };
     let say_more = |mut row: Row| {
         if let Target::Action(command) = &row.target {
-            row.detail = match shows_a_window(command) {
+            let place = match shows_a_window(command) {
                 true => Some(rust_i18n::t!("find_action.tool_window").into_owned()),
                 false => table::place_of(command),
             };
+            let entry = project.registry.find::<Command>(command);
+            let whose = entry.and_then(|entry| {
+                whose::beside(&project.registry, entry.plugin.as_str(), &row.label)
+            });
+            let said: Vec<String> = place.into_iter().chain(whose).collect();
+            row.detail = (!said.is_empty()).then(|| said.join(", "));
             row.decor.is_on = known.marks.get(command.as_str()).copied();
         }
         row
