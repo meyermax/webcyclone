@@ -141,6 +141,7 @@ impl Played {
             folder: None,
             permit: Arc::new(|_| Ok(())),
             environment: Vec::new(),
+            left_out: Vec::new(),
         };
         let of_typescript = lsp::plugin(host.host());
         let plugin = lsp::described(host.host(), described).unwrap();

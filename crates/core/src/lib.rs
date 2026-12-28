@@ -118,7 +118,7 @@ pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;
 pub use file_types::{Associations, name_fits};
 pub use fuzzy::fuzzy_score;
-pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
+pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS, client_of_server};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, KEYMAP_SETTING, Keymap, KeymapChanges, KeymapStore,

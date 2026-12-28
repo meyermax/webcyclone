@@ -11,7 +11,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    ProjectTrust, Registry, Runtime,
+    ProjectTrust, Registry, Runtime, SettingsStore,
     api::{Host, Plugin, errors::ApiError, plugins::Plugins},
     rust_toolchain::RustToolchain,
 };
@@ -172,6 +172,7 @@ impl Project {
             host: None,
             runtime: parts.runtime.clone(),
             trust: parts.trust.clone(),
+            settings: parts.settings.clone(),
             messages: parts.messages.clone(),
         }
     }
@@ -189,6 +190,7 @@ pub(crate) struct NewProject {
     host: Option<Host>,
     runtime: Arc<dyn Runtime>,
     trust: ProjectTrust,
+    settings: SettingsStore,
     messages: webcyclone_ui::messages::Messages,
 }
 
@@ -206,13 +208,16 @@ impl Joining for NewProject {
         // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
         let report = self.messages.clone();
         crate::language_servers::follow(
-            registry,
-            host,
-            &self.trust,
+            &crate::language_servers::Of {
+                registry,
+                host,
+                trust: &self.trust,
+                settings: &self.settings,
+                runtime: &*self.runtime,
+            },
             self.folders.folder_of(),
             Arc::new(move |error| report.not_used(vec![error])),
             self.owners.clone(),
-            &*self.runtime,
         );
         Vec::new()
     }

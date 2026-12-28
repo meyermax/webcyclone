@@ -21,6 +21,7 @@ use webcyclone_plugin_api::{
     background::BackgroundTask,
     commands::Command,
     diagnostics::Severity,
+    documents::DocumentEvent,
     downloads::Download,
     errors::ApiError,
     language_servers::{LanguageServer, ProgramPlace, ServerProgram},
@@ -34,7 +35,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Ids, Kind, Lsp,
+    Ids, Kind, LANGUAGES, Lsp,
     conversation::has,
     locate::{Origin, Program},
     package_servers::Own,
@@ -55,6 +56,9 @@ pub struct Described {
     pub folder: Option<String>,
     /// Asked before a program starts and before a download.
     pub permit: Permit,
+    /// The languages of the server that somebody else answers for, as the person chose (docs/decisions/0215): the server is
+    /// not asked about their files, and its item says so.
+    pub left_out: Vec<String>,
     /// Changes of the environment of the process of the server, after the ones of the core: the application
     /// makes it clean for a server of a third-party plugin, as for its other processes (PL-12, PL-14).
     pub environment: Vec<EnvironmentVariable>,
@@ -101,17 +105,19 @@ pub fn described(host: Host, described: Described) -> Result<Plugin, ApiError> {
         server,
         folder,
         permit,
+        left_out,
         environment,
     } = described;
     let place = format!("plugin {plugin}, language server {}", server.id);
     let initialization = json_object(&place, "initialization", server.initialization.as_deref())?;
     let settings = json_object(&place, "settings", server.settings.as_deref())?;
     let ids = Ids::of(&plugin, &format!("{plugin}.server"));
-    let contributions = contributions(&ids, &server);
+    let contributions = contributions(&ids, &server, &left_out);
     let texts = include_str!("../locales/server.toml").to_owned();
     let server = Server {
         description: format!("the language server {title}"),
-        languages: server.languages,
+        languages: served(&server, &left_out),
+        left_out,
         source: Source::Described(server.program),
         folder,
         initialization,
@@ -152,6 +158,7 @@ pub(crate) fn client(host: Host, client: Client) -> Plugin {
     let server = Server {
         description: format!("the language server of {}", client.title),
         languages,
+        left_out: Vec::new(),
         source: Source::Package(client.own),
         folder: None,
         initialization: None,
@@ -244,8 +251,8 @@ fn toml_text(text: &str) -> String {
 
 /// What the client contributes: the provider of the features of the description without the marks of the
 /// lines (they ask TypeScript), no Prettier, no symbols of the project.
-fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
-    let languages = server.languages.clone();
+fn contributions(ids: &Ids, server: &LanguageServer, left_out: &[String]) -> Vec<Contribution> {
+    let languages = served(server, left_out);
     let mut features = server.features.clone();
     features.retain(|feature| *feature != Feature::LineMarks);
     // Whether the server knows them it says itself.
@@ -257,14 +264,18 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         Feature::TypeHierarchy,
         Feature::CodeActionPreviews,
     ]);
-    let mut contributions = around(ids, languages.clone());
-    contributions.push(provider(
-        ids,
-        languages,
-        features,
-        server.completion_triggers.clone(),
-        server.signature_triggers.clone(),
-    ));
+    // It hears of the files it is left out of too: its item says so while one is open.
+    let mut contributions = around(ids, server.languages.clone());
+    // A provider without languages would be one for all of them.
+    if !languages.is_empty() {
+        contributions.push(provider(
+            ids,
+            languages,
+            features,
+            server.completion_triggers.clone(),
+            server.signature_triggers.clone(),
+        ));
+    }
     if let ServerProgram::Download(download) = &server.program {
         contributions.extend([
             task(&ids.installation, false),
@@ -291,6 +302,13 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
         ]);
     }
     contributions
+}
+
+/// The languages whose files go to the server.
+fn served(server: &LanguageServer, left_out: &[String]) -> Vec<String> {
+    let languages = server.languages.iter();
+    let served = languages.filter(|language| !left_out.contains(language));
+    served.cloned().collect()
 }
 
 fn task(id: &str, at_start: bool) -> Contribution {
@@ -427,6 +445,8 @@ pub(crate) struct Server {
     /// What the errors call it: `the language server Taplo`.
     pub(crate) description: String,
     languages: Vec<String>,
+    /// The languages that somebody else answers for.
+    left_out: Vec<String>,
     source: Source,
     folder: Option<String>,
     /// `initializationOptions`.
@@ -440,6 +460,12 @@ pub(crate) struct Server {
 impl Server {
     pub(crate) fn serves(&self, language: &str) -> bool {
         self.languages.iter().any(|served| served == language)
+    }
+
+    /// Whether the person chooses if it answers: it knows a language that the program has a server for.
+    pub(crate) fn is_a_choice(&self) -> bool {
+        let mut languages = self.languages.iter().chain(&self.left_out);
+        self.own().is_none() && languages.any(|language| LANGUAGES.contains(&language.as_str()))
     }
 
     pub(crate) fn is_downloaded(&self) -> bool {
@@ -629,9 +655,50 @@ impl Lsp {
     /// The task that runs when the client is registered: a document of its languages that is open already
     /// starts the server, as one that opens later does.
     pub(crate) fn look(&self) -> Result<(), ApiError> {
+        self.say_who_is_left_out()?;
         match self.wants_server() {
             true => self.talk(),
             false => Ok(()),
+        }
+    }
+
+    /// Whether an event is about a file that another server answers for; the item of this one says so while such a file is
+    /// open, or nobody would find the way back.
+    pub(crate) fn leaves_out(&self, event: &DocumentEvent) -> Result<bool, ApiError> {
+        let Some(server) = self
+            .described()
+            .filter(|server| !server.left_out.is_empty())
+        else {
+            return Ok(false);
+        };
+        let language = match event {
+            DocumentEvent::Opened(document) | DocumentEvent::Saved(document) => {
+                document.language.clone()
+            }
+            DocumentEvent::Changed(change) => self.host.documents.language_of(change.path.clone()),
+            DocumentEvent::Closed(path) => self.host.documents.language_of(path.clone()),
+            _ => return Ok(false),
+        };
+        self.say_who_is_left_out()?;
+        Ok(server.left_out.contains(&language))
+    }
+
+    fn say_who_is_left_out(&self) -> Result<(), ApiError> {
+        let Some(server) = self
+            .described()
+            .filter(|server| !server.left_out.is_empty())
+        else {
+            return Ok(());
+        };
+        let open = self.host.documents.open_documents().into_iter();
+        let mut left_out = open.filter(|document| server.left_out.contains(&document.language));
+        let is_one_open = left_out.next().is_some();
+        let shown = self.state().shown.clone();
+        // One that runs for another language of its own says what it does.
+        match (is_one_open, shown) {
+            (true, Shown::Nothing) => self.show(Shown::LeftOut),
+            (false, Shown::LeftOut) => self.show(Shown::Nothing),
+            _ => Ok(()),
         }
     }
 

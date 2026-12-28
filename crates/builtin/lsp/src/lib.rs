@@ -1216,7 +1216,7 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            if self.takes(&event) || self.is_idle(&event) {
+            if self.takes(&event) || self.is_idle(&event) || self.leaves_out(&event)? {
                 return Ok(());
             }
             // The types below and above may be other ones now (NAV-8).

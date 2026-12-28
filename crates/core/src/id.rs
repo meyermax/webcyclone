@@ -78,6 +78,15 @@ pub const RESERVED: [&str; 32] = [
 /// decisions/0077, 0084): no third-party plugin starts its id with it.
 pub const CLIENT_PREFIX: &str = "lsp-";
 
+/// The id of the client of a language server that a plugin describes, by the id of the server: its segments, each after its
+/// length, `acme.toml.taplo` → `lsp-4-acme-4-toml-5-taplo` (docs/decisions/0084). The client makes it itself
+/// (`webcyclone_builtin_lsp::plugin_id`); the window names the commands of the client by it.
+pub fn client_of_server(server: &str) -> String {
+    let segments = server.split('.');
+    let segments = segments.map(|segment| format!("{}-{segment}", segment.len()));
+    format!("{CLIENT_PREFIX}{}", segments.collect::<Vec<_>>().join("-"))
+}
+
 /// Segments joined with dots; a segment is lowercase letters, digits and single dashes and starts
 /// with a letter (`webcyclone:plugin`, the rules of the package).
 pub(crate) fn is_valid(id: &str) -> bool {
