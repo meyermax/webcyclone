@@ -355,9 +355,10 @@ pub fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
     let mut last = 0;
     let colored = seen.filter_map(|run| {
         // One that goes from a part into the next one is there once.
-        if run.end <= std::mem::replace(&mut last, run.end.max(last)) {
+        if run.end <= last {
             return None;
         }
+        last = run.end;
         let color = Some(theme.color(run.kind)).filter(|color| *color != of_the_text)?;
         let highlight = TextHighlight::new(run.start..run.end, Color::TRANSPARENT);
         Some(highlight.color(color).pad(0.).vpad(0.))
