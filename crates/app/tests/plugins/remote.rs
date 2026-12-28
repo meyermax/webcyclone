@@ -34,12 +34,12 @@ impl Machine {
         let root = folder.path().canonicalize().unwrap();
         let (home, bin) = (root.join("home"), root.join("bin"));
         let server = bin.join("server").join(HOST);
+        // The folder `configs` and the file `acme-hosts` are not there: the plugin asks for places that may not be.
         for (file, text) in [
             (
                 home.join(".ssh/config"),
-                "Host sample-host\n  User sample\n",
+                "Host sample-host\n  User sample\n\nHost other-host\nHost *\n",
             ),
-            (home.join(".ssh/configs/more"), "Host other-host\n"),
             (server.join("notes/plan.txt"), "a plan — первый\n"),
             (server.join("readme.md"), "# The server\n"),
         ] {
