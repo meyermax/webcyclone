@@ -372,8 +372,8 @@ mod tests {
         assert_eq!(count_line_feeds(TEXT.repeat(9).as_bytes()), 36);
     }
 
-    /// NFR-1: the text before the place that is known is not read, so a key in the middle of a long file costs as much as
-    /// one at its start: a line that is wrong there stays wrong by as much.
+    /// NFR-1: the lines are found by blocks, and the places of a list one from another: both say what a walk from line to line
+    /// does.
     #[test]
     fn nfr1_the_places_of_a_long_text_are_the_ones_of_its_lines() {
         let line = |n: usize| match n % 7 {
@@ -421,6 +421,8 @@ mod tests {
         }
     }
 
+    /// NFR-1: the text before the place that is known is not read, so a key in the middle of a long file costs as much as
+    /// one at its start: a line that is wrong there stays wrong by as much.
     #[test]
     fn sa_nfr1_a_place_is_counted_from_the_one_that_is_known() {
         let near = (TEXT.len(), 1000);
