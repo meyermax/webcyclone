@@ -30,6 +30,8 @@ const ID = "acme.remote.";
 const hosts = new Set<string>();
 const connections = new Map<string, number>();
 const copies = new Map<string, { host: string; path: string }>();
+/** The folders where the plugin put something: they open, so that the person sees it. */
+const opened = new Set<string>();
 let looked = false;
 
 const said = (error: unknown): string => (error instanceof ApiError ? `${error.message} (${error.code})` : String(error));
@@ -152,7 +154,7 @@ async function level(id: string): Promise<TreeNode[]> {
         matches: [],
         icon: folder ? { tag: "directory" } : { tag: "file", val: name },
         expandable: folder,
-        expanded: false,
+        expanded: opened.has(`${host}:${path === "." ? "" : `${path}/`}${name}`),
         busy: false,
       };
     });
@@ -243,7 +245,8 @@ export default {
           const { host, path } = placeOf(folder);
           const made = path === "." ? text : `${path}/${text}`;
           await remote(host, `: > ${quoted(made)}`);
-          toolWindows.refresh(FILES, folder);
+          opened.add(folder);
+          toolWindows.refresh(FILES, undefined);
           toolWindows.select(FILES, `${host}:${made}`);
           return;
         }
@@ -279,7 +282,7 @@ export default {
         matches: [],
         icon: { tag: "action", val: "package" },
         expandable: true,
-        expanded: false,
+        expanded: opened.has(host),
         busy: false,
       }));
     },

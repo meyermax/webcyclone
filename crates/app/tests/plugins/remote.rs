@@ -162,19 +162,19 @@ fn s7_ui142_a_person_works_with_the_files_of_a_server() {
     });
     // The first edit of a file of another place asks, as for any file that is not of the project.
     running.select(0..0);
-    running.type_text("> ");
+    testing::type_text(&mut running.rt.borrow_mut(), ">");
     running.until("the question", |running| {
         running.shows(protection::DIRECTORY_ID)
     });
     wait(running, Duration::from_millis(500));
     running.click(protection::DIRECTORY_ID);
     running.until("the edit goes in", |running| {
-        running.text(&copy).as_deref() == Some("> a plan — первый\n")
+        running.text(&copy).as_deref() == Some(">a plan — первый\n")
     });
     running.execute_by_person("editor.save-all", Vec::new());
     let sent = machine.on_the_server("notes/plan.txt");
     running.until("the edit is on the server", |_| {
-        std::fs::read_to_string(&sent).unwrap() == "> a plan — первый\n"
+        std::fs::read_to_string(&sent).unwrap() == ">a plan — первый\n"
     });
     running.until("and the plugin says so", |running| {
         has_said(running, "plan.txt is on sample-host")
