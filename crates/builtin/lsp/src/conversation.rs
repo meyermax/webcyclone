@@ -51,6 +51,8 @@ pub(crate) const MAX_FAILURES: u32 = 5;
 pub(crate) const FIRST_PAUSE: u32 = 500;
 /// A server that ran this long before it failed starts the count again.
 const LONG_RUN: Duration = Duration::from_secs(60);
+/// How long the next server waits for the first diagnostics of a server of a plugin that has said hello, in seconds.
+const SILENT_TICKS: u32 = 3;
 /// How many lines of what the server wrote to its error output and its log are kept.
 const LOG_LINES: usize = 30;
 const LONGEST_LINE: usize = 500;
@@ -82,6 +84,8 @@ struct Ticks {
     quiet: u32,
     /// Since the client said something.
     idle: u32,
+    /// Since the server said hello.
+    since_hello: u32,
 }
 
 impl Lsp {
@@ -169,6 +173,10 @@ impl Lsp {
                 .take_turn(self.ids.conversation.clone())
                 .await?;
             self.state().holds_turn = true;
+            // The person gave the files away, or turned it off, while it waited.
+            if self.is_off() || self.is_given_away() {
+                continue;
+            }
             self.show(Shown::Starting)?;
             // The start of the server is an operation of the conversation until it answers (UI-10).
             let starting = Message::new("status.starting");
@@ -832,6 +840,14 @@ impl Lsp {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())
         };
+        if !starting {
+            ticks.since_hello += 1;
+            // A server of a plugin may have nothing to say of its documents at all: the next one does not wait for that.
+            let is_at_work = !self.state().progress.is_empty();
+            if self.described().is_some() && ticks.since_hello >= SILENT_TICKS && !is_at_work {
+                self.end_turn();
+            }
+        }
         // It says that it reads a project, and nothing more until it has.
         let is_loading = bridge.is_some_and(Bridge::is_loading);
         ticks.quiet = match waits && !is_loading {

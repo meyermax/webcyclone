@@ -1030,6 +1030,34 @@ fn pl15_a_server_whose_program_is_taken_back_ends() {
     assert_eq!(plugged.processes().len(), 1, "and is not started again");
 }
 
+/// PL-11, REL-1: a server of a plugin that says hello and no diagnostics at all, as one that only knows completions, does not
+/// keep the next one waiting; one that says it works does.
+#[test]
+fn pl11_rel1_a_server_without_diagnostics_gives_its_turn_back() {
+    let runtime = &ManualRuntime::new();
+    for is_at_work in [false, true] {
+        let turns = webcyclone_core::Turns::new(runtime.clone());
+        let plugged = Plugged::new(runtime);
+        let background = &plugged.host.services.background;
+        background.connect_turns(turns.of_project(true));
+        plugged.host.processes.add_program("taplo");
+        plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), runtime);
+        plugged.host.documents.open(CARGO);
+        let (server, _) = plugged.hello(json!({"textDocumentSync": 1}), runtime);
+        if is_at_work {
+            let value = json!({"kind": "begin", "title": "Reading"});
+            server.notify("$/progress", json!({"token": 1, "value": value}));
+            runtime.run();
+        }
+        assert!(turns.is_held(), "its diagnostics may come");
+        for _ in 0..5 {
+            runtime.advance(Duration::from_secs(1));
+            runtime.run();
+        }
+        assert_eq!(turns.is_held(), is_at_work);
+    }
+}
+
 /// PL-11, NAV-1 (docs/decisions/0119): the servers that plugins describe start by the rules of the one of TypeScript —
 /// two servers of one project one after the other, the second when the start of the first is over (its first
 /// diagnostics); none for a project that is not on the screen until it is shown.
