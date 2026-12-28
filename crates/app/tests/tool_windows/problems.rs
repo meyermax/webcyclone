@@ -41,7 +41,7 @@ exit 2
 const OF_C: &str = "src/c.ts(3,7): error TS2322: Type 'string' is not assignable.\n  More of it.\n";
 
 /// The directory of the program of TypeScript in the project.
-fn place(project: &TestProject) -> PathBuf {
+pub(super) fn place(project: &TestProject) -> PathBuf {
     let platform = webcyclone_builtin_lsp::platform().expect("a platform with TypeScript 7");
     let package = format!("node_modules/@typescript/typescript-{platform}");
     project.root().join(package).join("lib")
@@ -66,7 +66,7 @@ fn with_compiler(errors: &str) -> TestProject {
 }
 
 /// The same with a language server that has these answers (`support/language_server.pl`).
-fn with_server(answers: &str) -> TestProject {
+pub(super) fn with_server(answers: &str) -> TestProject {
     let project = with_compiler("");
     let server = include_str!("../support/language_server.pl");
     std::fs::write(place(&project).join("server.pl"), server).expect("written");
