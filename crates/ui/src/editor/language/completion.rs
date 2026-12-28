@@ -5,7 +5,7 @@
 //! While the word is typed, an item stays as long as the characters typed since the start of the word are in its text
 //! in their order, whatever their case (`docs/decisions/0025`).
 
-use std::ops::Range as Offsets;
+use std::{collections::HashSet, ops::Range as Offsets};
 
 use webcyclone_core::api::{
     code_insight::TabStop,
@@ -68,6 +68,11 @@ impl Item {
     /// Whether it is a name that the provider may know too (L24).
     pub(crate) fn is_a_name(&self) -> bool {
         matches!(self.own, Some(Own::Name(_)))
+    }
+
+    /// Whether the registry said it (R26).
+    pub(crate) fn is_a_package(&self) -> bool {
+        matches!(self.own, Some(Own::Package { .. }))
     }
 
     /// Whether it is a method of a parent, whole (E46).
@@ -180,15 +185,24 @@ impl Shown {
         !self.visible.is_empty()
     }
 
-    /// The methods of the parents come into the list in the place of the names the provider gave for them (E46). To be
-    /// refined after it.
-    pub(crate) fn take_methods(&mut self, methods: Vec<Item>) {
+    /// Items that were found later come into the list: the methods of the parents in the place of the names the provider
+    /// gave for them (E46), the packages of the registry beside what is installed (R26). To be refined after it.
+    pub(crate) fn take(&mut self, more: Vec<Item>) {
+        let (packages, methods): (Vec<_>, Vec<_>) = more.into_iter().partition(Item::is_a_package);
         let is_new = |item: &Item| methods.iter().all(|it| it.item.label != item.item.label);
-        self.items.retain(|item| is_new(item));
+        self.items.retain(is_new);
         self.items.extend(methods);
+        let known: HashSet<&str> = self.items.iter().map(|it| it.item.label.as_str()).collect();
+        let is_new = |item: &Item| !known.contains(item.item.label.as_str());
+        let packages: Vec<_> = packages.into_iter().filter(is_new).collect();
+        self.items.extend(packages);
         // The indexes are of the items as they were.
         self.visible.clear();
         self.selected = 0;
+    }
+
+    pub(crate) fn has_packages(&self) -> bool {
+        self.items.iter().any(Item::is_a_package)
     }
 
     /// Chooses the item with the label, if it is shown.
@@ -373,11 +387,12 @@ pub(crate) fn is_part_of_a_name(character: char) -> bool {
 }
 
 /// The same in a language: `background-color`, `@media` and `%card` are names of a style sheet; a key and a value of JSON
-/// have their quotes, and signs such as the ones of `"@types/node"` in them, and one of YAML the ones of `runs-on`.
+/// have their quotes, and signs such as the ones of `"@types/node"` and `"^1.2.0"` in them, and one of YAML the ones of
+/// `runs-on`.
 pub(crate) fn is_part_of_a_name_in(language: &str, character: char) -> bool {
     let others = match language {
         "css" | "scss" => "-@%",
-        "json" | "jsonc" => "\"-@/.",
+        "json" | "jsonc" => "\"-@/.^~",
         "yaml" => "-./",
         // The names of files in the links, as `my-notes.md`.
         "markdown" => "-.%",

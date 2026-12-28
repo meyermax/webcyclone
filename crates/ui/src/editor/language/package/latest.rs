@@ -17,7 +17,7 @@ use webcyclone_core::{
     ProjectTrust, Runtime, SettingsStore, SystemProcesses,
     api::{
         manifest::Contribution,
-        processes::{EnvironmentVariable, Process, ProcessCommand, ProcessOutput, Processes as _},
+        processes::Process,
         settings::Setting,
         values::{Value, ValueKind},
     },
@@ -28,19 +28,15 @@ use crate::{
     editor::{
         code_view::settings::is_on,
         language::ask::{Question, Questions, Say},
+        packages::manager::{self, Asked, PROCESS},
     },
     shell::history::ago,
     window::State,
 };
 
 pub const SETTING: &str = "editor.package-versions";
-/// The contribution of the process of the package manager.
-const PROCESS: &str = "editor.package-manager";
-
 /// So long a package manager may ask.
 const LONGEST: Duration = Duration::from_secs(120);
-/// More of its answer is not read.
-const MOST: usize = 8 * 1024 * 1024;
 
 /// When the package manager is asked.
 #[derive(Clone, Copy, Debug)]
@@ -226,53 +222,21 @@ impl Watch {
             return None;
         }
         let (program, arguments) = manager.command(&names);
-        // A program that was started from the Dock has not the `PATH` of the shell, where the package managers are.
-        let path = self.processes.user_path().get().await;
-        let environment = [
-            ("PATH", path.path.as_str()),
-            // Corepack stands for pnpm and Yarn: it is not to bring one that the person has not.
-            ("COREPACK_ENABLE_NETWORK", "0"),
-            ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0"),
-            ("NO_UPDATE_NOTIFIER", "1"),
-        ];
-        let command = ProcessCommand {
-            environment: environment
-                .map(|(name, value)| EnvironmentVariable::set(name, value))
-                .into(),
-            ..ProcessCommand::new(program, arguments)
+        let asked = Asked {
+            program,
+            arguments,
+            directory: None,
+            is_waited_for: false,
+            longest: LONGEST,
         };
-        let (output, code) = self.output_of(command).await?;
+        let answer = manager::answer(&self.processes, &*self.runtime, asked).await;
+        let (output, code) = answer.ok()?;
         let latest = manager.latest(&output, code)?;
         let others = match manager.leaves_out_the_latest() {
             true => names,
             false => BTreeSet::new(),
         };
         Some(Checked { at, latest, others })
-    }
-
-    /// What a program wrote, and its code; `None`: it did not start, or took too long.
-    async fn output_of(&self, command: ProcessCommand) -> Option<(String, Option<i32>)> {
-        let started = self.processes.start(PROCESS.into(), command).await;
-        let number = started.ok()?;
-        let _ = self.processes.close_input(number);
-        let ended = async {
-            let mut output = Vec::new();
-            loop {
-                match self.processes.read(number).await.ok()? {
-                    ProcessOutput::Standard(bytes) if output.len() < MOST => output.extend(bytes),
-                    ProcessOutput::Standard(_) | ProcessOutput::Error(_) => {}
-                    ProcessOutput::Exited(code) => {
-                        return Some((String::from_utf8_lossy(&output).into_owned(), code));
-                    }
-                }
-            }
-        };
-        let late = async {
-            self.runtime.timer(LONGEST).await;
-            let _ = self.processes.kill(number);
-            None
-        };
-        futures_lite::future::or(ended, late).await
     }
 }
 

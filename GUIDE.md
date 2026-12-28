@@ -290,6 +290,7 @@ Problems, `⌘6`<!-- editor.toggle-problems -->: TypeScript, ESLint, Stylelint �
 | --- | --- |
 | Схемы JSON и YAML | По кнопке в полосе над файлом. Там же можно разрешить качать всегда или запретить; настройка `data-files.schemas-from-the-network` |
 | TypeScript 7.0.2 из npm | По кнопке Download, если TypeScript проекта нет или его нельзя запустить |
+| Имена и версии пакетов в `package.json` | По `⌃⇧Space`<!-- editor.complete -->, в доверенном проекте. Набранное имя, от двух букв, уходит реестру пакетов через ваш `npm`, `pnpm` или `yarn`. При наборе запросов нет. Выключает та же настройка `editor.package-versions` |
 | Запрос из `.http` | По ⌃⏎ или стрелке |
 | Push, Pull, Clone, установка пакетов, шаблоны New Project, сборка образов | По команде; их выполняют git, npm и Docker |
 | Компилятор Rust для плагинов, 138 МБ | Один раз и только с разрешения |

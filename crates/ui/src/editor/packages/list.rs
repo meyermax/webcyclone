@@ -3,6 +3,8 @@
 
 use std::ops::Range as Offsets;
 
+pub use webcyclone_core::package_registry::is_a_name;
+
 /// The lists whose packages the package manager installs, and whether one of them may be missing. The ones of
 /// `peerDependencies` are somebody else's to install.
 const LISTS: [(&str, bool); 3] = [
@@ -149,21 +151,6 @@ pub fn at(text: &str, caret: usize) -> Option<At> {
         }
     });
     found
-}
-
-/// Whether it is the name of a package, and so a folder of `node_modules` and nothing above it.
-pub fn is_a_name(name: &str) -> bool {
-    let is_part = |part: &str| {
-        let is_good =
-            |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_' | '.' | '~');
-        !part.is_empty() && !part.starts_with('.') && part.chars().all(is_good)
-    };
-    match name.strip_prefix('@') {
-        Some(scoped) => scoped
-            .split_once('/')
-            .is_some_and(|(scope, name)| is_part(scope) && is_part(name)),
-        None => is_part(name),
-    }
 }
 
 #[cfg(test)]
