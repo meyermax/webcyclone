@@ -8,42 +8,54 @@
 //! option<T> = 0:u32 | 1:u32 T
 //!
 //! requests of the host
-//!   1 start   protocol:u32 highlights:bytes folds:option<bytes>
+//!   1 start   protocol:u32 highlights:bytes folds:option<bytes> structure:option<bytes> injections:option<bytes>
 //!   2 parse   edits:list<edit> text:bytes
 //!       edit = start-byte old-end-byte new-end-byte start-row start-column old-end-row old-end-column
 //!              new-end-row new-end-column (u32 each; rows from zero, columns in bytes)
+//!   3 look    (nothing: about the text of the last `parse`)
 //! answers of the guest
 //!   1 started        protocol:u32 captures:list<bytes>
-//!   2 invalid-query  query:u32 (0 highlights, 1 folds) row:u32 column:u32 offset:u32 message:bytes
+//!   2 invalid-query  query:u32 (0 highlights, 1 folds, 2 structure, 3 injections) row:u32 column:u32 offset:u32
+//!                    message:bytes
 //!   3 coloured       regions:list<start:u32 end:u32> lists:list<list<u32>> runs:list<start:u32 end:u32 list:u32>
 //!                    folds:option<list<start-line:u32 end-line:u32>>   (the folds of the nodes in the regions)
 //!   4 failed         message:bytes
+//!   5 looked         symbols:option<list<kind:bytes start:u32 end:u32 name-start:u32 name-end:u32>>
+//!                    pieces:option<list<start:u32 end:u32 language:bytes>>
 //! ```
+//!
+//! The version 1 had no `structure`, no `injections` and no `look`. A host that has neither of the two queries sends the
+//! `start` of the version 1, which this guest reads too, and never asks a guest of the version 1 to `look`.
 
 use std::io::{self, Read, Write};
 
 /// The version of the messages: the host refuses a module that speaks another one.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 pub const START: u32 = 1;
 pub const PARSE: u32 = 2;
+pub const LOOK: u32 = 3;
 
 pub const STARTED: u32 = 1;
 pub const INVALID_QUERY: u32 = 2;
 pub const COLOURED: u32 = 3;
 pub const FAILED: u32 = 4;
+pub const LOOKED: u32 = 5;
 
 /// What the host asks.
 pub enum Request {
-    Start {
-        protocol: u32,
-        highlights: String,
-        folds: Option<String>,
-    },
-    Parse {
-        edits: Vec<Edit>,
-        text: Vec<u8>,
-    },
+    Start { protocol: u32, queries: Queries },
+    Parse { edits: Vec<Edit>, text: Vec<u8> },
+    Look,
+}
+
+/// The queries of the plugin: the files its contribution names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Queries {
+    pub highlights: String,
+    pub folds: Option<String>,
+    pub structure: Option<String>,
+    pub injections: Option<String>,
 }
 
 /// An edit of the text, as tree-sitter takes it.
@@ -80,14 +92,20 @@ pub fn read_request(input: &mut impl Read) -> io::Result<Option<Request>> {
         START => {
             let protocol = reader.u32()?;
             let highlights = reader.text()?;
-            let folds = match reader.u32()? {
-                0 => None,
-                _ => Some(reader.text()?),
+            let folds = reader.option()?;
+            // The `start` of the version 1 ends here.
+            let (structure, injections) = match reader.0.is_empty() {
+                true => (None, None),
+                false => (reader.option()?, reader.option()?),
             };
             Request::Start {
                 protocol,
-                highlights,
-                folds,
+                queries: Queries {
+                    highlights,
+                    folds,
+                    structure,
+                    injections,
+                },
             }
         }
         PARSE => {
@@ -107,6 +125,7 @@ pub fn read_request(input: &mut impl Read) -> io::Result<Option<Request>> {
             let text = reader.bytes()?.to_vec();
             Request::Parse { edits, text }
         }
+        LOOK => Request::Look,
         _ => return Err(invalid("an unknown request")),
     };
     Ok(Some(request))
@@ -160,6 +179,13 @@ impl Reader<'_> {
         let (head, rest) = self.0.split_at(length);
         self.0 = rest;
         Ok(head)
+    }
+
+    fn option(&mut self) -> io::Result<Option<String>> {
+        match self.u32()? {
+            0 => Ok(None),
+            _ => self.text().map(Some),
+        }
     }
 
     fn text(&mut self) -> io::Result<String> {
