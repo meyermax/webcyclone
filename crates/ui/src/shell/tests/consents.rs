@@ -295,6 +295,28 @@ fn s7_pl15_ui3_what_does_not_fit_is_counted_and_seen_before_the_answer() {
     }
 }
 
+/// UI-3: a place that is a link has the place it leads to beside it. That may be long and without a space, and all of it
+/// is there: what a person allows is not cut.
+#[test]
+fn s7_ui3_a_long_mark_stays_in_the_card() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let place = format!("/Volumes/{}", "sample-host%2Fhome%2Fann".repeat(12));
+    let mut linked = consent();
+    linked.choices[1].marks.push(format!("A link to {place}"));
+    let _waiting = asks(&mut rt, linked);
+    let shown = format!("Change the files of the project (A link to {place})");
+    let elements = rt.elements().into_iter();
+    let row = elements
+        .filter(|it| it.text.as_deref() == Some(&shown))
+        .last();
+    let row = row.expect("the whole place");
+    let width = row.text_size.expect("a text")[0];
+    assert!(width <= row.rect[2] + 0.5, "{width} in {:?}", row.rect);
+    let ([left, _, across, _], [x, _, own, _]) = (element(&rt, CONSENT_KEY).rect, row.rect);
+    assert!(left <= x && x + own <= left + across);
+}
+
 /// UI-3 (docs/decisions/0214): what a question only names is a list too, and another card takes its part of the window.
 #[test]
 fn s7_ui3_lines_and_other_cards_stay_in_the_window() {

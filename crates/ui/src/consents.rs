@@ -91,6 +91,8 @@ impl Consent {
         let shown = |line: &mut String| *line = shown_line(line, LONGEST_LINE);
         self.who.iter_mut().for_each(shown);
         self.lines.iter_mut().for_each(shown);
+        let marks = self.choices.iter_mut().flat_map(|choice| &mut choice.marks);
+        marks.for_each(shown);
         shown(&mut self.title);
         self
     }
@@ -307,11 +309,18 @@ mod tests {
         let consents = Consents::default();
         let mut read = Choice::new("read");
         read.comes_with = Some(1);
-        let choices = vec![read, Choice::new("write"), Choice::new("run")];
+        let mut choices = vec![read, Choice::new("write"), Choice::new("run")];
+        choices[2].marks.push("A link to /a\nb".into());
         let _waiting = consents.ask(consent(choices), Bell::default());
         let came = Instant::now();
         let mut shown = Shown::next(None, &consents, came).unwrap();
         assert!(shown.front.question.title.contains('\u{fffd}'));
+        let marks = &shown.front.question.choices[2].marks;
+        assert_eq!(
+            marks,
+            &["A link to /a\u{fffd}b"],
+            "a name on the disk is of anybody"
+        );
         shown.turn(2, came);
         shown.turn_keeps(came);
         assert_eq!(shown.agreed(came + TOO_EARLY), None, "nothing is ticked");
