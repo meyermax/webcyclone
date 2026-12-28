@@ -367,12 +367,12 @@ fn new_runtime(code: Code, links: Links) -> rquickjs::Result<(Runtime, Context)>
     Ok((runtime, context))
 }
 
-/// A fresh runtime for the plugin, with `console`, `ApiError` and the helpers of the conversions.
+/// A fresh runtime for the plugin, with `console`, the encoder and the decoder of UTF-8, `ApiError` and the helpers of the conversions.
 fn start(place: &str, code: Code, links: Links) -> Result<(), ApiError> {
     unload();
     let (runtime, context) = new_runtime(code, links).map_err(|error| errors::engine(place, error.to_string()))?;
     context.with(|ctx| {
-        let installed = install_console(&ctx).and_then(|()| errors::install(&ctx)).and_then(|()| convert::install(&ctx));
+        let installed = install_console(&ctx).and_then(|()| errors::install(&ctx)).and_then(|()| convert::install(&ctx)).and_then(|()| encoding::install(&ctx));
         installed.map_err(|error| errors::engine(place, error.to_string()))
     })?;
     PLUGIN.with_borrow_mut(|plugin| *plugin = Some(Plugin { handlers: None, context, _runtime: runtime }));

@@ -1278,6 +1278,8 @@ impl ProjectHandler for Lsp {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match event {
+                // Of the programs of third-party plugins, which hear it themselves.
+                ProjectEvent::ProgramEnded(_) => Ok(()),
                 ProjectEvent::TrustChanged(is_trusted) => {
                     self.count_a_change();
                     self.check_everything();

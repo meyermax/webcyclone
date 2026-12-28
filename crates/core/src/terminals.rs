@@ -19,7 +19,11 @@ use std::{
 
 use crate::{
     api::{
-        BoxFuture, errors::ApiError, processes::ProcessCommand, terminals::TerminalProvider,
+        BoxFuture,
+        errors::ApiError,
+        processes::ProcessCommand,
+        project::{EndedProgram, ProgramEnd},
+        terminals::TerminalProvider,
         terminals::Terminals,
     },
     call::Calls,
@@ -151,12 +155,21 @@ impl TerminalService {
                     ..
                 } = change
                 {
-                    let mut state = lock(&inner.state);
-                    let runs = state.runs.values_mut();
-                    for run in runs.filter(|run| run.provider == id && run.code.is_none()) {
-                        run.end(None);
+                    let mut ended = Vec::new();
+                    {
+                        let mut state = lock(&inner.state);
+                        let runs = state.runs.iter_mut();
+                        for (number, run) in
+                            runs.filter(|(_, run)| run.provider == id && run.code.is_none())
+                        {
+                            run.end(None);
+                            ended.push((*number, run.plugin.clone()));
+                        }
+                        state.version += 1;
                     }
-                    state.version += 1;
+                    for (number, plugin) in ended {
+                        inner.tell_end(plugin.as_deref(), number, None);
+                    }
                 }
             }
         }));
@@ -203,6 +216,15 @@ impl Inner {
     /// Whether a third-party plugin may run the program now: the project is trusted and a person allows the program.
     fn may_run(&self, plugin: &str, program: &str) -> bool {
         self.trust.is_trusted() && self.calls.registry().may_run(plugin, program).is_ok()
+    }
+
+    /// Tells the third-party plugin of a run that its program is gone.
+    fn tell_end(&self, plugin: Option<&str>, run: u32, code: Option<i32>) {
+        if let Some(plugin) = plugin {
+            let program = EndedProgram::Run(run);
+            self.calls
+                .program_ended(plugin, ProgramEnd { program, code });
+        }
     }
 
     /// Stops the runs of third-party plugins that may not run any more.
@@ -467,7 +489,10 @@ impl Terminals for TerminalService {
         let found = found.ok_or_else(|| unknown_run(run))?;
         if found.code.is_none() {
             found.end(code);
+            let plugin = found.plugin.clone();
             state.version += 1;
+            drop(state);
+            self.inner.tell_end(plugin.as_deref(), run, code);
         }
         Ok(())
     }
@@ -599,7 +624,23 @@ mod tests {
         let f = Fixture::new();
         f.add_provider();
         f.trust.set(true);
-        let tool = plugin("acme.tasks", Vec::new());
+        let heard = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let mut tool = plugin(
+            "acme.tasks",
+            vec![
+                crate::api::listeners::ProjectListener {
+                    file_changes: false,
+                }
+                .into(),
+            ],
+        );
+        tool.handlers = crate::testing::handlers({
+            let heard = heard.clone();
+            move |event| {
+                heard.lock().unwrap().push(event);
+                std::future::ready(Ok(()))
+            }
+        });
         f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
         let granted = crate::api::manifest::Permissions {
             processes: vec!["make".into()],
@@ -621,6 +662,15 @@ mod tests {
             !asked.contains(&format!("stop term.terminal {own}")),
             "{asked:?}"
         );
+        // The provider says that it is over: the plugin that ran it hears it, and nobody else.
+        for number in [run, own] {
+            f.service
+                .ended("term.terminal".into(), number, None)
+                .unwrap();
+        }
+        f.runtime.run();
+        let heard = heard.lock().unwrap().clone();
+        assert_eq!(heard, ["trusted false", &format!("Run({run}) ended None")]);
     }
 
     /// PL-16, UI-1: a third-party plugin does not fill the terminal with tabs: neither with programs that go on nor with

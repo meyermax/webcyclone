@@ -9,6 +9,7 @@
 //! - `convert.rs`: what the generated code is made of, and the limit of the size of what the plugin gives;
 //! - `calls.rs`: calls of the host, the promises of the services that take time, the time of each call;
 //! - `plugin.rs`: the runtime of the plugin, its modules, `console`, bytecode;
+//! - `encoding.rs`: `TextEncoder` and `TextDecoder` for UTF-8;
 //! - `errors.rs`: what a call ends with when it fails.
 //!
 //! An instance holds one plugin and runs on one thread: the state is in thread locals.
@@ -17,6 +18,7 @@
 
 mod calls;
 mod convert;
+mod encoding;
 mod errors;
 mod generated;
 mod plugin;

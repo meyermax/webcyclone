@@ -34,6 +34,26 @@ interface project {
     /// that is woken was being loaded: look again at these files and directories, at the directories with
     /// everything in them. Empty means the whole project, and `is-trusted` too.
     rescan(list<string>),
+    /// A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+    /// back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+    /// `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+    /// a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+    /// before the call that started it has given the number. Added in 0.4.3.
+    program-ended(program-end),
+  }
+
+  /// A program that is gone.
+  record program-end {
+    program: ended-program,
+    /// The exit code; absent when it was killed.
+    code: option<s32>,
+  }
+
+  variant ended-program {
+    /// The number that `processes.start` gave.
+    process(u32),
+    /// The number that `terminals.run` gave.
+    run(u32),
   }
 
   record file-change {
