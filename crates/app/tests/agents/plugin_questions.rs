@@ -548,3 +548,60 @@ fn s7_u17_the_examples_are_installed_as_a_person_does_it() {
     let failed = failed.iter().filter(|status| !status.problems.is_empty());
     assert_eq!(failed.count(), 0);
 }
+
+/// PL-15, SEC-1 (docs/decisions/0214): a plugin that works with another computer asks for programs and for places of the
+/// home directory. Each program and each place is asked about apart, the question says that a program reaches more than the
+/// places, and which of the places are not there. Without the program it works on with the rest.
+#[test]
+fn s7_pl15_sec1_programs_and_places_are_asked_about_apart() {
+    const REMOTE: &str = "acme.remote";
+    let manifest = "id = \"acme.remote\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+        implementation = \"ts\"\n\n[permissions]\nprocesses = [\"ssh\", \"mkdir\", \"dd\"]\n\
+        files = { read = [{ path = \"/usr/bin\" }, { path = \"~/.webcyclone-no-such-place/a\" }, \
+        { path = \"~/.webcyclone-no-such-place/b\" }] }\n";
+    let (_profile, running) = start(|config| {
+        let folder = config.join("plugins").join(REMOTE);
+        for (path, text) in [
+            ("plugin.toml", manifest),
+            ("strings/en.toml", "name = \"Remote\"\n"),
+            ("src/main.ts", "export default {};\n"),
+        ] {
+            let file = folder.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+    });
+    first_frame(&running);
+    running.until("it asks", asks);
+    running.execute_by_person(PLUGIN_PERMISSIONS, Vec::new());
+    running.until("the question", |running| question(running).is_some());
+    std::thread::sleep(TOO_EARLY);
+    running.settle();
+    let said = running.update(|s| {
+        let shown = s.shell.cards.consent.as_ref().unwrap();
+        let choices = shown.front.question.choices.iter();
+        let said = choices.map(|it| (it.text().to_owned(), it.marks.join(", ")));
+        said.collect::<Vec<_>>()
+    });
+    let text = |at: usize| said[at].0.as_str();
+    assert_eq!(said.len(), 6, "{said:?}");
+    assert_eq!(text(0), "Read the files in /usr/bin");
+    assert_eq!(said[0].1, "Caution");
+    assert_eq!(text(2), "Read the files in ~/.webcyclone-no-such-place/b");
+    assert_eq!(said[2].1, "Not there now, Caution");
+    for (at, program) in [(3, "dd"), (4, "mkdir"), (5, "ssh")] {
+        assert!(text(at).starts_with(&format!("Run {program} with your rights")));
+        assert!(text(at).contains("any of your files, not only the ones named here"));
+    }
+    running.click(&choice_key(0));
+    running.click(&choice_key(4));
+    running.click(ALLOW_KEY);
+    running.until("it is registered", |running| {
+        running.app.registry.plugin(REMOTE).is_some()
+    });
+    let status = running.app.plugins.statuses().remove(0);
+    let granted = Permission::all(&status.granted.unwrap());
+    let granted: Vec<_> = granted.iter().map(ToString::to_string).collect();
+    assert_eq!(granted, ["files.read:/usr/bin", "processes:mkdir"]);
+    assert_eq!(status.asking, None);
+}

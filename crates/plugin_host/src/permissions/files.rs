@@ -214,9 +214,10 @@ impl ProjectFiles {
             .collect();
         let (has_root, unknown): (bool, Vec<String>) = {
             let known = lock(&self.known);
+            // A place that was not there is looked for again: the plugin may have made it since, or the person.
             let unknown = places
                 .into_iter()
-                .filter(|place| !known.places.contains_key(place));
+                .filter(|place| known.places.get(place).is_none_or(Option::is_none));
             (known.real_root.is_some(), unknown.collect())
         };
         let root = (!has_root)

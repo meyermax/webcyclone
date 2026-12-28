@@ -385,7 +385,23 @@ impl PluginPermissions {
     }
 }
 
+/// Whether the place outside of the project that a permission names is not on the disk: it may come, and then it is
+/// allowed as well. Looks at the disk.
+fn is_not_there(permission: &Permission) -> bool {
+    let (Permission::ReadFiles(Scope::Path(path)) | Permission::WriteFiles(Scope::Path(path))) =
+        permission
+    else {
+        return false;
+    };
+    let place = match path.strip_prefix("~/") {
+        Some(rest) => std::env::home_dir().map(|home| home.join(rest)),
+        None => Some(path.into()),
+    };
+    place.is_some_and(|place| std::fs::symlink_metadata(place).is_err())
+}
+
 impl About {
+    /// The question. Looks at the disk: not on the thread that draws.
     fn consent(&self) -> Consent {
         let name = &self.name;
         let (title, note, refuse) = match self.why {
@@ -439,6 +455,9 @@ impl About {
             }
             if self.why == Why::OtherCode && is_allowed {
                 choice.marks.push(t!("permissions.before").into_owned());
+            }
+            if is_not_there(permission) {
+                choice.marks.push(t!("permissions.not_there").into_owned());
             }
             if line.is_dangerous {
                 choice.marks.push(t!("permissions.caution").into_owned());

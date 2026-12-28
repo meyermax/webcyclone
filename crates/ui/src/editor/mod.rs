@@ -627,6 +627,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
     match parts::run(s, command, &args, tx) {
         Some(result) => Done::Did(result),
+        // Ours, and there is no text to do it in: a plugin that runs one hears that, and not that nobody knows it.
+        None if language::is_command(command) || command == plugin::GO_TO_LINE => {
+            Done::Did(Err(no_editor(command)))
+        }
         None => Done::NotMine(args),
     }
 }
