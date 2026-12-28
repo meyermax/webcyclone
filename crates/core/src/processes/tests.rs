@@ -760,7 +760,18 @@ fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_
 #[test]
 fn s7_pl16_a_third_party_plugin_runs_a_limited_number_of_programs_at_once() {
     let f = Fixture::new("too-many-programs");
-    let tool = plugin("acme.many", vec![process("acme.many.proc").into()]);
+    let listener = crate::api::listeners::ProjectListener {
+        file_changes: false,
+    };
+    let mut tool = plugin(
+        "acme.many",
+        vec![process("acme.many.proc").into(), listener.into()],
+    );
+    let (tell, told) = std::sync::mpsc::channel::<String>();
+    tool.handlers = crate::testing::handlers(move |event| {
+        let _ = tell.send(event);
+        std::future::ready(Ok(()))
+    });
     f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
     f.trust.set(true);
     let granted = crate::api::manifest::Permissions {
@@ -776,15 +787,11 @@ fn s7_pl16_a_third_party_plugin_runs_a_limited_number_of_programs_at_once() {
     let started: Vec<_> = (0..MAX_PROCESSES).map(|_| start().unwrap()).collect();
     assert_eq!(start(), Err("processes.too-many".to_owned()));
     f.processes.close_input(started[0]).unwrap();
-    f.read_all(started[0]);
-    // The threads of the process that ended let it go a moment after its end is read.
-    let until = Instant::now() + Duration::from_secs(10);
-    let mut again = start();
-    while again.is_err() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(10));
-        again = start();
-    }
-    assert!(again.is_ok(), "{again:?}");
+    // It is gone, and nobody read what it said: the plugin that hears it may start the next one at once.
+    let ended = format!("Process({}) ended", started[0]);
+    let mut events = std::iter::from_fn(|| told.recv_timeout(Duration::from_secs(20)).ok());
+    assert!(events.any(|event| event.starts_with(&ended)), "{ended}");
+    start().expect("the turn of the one that is gone");
     assert_eq!(start(), Err("processes.too-many".to_owned()));
     // A built-in plugin has no such limit: git and a test run at once are the work of the person.
     wait(f.processes.quit());

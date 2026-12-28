@@ -441,6 +441,12 @@ mod tests {
             [show(false), show(true), toggle(), toggle()],
             "another focus and each toggle count"
         );
+        pending.moved(show(true));
+        assert_eq!(
+            pending.moves.last(),
+            Some(&show(true)),
+            "the window was hidden since it was shown the same way"
+        );
         for _ in 0..1000 {
             pending.moved(toggle());
         }
