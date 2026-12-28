@@ -451,7 +451,7 @@ fn ag13_ag5_only_a_person_allows_the_download_of_the_rust_compiler() {
         "cargo-",
         "wasm32-wasip2.tar.gz",
         "It takes 432 MB in ",
-        "MB free",
+        "B free",
         "compared with the checksum",
     ] {
         assert!(said.contains(part), "{part}: {said}");

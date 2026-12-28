@@ -73,8 +73,9 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
             .children(choices);
         card = card.child(scroll_bars::down(choices, look));
     }
-    for line in &consent.lines {
-        card = card.child(small(line));
+    if !consent.lines.is_empty() {
+        let lines = consent.lines.iter().map(|line| small(line));
+        card = card.child(col().w_full().gap(3.).items_start().children(lines));
     }
     if !consent.note.is_empty() {
         card = card.child(small(&consent.note));

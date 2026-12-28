@@ -68,7 +68,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// In the order of the buttons of the window.
     pub const ALL: [Self; 14] = [
         Self::Reload,
         Self::Disable,
@@ -84,6 +83,26 @@ impl Action {
         Self::Record,
         Self::StopRecording,
         Self::Remove,
+    ];
+
+    /// The buttons of the window: what a person does often. Everything is in the menu of a row.
+    pub const BUTTONS: [Self; 6] = [
+        Self::Reload,
+        Self::Enable,
+        Self::Disable,
+        Self::ReviewPermissions,
+        Self::ShowLog,
+        Self::ShowFolder,
+    ];
+
+    /// The menu of a row: the actions in their groups, the one that takes the plugin away the last.
+    pub(crate) const MENU: [&[Self]; 6] = [
+        &[Self::ShowLog, Self::ShowFolder],
+        &[Self::Reload, Self::Enable, Self::Disable],
+        &[Self::ReviewPermissions, Self::RevokePermissions],
+        &[Self::Freeze, Self::Unfreeze, Self::Port, Self::TurnOnRust],
+        &[Self::Record, Self::StopRecording],
+        &[Self::Remove],
     ];
 
     /// The name of the action in its ids.
@@ -449,5 +468,22 @@ impl Plugins {
         self.host
             .notifications
             .show(notification.into(), vec![name])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UI-1, UI-23 (docs/decisions/0214): every action is in the menu of a row, once, and the buttons are some of them.
+    #[test]
+    fn s7_ui1_ui23_every_action_is_in_the_menu_of_a_row() {
+        let menu: Vec<Action> = Action::MENU.concat();
+        assert_eq!(menu.len(), Action::ALL.len());
+        for action in Action::ALL {
+            assert!(menu.contains(&action), "{action:?}");
+        }
+        assert_eq!(menu.last(), Some(&Action::Remove));
+        assert!(!Action::BUTTONS.contains(&Action::Remove));
     }
 }

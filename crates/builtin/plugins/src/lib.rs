@@ -11,7 +11,7 @@
 //! - The window Plugin ([`DETAILS`]): the details of the selected plugin ([`details`]).
 //! - The actions on a plugin ([`actions`]): Reload, Disable, Enable, Freeze, Unfreeze, Review and Revoke
 //!   Permissions, Show Plugin Folder, Show Plugin Log and Remove — commands with the id of a plugin, buttons of the
-//!   window, and in Find Action, where without a plugin they show the plugins they fit.
+//!   window or in the menu of a row, and in Find Action, where without a plugin they show the plugins they fit.
 //! - The setting [`PORT_THRESHOLD`]: from which time of its own code a plugin is said to be faster in Rust (AG-17).
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
@@ -31,6 +31,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem},
     notifications::Notification,
     pick_list_handler::PickListHandler,
     pick_lists::{PickItem, PickList},
@@ -174,7 +175,7 @@ fn contributions() -> Vec<Contribution> {
                 command: INSTALL.into(),
                 icon: Icon::Action(ActionIcon::Add),
             })
-            .chain(Action::ALL.map(button))
+            .chain(Action::BUTTONS.map(button))
             .collect(),
         }
         .into(),
@@ -264,6 +265,16 @@ fn contributions() -> Vec<Contribution> {
             }
             .into(),
         );
+    }
+    for (group, actions) in (10..).step_by(10).zip(Action::MENU) {
+        contributions.extend(actions.iter().zip(1..).map(|(action, order)| {
+            Contribution::from(MenuItem {
+                command: action.command().into(),
+                menu: Menu::ToolWindow(LIST.into()),
+                group,
+                order,
+            })
+        }));
     }
     let notification = |id: &str, text_key: &str| {
         Contribution::from(Notification {

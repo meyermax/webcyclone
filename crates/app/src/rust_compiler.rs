@@ -157,6 +157,14 @@ impl RustCompiler {
     }
 }
 
+/// Bytes as a person reads them: `432 MB`, `86.8 GB`.
+fn size(bytes: u64) -> String {
+    match bytes {
+        0..1_000_000_000 => format!("{} MB", (bytes + 500_000) / 1_000_000),
+        _ => format!("{:.1} GB", bytes as f64 / 1e9),
+    }
+}
+
 /// Shows the question ([`DOWNLOAD_RUST_COMPILER`]).
 pub(crate) fn ask(project: &Application, program: &Program, bell: Bell) {
     let consents = project.consents.clone();
@@ -167,12 +175,11 @@ pub(crate) fn ask(project: &Application, program: &Program, bell: Bell) {
 }
 
 fn consent(asked: &Question) -> Consent {
-    let megabytes = |bytes: u64| (bytes + 500_000) / 1_000_000;
     let place = asked.place.as_deref().map(folder_of_a_person);
     let mut lines = vec![
         t!(
             "rust_compiler.downloads",
-            size = megabytes(asked.download_bytes),
+            size = size(asked.download_bytes),
             server = asked.server
         )
         .into_owned(),
@@ -181,18 +188,18 @@ fn consent(asked: &Question) -> Consent {
     lines.push(
         t!(
             "rust_compiler.takes",
-            size = megabytes(asked.installed_bytes),
+            size = size(asked.installed_bytes),
             place = place.unwrap_or_default()
         )
         .into_owned(),
     );
     if let Some(free) = asked.free_bytes {
         lines.push(match asked.has_room() {
-            true => t!("rust_compiler.free", size = megabytes(free)).into_owned(),
+            true => t!("rust_compiler.free", size = size(free)).into_owned(),
             false => t!(
                 "rust_compiler.no_room",
-                size = megabytes(free),
-                needed = megabytes(asked.download_bytes + asked.installed_bytes)
+                size = size(free),
+                needed = size(asked.download_bytes + asked.installed_bytes)
             )
             .into_owned(),
         });
