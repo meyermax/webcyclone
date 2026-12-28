@@ -22,6 +22,8 @@ import { toBytes, toText } from "./bytes.ts";
 const HOME = "~";
 const CACHE = `${HOME}/.cache/acme-remote`;
 const FILES = "acme.remote.files";
+/** Never the `ssh` of the person, see plugin.toml. */
+const SSH = "acme-ssh";
 const ID = "acme.remote.";
 
 /** The hosts, the running connection of each, the copies on this machine and what each is a copy of. */
@@ -73,7 +75,7 @@ async function run(process: string, program: string, args: string[], input?: str
 }
 
 const remote = (host: string, command: string, input?: string): Promise<string> =>
-  run("acme.remote.ssh", "ssh", [host, command], input);
+  run("acme.remote.ssh", SSH, [host, command], input);
 
 /** The hosts of the configuration of ssh and the ones the person added. A file that is not there names none. */
 async function lookForHosts(): Promise<void> {
@@ -108,7 +110,7 @@ async function connect(host: string): Promise<void> {
     return;
   }
   await remote(host, "true");
-  const id = await processes.start("acme.remote.ssh", { program: "ssh", arguments: [host, "cat"], environment: [] });
+  const id = await processes.start("acme.remote.ssh", { program: SSH, arguments: [host, "cat"], environment: [] });
   connections.set(host, id);
   notifications.show("acme.remote.connected", words({ host }));
   show(host);

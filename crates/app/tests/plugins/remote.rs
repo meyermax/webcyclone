@@ -1,7 +1,7 @@
 //! A plugin made like the one a person writes for the files of a server, and the whole way of the person through it (S7,
 //! docs/decisions/0213): the hosts in a tree at the right, a level at a time, a file that opens as a copy on this machine
 //! and goes back when it is saved, the menus and the questions about a row; then what the window says when a permission is
-//! refused or taken back. `ssh` is a script and the server a folder beside it, the home of the plugin is a folder of the
+//! refused or taken back. Its `ssh` is a script and the server a folder beside it, the home of the plugin is a folder of the
 //! test: no server is called and nothing of the person is read.
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
@@ -20,6 +20,9 @@ use super::kit::*;
 const REMOTE: &str = "acme.remote";
 const FILES: &str = "acme.remote.files";
 const HOST: &str = "sample-host";
+/// The script that stands for `ssh`. The one of the person is never run: the plugin does not name it, and the places where
+/// its programs are looked for do not have it.
+const SSH: &str = "acme-ssh";
 
 /// The machine of the test: the server, the home the plugin works in, the program.
 struct Machine {
@@ -49,7 +52,7 @@ impl Machine {
         let profile = Profile::new();
         install(&profile.plugins(), REMOTE);
         let plugin = profile.plugins().join(REMOTE);
-        std::fs::rename(plugin.join("bin/ssh"), bin.join("ssh")).unwrap();
+        std::fs::rename(plugin.join("bin/acme-ssh"), bin.join("acme-ssh")).unwrap();
         for file in ["plugin.toml", "src/main.ts"] {
             let file = plugin.join(file);
             let text = std::fs::read_to_string(&file).unwrap();
@@ -58,8 +61,10 @@ impl Machine {
             assert!(!own.contains("\"~"));
             std::fs::write(&file, own).unwrap();
         }
-        let path = format!("{}:/usr/bin:/bin", bin.display());
+        let path = format!("{}:/bin", bin.display());
         let running = start_with(&profile, |startup| {
+            // The project looks for the programs, not the host of the plugins.
+            startup.window.user_path = Some(UserPath::given(&path));
             startup.plugins.user_path = Some(UserPath::given(&path));
         });
         running.app.trust.set(true);
@@ -246,10 +251,10 @@ fn answer_the_prompt(running: &Running, text: &str) {
 fn s7_pl15_the_window_says_what_is_not_allowed() {
     let machine = Machine::new();
     let running = &machine.running;
-    let without_ssh = |allowed: &mut Permissions| allowed.processes.retain(|it| it != "ssh");
+    let without_ssh = |allowed: &mut Permissions| allowed.processes.retain(|it| it != SSH);
     machine.answer(without_ssh);
     press_button(running, FILES);
-    let ssh = Some("Not allowed: run ssh".to_owned());
+    let ssh = Some("Not allowed: run acme-ssh".to_owned());
     assert_eq!(machine.refusal(), ssh);
     until_rows(running, FILES, &["other-host", HOST]);
     running.click(&Machine::row(""));
@@ -287,7 +292,7 @@ fn s7_ui142_the_bar_of_what_is_not_allowed_is_closed_until_the_answer_is_another
     let running = &machine.running;
     press_button(running, FILES);
     machine.answer(|allowed| *allowed = Permissions::default());
-    let all = "Not allowed: run dd, run mkdir, run ssh and 5 more";
+    let all = "Not allowed: run acme-ssh, run dd, run mkdir and 5 more";
     assert_eq!(machine.refusal().as_deref(), Some(all));
     running.click(&trouble_key(FILES, "refused-close"));
     assert_eq!(machine.refusal(), None);

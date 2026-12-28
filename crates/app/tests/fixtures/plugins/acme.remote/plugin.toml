@@ -1,7 +1,7 @@
 # A plugin of the tests made like one that a person writes for the files of a server (S7, docs/decisions/0213): a tree at the
-# right that is read level by level over `ssh`, a file that opens as a copy on this machine and goes back when it is saved.
-# The tests put a folder of theirs in the place of `~`, and a script in the place of `ssh`: no server and nothing of the
-# person is touched.
+# right that is read level by level over its `ssh`, a file that opens as a copy on this machine and goes back when it is saved.
+# The tests put a folder of theirs in the place of `~`. The program is called `acme-ssh`, a script of the tests: no system has
+# one of that name, so a plugin that does not find the script runs nothing, and never the `ssh` of the person.
 id = "acme.remote"
 name-key = "name"
 version = "0.3.0"
@@ -10,7 +10,7 @@ implementation = "ts"
 main = "src/main.ts"
 
 [permissions]
-processes = ["ssh", "mkdir", "dd"]
+processes = ["acme-ssh", "mkdir", "dd"]
 commands = ["terminal.new-tab"]
 
 [permissions.files]

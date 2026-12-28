@@ -1,7 +1,7 @@
 #!/bin/sh
 # What `ssh <host> <command>` is in the tests: the command runs in the folder `server/<host>` beside this script. A host
 # without a folder is not reached. The file `ran` has the number of each program and what it was asked.
-here=$(cd "$(dirname "$0")" && pwd)
+here=${0%/*}
 host=$1
 shift
 echo "$$ $*" >> "$here/ran"
