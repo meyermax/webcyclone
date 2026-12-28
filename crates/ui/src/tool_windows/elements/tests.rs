@@ -1217,10 +1217,8 @@ fn s7_pl16_a_tree_of_a_third_party_plugin_does_not_open_without_end() {
     assert_eq!(elements.take_requests().len(), 1);
 
     let mut own = Elements::new();
-    assert!(
-        answered(&mut own, 2_000) >= 2_000,
-        "a window of the program"
-    );
+    let more = LEVELS_BY_THEMSELVES + 100;
+    assert!(answered(&mut own, more) >= more, "a window of the program");
 }
 
 /// The same for a level of nodes that are all expanded: they are not all asked for at once.
