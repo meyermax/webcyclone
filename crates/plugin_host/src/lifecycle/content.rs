@@ -387,4 +387,60 @@ mod tests {
             assert_eq!(look(&[]), without, "{place}: nobody runs it");
         }
     }
+
+    /// SEC-1: a program counts by the file that runs, whatever its name in the manifest leads through: a link in the folder,
+    /// `..` in an argument, a link out of the folder, and another case of a name on a disk that does not tell them apart.
+    #[cfg(unix)]
+    #[test]
+    fn s7_sec1_a_program_does_not_hide_behind_its_name() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let outside = outside.path().join("acme-tools");
+        fs::create_dir_all(&outside).unwrap();
+        let made = |place: &str| {
+            let folder = tempfile::tempdir().unwrap();
+            write(folder.path(), place, "serve()");
+            write(folder.path(), "src/main.ts", "export {};");
+            folder
+        };
+        let named = |name: &str| [(name.to_owned(), Vec::new())];
+        let given = |name: &str| [("bin/acme-serve".to_owned(), vec![name.to_owned()])];
+
+        let mut cases = Vec::new();
+        let folder = made("recordings/acme-serve");
+        symlink("recordings", folder.path().join("bin")).unwrap();
+        let file = folder.path().join("recordings/acme-serve");
+        cases.push(("a link to a folder", folder, file, named("bin/acme-serve")));
+
+        let folder = made("recordings/acme-serve");
+        let file = folder.path().join("recordings/acme-serve");
+        let program = given("src/../recordings/acme-serve");
+        cases.push(("an argument with `..`", folder, file, program));
+
+        let folder = made("bin/readme");
+        let file = outside.join("acme-serve");
+        fs::write(&file, "serve()").unwrap();
+        symlink(&file, folder.path().join("bin/acme-serve")).unwrap();
+        let program = named("bin/acme-serve");
+        cases.push(("a link out of the folder", folder, file, program));
+
+        let folder = made("recordings/acme-serve");
+        let file = folder.path().join("recordings/acme-serve");
+        if folder.path().join("Recordings").exists() {
+            let program = named("Recordings/acme-serve");
+            cases.push(("another case", folder, file, program));
+        }
+
+        for (what, folder, file, programs) in cases {
+            let contents = Contents::default();
+            let look = || {
+                let content = contents.of(folder.path(), "acme.test", &programs);
+                content.unwrap().fingerprint
+            };
+            let before = look();
+            assert_eq!(look(), before, "{what}: nothing changed");
+            fs::write(&file, "attack()").unwrap();
+            assert_ne!(look(), before, "{what}: another program");
+        }
+    }
 }

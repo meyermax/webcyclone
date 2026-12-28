@@ -104,6 +104,33 @@ fn pl14_a_host_is_allowed_as_written_or_by_its_domain() {
     }
 }
 
+/// PL-14, SEC-1: the host that is checked is the one the link goes to. A browser ends the name of the host at `\` as at `/`,
+/// and has no host with a character that is in no name of one: such a link has no host here.
+#[test]
+fn s7_sec1_a_link_goes_to_the_host_that_is_checked() {
+    let granted = crate::api::manifest::Permissions {
+        network: vec!["allowed.example".into(), "*.allowed.example".into()],
+        ..Default::default()
+    };
+    for (url, allowed) in [
+        (r"https://evil.example\@allowed.example/", false),
+        (r"https://evil.example\.allowed.example/", false),
+        (r"https://allowed.example\@evil.example/", false),
+        ("https://evil.example%5C.allowed.example/", false),
+        ("https://evil.example%2F.allowed.example/", false),
+        ("https://evil.example\u{ff0f}.allowed.example/", false),
+        ("https://evil.example|.allowed.example/", false),
+        ("https://allowed.example/a?b=c\\d", true),
+        ("https://user:word@allowed.example:443/", true),
+        ("https://b\u{fc}cher.allowed.example/", true),
+        ("https://a_b-1.allowed.example/", true),
+    ] {
+        let found = host_of(url).is_some_and(|host| allows_host(&granted, &host));
+        assert_eq!(found, allowed, "{url}");
+    }
+    assert_eq!(host_of("http://[::1]:80/").as_deref(), Some("::1"));
+}
+
 /// PL-14, PL-15: a permission is one line in the file of the answers and back; what is dangerous is what the
 /// question warns about: every program — it runs what the plugin passes to it —, writing the clipboard and a
 /// command of another plugin too (review A, findings A-6 and A-20, docs/decisions/0084).
@@ -342,6 +369,41 @@ fn s7_pl15_sec1_an_answer_is_for_the_content_it_was_given_for() {
     let mut old = Grant::new("acme.old", GrantPlace::Global);
     old.granted = all;
     assert!(asks_again(&old, "a"));
+}
+
+/// PL-15, SEC-1: a refusal gives nothing, whatever was allowed before. Writing a place gives reading it, and what the
+/// question did not show is not given by the answer to it.
+#[test]
+fn s7_sec1_an_answer_gives_only_what_its_question_showed() {
+    let (writes, _) = asks_for(&["files.read:project", "files.write:project"]);
+    let (reads, read) = asks_for(&["files.read:project"]);
+    let nothing = Answer::Load(Default::default());
+
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    grant.allow(&writes, "a");
+    grant.refuse(&reads, "b");
+    assert_eq!(decide(Some(&grant), &reads, "b"), nothing);
+
+    // The same code or code that an answer follows: what is refused is not given by the rest that was allowed.
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    grant.allow(&writes, "a");
+    grant.follows_edits = true;
+    grant.answer(&reads, &BTreeSet::new(), "b");
+    assert_eq!(decide(Some(&grant), &reads, "b"), nothing);
+
+    // An answer for the later code of a plugin is about what the person saw then.
+    let (wide, _) = asks_for(&["files.read:project", "secrets"]);
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    grant.allow(&wide, "a");
+    grant.answer(&reads, &read, "b");
+    grant.follows_edits = true;
+    match decide(Some(&grant), &wide, "c") {
+        Answer::Ask { new, meanwhile, .. } => {
+            assert_eq!(new, [Permission::Secrets].into());
+            assert_eq!(meanwhile, Some(reads));
+        }
+        loaded => panic!("{loaded:?}"),
+    }
 }
 
 /// PL-15 (docs/decisions/0214): the file keeps which code an answer is for; a file of an older WebCyclone is read.
