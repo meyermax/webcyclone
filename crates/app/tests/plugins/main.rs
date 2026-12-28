@@ -6,8 +6,10 @@
 // The window Plugins and its commands are of a built-in plugin: a build without it has no Restart (AR-1).
 #![cfg(feature = "builtin-plugins")]
 
+mod again;
 mod board;
 mod examples;
 mod kit;
+mod questions;
 mod third_party;
 mod trouble;
