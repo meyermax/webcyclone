@@ -595,6 +595,7 @@ fn s7_pl15_sec1_programs_and_places_are_asked_about_apart() {
     for (at, program) in [(3, "dd"), (4, "mkdir"), (5, "ssh")] {
         assert!(text(at).starts_with(&format!("Run {program} with your rights")));
         assert!(text(at).contains("any of your files, not only the ones named here"));
+        assert_eq!(said[at].1, "High risk");
     }
     running.click(&choice_key(0));
     running.click(&choice_key(4));

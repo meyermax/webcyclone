@@ -4,10 +4,11 @@ use std::time::Instant;
 
 use futures_lite::future::{block_on, poll_once};
 use rune::Runtime;
+use webcyclone_core::api::themes::ColorRole;
 
 use super::{command, key, opened, with_t};
 use crate::{
-    consents::{Answer, Choice, Consent, Given, Waiting},
+    consents::{Answer, Choice, Consent, Given, Risk, Waiting},
     questions::TOO_EARLY,
     shell::{
         cards::{DENY_KEY, GO_TO_QUESTION, close_key},
@@ -18,15 +19,19 @@ use crate::{
 };
 
 fn consent() -> Consent {
-    let choice = |text: &str, words, is_dangerous| {
+    let choice = |text: &str, words, risk| {
         let mut choice = Choice::new(text).with_words(words);
-        choice.is_dangerous = is_dangerous;
-        if is_dangerous {
-            choice.marks.push("Caution".into());
+        choice.risk = risk;
+        if risk == Risk::High {
+            choice.marks.push("High risk".into());
         }
         choice
     };
-    let mut read = choice("Read the files of the project", Some("To find them"), false);
+    let mut read = choice(
+        "Read the files of the project",
+        Some("To find them"),
+        Risk::Ordinary,
+    );
     read.comes_with = Some(1);
     Consent {
         about: "permissions acme.asker".into(),
@@ -34,8 +39,8 @@ fn consent() -> Consent {
         who: vec!["Asker (acme.asker) 1.2.0".into()],
         choices: vec![
             read,
-            choice("Change the files of the project", None, true),
-            choice("Run sh with your rights", None, true),
+            choice("Change the files of the project", None, Risk::Caution),
+            choice("Run sh with your rights", None, Risk::High),
         ],
         note: "It gets only what you tick.".into(),
         keeps: Some(("Also for its later code".into(), false)),
@@ -85,7 +90,7 @@ fn s7_pl15_ui16_each_thing_has_its_check_box() {
         "Asker (acme.asker) 1.2.0",
         "Read the files of the project",
         "The plugin says: “To find them”",
-        "Run sh with your rights (Caution)",
+        "Run sh with your rights (High risk)",
         "Also for its later code",
         "Don't Allow",
     ] {
@@ -97,6 +102,20 @@ fn s7_pl15_ui16_each_thing_has_its_check_box() {
     };
     assert!(!(0..3).any(|at| is_ticked(&rt, at)));
 
+    // A program reaches more than a directory, and it looks so; a button that does nothing looks like none that does.
+    let look = rt.state.look.clone();
+    let color_of = |rt: &Runtime<State>, words: &str| {
+        let elements = rt.elements().into_iter();
+        let mut words = elements.filter(|it| it.text.as_deref() == Some(words));
+        words.next().and_then(|it| it.text_color)
+    };
+    let program = color_of(&rt, "Run sh with your rights (High risk)");
+    assert_eq!(program, Some(look.color(ColorRole::Error)));
+    let files = color_of(&rt, "Change the files of the project");
+    assert_eq!(files, Some(look.color(ColorRole::Warning)));
+    let is_pale = |rt: &Runtime<State>| element(rt, ALLOW_KEY).fill != look.accent();
+    assert!(is_pale(&rt));
+
     stands_since(&mut rt, Instant::now() + TOO_EARLY);
     click(&mut rt, &choice_key(1));
     assert!(!is_ticked(&rt, 1), "it has just come");
@@ -107,6 +126,8 @@ fn s7_pl15_ui16_each_thing_has_its_check_box() {
     assert!(is_ticked(&rt, 0) && is_ticked(&rt, 1) && !is_ticked(&rt, 2));
     click(&mut rt, &choice_key(0));
     assert!(is_ticked(&rt, 0), "who changes files reads them");
+    settle(&mut rt, 2);
+    assert!(!is_pale(&rt), "there is something to agree to");
     click(&mut rt, KEEPS_KEY);
     settle(&mut rt, 2);
     click(&mut rt, ALLOW_KEY);

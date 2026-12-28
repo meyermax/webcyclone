@@ -6,7 +6,9 @@ use rune::{Anim, Color, El, Shadow, TextStyle, Transition, TxHandler, col, el, r
 use rune_kit::{Kit, PaletteSeed};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::Look;
-pub use webcyclone_view_api::controls::{Face, RADIUS as CONTROL_RADIUS, button, small};
+pub use webcyclone_view_api::controls::{
+    Face, RADIUS as CONTROL_RADIUS, button, button_while, idle_button, small,
+};
 
 use crate::icons;
 

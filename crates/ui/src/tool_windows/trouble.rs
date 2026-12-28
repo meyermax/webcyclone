@@ -1,17 +1,16 @@
 //! What a window of a third-party plugin shows when its plugin gave no content (docs/decisions/0213): what went wrong,
 //! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log,
-//! answer what it asks to be allowed. The commands are the ones of the window Plugins; a build without them has none of the
+//! answer what it asks to be allowed, trust the project where it wants to run a program ([`crate::remedy`]). The commands are the ones of the window Plugins; a build without them has none of the
 //! buttons.
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
-    ErrorCode, Registry,
+    Registry,
     api::{
         commands::{Argument, Command},
         errors::ApiError,
         themes::ColorRole,
-        values::Value,
     },
 };
 use webcyclone_view_api::Look;
@@ -19,7 +18,7 @@ use webcyclone_view_api::Look;
 use super::{Panel, text::SharedString};
 use crate::{
     look::PADDING,
-    scroll_bars,
+    remedy, scroll_bars,
     surface::{self, Face},
     whose,
     window::State,
@@ -28,13 +27,13 @@ use crate::{
 /// The commands of the window Plugins about one plugin, which they get as `plugin`.
 const RELOAD: &str = "plugins.reload";
 const SHOW_LOG: &str = "plugins.show-log";
-const REVIEW_PERMISSIONS: &str = "plugins.review-permissions";
 
 /// The parts that the tests and the scenarios find, after the key of the page.
 pub const TROUBLE_ID: &str = "trouble";
 pub const RESTART_ID: &str = "restart";
 const LOG_ID: &str = "log";
-const PERMISSIONS_ID: &str = "permissions";
+/// The button that helps with this error.
+pub const REMEDY_ID: &str = "remedy";
 const WHERE_ID: &str = "where";
 
 /// The key of a part of the page of the window `id`: [`TROUBLE_ID`] is the page itself.
@@ -82,16 +81,25 @@ fn words(reason: &SharedString, look: &Look) -> El {
 }
 
 fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
-    let is_not_allowed = |error: &ApiError| error.code == ErrorCode::PermissionsNotGranted.as_str();
     let mut parts = vec![
-        (RESTART_ID, RELOAD, t!("tool_windows.trouble.restart")),
-        (LOG_ID, SHOW_LOG, t!("tool_windows.trouble.log")),
+        (
+            RESTART_ID,
+            RELOAD,
+            t!("tool_windows.trouble.restart").into_owned(),
+        ),
+        (
+            LOG_ID,
+            SHOW_LOG,
+            t!("tool_windows.trouble.log").into_owned(),
+        ),
     ];
-    if panel.trouble().is_some_and(is_not_allowed) {
-        let review = t!("tool_windows.trouble.permissions");
-        parts.insert(0, (PERMISSIONS_ID, REVIEW_PERMISSIONS, review));
-    }
     parts.retain(|(_, command, _)| registry.find::<Command>(command).is_some());
+    let plugin = panel.entry.plugin.as_str();
+    let helps = panel.trouble();
+    let helps = helps.and_then(|error| remedy::of(error, plugin, registry));
+    if let Some(helps) = helps {
+        parts.insert(0, (REMEDY_ID, helps.command, helps.title));
+    }
     let buttons = parts
         .into_iter()
         .enumerate()
@@ -103,13 +111,7 @@ fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
             let window = panel.id().to_owned();
             let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| run(s, &window, command));
             let key = trouble_key(panel.id(), part);
-            surface::small(surface::button(
-                &key,
-                title.into_owned(),
-                face,
-                look,
-                pressed,
-            ))
+            surface::small(surface::button(&key, title, face, look, pressed))
         });
     row()
         .w_full()
@@ -127,10 +129,13 @@ fn run(s: &mut State, window: &str, command: &'static str) {
     let Some(panel) = s.tool_windows.panels.get_mut(window) else {
         return;
     };
-    let args = vec![Argument {
-        name: "plugin".into(),
-        value: Value::Text(panel.entry.plugin.to_string()),
-    }];
+    let plugin = panel.entry.plugin.to_string();
+    let helps = panel.trouble();
+    let helps = helps.and_then(|error| remedy::of(error, &plugin, &project.registry));
+    let args = match helps.filter(|helps| helps.command == command) {
+        Some(helps) => helps.arguments,
+        None => vec![Argument::new("plugin", plugin)],
+    };
     if command != RELOAD {
         project.runner.run_with(command, args);
         return;

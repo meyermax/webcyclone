@@ -122,6 +122,8 @@ pub struct ToolWindows {
     menu: Option<menu::OpenMenu>,
     /// The commands of windows that ended with an error, until it is known whether the window itself shows it.
     failed: Vec<(String, ApiError)>,
+    /// Whether the project was trusted when the window looked last.
+    was_trusted: bool,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
     statuses: Option<Inbox<std::collections::BTreeSet<webcyclone_core::VcsUpdate>>>,
 }
@@ -474,6 +476,21 @@ fn say_what_failed(tool_windows: &mut ToolWindows, project: &Project, shown: &[S
     }
 }
 
+/// The person has trusted the project: the windows whose plugins wanted that are asked for their content again.
+fn ask_after_the_trust(tool_windows: &mut ToolWindows, project: &Project) {
+    let is_trusted = project.trust.is_trusted();
+    if !std::mem::replace(&mut tool_windows.was_trusted, is_trusted) && is_trusted {
+        let waited = tool_windows.panels.values().filter(|panel| {
+            let trouble = panel.trouble();
+            trouble.is_some_and(crate::remedy::waits_for_trust)
+        });
+        for panel in waited {
+            let windows = &project.host.tool_windows;
+            let _ = windows.refresh(panel.id().to_owned(), None);
+        }
+    }
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
@@ -514,6 +531,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     say_what_failed(tool_windows, &project, &shown);
+    ask_after_the_trust(tool_windows, &project);
     // New statuses of version control: the rows of the trees are built again with their colors.
     let news = tool_windows
         .statuses

@@ -22,7 +22,7 @@ use webcyclone_core::{
 use webcyclone_plugin_host::lifecycle::{Answers, Origin, PluginStatus, ProjectPlugins, Says};
 use webcyclone_ui::{
     bell::Bell,
-    consents::{self, Choice, Consent, Consents},
+    consents::{self, Choice, Consent, Consents, Risk},
     messages::Messages,
 };
 
@@ -393,6 +393,16 @@ impl PluginPermissions {
     }
 }
 
+/// A program reaches everything the person does, whatever else was allowed or refused; the rest of what is dangerous
+/// reaches what it names.
+fn risk_of(permission: &Permission) -> Risk {
+    match permission {
+        Permission::Process(_) => Risk::High,
+        permission if permission.is_dangerous() => Risk::Caution,
+        _ => Risk::Ordinary,
+    }
+}
+
 /// Whether the place outside of the project that a permission names is not on the disk: it may come, and then it is
 /// allowed as well. Looks at the disk.
 fn is_not_there(permission: &Permission) -> bool {
@@ -468,10 +478,12 @@ impl About {
             if is_not_there(permission) {
                 choice.marks.push(t!("permissions.not_there").into_owned());
             }
-            if line.is_dangerous {
-                choice.marks.push(t!("permissions.caution").into_owned());
+            choice.risk = risk_of(permission);
+            match choice.risk {
+                Risk::High => choice.marks.push(t!("permissions.high_risk").into_owned()),
+                Risk::Caution => choice.marks.push(t!("permissions.caution").into_owned()),
+                Risk::Ordinary => {}
             }
-            choice.is_dangerous = line.is_dangerous;
             choice.is_ticked = is_allowed;
             // Who may change files may read them.
             if let Permission::ReadFiles(place) = permission {

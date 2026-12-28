@@ -280,6 +280,7 @@ note_review = "A change works at once: the plugin loses what you untick with its
 new = "New"
 before = "Allowed before"
 not_there = "Not there now"
+high_risk = "High risk"
 caution = "Caution"
 follows_edits = "Also for its later code: for a plugin you are writing"
 allow = "Allow"

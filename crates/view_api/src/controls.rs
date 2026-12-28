@@ -54,6 +54,21 @@ pub fn idle_button(key: &str, label: String, face: Face, look: &Look) -> El {
     shape(key, label, (ground, border, look.muted().alpha(0.5))).disabled(true)
 }
 
+/// [`button`] while `is_ready`, [`idle_button`] otherwise.
+pub fn button_while(
+    is_ready: bool,
+    key: &str,
+    label: String,
+    face: Face,
+    look: &Look,
+    pressed: TxHandler,
+) -> El {
+    match is_ready {
+        true => button(key, label, face, look, pressed),
+        false => idle_button(key, label, face, look),
+    }
+}
+
 /// A button of a row, of a toolbar or of a tool window.
 pub fn small(button: El) -> El {
     button.h(24.).px(8.)
