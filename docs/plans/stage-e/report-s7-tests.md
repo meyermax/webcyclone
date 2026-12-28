@@ -19,7 +19,7 @@
 | `builtin/plugins.rs` | 9 | 9 в `tests/builtin/plugins.rs` | — |
 | `lsp/{navigation,locate,protocol,turns,failures,described,python,switch}.rs` | 70 | 69 в `tests/builtin/lsp_client/` | Prettier из командной строки: его запускает служба, это проверяют `l8_lg095…` и `l8_lg097…` в `checks.rs` (ошибка в файле, недоверенный проект) |
 | `lsp/on_disk.rs` | 5 | 5 в `tests/tool_windows/documents.rs`: окно на Rune, файлы на диске, сервер — программа `support/language_server.pl` | — |
-| `lsp/json_server.rs` | 1 | — | Нужен настоящий сервер JSON из сети; без него тест сам себя пропускал. Описанный сервер с настоящими процессами проверяют `package_servers.rs` и тесты примеров |
+| `lsp/json_server.rs` | 1 | — | Нужен настоящий сервер JSON из сети; без него тест сам себя пропускал. Сервер, который описал плагин, проверяют 16 тестов `described.rs` с подставным сервером и `pl11_sec2_the_server_of_a_plugin_runs_with_trust_and_the_right` в `tests/windows/grammars.rs` с настоящей программой |
 
 ## Что нашли перенесённые тесты
 
@@ -30,7 +30,7 @@
 | Тест | Было | Стало и почему |
 | --- | --- | --- |
 | `rel1_a_server_that_fails_is_started_again…`, `nav1_rel1_a_language_server_that_is_turned_off…` | Щелчок по строке состояния перезапускает сервер или не делает ничего | Открывает список служб, `lsp.services`; перезапуск в нём (L17, `0209`) |
-| `nav1_the_first_document_starts_the_server…` | Клиент не принимает вставок с местами | Принимает: некоторые серверы дополняют только таким клиентам (PL-11, `0194`) |
+| `nav1_the_first_document_starts_the_server…` | Клиент не принимает вставок с местами | Принимает: иначе TypeScript не шлёт ни одного места, а некоторые серверы не дополняют совсем (`0194`) |
 | `nav4_the_code_actions_know…` | Действие из прошлого ответа — ошибка | Работает: редактор сам спрашивает о неизвестных именах, пока открыт список (N24, `0183`) |
 | `nav1_typescript_6_or_a_package…` | TypeScript 5 и 6 не запускаются | Запускаются (L2, `0217`). Тест теперь о пакете, в котором нет `tsserver.js`, и о пакете чужой версии; имя новое |
 | `nav1_a_file_renamed_on_the_disk…` | Вкладка идёт за файлом, который переименовала другая программа | Не идёт: вкладка показывает, что файла нет. Тест — о переименовании из самой программы |
