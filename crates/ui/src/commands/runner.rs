@@ -46,9 +46,18 @@ impl CommandRunner {
         self
     }
 
-    /// The person runs `command`, and it can be run: before its call begins.
-    fn press(&self, command: &str) -> Option<Press> {
-        self.presses.as_ref()?.press(command)
+    /// The person runs `command`, which `start` begins.
+    fn begin(
+        &self,
+        command: &str,
+        start: impl FnOnce() -> Result<Call<()>, ApiError>,
+    ) -> Result<(), ApiError> {
+        let (call, press) = match &self.presses {
+            Some(presses) => presses.press(command, start)?,
+            None => (start()?, None),
+        };
+        self.watch(call, press);
+        Ok(())
     }
 
     pub fn catalog(&self) -> &CommandCatalog {
@@ -63,20 +72,18 @@ impl CommandRunner {
     /// Runs a command without arguments if it is available in this context: a person pressed its keys, chose it
     /// in a menu or in Find Action, pressed its button.
     pub fn run(&self, command: &str, context: &ContextKeys) {
-        let ran = self.catalog.run_by_person(command, Vec::new(), context);
-        match ran {
-            Ok(call) => self.watch(call, self.press(command)),
-            Err(error) => self.messages.command_refused(error),
+        let start = || self.catalog.run_by_person(command, Vec::new(), context);
+        if let Err(error) = self.begin(command, start) {
+            self.messages.command_refused(error);
         }
     }
 
     /// Runs a command with arguments, whatever its condition is: the button of a form runs the command of its
     /// plugin as the plugin would.
     pub fn run_with(&self, command: &str, args: Vec<Argument>) {
-        let ran = self.calls.run_command_by_person(command, args);
-        match ran {
-            Ok(call) => self.watch(call, self.press(command)),
-            Err(error) => self.messages.command_refused(error),
+        let start = || self.calls.run_command_by_person(command, args);
+        if let Err(error) = self.begin(command, start) {
+            self.messages.command_refused(error);
         }
     }
 
@@ -101,9 +108,9 @@ impl CommandRunner {
     /// editor — with its arguments: the plugin that owns it, and only that one, may ask them something now
     /// (docs/decisions/0084, 0087).
     pub fn execute_by_person(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
-        let call = self.calls.run_command_by_person(&command, args)?;
-        self.watch(call, self.press(&command));
-        Ok(())
+        self.begin(&command, || {
+            self.calls.run_command_by_person(&command, args)
+        })
     }
 
     /// The same, and `then` hears of the error it ended with, or of none, on a thread of the core.
