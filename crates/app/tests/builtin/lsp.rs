@@ -222,7 +222,7 @@ impl Played {
 }
 
 /// A folder has the package `typescript` of a version, with the package of the platform in it; the path of the program.
-fn has_typescript(host: &TestHost, folder: &str, version: &str) -> String {
+pub(crate) fn has_typescript(host: &TestHost, folder: &str, version: &str) -> String {
     let platform = lsp::platform().expect("TypeScript has a package for this platform");
     let native = format!("{folder}/node_modules/@typescript/typescript-{platform}");
     let program = format!("{native}/lib/{}", lsp::EXECUTABLE);

@@ -188,12 +188,7 @@ fn client_of(
         permissions: None,
     };
     let has_settings = server.own().is_some();
-    let lsp = Arc::new(Lsp {
-        host,
-        state: std::sync::Mutex::default(),
-        ids,
-        kind: Kind::Described(Box::new(server)),
-    });
+    let lsp = Arc::new(Lsp::new(host, ids, Kind::Described(Box::new(server))));
     Plugin {
         manifest,
         handlers: Handlers {

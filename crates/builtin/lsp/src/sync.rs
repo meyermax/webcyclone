@@ -107,7 +107,7 @@ impl Lsp {
         }
         let mut had = std::mem::take(&mut state.sent);
         let open = self.host.documents.open_documents().into_iter();
-        for document in open.filter(|document| self.serves(&document.language)) {
+        for document in open.filter(|document| self.serves_document(document)) {
             let Some(text) = self.host.documents.text(document.path.clone()) else {
                 continue;
             };
@@ -196,7 +196,7 @@ impl Lsp {
     /// Whether a document of the server is open.
     pub(crate) fn wants_server(&self) -> bool {
         let open = self.host.documents.open_documents();
-        open.iter().any(|document| self.serves(&document.language))
+        open.iter().any(|document| self.serves_document(document))
     }
 }
 

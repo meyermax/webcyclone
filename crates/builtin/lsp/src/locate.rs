@@ -152,6 +152,16 @@ impl Lsp {
         Ok(None)
     }
 
+    /// TypeScript of the nearest package above a file, if it may run; `None`: the one that answers for the whole project does.
+    pub(crate) async fn program_for(&self, path: &str) -> Option<Program> {
+        if self.wanted_version() != Wanted::Project {
+            return None;
+        }
+        let is_trusted = self.host.project.is_trusted();
+        let (_, found) = self.nearest(path).await;
+        found.filter(|program| self.may_run(program, is_trusted))
+    }
+
     /// Whether a program may run now. What the person named outside of the project is a program of the person.
     fn may_run(&self, program: &Program, is_trusted: bool) -> bool {
         if !is_trusted && !matches!(program.origin, Origin::System(_)) {
@@ -219,10 +229,13 @@ impl Lsp {
     async fn of_project(&self) -> (Option<String>, Option<Program>) {
         let active = self.host.documents.active().map(|active| active.path);
         let open = self.host.documents.open_documents().into_iter();
-        let open = open.filter(|document| self.serves(&document.language));
+        let open = open.filter(|document| self.serves_document(document));
         let mut open: Vec<String> = open.map(|document| document.path).collect();
         open.sort_by_key(|path| Some(path) != active.as_ref());
-        let path = open.first().map_or("", String::as_str);
+        self.nearest(open.first().map_or("", String::as_str)).await
+    }
+
+    async fn nearest(&self, path: &str) -> (Option<String>, Option<Program>) {
         for directory in directories_above(path) {
             let folder = join(directory, "node_modules/typescript");
             if let Some(version) = self.version_in(&folder).await {
@@ -234,7 +247,7 @@ impl Lsp {
     }
 
     /// The version of the package in a folder.
-    async fn version_in(&self, folder: &str) -> Option<String> {
+    pub(crate) async fn version_in(&self, folder: &str) -> Option<String> {
         let package = format!("{folder}/package.json");
         version_of(&self.host.documents.read(package).await.ok()?)
     }

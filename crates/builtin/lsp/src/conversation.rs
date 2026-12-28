@@ -8,6 +8,7 @@
 
 use std::{
     future::poll_fn,
+    sync::atomic::Ordering,
     task::{Poll, Waker},
     time::{Duration, Instant},
 };
@@ -64,6 +65,8 @@ enum Ended {
     CannotStart(ApiError),
     /// TypeScript 5 or 6 of the project cannot start: there is no Node.js. With its version.
     NoNode(String),
+    /// Nobody asked anything for a while: it starts again with the next question.
+    Asleep,
 }
 
 enum Next {
@@ -77,11 +80,19 @@ struct Ticks {
     since_start: u32,
     /// While something waits for an answer and the server says nothing.
     quiet: u32,
+    /// Since the client said something.
+    idle: u32,
 }
 
 impl Lsp {
     pub(crate) async fn conversation(&self) -> Result<(), ApiError> {
-        let result = self.serve().await;
+        let result = loop {
+            let result = self.serve().await;
+            // Somebody asked while it was falling asleep, and waits.
+            if !std::mem::take(&mut self.state().is_woken) {
+                break result;
+            }
+        };
         let (waiting, is_missed) = {
             let mut state = self.state();
             state.is_talking = false;
@@ -95,10 +106,19 @@ impl Lsp {
         if is_missed && self.own().is_some() {
             self.talk()?;
         }
+        // A document of the second server may have come while it ended.
+        let is_over = self.state().shown == Shown::Nothing;
+        if is_over && self.is_second() && self.wants_server() {
+            self.talk()?;
+        }
         result
     }
 
     async fn serve(&self) -> Result<(), ApiError> {
+        {
+            let mut state = self.state();
+            (state.is_asleep, state.is_woken) = (false, false);
+        }
         loop {
             // Turned off while it ran: a restart that was asked for ends it instead (docs/decisions/0120).
             if self.is_off() {
@@ -108,6 +128,11 @@ impl Lsp {
                     Some(_) => self.say_nothing(),
                     None => self.show(Shown::Off),
                 };
+            }
+            // No open document has its version any more.
+            if self.is_second() && !self.wants_server() {
+                self.end_turn();
+                return self.show(Shown::Nothing);
             }
             // The projects that do not use a package see nothing of its server.
             if let Some(own) = self.own() {
@@ -163,6 +188,12 @@ impl Lsp {
                 Ended::NoNode(version) => {
                     self.tell_no_node(&version)?;
                     continue;
+                }
+                Ended::Asleep => {
+                    return self.show(match self.is_second() && !self.wants_server() {
+                        true => Shown::Nothing,
+                        false => Shown::Asleep,
+                    });
                 }
             };
             let failures = {
@@ -281,7 +312,10 @@ impl Lsp {
             })
             .await;
             match next {
-                Next::Write(message) => self.write(process, message, bridge.as_mut()).await,
+                Next::Write(message) => {
+                    ticks.idle = 0;
+                    self.write(process, message, bridge.as_mut()).await;
+                }
                 Next::Tick => {
                     tick = self.host.background.sleep(TICK);
                     self.tick(process, &mut ticks, bridge.as_ref());
@@ -656,7 +690,7 @@ impl Lsp {
         let active = self.host.documents.active().map(|active| active.path);
         let ours = open
             .iter()
-            .filter(|document| self.serves(&document.language));
+            .filter(|document| self.serves_document(document));
         let mut ours: Vec<_> = ours.collect();
         ours.sort_by_key(|document| Some(&document.path) != active.as_ref());
         let first = ours.first().map(|document| document.indentation);
@@ -776,6 +810,11 @@ impl Lsp {
             return;
         }
         self.follow_suggestions();
+        ticks.idle += 1;
+        if (bridge.is_some() || self.is_second()) && self.may_rest(ticks.idle) {
+            let _ = self.host.processes.kill(process);
+            return;
+        }
         let (starting, waits) = {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())
@@ -798,6 +837,26 @@ impl Lsp {
         }
     }
 
+    /// Whether nobody needs the server: a process of Node.js keeps a whole project in the memory. From now on it is asleep.
+    fn may_rest(&self, idle: u32) -> bool {
+        let after = match self.wants_server() {
+            true => &crate::RESTS_AFTER,
+            false => &crate::RESTS_ALONE_AFTER,
+        };
+        if idle < after.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut state = self.state();
+        let is_busy = !state.outgoing.is_empty() || !state.waiting.is_empty();
+        if state.ready.is_none() || is_busy || !state.progress.is_empty() {
+            return false;
+        }
+        // A question from now on waits for the next process.
+        state.ready = None;
+        state.is_asleep = true;
+        true
+    }
+
     fn heard(&self, ticks: &mut Ticks) {
         ticks.quiet = 0;
         let shown = self.state().shown.clone();
@@ -810,6 +869,9 @@ impl Lsp {
         let mut state = self.state();
         if std::mem::take(&mut state.restart) {
             return Ended::Wanted;
+        }
+        if state.is_asleep {
+            return Ended::Asleep;
         }
         let ran_long = state
             .ready

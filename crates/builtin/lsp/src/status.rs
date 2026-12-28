@@ -27,6 +27,8 @@ pub(crate) enum Shown {
     Downloading,
     /// The person turned the server off in the settings (docs/decisions/0120).
     Off,
+    /// Nobody asked it anything for a while, and it gave its memory back (docs/decisions/0217).
+    Asleep,
 }
 
 /// The longest reason of a failure the user reads.
@@ -90,6 +92,10 @@ impl Lsp {
             Shown::Off => {
                 let tooltip = Some(message("status.off-tooltip"));
                 (message("status.off"), tooltip, StatusLevel::Normal, None)
+            }
+            Shown::Asleep => {
+                let tooltip = Some(message("status.asleep-tooltip"));
+                (message("status.asleep"), tooltip, StatusLevel::Normal, None)
             }
             Shown::Ready => {
                 // Where the server is from and how long the steps of its start took (NAV-1).

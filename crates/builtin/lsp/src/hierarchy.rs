@@ -64,6 +64,19 @@ impl Lsp {
         serde_json::from_str(data).map_err(|_| self.unexpected("hierarchy data"))
     }
 
+    /// The client that gave an item: the file is in its data.
+    pub(crate) async fn server_of_data(&self, data: &str) -> &Self {
+        let item = self.data(data).unwrap_or_default();
+        let of_the_server = item["uri"]
+            .as_str()
+            .and_then(|uri| self.state().api_path(uri));
+        let path = item["path"].as_str().map(str::to_owned).or(of_the_server);
+        match path {
+            Some(path) => self.server_of(&path).await,
+            None => self,
+        }
+    }
+
     /// What a tree starts with.
     pub(crate) async fn hierarchy_at(
         &self,

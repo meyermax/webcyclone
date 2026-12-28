@@ -28,7 +28,7 @@ use webcyclone_core::{
     testing::{MemoryProcess, TestHost, eventually, wait},
 };
 
-use crate::lsp::{host, messages};
+use crate::lsp::{has_typescript, host, messages};
 
 const A: &str = "src/a.ts";
 const PATH_A: &str = "/project/src/a.ts";
@@ -123,8 +123,17 @@ impl Played {
 
     /// The words of the item of the status bar.
     fn status(&self) -> String {
+        self.item("lsp.status")
+    }
+
+    /// The same of the second TypeScript.
+    fn second(&self) -> String {
+        self.item("lsp.second-status")
+    }
+
+    fn item(&self, id: &str) -> String {
         let mut items = self.host.services.status_items.items("en").into_iter();
-        let item = items.find(|item| item.id == "lsp.status");
+        let item = items.find(|item| item.id == id);
         item.map(|item| item.text).unwrap_or_default()
     }
 
@@ -426,4 +435,77 @@ fn l2_n12_the_project_is_checked_by_its_own_compiler() {
     checker.exit(Some(2));
     let wrong = [(Severity::Error, "Cannot find name 'x'.".to_owned())];
     eventually(|| played.problems("src/closed.ts") == wrong);
+}
+
+/// LG-008: a package with a version of its own has a server of it, beside the one of the others; each hears of its own
+/// documents only, and each configuration is checked by the compiler of its package.
+#[test]
+fn l2_lg008_two_versions_in_one_project() {
+    let old = "packages/old/node_modules/typescript";
+    let played = Played::trusted(&[(old, "5.9.3")]);
+    let seven = has_typescript(&played.host, "node_modules/typescript", "7.0.2");
+    let path = "packages/old/src/b.ts";
+    played.host.documents.add_file(path, TEXT);
+    played.host.documents.open(A);
+    eventually(|| played.status() == "TypeScript 7.0.2");
+    assert_eq!(played.second(), "");
+    let document = played.host.documents.open(path);
+    eventually(|| played.second() == "TypeScript 5.9.3");
+    assert_eq!(played.started()[1], command_line(old));
+    assert_eq!(played.status(), "TypeScript 7.0.2", "it goes on");
+    let shape = Range::new(Position::new(0, 6), Position::new(0, 11));
+    assert_eq!(played.definition(&document), shape);
+    let wrong = [(Severity::Error, "It is a number.".to_owned())];
+    eventually(|| played.problems(path) == wrong);
+    assert!(played.problems(A).is_empty());
+    let opened = played.asked("updateOpen").into_iter();
+    let files = opened.flat_map(|asked| asked["openFiles"].as_array().unwrap().clone());
+    let files: Vec<Value> = files.map(|file| file["file"].clone()).collect();
+    assert_eq!(files, ["/project/packages/old/src/b.ts"]);
+    // An edit goes to the server that has the document.
+    played.host.documents.type_after(path, "send(shape", ", 2");
+    eventually(|| played.asked("change").len() == 1);
+
+    for config in ["tsconfig.json", "packages/old/tsconfig.json"] {
+        played.host.documents.add_file(config, "{}");
+    }
+    let calls = &played.host.calls;
+    let checked = calls.run_command("lsp.check-project", Vec::new());
+    wait(checked.unwrap()).unwrap();
+    let checkers = || {
+        let started = played.host.processes.started().into_iter();
+        let is_checker =
+            |process: &MemoryProcess| process.command.arguments.contains(&"--noEmit".to_owned());
+        started.filter(is_checker).collect::<Vec<_>>()
+    };
+    eventually(|| checkers().len() == 1);
+    checkers()[0].exit(Some(0));
+    eventually(|| checkers().len() == 2);
+    checkers()[1].exit(Some(0));
+    let programs = checkers().into_iter();
+    let programs: Vec<String> = programs.map(|process| process.command.program).collect();
+    assert_eq!(programs, [seven, "node".to_owned()]);
+
+    // Without the trust one of WebCyclone answers for both.
+    played.has_the_downloaded();
+    played.host.trust.set(false);
+    eventually(|| played.second().is_empty() && played.status().starts_with("TypeScript 7.0.2"));
+    assert!(played.host.processes.started()[1].has_exited());
+}
+
+/// `tsserver` ends when nobody asked it anything for a while; the next question starts it, and gets its answer.
+#[test]
+fn l2_a_server_that_nobody_needs_gives_its_memory_back() {
+    lsp::RESTS_AFTER.store(2, Ordering::SeqCst);
+    let played = Played::trusted(&FIVE);
+    let document = played.host.documents.open(A);
+    eventually(|| played.status() == "TypeScript: asleep");
+    assert_eq!(played.started().len(), 1);
+    assert!(played.host.processes.started()[0].has_exited());
+    // What it found is still true.
+    assert_eq!(played.problems(A).len(), 1);
+    let shape = Range::new(Position::new(0, 6), Position::new(0, 11));
+    assert_eq!(played.definition(&document), shape);
+    assert_eq!(played.started().len(), 2);
+    eventually(|| played.status() == "TypeScript 5.9.3");
 }
