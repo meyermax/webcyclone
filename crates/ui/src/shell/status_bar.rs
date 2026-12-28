@@ -22,7 +22,7 @@ use webcyclone_core::{
     api::{
         documents::Indentation,
         icons::{ActionIcon, Icon},
-        status_bar::{Side as ItemSide, StatusLevel},
+        status_bar::{Side as ItemSide, StatusItem, StatusLevel},
         themes::ColorRole,
     },
 };
@@ -41,6 +41,7 @@ use crate::{
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
     theme::Look,
+    whose,
     window::State,
 };
 
@@ -270,13 +271,23 @@ struct Item {
 }
 
 impl Item {
-    fn of_plugin(item: &ShownStatusItem) -> Self {
+    fn of_plugin(item: &ShownStatusItem, project: Option<&Project>) -> Self {
+        // An item of a third-party plugin says whose it is where there is room for it (docs/decisions/0213).
+        let whose = project.and_then(|project| {
+            let registry = &project.registry;
+            let entry = registry.find::<StatusItem>(&item.id)?;
+            let plugin = entry.plugin.as_str();
+            match &item.tooltip {
+                Some(tooltip) => Some(whose::said_with(registry, plugin, tooltip)),
+                None => whose::full(registry, plugin),
+            }
+        });
         Self {
             key: item_key(&item.id),
             side: item.side,
             order: item.order,
             text: item.text.clone(),
-            tooltip: item.tooltip.clone(),
+            tooltip: whose.or_else(|| item.tooltip.clone()),
             level: item.level,
             command: item.command.clone(),
             icon: item.icon.clone(),
@@ -366,8 +377,11 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
     let hidden = Hidden::of(s);
-    let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     let project = s.project.as_ref();
+    let of_plugins = bar.items.iter();
+    let mut items: Vec<Item> = of_plugins
+        .map(|item| Item::of_plugin(item, project))
+        .collect();
     if project.is_some_and(|project| power::is_saved(&project.settings)) {
         items.push(Item {
             command: Some(power::TOGGLE.to_owned()),

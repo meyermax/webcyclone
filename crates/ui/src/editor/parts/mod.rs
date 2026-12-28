@@ -27,6 +27,7 @@ pub mod markdown;
 pub mod meaning;
 pub mod menu;
 pub mod packages;
+pub mod plugin_marks;
 pub mod problems;
 pub mod refactor;
 pub mod regexp;
@@ -155,6 +156,7 @@ pub const PARTS: &[Part] = &[
     // The other parts paint over them.
     grammars::PART,
     meaning::PART,
+    plugin_marks::PART,
     kinds::PART,
     menu::PART,
     splits::PART,
@@ -206,6 +208,7 @@ pub struct OfWindow {
     pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
+    pub plugin_marks: plugin_marks::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub regexp: regexp::InWindow,
@@ -241,6 +244,7 @@ pub struct OfTab {
     pub markdown: markdown::InTab,
     pub meaning: meaning::InTab,
     pub menu: menu::InTab,
+    pub plugin_marks: plugin_marks::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub regexp: regexp::InTab,
