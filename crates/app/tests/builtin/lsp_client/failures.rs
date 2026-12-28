@@ -48,7 +48,8 @@ fn rel1_a_server_that_fails_is_started_again_with_a_growing_pause_until_it_is_st
         client.status(),
         ("TypeScript: stopped".into(), StatusLevel::Error)
     );
-    assert_eq!(client.status_command().as_deref(), Some("lsp.restart"));
+    // The list of the services has the restart (L17).
+    assert_eq!(client.status_command().as_deref(), Some("lsp.services"));
     let notifications = client.notifications();
     assert_eq!(notifications.len(), 1, "{notifications:?}");
     let (id, text) = &notifications[0];

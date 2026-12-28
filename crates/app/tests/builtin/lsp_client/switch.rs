@@ -25,9 +25,9 @@ fn nav1_rel1_a_language_server_that_is_turned_off_is_started_by_nothing() {
     );
     assert_eq!(client.status(), (OFF.into(), StatusLevel::Normal));
     assert_eq!(
-        client.status_command(),
-        None,
-        "a press on the item starts nothing either"
+        client.status_command().as_deref(),
+        Some("lsp.services"),
+        "a press on the item shows the services and starts nothing"
     );
     assert_eq!(client.notifications(), Vec::<(String, String)>::new());
 

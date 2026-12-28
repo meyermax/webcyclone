@@ -1,6 +1,6 @@
 //! The questions of step 7 against a server that the test plays: places of names (NAV-3), renaming and
-//! the code actions (NAV-4), the diagnostics it is asked for (NAV-5), formatting by the server and by
-//! Prettier (ED-6), the symbols of a document and of the project (NAV-6). Positions in UTF-16 after the
+//! the code actions (NAV-4), the diagnostics it is asked for (NAV-5), formatting by the server (ED-6; by Prettier it is in
+//! `checks.rs`), the symbols of a document and of the project (NAV-6). Positions in UTF-16 after the
 //! emoji and the Cyrillic of the files.
 
 use std::{sync::Arc, time::Duration};
@@ -599,7 +599,7 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret() {
     server.answer(&command["id"], Value::Null);
     assert!(client.result(resolved, runtime).unwrap().is_empty());
 
-    // Optimize Imports asks for its kind only; the actions of before are gone.
+    // Optimize Imports asks for its kind only.
     let asked = calls
         .code_actions(
             &document,
@@ -623,10 +623,9 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret() {
     let old = calls
         .resolve_code_action(&answer[0].provider, &document, &answer[0].value.data)
         .unwrap();
-    assert!(
-        client.result(old, runtime).is_err(),
-        "an action of an older answer"
-    );
+    // The editor asks by itself about the unknown names while a person looks at a list (N24): what is in the list still works.
+    let old = client.result(old, runtime).unwrap();
+    assert_eq!(old[0].edits, edits[0].edits);
 }
 
 #[test]
@@ -672,79 +671,6 @@ fn ed6_the_server_formats_the_whole_document_with_its_indentation() {
         .unwrap();
     assert!(client.result(asked, runtime).unwrap().is_none());
     assert_eq!(server.methods(), Vec::<String>::new());
-}
-
-/// Prettier of a trusted project formats first, as a process of the plugin; its error is the answer.
-#[test]
-fn ed6_prettier_of_a_trusted_project_formats_and_its_error_is_the_answer() {
-    let runtime = &ManualRuntime::new();
-    let (client, server) = started(runtime);
-    let documents = &client.host.documents;
-    documents.add_file(
-        "node_modules/prettier/package.json",
-        r#"{"name": "prettier", "bin": {"prettier": "./bin/prettier.cjs"}}"#,
-    );
-    client.host.processes.add_program("node");
-    let document = client.document(MAIN);
-    let asked = client.spawn(client.host.calls.format(&document, None).unwrap(), runtime);
-    let started = client.host.processes.started();
-    let prettier = started.last().unwrap();
-    assert_eq!(prettier.command.program, "node");
-    assert_eq!(
-        prettier.command.arguments,
-        [
-            "/project/node_modules/prettier/bin/prettier.cjs",
-            "--stdin-filepath",
-            "/project/src/главная.ts",
-        ]
-    );
-    assert_eq!(String::from_utf8(prettier.read_input()).unwrap(), MAIN_TEXT);
-    assert!(prettier.input_is_closed());
-    prettier.write(MAIN_TEXT.replace("let user = { имя: 1 };", "let user = { имя: 1 }; // 😀"));
-    prettier.exit(Some(0));
-    let answer = asked.take(runtime).unwrap().unwrap();
-    assert_eq!(answer.provider, "lsp.prettier");
-    assert_eq!(
-        answer.value,
-        [TextEdit::new(
-            range((1, 0), (2, 0)),
-            "let user = { имя: 1 }; // 😀\n".to_owned(),
-        )]
-    );
-    assert_eq!(
-        server.methods(),
-        Vec::<String>::new(),
-        "the server is not asked"
-    );
-
-    // An error of Prettier: the user is told, the server does not format instead.
-    let asked = client.spawn(client.host.calls.format(&document, None).unwrap(), runtime);
-    let prettier = client.host.processes.started().last().unwrap().clone();
-    prettier.write_error("[error] src/главная.ts: SyntaxError: 😀 (1:7)\n");
-    prettier.exit(Some(2));
-    let error = asked.take(runtime).unwrap_err();
-    assert_eq!(error.code, "lsp.prettier-failed");
-    assert!(
-        error.message.contains("SyntaxError: 😀 (1:7)"),
-        "{}",
-        error.message
-    );
-    assert_eq!(server.methods(), Vec::<String>::new());
-
-    // Not trusted: Prettier of the project does not run (the server of the project stops too).
-    client.host.trust.set(false);
-    runtime.run();
-    let nodes = |client: &Client| {
-        let started = client.host.processes.started();
-        started
-            .iter()
-            .filter(|process| process.command.program == "node")
-            .count()
-    };
-    let before = nodes(&client);
-    let asked = client.spawn(client.host.calls.format(&document, None).unwrap(), runtime);
-    assert_eq!(nodes(&client), before);
-    drop(asked);
 }
 
 #[test]

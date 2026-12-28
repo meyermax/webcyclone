@@ -53,7 +53,8 @@ fn nav1_the_first_document_starts_the_server_which_gets_what_is_open() {
     );
     let completion = &capabilities["textDocument"]["completion"]["completionItem"];
     assert_eq!(completion["insertReplaceSupport"], true);
-    assert_eq!(completion["snippetSupport"], false);
+    // Some servers complete only for clients that take them (PL-11).
+    assert_eq!(completion["snippetSupport"], true);
     // Only what the client does (steps 6 and 7).
     let mut features: Vec<&String> = capabilities["textDocument"]
         .as_object()
