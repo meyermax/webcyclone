@@ -2,6 +2,16 @@
 [editor.packages]
 latest = "Latest version: %{version}. Checked: %{when}"
 is_the_latest = "This is the latest version. Checked: %{when}"
+asking = "Looking in the registry…"
+two_letters = "Type two letters of a name to look for it in the registry"
+nothing_like = "%{manager} finds no package with a name like %{name}"
+no_version = "%{manager} finds no versions of %{name}"
+no_search = "%{manager} cannot search for packages. Type the whole name, then complete its version"
+registry_without_search = "This registry has no search. Type the whole name, then complete the version"
+not_asked = "%{manager} is not asked for packages: only the installed ones are offered"
+no_manager = "%{manager} was not found"
+no_answer = "%{manager} did not answer"
+no_answer_but = "%{manager} did not answer: %{code}"
 
 [editor.packages.settings]
-package_versions = "Once a day the package manager of a trusted project is asked for the latest versions of its packages, for their documentation"
+package_versions = "Once a day the package manager of a trusted project is asked for the latest versions of its packages, for their documentation. Basic Completion in package.json asks it for names and versions"

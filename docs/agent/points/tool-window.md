@@ -190,7 +190,7 @@ export type FieldKind =
  * for the button.
  */
 export interface FormContent {
-  /** The ids unique in the form (`tool-windows.invalid-form`). */
+  /** The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each. */
   fields: FormField[];
   submit: FormSubmit;
 }
@@ -371,7 +371,10 @@ export interface TreeNode {
   icon?: Icon;
   /** The node may have children. The core asks for them when the user expands the node. */
   expandable: boolean;
-  /** The node is shown expanded until the user collapses it. */
+  /**
+   * The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+   * by themselves; the others the user expands.
+   */
   expanded: boolean;
   /** Something is going on, such as a script that runs: the core shows that it is. */
   busy: boolean;

@@ -663,7 +663,8 @@ pub mod dialogs {
         /// closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
         /// the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
         /// or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
-        /// quick fixes, is not such a command. Otherwise it shows a notification with a button.
+        /// quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most
+        /// 10 000 bytes (`call.too-big`).
         fn ask_text(
             &self,
             prompt: String,
@@ -1637,6 +1638,10 @@ pub mod manifest {
     /// by the core (`ExtensionPoint::required_trust`, `contribution_trust`). For built-in plugins only are, in
     /// 0.4: background tasks, downloads, editor views, tool windows with `native` content, version control,
     /// terminal providers, and language providers with a feature other than `code-actions`.
+    ///
+    /// A third-party plugin has at most 5 status items, 10 tool windows and search sources, 30 menu items in one menu, 200
+    /// notifications with 4 buttons each, 500 settings and 1000 commands (`contribution.too-many`). Its titles are one line
+    /// of at most 200 characters (`strings.invalid-title`).
     #[derive(Clone, Debug, PartialEq)]
     pub enum Contribution {
         Command(super::commands::Command),
@@ -1895,6 +1900,9 @@ pub mod notifications {
         /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
         /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
         /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+        ///
+        /// Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000
+        /// characters a part is shown.
         fn show(
             &self,
             notification: String,
@@ -1908,7 +1916,7 @@ pub mod notifications {
 /// What a plugin with a `pick-list` implements.
 pub mod pick_list_handler {
     pub trait PickListHandler: Send + Sync + 'static {
-        /// The items of a list in the order they are shown. The limit is 5 s.
+        /// The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
         fn items(
             &self,
             list: String,
@@ -2335,7 +2343,7 @@ pub mod processes {
         /// real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
         /// `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
         /// environment of the application, prints it once a process, when a program of a third-party plugin starts for the
-        /// first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+        /// first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
         /// `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
         fn start(
             &self,
@@ -2636,8 +2644,9 @@ pub mod settings {
     pub trait Settings: Send + Sync + 'static {
         /// The current value of a setting of any plugin or of the core.
         ///
-        /// A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
-        /// is refused (`permissions.foreign-setting`).
+        /// A third-party plugin reads its own settings and the ones of the core that say how the program looks and works; a
+        /// setting of another plugin is refused, and so is one of the core that says something of the person: their
+        /// directories, the words they taught the spelling (`permissions.foreign-setting`).
         fn get(&self, key: String) -> Result<super::values::Value, super::errors::ApiError>;
     }
 }
@@ -2675,6 +2684,7 @@ pub mod status_bar {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Status {
+        /// A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
         pub text: super::texts::Message,
         /// Shown when the pointer is over the item.
         pub tooltip: Option<super::texts::Message>,
@@ -2793,7 +2803,8 @@ pub mod system {
         /// (`system.cannot-open`).
         ///
         /// A third-party plugin needs the permission `network` with the host of the link, since what is in
-        /// the link goes out with it; `mailto` is not for third-party plugins.
+        /// the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so
+        /// a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
         fn open_url(
             &self,
             url: String,
@@ -2851,7 +2862,8 @@ pub mod terminals {
         /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
         /// user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
         /// with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
-        /// variables of the plugin.
+        /// variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20
+        /// within a minute (`processes.too-many`): each has a tab that stays.
         fn run(
             &self,
             title: String,
@@ -3095,7 +3107,7 @@ pub mod tool_window_handler {
             &self,
             window: String,
         ) -> crate::BoxFuture<'_, Result<Vec<super::tool_windows::ListItem>, super::errors::ApiError>>;
-        /// The text of the window. The limit is 5 s.
+        /// The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
         fn text(
             &self,
             window: String,
@@ -3177,7 +3189,8 @@ pub mod tool_windows {
         pub icon: Option<super::icons::Icon>,
         /// The node may have children. The core asks for them when the user expands the node.
         pub expandable: bool,
-        /// The node is shown expanded until the user collapses it.
+        /// The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+        /// by themselves; the others the user expands.
         pub expanded: bool,
         /// Something is going on, such as a script that runs: the core shows that it is.
         pub busy: bool,
@@ -3395,7 +3408,7 @@ pub mod tool_windows {
     /// for the button.
     #[derive(Clone, Debug, PartialEq)]
     pub struct FormContent {
-        /// The ids unique in the form (`tool-windows.invalid-form`).
+        /// The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each.
         pub fields: Vec<FormField>,
         pub submit: FormSubmit,
     }

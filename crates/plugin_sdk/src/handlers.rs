@@ -301,7 +301,7 @@ impl Handlers {
         self
     }
 
-    /// The text of the window. The limit is 5 s.
+    /// The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
     ///
     /// The method `toolWindowHandler.text` of `export default` in TypeScript; without it a call ends with `plugin.missing-handler`.
     pub fn tool_window_text<F, R>(mut self, handler: F) -> Self
@@ -648,7 +648,7 @@ impl Handlers {
         self
     }
 
-    /// The items of a list in the order they are shown. The limit is 5 s.
+    /// The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
     ///
     /// The method `pickListHandler.items` of `export default` in TypeScript; without it a call ends with `plugin.missing-handler`.
     pub fn pick_list_items<F, R>(mut self, handler: F) -> Self

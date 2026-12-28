@@ -30,7 +30,7 @@ A method may return its value or a promise of it. It ends with an error when it 
 items(list: string, context: string | undefined): Promise<PickItem[]> | PickItem[];
 ```
 
-The items of a list in the order they are shown. The limit is 5 s.
+The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
 
 ## Types
 

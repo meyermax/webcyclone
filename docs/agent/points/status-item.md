@@ -16,7 +16,9 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 - `side` (one of `"left"`, `"right"`, required)
 - `order` (integer, required): Of the items of one side the ones with a smaller number are closer to the edge of the window; the ones of the core are tens: 10, 20 and so on.
 - `initial` (table): What the item shows until the plugin calls `update`, such as before a third-party plugin is woken: data of the manifest, no code runs for it. Its command wakes the plugin. Absent: nothing is shown until then. Added in 0.4.
-  - `text` (table, required): A text of the plugin's string resources. `%{name}` in it is replaced with the value of the argument `name`. The values are data, such as the name of a file or a version: they are shown as they are.
+  - `text` (table, required): A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
+
+    A text of the plugin's string resources. `%{name}` in it is replaced with the value of the argument `name`. The values are data, such as the name of a file or a version: they are shown as they are.
     - `key` (string, required)
     - `arguments` (array of tables)
       - `name` (string, required)
@@ -137,7 +139,7 @@ idle = "Nothing to do"
       "type": "object",
       "properties": {
         "text": {
-          "description": "A text of the plugin's string resources. `%{name}` in it is replaced with the value of the argument `name`. The values are data, such as the name of a file or a version: they are shown as they are.",
+          "description": "A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.\n\nA text of the plugin's string resources. `%{name}` in it is replaced with the value of the argument `name`. The values are data, such as the name of a file or a version: they are shown as they are.",
           "type": "object",
           "properties": {
             "key": {

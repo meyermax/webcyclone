@@ -736,7 +736,8 @@ pub struct TreeNode {
     pub icon: Option<Icon>,
     /// The node may have children. The core asks for them when the user expands the node.
     pub expandable: bool,
-    /// The node is shown expanded until the user collapses it.
+    /// The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+    /// by themselves; the others the user expands.
     pub expanded: bool,
     /// Something is going on, such as a script that runs: the core shows that it is.
     pub busy: bool,
@@ -884,7 +885,7 @@ pub struct FormSubmit {
 /// Fields that the user fills and a button that runs a command of the plugin with them.
 #[derive(Clone)]
 pub struct FormContent {
-    /// The ids unique in the form (`tool-windows.invalid-form`).
+    /// The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each.
     pub fields: Vec<FormField>,
     pub submit: FormSubmit,
 }
@@ -1110,6 +1111,7 @@ pub enum StatusLevel {
 
 #[derive(Clone)]
 pub struct Status {
+    /// A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
     pub text: Message,
     /// Shown when the pointer is over the item.
     pub tooltip: Option<Message>,

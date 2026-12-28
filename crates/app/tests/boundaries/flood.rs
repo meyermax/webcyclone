@@ -99,8 +99,9 @@ fn s7_pl16_megabytes_in_a_text_do_not_hold_the_window() {
         .collect();
     let manifest = format!(
         "{}{windows}\n[[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n\n\
+         [[command]]\nid = \"{id}.do\"\ntitle-key = \"go\"\n\n\
          [[status-item]]\nid = \"{id}.item\"\nside = \"left\"\norder = 1\n\n\
-         [[confirmation]]\nid = \"{id}.sure\"\ntitle-key = \"list\"\ntext-key = \"said\"\nconfirm-key = \"go\"\ncommand = \"{id}.go\"\n\n\
+         [[confirmation]]\nid = \"{id}.sure\"\ntitle-key = \"list\"\ntext-key = \"said\"\nconfirm-key = \"go\"\ncommand = \"{id}.do\"\n\n\
          [[notification]]\nid = \"{id}.big\"\nseverity = \"error\"\ntext-key = \"said\"\n\
          actions = [{{ title-key = \"go\", command = \"{id}.go\" }}]\n",
         common(id)
@@ -134,12 +135,12 @@ export default {{
     running.execute(&format!("{id}.wake"), Vec::new());
     let card = notification_key(&format!("{id}.big"));
     let drawn = |running: &Running| {
-        running.shows(&card) && !running.drawn(&format!("{id}.list"), "row").is_empty()
+        running.shows(&card) && !running.drawn(&format!("{id}.list"), "listitem").is_empty()
     };
     let longest = longest_frame(&running, drawn);
     running.settle();
     assert!(longest < Duration::from_secs(3), "a frame took {longest:?}");
-    let label = running.drawn(&format!("{id}.list"), "row").remove(0);
+    let label = running.drawn(&format!("{id}.list"), "listitem").remove(0);
     assert!(
         label.chars().count() < 1200,
         "{} characters",

@@ -1,6 +1,9 @@
 //! Nothing of a plugin outlives its removal (PL-5, PL-15, SEC-1).
 
-use webcyclone_core::api::{commands::Command, status_bar::StatusItem};
+use webcyclone_core::api::{
+    commands::{Command, Commands as _},
+    status_bar::StatusItem,
+};
 
 use super::kit::*;
 
@@ -31,7 +34,7 @@ export default {{
     diagnostics.publish("{id}.lint", "{FILE}", undefined, [{{ range: {{ start: {{ line: 0, character: 0 }}, end: {{ line: 0, character: 3 }} }},
       severity: "warning", message: "sticky", tags: [], related: [] }}]);
     const shell = await processes.start("{id}.p", {{ program: "/bin/sh", environment: [],
-      arguments: ["-c", "trap '' HUP; while :; do /bin/date +%s%N > '{alive}'; /bin/sleep 0.05; done"] }});
+      arguments: ["-c", "trap '' HUP; i=0; while :; do i=$((i+1)); echo $i > '{alive}'; /bin/sleep 0.05; done"] }});
     say(`started ${{shell}}`);
   }} }},
   toolWindowHandler: {{ text: () => "here" }},
@@ -49,7 +52,11 @@ export default {{
     running.execute(&format!("{id}.wake"), Vec::new());
     until_said(&running, "said: started");
     running.until("the program works", |_| alive.exists());
-    let warnings = |running: &Running| running.app.services.diagnostics.of(FILE).len();
+    let warnings = |running: &Running| {
+        let published = running.app.services.diagnostics.of(FILE);
+        let of_it = published.iter().filter(|it| it.provider.starts_with(id));
+        of_it.map(|it| it.diagnostics.len()).sum::<usize>()
+    };
     assert!(warnings(&running) > 0);
 
     std::fs::remove_dir_all(profile.plugins().join(id)).unwrap();

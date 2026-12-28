@@ -671,29 +671,21 @@ fn s7_pl16_a_third_party_plugin_does_not_fill_the_window_with_its_contributions(
 /// have lines. The titles of a built-in plugin are its own business.
 #[test]
 fn s7_pl15_a_title_of_a_third_party_plugin_is_one_short_line() {
+    // The title of a command, which is not the name of the plugin (`plugin.invalid-name` is another rule).
     let with = |title: &str, locale: &str| {
-        let mut plugin = full_plugin("acme.titled", vec![command("acme.titled.go").into()]);
-        let key = match &plugin.manifest.contributions[0] {
-            Contribution::Command(command) => command.title_key.clone(),
-            _ => unreachable!(),
+        let go = Command {
+            title_key: "go".into(),
+            ..command("acme.titled.go")
         };
-        let texts = |title: &str| format!("title = \"Fine\"\n{key} = {}", toml_string(title));
-        let english = if locale == "en" { title } else { "Fine" };
-        plugin.manifest.strings = vec![crate::api::manifest::StringResource {
-            locale: "en".into(),
-            toml: match key == "title" {
-                true => format!("title = {}", toml_string(english)),
-                false => texts(english),
-            },
-        }];
-        if locale != "en" {
-            plugin
-                .manifest
-                .strings
-                .push(crate::api::manifest::StringResource {
-                    locale: locale.into(),
-                    toml: format!("{key} = {}", toml_string(title)),
-                });
+        let mut plugin = full_plugin("acme.titled", vec![go.into()]);
+        let resource = |locale: &str, title: &str| crate::api::manifest::StringResource {
+            locale: locale.into(),
+            toml: format!("title = \"Titled\"\ngo = {}", toml_string(title)),
+        };
+        plugin.manifest.strings = vec![resource("en", "Fine")];
+        match locale {
+            "en" => plugin.manifest.strings = vec![resource("en", title)],
+            other => plugin.manifest.strings.push(resource(other, title)),
         }
         plugin
     };
@@ -718,6 +710,24 @@ fn s7_pl15_a_title_of_a_third_party_plugin_is_one_short_line() {
     }
     let registry = Registry::new();
     assert_eq!(registered(&registry, with("Show Todos", "en")), Ok(()));
+
+    // The question of a confirmation has lines, its title and its button have not, also when they are the same text.
+    let asking = |title: &str, text: &str| {
+        let sure = crate::api::dialogs::Confirmation {
+            title_key: title.into(),
+            text_key: text.into(),
+            ..crate::testing::confirmation("acme.titled.sure", "acme.titled.go")
+        };
+        let mut plugin = with("Go", "en");
+        plugin.manifest.contributions.push(sure.into());
+        plugin.manifest.strings[0].toml += "\nlines = \"two\\nlines\"";
+        plugin
+    };
+    assert_eq!(registered(&Registry::new(), asking("go", "lines")), Ok(()));
+    assert_eq!(
+        registered(&Registry::new(), asking("lines", "lines")),
+        Err("strings.invalid-title".to_owned())
+    );
 }
 
 /// PL-16, AR-4, docs/decisions/0216: what the window shows of a text of a third-party plugin is cut, wherever it comes

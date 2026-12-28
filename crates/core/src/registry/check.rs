@@ -126,17 +126,27 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
     }
 }
 
-/// The ones of [`text_keys`] that are a text of their own and not a title: they may have several lines.
-fn is_a_text(contribution: &Contribution, key: &str) -> bool {
+/// The ones of [`text_keys`] that are titles. The others are texts of their own, which may have several lines: the
+/// description of a setting, the question of a confirmation, the text of a notification, a tooltip. A key that is both is
+/// a title here too.
+fn title_keys(contribution: &Contribution) -> Vec<&str> {
     match contribution {
-        Contribution::Setting(setting) => setting.description_key == key,
-        Contribution::Confirmation(confirmation) => confirmation.text_key == key,
-        Contribution::Notification(notification) => notification.text_key == key,
-        Contribution::StatusItem(item) => {
-            let tooltip = item.initial.as_ref().and_then(|it| it.tooltip.as_ref());
-            tooltip.is_some_and(|tooltip| tooltip.key == key)
+        Contribution::Setting(setting) => {
+            let titles = setting.choices.iter().map(|choice| &choice.title_key);
+            titles.map(String::as_str).collect()
         }
-        _ => false,
+        Contribution::Confirmation(confirmation) => {
+            vec![&confirmation.title_key, &confirmation.confirm_key]
+        }
+        Contribution::Notification(notification) => {
+            let titles = notification.actions.iter().map(|action| &action.title_key);
+            titles.map(String::as_str).collect()
+        }
+        Contribution::StatusItem(item) => {
+            let initial = item.initial.iter();
+            initial.map(|status| status.text.key.as_str()).collect()
+        }
+        _ => text_keys(contribution),
     }
 }
 
@@ -146,8 +156,7 @@ fn titles(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiE
     if record.info.trust != TrustLevel::ThirdParty {
         return Ok(());
     }
-    let keys = text_keys(contribution).into_iter();
-    for key in keys.filter(|key| !is_a_text(contribution, key)) {
+    for key in title_keys(contribution) {
         for (locale, title) in record.strings.in_every_language(key) {
             let Some(problem) = crate::shown::title_problem(title) else {
                 continue;

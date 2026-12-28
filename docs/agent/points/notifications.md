@@ -27,6 +27,8 @@ show(notification: string, arguments: readonly MessageArgument[]): void;
 
 Shows the notification until the user closes it or `hide` is called. One that only informs — the severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the pointer is not over it; every notification stays in the history of the window. If it is shown already, with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
 
+Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000 characters a part is shown.
+
 - Permission: none.
 - Rule: what the call names is the plugin's own: a contribution of its `plugin.toml`, a number that one of its calls got, its own data.
 - Throws `ApiError` when it fails.
