@@ -8,7 +8,7 @@
 //! (`tests/palettes/places.rs`, `tests/support/waiting.rs`).
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -263,6 +263,7 @@ fn rs13_the_window_does_each_command_that_comes_to_it() {
         .collect();
     commands.sort_by_key(|(id, ..)| (ENDING.contains(&&**id), id.clone()));
     let mut found = BTreeSet::new();
+    let mut without_a_file = BTreeMap::new();
     let mut asked: BTreeSet<String> = BTreeSet::new();
     for (id, plugin, takes_an_argument) in commands {
         let answer = if is_window_command(&id) {
@@ -279,11 +280,20 @@ fn rs13_the_window_does_each_command_that_comes_to_it() {
             continue;
         };
         asked.insert(plugin);
-        if answer.is_err_and(|error| error.code == "ui.no-window") {
-            found.insert(id);
+        match answer {
+            Err(error) if error.code == "ui.no-window" => {
+                found.insert(id);
+            }
+            Err(error) => {
+                without_a_file.insert(id, error.code);
+            }
+            Ok(()) => {}
         }
     }
     assert_eq!(found, BTreeSet::new());
+    // The project has no open file: what is about the text says so.
+    let no_editor = without_a_file.get("editor.go-to-declaration");
+    assert_eq!(no_editor.map(String::as_str), Some("documents.not-open"));
     // The test sees what it is about.
     for plugin in PASS_ON {
         assert!(asked.contains(plugin), "{plugin}: {asked:?}");
