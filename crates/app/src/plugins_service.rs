@@ -420,8 +420,7 @@ fn summary(status: PluginStatus, window_drawn: bool, threshold: Option<Duration>
     PluginSummary {
         name: status.name.clone().unwrap_or_else(|| status.id.clone()),
         id: status.id,
-        // The window Plugins fills it with what the manifest says (S7, E3).
-        author: None,
+        author: status.author,
         version: status.version,
         origin: match status.origin {
             Origin::Global => PluginOrigin::Global,
@@ -614,6 +613,7 @@ mod tests {
             draft_differs: false,
             granted: None,
             name: None,
+            author: None,
             requested: None,
             says: Default::default(),
             programs: Vec::new(),

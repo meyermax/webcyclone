@@ -3,7 +3,10 @@
 use std::time::Duration;
 
 use webcyclone_plugin_host::lifecycle::PluginState;
-use webcyclone_ui::tool_windows::{RESTART_ID, TROUBLE_ID, trouble_key};
+use webcyclone_ui::{
+    projects::{TRUST_ID, TRUST_QUESTION_ID},
+    tool_windows::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key},
+};
 
 use super::kit::*;
 
@@ -175,4 +178,55 @@ fn s7_pl18_the_log_of_the_plugin_is_a_press_away() {
             .iter()
             .any(|row| row.contains("Weak"))
     });
+}
+
+/// SEC-2, PL-18 (docs/decisions/0214): a plugin runs no program in a project that is not trusted. Beside that, in its
+/// window and in its list alike, stands the button that asks the person to trust the project; once they do, the window has
+/// its content without another press.
+#[test]
+fn s7_sec2_a_plugin_that_wants_a_program_has_the_question_of_trust_beside() {
+    let manifest = format!(
+        "{}\n[[process]]\nid = \"acme.weak.p\"\n\n[[command]]\nid = \"acme.weak.choose\"\ntitle-key = \"choose\"\n\n\
+         [[pick-list]]\nid = \"acme.weak.choice\"\ntitle-key = \"choose\"\n\n[permissions]\n\
+         processes = [\"/usr/bin/true\"]\n",
+        manifest()
+    );
+    let main = format!(
+        "import {{ pickLists, processes, toolWindows, type Plugin }} from \"webcyclone:plugin\";\n\
+         async function run(): Promise<void> {{\n  \
+         await processes.start(\"acme.weak.p\", {{ program: \"/usr/bin/true\", arguments: [], environment: [] }});\n}}\n\
+         export default {{\n  commandHandler: {{ run(command: string): void {{\n    \
+         if (command === \"acme.weak.choose\") pickLists.show(\"acme.weak.choice\", undefined, {{ tag: \"center\" }});\n    \
+         else toolWindows.toggle(\"{LIST}\"); }} }},\n  \
+         pickListHandler: {{ async items() {{ await run(); return []; }} }},\n  \
+         toolWindowHandler: {{ async listItems() {{ await run(); {ROW} }} }},\n}} satisfies Plugin;\n"
+    );
+    let profile = Profile::new();
+    let strings = format!("{STRINGS}choose = \"Choose\"\n");
+    write(&profile.plugins(), WEAK, &manifest, &strings, &main);
+    let running = start(&profile);
+    registered(&running, &[WEAK]);
+    assert!(!running.app.trust.is_trusted());
+
+    running.execute_by_person("acme.weak.choose", Vec::new());
+    running.until("the list says what helps", |running| {
+        found(running) == [("Trust Project…".to_owned(), None)]
+    });
+    choose(&running, 0);
+    running.until("the question of trust", |running| {
+        running.shows(TRUST_QUESTION_ID)
+    });
+    running.press("escape");
+    assert!(!running.shows(TRUST_QUESTION_ID) && !running.app.trust.is_trusted());
+
+    press_button(&running, LIST);
+    until_page(&running);
+    let helps = trouble_key(LIST, REMEDY_ID);
+    assert_eq!(name_of(&running, &helps).as_deref(), Some("Trust Project…"));
+    running.click(&helps);
+    running.until("the question of trust", |running| {
+        running.shows(TRUST_QUESTION_ID)
+    });
+    running.click(TRUST_ID);
+    until_rows(&running, LIST, &["a row"]);
 }

@@ -69,8 +69,10 @@ pub(super) fn layer(s: &State, open: &Open) -> El {
     let cancel = t!("assign_keys.cancel").into_owned();
     buttons.push(button(look, CANCEL_ID, cancel, false, |s, _| leave(s)));
     let title = t!("assign_keys.assign").into_owned();
-    let main = button(look, ASSIGN_ID, title, true, finish);
-    buttons.push(main.disabled(!open.can_finish()));
+    buttons.push(match open.can_finish() {
+        true => button(look, ASSIGN_ID, title, true, finish),
+        false => surface::idle_button(ASSIGN_ID, title, surface::Face::Main, look),
+    });
     let card = dialog::card_with(look, words, leave, Some(content), buttons);
     dialog::layer("assign-keys-layer", look, card)
 }

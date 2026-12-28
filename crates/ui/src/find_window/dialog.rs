@@ -175,10 +175,14 @@ pub fn overlay(s: &State) -> Option<El> {
             look,
             TxHandler::new(close),
         ))
-        .child(
-            surface::button(FIND, find_title, Face::Main, look, TxHandler::new(find))
-                .disabled(!can_find(options)),
-        );
+        .child(surface::button_while(
+            can_find(options),
+            FIND,
+            find_title,
+            Face::Main,
+            look,
+            TxHandler::new(find),
+        ));
     let line = |key: &str, says: String, is_on: bool, pressed: fn(&mut State)| {
         row()
             .h(ROW)

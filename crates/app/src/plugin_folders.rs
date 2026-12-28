@@ -176,10 +176,10 @@ impl Installing {
         Consent {
             about: format!("install {}", package.id),
             title: t!("plugin_folders.install", name = name).into_owned(),
-            who: vec![
-                who.into_owned(),
-                t!("plugin_folders.from", folder = from).into_owned(),
-            ],
+            who: std::iter::once(who.into_owned())
+                .chain(permissions::made_by(&package.id, package.author.as_deref()))
+                .chain([t!("plugin_folders.from", folder = from).into_owned()])
+                .collect(),
             lines,
             note: t!("plugin_folders.note").into_owned(),
             allow: t!("plugin_folders.confirm").into_owned(),

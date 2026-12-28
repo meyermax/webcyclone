@@ -10,7 +10,7 @@ use webcyclone_view_api::Says as _;
 
 use super::cards::{Closing, body_text, close_button, frame};
 use crate::{
-    consents::{Answer, Choice, Shown},
+    consents::{Answer, Choice, Risk, Shown},
     icons, scroll_bars,
     surface::{self, Face},
     theme::{self, Look},
@@ -88,7 +88,14 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
     }
     if let Some((words, _)) = &consent.keeps {
         let turn = |shown: &mut Shown| shown.turn_keeps(Instant::now());
-        let keeps = tick(look, KEEPS_KEY.into(), words, shown.keeps(), false, turn);
+        let keeps = tick(
+            look,
+            KEEPS_KEY.into(),
+            words,
+            shown.keeps(),
+            Risk::Ordinary,
+            turn,
+        );
         card = card.child(keeps);
     }
     let button = |key: &str, title: &str, face, answer: fn(&Shown) -> Option<Answer>| {
@@ -97,15 +104,18 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
             .keyboard_focus_only()
     };
     let agree = |shown: &Shown| shown.agreed(Instant::now());
-    let allow = button(ALLOW_KEY, &consent.allow, Face::Main, agree);
+    let allow = match shown.has_something() {
+        true => button(ALLOW_KEY, &consent.allow, Face::Main, agree),
+        // Nothing is ticked: it looks as a button that does nothing.
+        false => {
+            let words = consent.allow.clone();
+            surface::small(surface::idle_button(ALLOW_KEY, words, Face::Main, look))
+        }
+    };
     let refuse = button(REFUSE_KEY, &consent.refuse, Face::Plain, |_| {
         Some(Answer::Refused)
     });
-    let buttons = row()
-        .gap(8.)
-        .child(allow.disabled(!shown.has_something()))
-        .child(refuse);
-    card.child(buttons)
+    card.child(row().gap(8.).child(allow).child(refuse))
 }
 
 /// A choice: its check box, its words, its marks, and under them what the plugin says.
@@ -121,7 +131,7 @@ fn choice_row(look: &Look, shown: &Shown, at: usize, choice: &Choice) -> El {
         choice_key(at),
         &words,
         is_on,
-        choice.is_dangerous,
+        choice.risk,
         turn,
     ));
     if let Some(words) = choice.words() {
@@ -145,12 +155,13 @@ fn tick(
     key: String,
     words: &str,
     is_on: bool,
-    is_dangerous: bool,
+    risk: Risk,
     turn: impl Fn(&mut Shown) + 'static,
 ) -> El {
-    let color = match is_dangerous {
-        true => look.color(ColorRole::Warning),
-        false => look.popup_text(),
+    let color = match risk {
+        Risk::High => look.color(ColorRole::Error),
+        Risk::Caution => look.color(ColorRole::Warning),
+        Risk::Ordinary => look.popup_text(),
     };
     let words = words.to_owned();
     row()
