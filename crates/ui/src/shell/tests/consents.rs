@@ -113,7 +113,7 @@ fn s7_pl15_ui16_each_thing_has_its_check_box() {
     assert_eq!(program, Some(look.color(ColorRole::Error)));
     let files = color_of(&rt, "Change the files of the project");
     assert_eq!(files, Some(look.color(ColorRole::Warning)));
-    let is_pale = |rt: &Runtime<State>| element(rt, ALLOW_KEY).fill != look.accent();
+    let is_pale = |rt: &Runtime<State>| element(rt, ALLOW_KEY).fill.a < look.accent().a / 2.;
     assert!(is_pale(&rt));
 
     stands_since(&mut rt, Instant::now() + TOO_EARLY);
@@ -126,7 +126,8 @@ fn s7_pl15_ui16_each_thing_has_its_check_box() {
     assert!(is_ticked(&rt, 0) && is_ticked(&rt, 1) && !is_ticked(&rt, 2));
     click(&mut rt, &choice_key(0));
     assert!(is_ticked(&rt, 0), "who changes files reads them");
-    settle(&mut rt, 2);
+    // The color of a button changes little by little.
+    settle(&mut rt, 60);
     assert!(!is_pale(&rt), "there is something to agree to");
     click(&mut rt, KEEPS_KEY);
     settle(&mut rt, 2);

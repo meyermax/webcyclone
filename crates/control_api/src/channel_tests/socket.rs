@@ -1,6 +1,6 @@
 //! Where the socket is, who may connect, and what a crash leaves (SEC-1, REL-1, AG-1).
 
-use std::{os::unix::net::UnixListener, path::PathBuf, time::Duration};
+use std::{io::Write as _, os::unix::net::UnixListener, path::PathBuf, time::Duration};
 
 use serde_json::json;
 
@@ -57,11 +57,14 @@ fn sec1_a_peer_of_another_user_is_refused_and_nothing_it_sends_runs() {
     let foreign = socket::own_uid() + 1;
     let server = TestServer::start(&data(&dir), |options| options.own_uid = foreign);
     let mut conn = server.connect();
-    conn.request(
-        1,
-        "commands.execute",
-        json!({"command": "sample.go", "project": "/project/a"}),
-    );
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "commands.execute",
+        "params": {"command": "sample.go", "project": "/project/a"},
+    });
+    // The server does not wait for it: the connection may be closed before it is written (EPIPE).
+    let _ = conn.stream.write_all(format!("{request}\n").as_bytes());
     let answer = conn.answer();
     assert_eq!(code(&answer), "control.foreign-user", "{answer}");
     assert_eq!(answer["id"], json!(null), "{answer}");
