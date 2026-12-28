@@ -713,7 +713,8 @@ impl Registry {
             return built_in.to_owned();
         }
         let languages = self.languages_by_rank();
-        let found = crate::languages::language_of_plugins(path, languages.iter());
+        let found =
+            crate::languages::language_of_plugins(path, languages.iter().map(|entry| &entry.value));
         let usual = || crate::file_types::usual(path).filter(|usual| self.has_language(usual));
         found.or_else(usual).unwrap_or(built_in).to_owned()
     }
