@@ -13,7 +13,7 @@
     allow(dead_code)
 )]
 
-mod support;
+pub mod support;
 mod together;
 use crate::support::waiting;
 
@@ -56,3 +56,6 @@ mod visible;
 mod window;
 mod window_events;
 mod window_gate;
+
+// The tests of the plugins start the program again too.
+pub use together::Together;

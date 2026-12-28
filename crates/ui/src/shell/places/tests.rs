@@ -515,6 +515,50 @@ fn u1_the_window_that_was_in_front_is_awaited() {
     assert_eq!(shown.shown(LEFT), Some("project"));
 }
 
+/// S7, UI-2, REL-3: the window that was in front is of a plugin that registers after the ones of the program: its place shows
+/// no other window meanwhile, opens with it, and is kept for the next run when the plugin does not come. The person who
+/// closes everything or shows another window has said what they want.
+#[test]
+fn s7_ui2_a_place_waits_for_the_window_of_a_late_plugin() {
+    let bottom = Slot::first(Dock::Bottom);
+    let left = PlaceState {
+        location: Dock::Bottom,
+        is_open: true,
+        size: 300.,
+        front: Some("board".into()),
+    };
+    let known = ["terminal".to_owned(), "board".to_owned()];
+    let mut late = registry();
+    late.push(window("board", Dock::Bottom, false));
+    let restored = |left: &PlaceState| {
+        let mut places = synced();
+        places.restore(std::slice::from_ref(left), &known);
+        assert_eq!(places.shown(bottom), None, "nobody asked for the terminal");
+        places
+    };
+    let mut places = restored(&left);
+    assert!(places.place_states().contains(&left), "for the next run");
+    places.sync(&late, 1.);
+    assert_eq!(places.shown(bottom), Some("board"));
+
+    let mut places = restored(&left);
+    places.hide_all();
+    places.sync(&late, 1.);
+    assert_eq!(places.shown(bottom), None);
+
+    let mut places = restored(&left);
+    places.show("terminal", false);
+    places.sync(&late, 1.);
+    assert_eq!(places.shown(bottom), Some("terminal"));
+
+    let mut places = restored(&PlaceState {
+        is_open: false,
+        ..left
+    });
+    places.sync(&late, 1.);
+    assert_eq!(places.shown(bottom), None, "it was hidden");
+}
+
 /// U3: the active window gets all the room and the focus; the command again, the text, another window and hiding give the
 /// room back. A hidden window is not maximized.
 #[test]
