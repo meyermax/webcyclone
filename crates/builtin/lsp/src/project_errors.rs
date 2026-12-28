@@ -193,9 +193,9 @@ impl Lsp {
     async fn check_once(&self, running: &mut Running<'_>) -> Result<(), ApiError> {
         let Some(program) = self.program().await? else {
             return Err(self.not_checked(
-                "there is no TypeScript 7 that may run here: the project has none or is not trusted, and none is \
+                "there is no TypeScript that may run here: the project has none or is not trusted, and none is \
                  downloaded",
-                "TypeScript 7 of a trusted project, or the downloaded one",
+                "TypeScript of a trusted project, or the downloaded one",
             ));
         };
         let configs = self.projects().await.configs;
@@ -279,7 +279,9 @@ impl Lsp {
         running: &mut Running<'_>,
     ) -> Result<BTreeMap<String, Vec<Diagnostic>>, ApiError> {
         let processes = &self.host.processes;
-        let command = self.under_python(&program.path, arguments(config));
+        let (compiler, script) = program.compiler();
+        let arguments = script.into_iter().chain(arguments(config)).collect();
+        let command = self.under_python(compiler, arguments);
         let process = processes.start(PROCESS.into(), command).await?;
         running.process = Some(process);
         processes.close_input(process)?;

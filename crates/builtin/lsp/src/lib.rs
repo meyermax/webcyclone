@@ -7,6 +7,7 @@
 //!
 //! - [`conversation`]: the server is found, started, talked to, started again when it fails;
 //! - [`sync`]: what the server knows about the documents;
+//! - [`tsserver`]: TypeScript 5 and 6 of the project, whose protocol is another one (docs/decisions/0217);
 //! - [`features`]: completion, hover and signatures;
 //! - [`locate`]: TypeScript of the project or the downloaded one;
 //! - [`described`]: a server that a contribution `language-server` describes, one client for each;
@@ -75,6 +76,7 @@ mod snippet;
 mod status;
 pub mod style;
 mod sync;
+mod tsserver;
 mod uri;
 
 pub use described::{Asked, Described, Permit, described, plugin_id};
@@ -121,6 +123,10 @@ const MISSING: &str = "lsp.missing";
 const UNTRUSTED: &str = "lsp.untrusted";
 /// The folder that the person named has no TypeScript 7 for this computer.
 const NO_PACKAGE: &str = "lsp.no-typescript-package";
+/// TypeScript 5 or 6 of the project needs Node.js, and there is none.
+const NO_NODE: &str = "lsp.no-node";
+/// The list of the versions of Node.js, of the core.
+const CHOOSE_NODE: &str = "runs.choose-runtime";
 const CRASHED: &str = "lsp.crashed";
 const DOWNLOAD_FAILED: &str = "lsp.download-failed";
 const MESSAGE_ERROR: &str = "lsp.message-error";
@@ -647,6 +653,12 @@ fn contributions() -> Vec<Contribution> {
             &[],
         ),
         notification(
+            NO_NODE,
+            Severity::Warning,
+            "notifications.no-node",
+            &[("actions.choose-node", CHOOSE_NODE)],
+        ),
+        notification(
             CRASHED,
             Severity::Error,
             "notifications.crashed",
@@ -852,6 +864,8 @@ pub(crate) struct State {
     without_suggestions: bool,
     /// The program that was started, until it answers `initialize`.
     pending: Option<locate::Program>,
+    /// The Node.js that TypeScript 5 or 6 of the project was started with, and whether there was none of that name.
+    node: Option<(String, bool)>,
     /// What waits to be written to the server, in order.
     outgoing: VecDeque<Outgoing>,
     /// The conversation, when it waits for something to write.
@@ -934,6 +948,8 @@ pub(crate) struct Timing {
 #[derive(Clone)]
 pub(crate) struct Ready {
     version: String,
+    /// The version of the project, when this one answers in its place.
+    instead_of: Option<String>,
     origin: locate::Origin,
     /// The server wants `didSave`.
     save: bool,
@@ -1245,6 +1261,8 @@ impl CommandHandler for Lsp {
                     let is_running = {
                         let mut state = self.state();
                         state.failures = 0;
+                        // It may have come meanwhile.
+                        state.node = None;
                         state.process.is_some()
                     };
                     match is_running {

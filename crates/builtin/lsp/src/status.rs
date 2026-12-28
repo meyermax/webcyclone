@@ -7,7 +7,7 @@ use webcyclone_plugin_api::{
     texts::{Message, MessageArgument},
 };
 
-use crate::{Lsp, NO_PACKAGE, PINNED, services};
+use crate::{Lsp, NO_NODE, NO_PACKAGE, PINNED, services};
 
 /// What the item shows now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -47,11 +47,12 @@ impl Lsp {
 
     /// The item as it is now, also when only ESLint or Prettier is another one (L17).
     pub(crate) fn draw_the_status(&self) -> Result<(), ApiError> {
-        let (shown, version, path, timing, trouble, has_tools) = {
+        let (shown, version, path, instead_of, timing, trouble, has_tools) = {
             let state = self.state();
             let ready = state.ready.as_ref();
             let version = ready.map(|ready| ready.version.clone()).unwrap_or_default();
             let origin = ready.map(|ready| ready.origin.clone());
+            let instead_of = ready.and_then(|ready| ready.instead_of.clone());
             let trouble = state.tools.trouble();
             let trouble = trouble.map(|(name, why)| (name.title(), shorten(why)));
             let shown = state.shown.clone();
@@ -59,6 +60,7 @@ impl Lsp {
                 shown,
                 version,
                 origin,
+                instead_of,
                 state.timing,
                 trouble,
                 state.tools.is_any(),
@@ -129,9 +131,18 @@ impl Lsp {
                     tooltip
                 });
                 // A described server may not say its version.
-                let text = match version.is_empty() {
-                    true => message("status.running"),
-                    false => message("status.ready").with("version", version),
+                let (text, tooltip) = match (version.is_empty(), instead_of) {
+                    (true, _) => (message("status.running"), tooltip),
+                    (false, None) => (message("status.ready").with("version", version), tooltip),
+                    // The version of the project is another one: its compiler may say something else.
+                    (false, Some(wanted)) => {
+                        let words = |key| {
+                            let words = message(key).with("version", version.clone());
+                            words.with("wanted", wanted.clone())
+                        };
+                        let tooltip = words("status.instead-tooltip");
+                        (words("status.ready-instead"), Some(tooltip))
+                    }
                 };
                 (text, tooltip, StatusLevel::Normal, Some(restart))
             }
@@ -239,6 +250,17 @@ impl Lsp {
     pub(crate) fn tell_no_package(&self, folder: &str) -> Result<(), ApiError> {
         let arguments = vec![argument("folder", folder), argument("version", PINNED)];
         self.host.notifications.show(NO_PACKAGE.into(), arguments)
+    }
+
+    /// TypeScript of the project needs Node.js, and the one that the settings name is not there.
+    pub(crate) fn tell_no_node(&self, version: &str) -> Result<(), ApiError> {
+        let node = self.node_of_the_project();
+        let arguments = vec![
+            argument("version", version),
+            argument("node", &node),
+            argument("pinned", PINNED),
+        ];
+        self.host.notifications.show(NO_NODE.into(), arguments)
     }
 
     /// A server runs: what asked for one is not needed any more.

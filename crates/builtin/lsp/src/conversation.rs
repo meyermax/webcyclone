@@ -31,6 +31,7 @@ use crate::{
     package_servers::Look,
     status::Shown,
     style::Style,
+    tsserver::Bridge,
     uri,
 };
 
@@ -41,6 +42,8 @@ const HELLO_TICKS: u32 = 60;
 /// A request that waits for so many ticks without a word from the server: it is not responding. Less than
 /// the 5 s after which the core gives up a request while the user types.
 const QUIET_TICKS: u32 = 3;
+/// The same of TypeScript 5 and 6, which does one thing after another: a search in a big project takes some seconds.
+const QUIET_TICKS_OF_THE_OLD: u32 = 15;
 /// Failures one after another before the server stays stopped.
 pub(crate) const MAX_FAILURES: u32 = 5;
 /// The first pause before a new start; it doubles with every failure.
@@ -59,6 +62,8 @@ enum Ended {
     },
     /// The program of a described server cannot start: it is not there, or not a program.
     CannotStart(ApiError),
+    /// TypeScript 5 or 6 of the project cannot start: there is no Node.js. With its version.
+    NoNode(String),
 }
 
 enum Next {
@@ -154,6 +159,11 @@ impl Lsp {
                 Ended::Wanted => continue,
                 Ended::Failed { ran_long } => ran_long,
                 Ended::CannotStart(error) => return self.tell_cannot_start(&error),
+                // TypeScript 7 answers in its place.
+                Ended::NoNode(version) => {
+                    self.tell_no_node(&version)?;
+                    continue;
+                }
             };
             let failures = {
                 let mut state = self.state();
@@ -189,14 +199,24 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let mut command = self.under_python(&program.path, program.arguments.clone());
+        let memory = self.state().memory;
+        let is_old = program.library.is_some();
+        let mut arguments = program.arguments.clone();
+        // The limit of Node.js is an argument of it, before the script.
+        if let Some(megabytes) = memory.filter(|_| is_old) {
+            arguments.insert(0, format!("--max-old-space-size={megabytes}"));
+        }
+        let mut command = self.under_python(&program.path, arguments);
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
         }
         // TypeScript 7 is a program of Go, whose runtime reads the limit itself.
-        if let Some(megabytes) = self.state().memory {
+        if let Some(megabytes) = memory.filter(|_| !is_old) {
             let limit = EnvironmentVariable::set("GOMEMLIMIT", format!("{megabytes}MiB"));
             command.environment.push(limit);
+        }
+        if is_old {
+            self.state().node = Some((program.path.clone(), false));
         }
         let began = Instant::now();
         self.state().timing = Timing {
@@ -213,11 +233,18 @@ impl Lsp {
             Err(error) if self.described().is_some() && error.code == "processes.cannot-start" => {
                 return Ended::CannotStart(error);
             }
+            Err(error) if is_old && error.code == "processes.cannot-start" => {
+                self.note(format!("{}: {}", error.code, error.message));
+                self.state().node = Some((program.path, true));
+                return Ended::NoNode(program.version);
+            }
             Err(error) => {
                 self.note(format!("{}: {}", error.code, error.message));
                 return Ended::Failed { ran_long: false };
             }
         };
+        // It speaks another protocol: what goes to it and comes from it is translated.
+        let mut bridge = is_old.then(|| Bridge::new(&root.path, &program.version));
         {
             let mut state = self.state();
             state.process = Some(process);
@@ -254,10 +281,10 @@ impl Lsp {
             })
             .await;
             match next {
-                Next::Write(message) => self.write(process, message),
+                Next::Write(message) => self.write(process, message, bridge.as_mut()).await,
                 Next::Tick => {
                     tick = self.host.background.sleep(TICK);
-                    self.tick(process, &mut ticks);
+                    self.tick(process, &mut ticks, bridge.as_ref());
                 }
                 Next::Read(output) => {
                     reading = self.host.processes.read(process);
@@ -265,7 +292,8 @@ impl Lsp {
                         Ok(ProcessOutput::Standard(bytes)) if !is_broken => {
                             self.heard(&mut ticks);
                             decoder.push(&bytes);
-                            is_broken = !self.take_messages(process, &mut decoder).await;
+                            let bridge = bridge.as_mut();
+                            is_broken = !self.take_messages(process, &mut decoder, bridge).await;
                         }
                         Ok(ProcessOutput::Standard(_)) => {}
                         Ok(ProcessOutput::Error(bytes)) => self.note_error_output(&bytes),
@@ -281,12 +309,33 @@ impl Lsp {
         }
     }
 
-    fn write(&self, process: u32, message: Outgoing) {
+    async fn write(&self, process: u32, message: Outgoing, bridge: Option<&mut Bridge>) {
         let body = match message {
             Outgoing::Body(body) => body,
             Outgoing::Later(make) => make(),
         };
-        let sent = self.host.processes.write(process, framing::frame(&body));
+        match bridge {
+            None => self.send(process, framing::frame(&body)),
+            Some(bridge) => {
+                // It is the JSON of this client.
+                bridge.hear_the_client(serde_json::from_slice(&body).unwrap_or_default());
+                self.carry(process, bridge).await;
+            }
+        }
+    }
+
+    /// Gives each side what the translation has for it, until there is nothing more.
+    async fn carry(&self, process: u32, bridge: &mut Bridge) {
+        for command in bridge.for_the_server() {
+            self.send(process, command);
+        }
+        for message in bridge.for_the_client() {
+            self.message(process, &message).await;
+        }
+    }
+
+    fn send(&self, process: u32, bytes: Vec<u8>) {
+        let sent = self.host.processes.write(process, bytes);
         if let Err(error) = sent
             && error.code == "processes.queue-full"
         {
@@ -298,10 +347,28 @@ impl Lsp {
     }
 
     /// The messages that are whole; `false` when the output is not the protocol.
-    async fn take_messages(&self, process: u32, decoder: &mut Decoder) -> bool {
+    async fn take_messages(
+        &self,
+        process: u32,
+        decoder: &mut Decoder,
+        mut bridge: Option<&mut Bridge>,
+    ) -> bool {
         loop {
             match decoder.next() {
-                Ok(Some(body)) => self.message(process, &body).await,
+                Ok(Some(body)) => {
+                    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+                        let text = String::from_utf8_lossy(&body);
+                        self.note(format!("a message that is not JSON: {text}"));
+                        continue;
+                    };
+                    match bridge.as_deref_mut() {
+                        None => self.message(process, &message).await,
+                        Some(bridge) => {
+                            bridge.hear_the_server(message);
+                            self.carry(process, bridge).await;
+                        }
+                    }
+                }
                 Ok(None) => return true,
                 Err(error) => {
                     self.note(format!(
@@ -314,12 +381,7 @@ impl Lsp {
         }
     }
 
-    async fn message(&self, process: u32, body: &[u8]) {
-        let Ok(message) = serde_json::from_slice::<Value>(body) else {
-            let text = String::from_utf8_lossy(body);
-            self.note(format!("a message that is not JSON: {text}"));
-            return;
-        };
+    async fn message(&self, process: u32, message: &Value) {
         let method = message.get("method").and_then(Value::as_str);
         let id = message.get("id").filter(|id| !id.is_null());
         match (method, id) {
@@ -340,7 +402,7 @@ impl Lsp {
                 let params = message.get("params").unwrap_or(&Value::Null);
                 self.notification(method, params);
             }
-            (None, Some(id)) => self.response(process, id, &message),
+            (None, Some(id)) => self.response(process, id, message),
             (None, None) => self.note("a message that is neither a request nor an answer".into()),
         }
     }
@@ -392,6 +454,7 @@ impl Lsp {
             let info = &result["serverInfo"]["version"];
             state.ready = Some(Ready {
                 version: info.as_str().unwrap_or(&program.version).to_owned(),
+                instead_of: program.instead_of,
                 origin: program.origin,
                 save,
                 pull,
@@ -415,6 +478,14 @@ impl Lsp {
         }
         self.pull_diagnostics();
         let _ = self.hide_missing();
+        let is_of_the_project = {
+            let state = self.state();
+            let ready = state.ready.as_ref();
+            ready.is_some_and(|ready| ready.instead_of.is_none())
+        };
+        if self.described().is_none() && is_of_the_project {
+            let _ = self.host.notifications.hide(crate::NO_NODE.into());
+        }
         let _ = self.show(Shown::Ready);
         // The start is over (UI-10).
         let work = self.state().progress.values().next_back().cloned();
@@ -449,6 +520,11 @@ impl Lsp {
                 Ok(json!(folder.into_iter().collect::<Vec<_>>()))
             }
             "workspace/applyEdit" => Ok(self.apply_edit(params).await),
+            // Files changed on the disk: what is wrong in the open ones is asked for again.
+            "workspace/diagnostic/refresh" => {
+                self.pull_diagnostics();
+                Ok(Value::Null)
+            }
             method if method.starts_with("workspace/") && method.ends_with("/refresh") => {
                 Ok(Value::Null)
             }
@@ -686,11 +762,12 @@ impl Lsp {
         Ok(documents)
     }
 
-    fn tick(&self, process: u32, ticks: &mut Ticks) {
+    fn tick(&self, process: u32, ticks: &mut Ticks, bridge: Option<&Bridge>) {
         ticks.since_start += 1;
-        // The person chose another TypeScript, or gave it more memory.
+        // The person chose another TypeScript or another Node.js, or gave it more memory.
         let now = (self.wanted_version(), self.wanted_memory());
-        let is_another = {
+        let has_another_node = self.has_another_node();
+        let is_another = has_another_node || {
             let state = self.state();
             now != (state.wanted.clone(), state.memory)
         };
@@ -703,14 +780,20 @@ impl Lsp {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())
         };
-        ticks.quiet = match waits {
+        // It says that it reads a project, and nothing more until it has.
+        let is_loading = bridge.is_some_and(Bridge::is_loading);
+        ticks.quiet = match waits && !is_loading {
             true => ticks.quiet + 1,
             false => 0,
+        };
+        let most = match bridge {
+            Some(_) => QUIET_TICKS_OF_THE_OLD,
+            None => QUIET_TICKS,
         };
         if starting && ticks.since_start >= HELLO_TICKS {
             self.note(format!("no answer to initialize in {HELLO_TICKS} s"));
             let _ = self.host.processes.kill(process);
-        } else if !starting && ticks.quiet >= QUIET_TICKS {
+        } else if !starting && ticks.quiet >= most {
             let _ = self.show(Shown::NotResponding);
         }
     }

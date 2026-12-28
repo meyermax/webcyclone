@@ -628,12 +628,7 @@ impl Lsp {
             self.tell_refused(&error)?;
             return Ok(None);
         }
-        Ok(Some(Program {
-            path,
-            arguments,
-            version: String::new(),
-            origin,
-        }))
+        Ok(Some(Program::new(path, arguments, String::new(), origin)))
     }
 
     /// The task that runs when the client is registered: a document of its languages that is open already
