@@ -18,7 +18,6 @@ use webcyclone_core::{
     api::{
         commands::Argument,
         errors::ApiError,
-        icons::Icon,
         search::SearchTarget,
         settings::Settings as _,
         tool_windows::{Dock, ToolWindow},
@@ -32,6 +31,7 @@ use crate::{
         history::{File, places::Place, spots::Spot},
         runs::anything,
     },
+    icons,
     navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
@@ -321,7 +321,7 @@ pub struct Row {
 pub struct Decor {
     /// How deep it is inside of the rows above it.
     pub depth: usize,
-    pub icon: Option<Icon>,
+    pub icon: Option<icons::Shown>,
     /// It is shown for where a match is.
     pub faint: bool,
     /// Its file is not on the disk any more.
@@ -1089,6 +1089,9 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
         if !query.is_empty() && fuzzy_score(query, &title).is_none() {
             return None;
         }
+        let icon = entry.value.icon.as_ref();
+        let icon =
+            icon.map(|icon| icons::of_plugin(&project.registry, entry.plugin.as_str(), icon));
         Some(Row {
             matches: matched(query, &title),
             keys: keymap
@@ -1101,7 +1104,7 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
             group: None,
             target: Target::ToolWindow(entry.value.id.clone()),
             decor: Decor {
-                icon: entry.value.icon.clone(),
+                icon,
                 ..Decor::default()
             },
         })

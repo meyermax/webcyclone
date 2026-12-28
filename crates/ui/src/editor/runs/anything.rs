@@ -130,7 +130,7 @@ fn row(
         group: None,
         target: Target::Found(SearchTarget::Command(target)),
         decor: Decor {
-            icon: Some(icon),
+            icon: Some(icon.into()),
             ..Decor::default()
         },
     }

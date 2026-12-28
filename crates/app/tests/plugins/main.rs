@@ -10,6 +10,7 @@ mod again;
 mod board;
 mod examples;
 mod kit;
+mod pictures;
 mod questions;
 mod third_party;
 mod trouble;

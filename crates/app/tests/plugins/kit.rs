@@ -2,6 +2,7 @@
 
 use std::{path::Path, rc::Rc, sync::Arc, time::Duration};
 
+use rune::{Color, PaintCommand};
 use webcyclone_plugin_host::lifecycle::{GrantAsked, PluginState, PluginStatus};
 use webcyclone_ui::{
     shell::{is_tool_window_open, stripes},
@@ -150,6 +151,32 @@ pub fn until_rows(running: &Running, window: &str, expected: &[&str]) {
     running.until(&format!("the rows {expected:?}"), |running| {
         rows(running, window) == expected
     });
+}
+
+/// The icons that are painted in the element with a key: what each is, its side and its color.
+pub fn icons(running: &Running, key: &str) -> Vec<(String, f32, Option<Color>)> {
+    let mut rt = running.rt.borrow_mut();
+    let painted = rt.frame_snapshot(0.);
+    let elements = rt.elements();
+    let is_it = |at: &usize| elements[*at].key.as_deref() == Some(key) && !elements[*at].exiting;
+    let Some(of) = (0..elements.len()).find(is_it) else {
+        return Vec::new();
+    };
+    let (own, inside) = (&elements[of].path, format!("{}/", elements[of].path));
+    let commands = painted.snapshot.commands.into_iter();
+    let icons = commands.filter_map(|command| match command {
+        PaintCommand::Icon {
+            element_index: Some(at),
+            rect,
+            name,
+            tint,
+            ..
+        } if elements[at].path == *own || elements[at].path.starts_with(&inside) => {
+            Some((name.into_owned(), rect[2], tint))
+        }
+        _ => None,
+    });
+    icons.collect()
 }
 
 /// What a screen reader says of the element.

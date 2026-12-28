@@ -206,7 +206,7 @@ struct Button {
     title: String,
     /// The title, and of a third-party plugin its name.
     tooltip: String,
-    icon: Option<webcyclone_core::api::icons::Icon>,
+    icon: Option<icons::Shown>,
     command: String,
     shortcut: Option<Keys>,
     /// Between the buttons of two sections is a line: the half of the side, then whether its plugin is a third-party one.
@@ -233,11 +233,14 @@ fn buttons_of(s: &State, project: &Project, slot: Slot) -> Vec<Button> {
             .text(entry.plugin.as_str(), &entry.value.title_key, "en");
         let command = entry.value.toggle_command.clone();
         let tooltip = whose::said_with(&project.registry, entry.plugin.as_str(), &title);
+        let icon = entry.value.icon.as_ref();
+        let icon =
+            icon.map(|icon| icons::of_plugin(&project.registry, entry.plugin.as_str(), icon));
         Some(Button {
             id: window.id.clone(),
             tooltip,
             title,
-            icon: entry.value.icon.clone(),
+            icon,
             shortcut: keymap.shortcuts(&command).first().cloned(),
             command,
             section: u8::from(slot.half == Half::Second) * 2 + u8::from(window.third_party),
@@ -571,7 +574,16 @@ fn button_view(s: &State, button: Button) -> El {
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.tooltip, button.shortcut.as_ref());
     let is_history = button.id == history::WINDOW;
-    let picture = icons::of_window(&button.id, button.icon.as_ref());
+    let (dark, size) = (s.look.dark, m.stripe_icon);
+    let of_the_program = |icon| {
+        let picture = icons::of_window(&button.id, icon);
+        picture.map(|picture| picture.element(dark, size, foreground))
+    };
+    let icon = match &button.icon {
+        Some(own @ icons::Shown::Picture(_)) => Some(own.element(dark, size, foreground)),
+        Some(icons::Shown::Icon(icon)) => of_the_program(Some(icon)),
+        None => of_the_program(None),
+    };
     let unread = is_history
         .then(|| s.shell.history.borrow().unread())
         .flatten();
@@ -588,10 +600,8 @@ fn button_view(s: &State, button: Button) -> El {
             .fill(history::dot(severity, &s.look))
             .a11y_hidden()
     });
-    let content = match picture {
-        Some(picture) => picture
-            .element(s.look.dark, m.stripe_icon, foreground)
-            .key(format!("stripe-icon-{}", button.id)),
+    let content = match icon {
+        Some(icon) => icon.key(format!("stripe-icon-{}", button.id)),
         None => {
             let letter = button.title.chars().next().unwrap_or('?');
             text(letter.to_uppercase().to_string())

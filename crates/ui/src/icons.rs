@@ -14,14 +14,23 @@
 //! few icons of Lucide, as in `main` ([`LUCIDE`]). `main` drew a few states of a plugin and the mark of what is busy with
 //! icons of Lucide too: here the states take pictures of the reference ([`picture`]), and what is busy is a loop of the
 //! renderer (`crate::shell::status_bar`). The shell and the tool windows draw their icons with this one module.
+//!
+//! A third-party plugin may bring pictures of its own ([`of_plugin`], docs/decisions/0216, section 5): each is a mask as
+//! the ones of the reference are, so none of them looks out of place in a theme or takes the colors of a severity.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+};
 
 use rune::{Color, El, OwnedIcon, icon};
-use webcyclone_core::api::{
-    diagnostics::Severity,
-    icons::{ActionIcon, Icon},
-    languages::{LineMarkKind, SymbolKind},
+use webcyclone_core::{
+    Registry,
+    api::{
+        diagnostics::Severity,
+        icons::{ActionIcon, Icon},
+        languages::{LineMarkKind, SymbolKind},
+    },
 };
 use webcyclone_view_api::Glyph;
 
@@ -632,7 +641,7 @@ pub fn picture(icon: &Icon) -> Picture {
         Icon::Symbol(kind) => symbol(*kind),
         Icon::Severity(severity) => severity_picture(*severity),
         Icon::Action(action) => action_picture(*action),
-        // The picture is of a plugin, which this does not know: `Registry::picture` has it.
+        // The picture is of a plugin, which this does not know ([`of_plugin`] does).
         Icon::Picture(_) => action_picture(ActionIcon::Plugin),
     }
 }
@@ -640,6 +649,68 @@ pub fn picture(icon: &Icon) -> Picture {
 /// The element of an icon of the contract, for a row or a button, in its own color.
 pub fn element(icon: &Icon, dark: bool, size: f32) -> El {
     picture(icon).element(dark, size, None)
+}
+
+/// An icon that a plugin names, as it is drawn: one of the program, or a picture of the plugin itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Icon(Icon),
+    Picture(OwnedIcon),
+}
+
+impl Shown {
+    /// The element of the icon ([`Picture::element`]). A picture of a plugin is a mask, whatever colors its file has.
+    pub fn element(&self, dark: bool, size: f32, color: Option<Color>) -> El {
+        match self {
+            Self::Icon(icon) => picture(icon).element(dark, size, color),
+            Self::Picture(drawn) => icon(drawn, size)
+                .icon_one_color()
+                .color(color.unwrap_or_else(|| Tone::Plain.color(dark))),
+        }
+    }
+}
+
+impl From<Icon> for Shown {
+    fn from(icon: Icon) -> Self {
+        Self::Icon(icon)
+    }
+}
+
+/// So many pictures of plugins are kept as Rune draws them. A plugin has a hundred at most; the rest are the ones of
+/// code that was loaded before, and all of them are made again when they are too many.
+const KEPT: usize = 1000;
+
+/// The pictures of third-party plugins as Rune draws them, each made once, by the text of its file: two windows may have
+/// two versions of one plugin. `None`: Rune does not draw it.
+static OF_PLUGINS: LazyLock<Mutex<HashMap<Arc<[u8]>, Option<OwnedIcon>>>> =
+    LazyLock::new(Mutex::default);
+
+/// An icon as `plugin` names it. A picture the plugin does not have, or has with something Rune does not draw, is the
+/// icon of plugins.
+pub fn of_plugin(registry: &Registry, plugin: &str, icon: &Icon) -> Shown {
+    let own = match icon {
+        Icon::Picture(path) => registry
+            .picture(plugin, path)
+            .and_then(|text| own_picture(path, &text)),
+        _ => None,
+    };
+    own.map_or_else(|| Shown::Icon(icon.clone()), Shown::Picture)
+}
+
+/// The picture of a file of a plugin. The core has checked that it has nothing but shapes; Rune reads it as what is not
+/// trusted too.
+fn own_picture(path: &str, text: &Arc<[u8]>) -> Option<OwnedIcon> {
+    let mut made = OF_PLUGINS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = made.get(text) {
+        return known.clone();
+    }
+    if made.len() >= KEPT {
+        made.clear();
+    }
+    let drawn = std::str::from_utf8(text).ok();
+    let drawn = drawn.and_then(|text| OwnedIcon::from_restricted_svg(path, text).ok());
+    made.insert(text.clone(), drawn.clone());
+    drawn
 }
 
 fn directory() -> Picture {

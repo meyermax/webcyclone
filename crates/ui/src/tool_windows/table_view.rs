@@ -10,7 +10,7 @@ use rune::{
     text,
 };
 use rust_i18n::t;
-use webcyclone_core::api::tool_windows::CellKind;
+use webcyclone_core::api::{icons::Icon, tool_windows::CellKind};
 use webcyclone_view_api::{Look, Says as _};
 
 use super::{
@@ -20,6 +20,7 @@ use super::{
     view::{check_box, message, rows_key},
 };
 use crate::{
+    icons,
     look::{ICON_SIZE, PLATE_MARGIN, PLATE_RADIUS, WITHOUT_FOCUS},
     scroll_bars,
     theme::TEXT_SIZE,
@@ -239,6 +240,13 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
     let table = &state.table;
     let selected = table.selected() == Some(index as u32);
     let row_data = table.row(index as u32);
+    let of = s.project.as_ref().zip(s.tool_windows.panel(window));
+    let icon_of = |icon: &Icon| match of {
+        Some((project, panel)) => {
+            icons::of_plugin(&project.registry, panel.entry.plugin.as_str(), icon)
+        }
+        None => icon.clone().into(),
+    };
     let mut plate = row()
         .w_full()
         .h_full()
@@ -252,7 +260,8 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
     };
     for (column, declared) in table.columns().iter().enumerate() {
         let cell = row_data.and_then(|row| row.cells.get(column));
-        plate = plate.child(cell_of(window, declared, cell, index, column, look));
+        let place = (index, column);
+        plate = plate.child(cell_of(window, declared, cell, place, &icon_of, look));
     }
     // What a screen reader says: the texts of the cells; a check box says itself.
     let label = row_data.map(|row| {
@@ -287,8 +296,8 @@ fn cell_of(
     window: &str,
     column: &Column,
     cell: Option<&Cell>,
-    index: usize,
-    column_index: usize,
+    (index, column_index): (usize, usize),
+    icon_of: &dyn Fn(&Icon) -> icons::Shown,
     look: &Look,
 ) -> El {
     let base = row().role("gridcell").h_full().px(CELL_PADDING).center_y();
@@ -322,7 +331,7 @@ fn cell_of(
         Some(Cell::Icon { icon, label }) => base
             .label(label.to_string())
             .help(label.to_string())
-            .child(crate::icons::element(icon, look.dark, ICON_SIZE)),
+            .child(icon_of(icon).element(look.dark, ICON_SIZE, None)),
     }
 }
 

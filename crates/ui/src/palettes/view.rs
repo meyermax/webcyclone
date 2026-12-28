@@ -16,7 +16,7 @@ use super::{
     pick_lists, side, text_options,
 };
 use crate::{
-    icons, scroll_bars,
+    scroll_bars,
     shell::title_branch,
     surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
@@ -503,7 +503,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         .on_pointer_move(move |s: &mut State, _: PointerPress| super::pointed_at(s, index))
         .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx));
     if let Some(icon) = &decor.icon {
-        line = line.child(icons::element(icon, look.dark, ICON).a11y_hidden());
+        line = line.child(icon.element(look.dark, ICON, None).a11y_hidden());
     } else if palette.kind == Kind::Everywhere(Tab::All) {
         // The names of the actions are under the ones of the files.
         line = line.child(el().w(ICON));

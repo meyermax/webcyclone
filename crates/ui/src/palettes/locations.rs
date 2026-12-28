@@ -138,7 +138,7 @@ fn row_of(piece: &Rc<Piece>) -> Row {
         group: None,
         target: Target::Place(piece.place.clone()),
         decor: Decor {
-            icon: Some(Icon::File(name.to_owned())),
+            icon: Some(Icon::File(name.to_owned()).into()),
             code: Some(piece.clone()),
             ..Decor::default()
         },
