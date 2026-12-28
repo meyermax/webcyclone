@@ -163,8 +163,10 @@ fn nav1_typescript_of_pnpm_is_found() {
     assert_eq!(client.server().process.command.program, program);
 }
 
+/// NAV-1, L2: TypeScript 5 whose package lacks its `tsserver.js`, and TypeScript 7 whose package of the platform is of
+/// another version, are not run. One that is whole is: `tsserver.rs`.
 #[test]
-fn nav1_typescript_6_or_a_package_of_another_version_is_not_run() {
+fn nav1_a_package_that_is_not_whole_or_of_another_version_is_not_run() {
     let runtime = &ManualRuntime::new();
     let client = Client::new(runtime).with_typescript("5.9.3");
     client.host.trust.set(true);
