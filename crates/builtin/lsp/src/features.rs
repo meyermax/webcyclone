@@ -632,7 +632,9 @@ impl LanguageHandler for Lsp {
                     self.package_format(document, range).await
                 }
                 provider if provider == self.ids.provider => {
-                    if !self.can("documentFormattingProvider") {
+                    // An error would be the answer, and nobody else would be asked.
+                    let is_off = self.described().is_none() && self.is_off();
+                    if is_off || !self.can("documentFormattingProvider") {
                         return Ok(None);
                     }
                     let server = self.server_of(&document.path).await;
@@ -666,6 +668,9 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
             // The document is on the screen.
             let server = self.server_of(&document.path).await;
             server.look_at(&document.path);
