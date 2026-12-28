@@ -47,7 +47,7 @@ use crate::{
     project::Project,
     scroll_bars,
     surface::{self, CONTROL_RADIUS, Face},
-    theme,
+    theme::{self, Look},
     window::State,
 };
 

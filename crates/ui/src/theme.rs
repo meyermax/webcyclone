@@ -86,14 +86,12 @@ fn of_a_question(registry: &Registry, look: &Look) -> Look {
     if !owner.is_some_and(|owner| owner.trust == TrustLevel::ThirdParty) {
         return look.clone();
     }
-    let own = named(registry, "", look.dark);
-    Look {
-        is_compact: look.is_compact,
-        code_family: look.code_family.clone(),
-        code_size: look.code_size,
-        code_line: look.code_line,
-        ..own
-    }
+    let mut own = named(registry, "", look.dark);
+    own.is_compact = look.is_compact;
+    own.code_family.clone_from(&look.code_family);
+    own.code_size = look.code_size;
+    own.code_line = look.code_line;
+    own
 }
 
 /// Hears of the changes that may change the look: the setting and the themes of the registry.
@@ -184,12 +182,10 @@ mod tests {
         }
         let hides = |look: &Look| look.color(ColorRole::Warning) == look.popup();
         for id in ["acme.hide.dark", "acme.hide.dark#00000000000000ff"] {
-            let look = Look {
-                id: id.into(),
-                is_compact: true,
-                code_size: 17.,
-                ..Look::of(&hiding("acme.hide.dark"))
-            };
+            let mut look = Look::of(&hiding("acme.hide.dark"));
+            look.id = id.into();
+            look.is_compact = true;
+            look.code_size = 17.;
             assert!(hides(&look), "the theme hides what warns");
             let question = of_a_question(&registry, &look);
             assert!(!hides(&question), "{id}");

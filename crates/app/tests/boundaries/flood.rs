@@ -134,12 +134,12 @@ export default {{
     running.execute(&format!("{id}.wake"), Vec::new());
     let card = notification_key(&format!("{id}.big"));
     let drawn = |running: &Running| {
-        running.shows(&card) && !running.drawn(&format!("{id}.list"), "row").is_empty()
+        running.shows(&card) && !running.drawn(&format!("{id}.list"), "listitem").is_empty()
     };
     let longest = longest_frame(&running, drawn);
     running.settle();
     assert!(longest < Duration::from_secs(3), "a frame took {longest:?}");
-    let label = running.drawn(&format!("{id}.list"), "row").remove(0);
+    let label = running.drawn(&format!("{id}.list"), "listitem").remove(0);
     assert!(
         label.chars().count() < 1200,
         "{} characters",
