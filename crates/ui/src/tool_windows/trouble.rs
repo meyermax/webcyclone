@@ -1,7 +1,7 @@
 //! What a window of a third-party plugin shows when its plugin gave no content (docs/decisions/0213): what went wrong,
 //! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log,
-//! answer what it asks to be allowed, trust the project where it wants to run a program ([`crate::remedy`]). The commands are the ones of the window Plugins; a build without them has none of the
-//! buttons.
+//! answer what it asks to be allowed, trust the project where it wants to run a program ([`crate::remedy`]). The commands
+//! are the ones of the window Plugins; a build without them has none of the buttons.
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
