@@ -254,7 +254,7 @@ fn clone(editor: &mut Editor, above: bool) -> bool {
 /// The structure of the text in the field: it may be newer than what the documents have.
 fn structure_of(tab: &Tab) -> Structure {
     let known = tab.parts.grammars.known();
-    match known.filter(|_| *tab.edit.text == *tab.snapshot) {
+    match known.filter(|_| tab.is_of_the_version()) {
         Some(known) => Structure::by_a_grammar(&tab.language, &tab.edit.text, &known),
         None => Structure::of(&tab.language, &tab.edit.text),
     }

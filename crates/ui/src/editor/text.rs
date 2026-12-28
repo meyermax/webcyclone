@@ -97,15 +97,76 @@ pub fn position_near(text: &str, offset: usize, anchor: (usize, usize)) -> Posit
 /// The byte offset of a position of a text with `\n` line breaks: a line past the end is the end of the text, a
 /// character past the end of its line the end of the line, one inside a character the start of it.
 pub fn offset(text: &str, position: Position) -> usize {
-    let bytes = text.as_bytes();
-    let mut start = 0;
-    for _ in 0..position.line {
-        match memchr_line_feed(&bytes[start..]) {
-            Some(at) => start += at + 1,
-            None => return text.len(),
-        }
+    match start_of(text.as_bytes(), position.line as usize) {
+        Some(start) => in_the_line(text, start, position.character),
+        None => text.len(),
     }
-    in_the_line(text, start, position.character)
+}
+
+/// Where the line `line` of a text starts; `None` when there are fewer lines. The lines of a block are counted, and only the
+/// block that has the line is gone through.
+fn start_of(bytes: &[u8], line: usize) -> Option<usize> {
+    const BLOCK: usize = 4096;
+    let (mut at, mut left) = (0, line);
+    while left > 0 {
+        let block = &bytes[at..bytes.len().min(at + BLOCK)];
+        let count = count_line_feeds(block);
+        if count >= left {
+            for _ in 0..left {
+                at += memchr_line_feed(&bytes[at..])? + 1;
+            }
+            return Some(at);
+        }
+        if block.is_empty() {
+            return None;
+        }
+        (at, left) = (at + block.len(), left - count);
+    }
+    Some(at)
+}
+
+/// Whether two texts are the same one: a comparison goes over all of both when they are.
+pub fn is_the_same(a: &str, b: &str) -> bool {
+    #[cfg(test)]
+    if a.len() == b.len() {
+        COMPARED.with(|compared| compared.set(compared.get() + 1));
+    }
+    a == b
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often [`is_the_same`] went over two texts — of another length they are not the same at once —, for the tests that
+    /// count the walks of a frame.
+    pub static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The offsets of many positions of one text: each is counted from the one before it, so a list in the order of the text
+/// costs one walk, and not one for each.
+pub struct Places<'a> {
+    text: &'a str,
+    /// Where the line found last starts, and its number.
+    last: (usize, usize),
+}
+
+impl<'a> Places<'a> {
+    pub fn new(text: &'a str) -> Self {
+        Self { text, last: (0, 0) }
+    }
+
+    /// [`offset`] of a position.
+    pub fn offset(&mut self, position: Position) -> usize {
+        let line = position.line as usize;
+        if line < self.last.1 {
+            self.last = (0, 0);
+        }
+        let (at, known) = self.last;
+        let Some(start) = start_of(&self.text.as_bytes()[at..], line - known) else {
+            return self.text.len();
+        };
+        self.last = (at + start, line);
+        in_the_line(self.text, at + start, position.character)
+    }
 }
 
 /// [`offset`], counted from a place whose line is known (see [`line_near`]).
@@ -141,14 +202,7 @@ fn in_the_line(text: &str, start: usize, character: u32) -> usize {
 
 /// Where the line `lines` lines after the one that starts at `from` starts; the end of the text when there is none.
 pub fn line_start(text: &str, from: usize, lines: usize) -> usize {
-    let mut start = from;
-    for _ in 0..lines {
-        match memchr_line_feed(&text.as_bytes()[start..]) {
-            Some(at) => start += at + 1,
-            None => return text.len(),
-        }
-    }
-    start
+    start_of(&text.as_bytes()[from..], lines).map_or(text.len(), |start| from + start)
 }
 
 fn memchr_line_feed(bytes: &[u8]) -> Option<usize> {
@@ -320,6 +374,53 @@ mod tests {
 
     /// NFR-1: the text before the place that is known is not read, so a key in the middle of a long file costs as much as
     /// one at its start: a line that is wrong there stays wrong by as much.
+    #[test]
+    fn nfr1_the_places_of_a_long_text_are_the_ones_of_its_lines() {
+        let line = |n: usize| match n % 7 {
+            0 => String::new(),
+            1 => "é🚀 ends".to_owned(),
+            _ => format!("line {n} {}", "x".repeat(n % 90)),
+        };
+        // Longer than several blocks, with and without a line break at the end.
+        for text in [
+            (0..900).map(line).collect::<Vec<_>>().join("\n"),
+            (0..900).map(|n| line(n) + "\n").collect(),
+            String::new(),
+            "\n".repeat(5000),
+        ] {
+            // Line by line, as nobody could get it wrong.
+            let slow = |at: Position| {
+                let mut start = 0;
+                for (number, line) in text.split('\n').enumerate() {
+                    if number == at.line as usize {
+                        let mut left = at.character as usize;
+                        for (offset, letter) in line.char_indices() {
+                            if left < letter.len_utf16() {
+                                return start + offset;
+                            }
+                            left -= letter.len_utf16();
+                        }
+                        return start + line.len();
+                    }
+                    start += line.len() + 1;
+                }
+                text.len()
+            };
+            let mut places = Places::new(&text);
+            // In the order of the text, back, far ahead and past the end.
+            for line in (0..900)
+                .step_by(13)
+                .chain([3, 899, 898, 0, 901, 5, 4999, 5000, 9000, 1])
+            {
+                for character in [0, 1, 2, 3, 40, 500] {
+                    let at = Position::new(line, character);
+                    assert_eq!(offset(&text, at), slow(at), "{at:?}");
+                    assert_eq!(places.offset(at), slow(at), "{at:?} after others");
+                }
+            }
+        }
+    }
+
     #[test]
     fn sa_nfr1_a_place_is_counted_from_the_one_that_is_known() {
         let near = (TEXT.len(), 1000);

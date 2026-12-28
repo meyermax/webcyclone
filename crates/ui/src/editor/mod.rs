@@ -1449,6 +1449,7 @@ fn keep_changes(editor: &mut Editor, id: u64) {
             };
             // Whether the text has to be saved is about what is on the disk now: it may be what the tab saved before.
             tab.saved = Arc::from(read.file.text);
+            tab.is_it_the_saved_one();
         }
         // The file cannot be read: the save writes the text over whatever it is.
         Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },

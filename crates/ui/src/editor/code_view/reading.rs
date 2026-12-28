@@ -99,13 +99,13 @@ impl Tab {
     /// The structure of the text as it is now; `None` until it is read after an edit.
     pub(in crate::editor) fn structure(&self) -> Option<&Arc<Structure>> {
         let (version, structure) = self.parts.code_view.structure.as_ref()?;
-        (*version == self.version && *self.edit.text == *self.snapshot).then_some(structure)
+        (*version == self.version && self.is_of_the_version()).then_some(structure)
     }
 }
 
 /// Reads the version of the text that a tab has, if it was not read yet, in the frame or the keystroke that needs it.
 pub(super) fn read_now(tab: &mut Tab, at_first: AtFirst) {
-    if tab.structure().is_some() || *tab.edit.text != *tab.snapshot {
+    if tab.structure().is_some() || !tab.is_of_the_version() {
         return;
     }
     let patterns = tab.parts.code_view.patterns.clone();
@@ -275,7 +275,7 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
         hints::ask(tab, &services, others, height, reading);
     }
     let is_new = tab.parts.code_view.folding.is_new();
-    if is_new && tab.lines < READ_AT_ONCE && *tab.edit.text == *tab.snapshot {
+    if is_new && tab.lines < READ_AT_ONCE && tab.is_of_the_version() {
         read_now(tab, at_first(settings));
         changed = true;
     }

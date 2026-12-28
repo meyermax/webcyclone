@@ -372,7 +372,7 @@ fn take(editor: &mut Editor, part: &str) -> bool {
 pub fn view(s: &State, tab: &Tab, rows: &Rows, style: TextStyle, left: f32) -> Vec<El> {
     let look = &s.look;
     let shown = s.editor.parts.grey.shown.as_ref();
-    let is_front = s.editor.front == Some(tab.id) && *tab.edit.text == *tab.snapshot;
+    let is_front = s.editor.front == Some(tab.id) && tab.is_of_the_version();
     let Some(rest) = shown.filter(|_| is_front).and_then(|shown| shown.rest(tab)) else {
         return Vec::new();
     };

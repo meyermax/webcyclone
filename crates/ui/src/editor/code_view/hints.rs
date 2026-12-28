@@ -518,7 +518,7 @@ pub(in crate::editor) fn view(
     height: f32,
 ) -> Vec<El> {
     let shown = &tab.parts.code_view.hints.shown;
-    if shown.is_empty() || *tab.edit.text != *tab.snapshot {
+    if shown.is_empty() || !tab.is_of_the_version() {
         return Vec::new();
     }
     let line = style.line_px();
