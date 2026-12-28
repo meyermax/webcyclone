@@ -14,7 +14,7 @@ use std::{
 
 use tempfile::TempDir;
 use webcyclone_core::{
-    Operations, ProjectPaths, ProjectWatcher, Runtime, StatusItems,
+    Change, Operations, ProjectPaths, ProjectWatcher, Runtime, StatusItems,
     api::errors::ApiError,
     testing::{TestHost, ThreadRuntime, eventually, wait},
 };

@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Command,
     errors::ApiError,
@@ -12,9 +13,9 @@ use webcyclone_core::api::{
     native_views::EditorView,
 };
 
-use super::{level, lists, lock, of_plugins, own_types, picture, settings, types, viewer};
+use super::{level, lists, lock, of_plugins, own_types, picture, servers, settings, types, viewer};
 use crate::{
-    editor::{Editor, menu::items::OPENING, no_editor, requests::Where},
+    editor::{Editor, language::tools, menu::items::OPENING, no_editor, requests::Where},
     tool_windows::Native,
     window::State,
 };
@@ -85,7 +86,12 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             "editor.kinds.commands.highlighting_level",
             Some(IN_A_TEXT),
         ),
-        // The status bar runs it wherever the focus is.
+        // The status bar runs these two wherever the focus is.
+        (
+            servers::CHOOSE,
+            "editor.kinds.commands.choose_typescript_server",
+            None,
+        ),
         (
             lock::TOGGLE_READ_ONLY,
             "editor.kinds.commands.toggle_read_only",
@@ -116,6 +122,7 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         item.into(),
         types::contribution().into(),
         of_plugins::contribution().into(),
+        servers::contribution().into(),
     ];
     let settings = settings::contributions().map(Contribution::from);
     commands.chain(others).chain(settings).collect()
@@ -147,6 +154,12 @@ pub(in crate::editor) fn run(s: &mut State, command: &str) -> Option<Result<(), 
     }
     match command {
         own_types::EDIT => return Some(own_types::edit(s)),
+        servers::CHOOSE => {
+            if !servers::choose(s) {
+                let words = t!("editor.kinds.servers.none").into_owned();
+                tools::say(&mut s.editor, words);
+            }
+        }
         SHOW_PICTURE => {
             let Some(tab) = s.editor.front() else {
                 return Some(Err(no_editor(command)));

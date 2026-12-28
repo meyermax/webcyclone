@@ -2052,6 +2052,7 @@ pub const CLOSED: &[Closed] = &[
         "settings.set with `data-files.schemas`",
     ),
     asks("editor.highlighting-level", CHOOSE, ASK),
+    asks("editor.choose-typescript-server", CHOOSE, ASK),
     person(
         "editor.toggle-read-only",
         "changes whether a file may be written",
@@ -2637,7 +2638,7 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 5] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 6] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
@@ -2649,6 +2650,10 @@ pub const CLOSED_SETTINGS: [ClosedSetting; 5] = [
     ClosedSetting {
         key: "editor.files-of-plugins",
         why: "gives a plugin the files that the program has a language for",
+    },
+    ClosedSetting {
+        key: "editor.typescript-answers",
+        why: "says whose language server answers for TypeScript: the one of the project or the one of a plugin",
     },
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",

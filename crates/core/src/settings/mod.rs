@@ -58,6 +58,15 @@ use layer::Layer;
 use subscription::{FileSubscribers, Subscribers};
 use watch::{Stamp, Watched};
 
+/// Whom the person gives their files to: a project says nothing of it, and its value is as if it were not there (SEC-1,
+/// docs/decisions/0215).
+const OF_THE_PERSON: [&str; 2] = ["editor.files-of-plugins", "editor.typescript-answers"];
+
+/// Whether the value of a layer counts for a setting.
+fn counts(layer: SettingsLayer, key: &str) -> bool {
+    layer != SettingsLayer::Project || !OF_THE_PERSON.contains(&key)
+}
+
 /// How long a [`Call`] of the store waits for the disk.
 const DISK_LIMIT: Duration = Duration::from_secs(5);
 
@@ -388,7 +397,7 @@ impl SettingsStore {
         let setting = self.0.find(key)?;
         let layers = lock(&self.0.layers);
         let check = layers.checks.get(key);
-        let mut found = layers.layers.iter();
+        let mut found = layers.layers.iter().filter(|own| counts(own.layer, key));
         let origin = found.find(|layer| layer.value(&setting.value, check).is_some());
         Ok(origin.map(|layer| layer.layer))
     }
@@ -800,7 +809,8 @@ impl Layers {
     /// The current value: from the strongest layer that has one, else the default.
     fn value(&self, setting: &Setting) -> Value {
         let check = self.checks.get(&setting.key);
-        let mut layers = self.layers.iter();
+        let layers = self.layers.iter();
+        let mut layers = layers.filter(|own| counts(own.layer, &setting.key));
         let value = layers.find_map(|layer| layer.value(setting, check));
         value.unwrap_or_else(|| setting.default.clone())
     }
