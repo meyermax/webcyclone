@@ -8,7 +8,8 @@ use std::{
 };
 
 use rquickjs::{
-    CatchResultExt, Context, Ctx, Error, Function, Module, Object, Persistent, Runtime, WriteOptions,
+    CatchResultExt, Context, Ctx, Error, Function, Module, Object, Persistent, Runtime,
+    WriteOptions,
     loader::{ImportAttributes, Loader, Resolver},
     module::{Declarations, Declared, Exports, ModuleDef},
 };
@@ -70,7 +71,9 @@ thread_local! {
 /// The links of the modules for the next plugin that is loaded or compiled from its source; bytecode has the ones
 /// it was compiled with.
 pub fn set_links(links: Vec<Link>) {
-    let links = links.into_iter().map(|link| ((link.module, link.specifier), link.target));
+    let links = links
+        .into_iter()
+        .map(|link| ((link.module, link.specifier), link.target));
     LINKS.set(links.collect());
 }
 
@@ -84,7 +87,10 @@ pub fn limits() -> Limits {
 }
 
 /// Runs `work` in the context of the plugin.
-pub fn with<R>(place: &str, work: impl for<'js> FnOnce(&Ctx<'js>) -> Result<R, ApiError>) -> Result<R, ApiError> {
+pub fn with<R>(
+    place: &str,
+    work: impl for<'js> FnOnce(&Ctx<'js>) -> Result<R, ApiError>,
+) -> Result<R, ApiError> {
     PLUGIN.with_borrow(|plugin| match plugin {
         Some(plugin) => plugin.context.with(|ctx| work(&ctx)),
         None => Err(errors::engine(place, "no plugin is loaded")),
@@ -97,20 +103,37 @@ pub fn handler<'js>(
     handler: &str,
     method: &str,
 ) -> Result<(Object<'js>, Function<'js>), Option<ApiError>> {
-    let handlers = PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
-    let handlers = handlers.ok_or(None)?.restore(ctx).map_err(|error| Some(errors::engine(handler, error.to_string())))?;
-    let object = handlers.get::<_, Option<Object>>(handler).ok().flatten().ok_or(None)?;
-    let function = object.get::<_, Option<Function>>(method).ok().flatten().ok_or(None)?;
+    let handlers =
+        PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
+    let handlers = handlers
+        .ok_or(None)?
+        .restore(ctx)
+        .map_err(|error| Some(errors::engine(handler, error.to_string())))?;
+    let object = handlers
+        .get::<_, Option<Object>>(handler)
+        .ok()
+        .flatten()
+        .ok_or(None)?;
+    let function = object
+        .get::<_, Option<Function>>(method)
+        .ok()
+        .flatten()
+        .ok_or(None)?;
     Ok((object, function))
 }
 
 /// Whether the plugin exports the handler object.
 pub fn has_handler(ctx: &Ctx<'_>, handler: &str) -> bool {
-    let handlers = PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
+    let handlers =
+        PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
     let Some(Ok(handlers)) = handlers.map(|handlers| handlers.restore(ctx)) else {
         return false;
     };
-    handlers.get::<_, Option<Object>>(handler).ok().flatten().is_some()
+    handlers
+        .get::<_, Option<Object>>(handler)
+        .ok()
+        .flatten()
+        .is_some()
 }
 
 /// What the handlers of the plugin are: `commandHandler.run`, own and inherited methods of each object of the
@@ -136,7 +159,8 @@ const METHODS: &str = r#"
 
 /// The methods of the handlers of the loaded plugin, see [`METHODS`].
 pub fn methods(ctx: &Ctx<'_>) -> rquickjs::Result<Vec<String>> {
-    let handlers = PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
+    let handlers =
+        PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
     let Some(handlers) = handlers else {
         return Ok(Vec::new());
     };
@@ -204,7 +228,12 @@ pub fn take_refused() -> Option<Refused> {
 }
 
 fn refuse(code: &'static str, base: &str, name: &str, message: &'static str) -> Error {
-    REFUSED.set(Some(Refused { code, base: base.to_owned(), name: name.to_owned(), message }));
+    REFUSED.set(Some(Refused {
+        code,
+        base: base.to_owned(),
+        name: name.to_owned(),
+        message,
+    }));
     Error::new_resolving_message(base, name, message)
 }
 
@@ -223,11 +252,22 @@ impl Resolver for PluginResolver {
             if target == SDK || self.paths.contains(target) {
                 return Ok(target.clone());
             }
-            return Err(refuse("plugin.missing-file", base, name, "there is no such file in the plugin"));
+            return Err(refuse(
+                "plugin.missing-file",
+                base,
+                name,
+                "there is no such file in the plugin",
+            ));
         }
         let path = if name.starts_with("./") || name.starts_with("../") {
-            join(base, name)
-                .ok_or_else(|| refuse("plugin.outside", base, name, "it goes out of the folder of the plugin"))?
+            join(base, name).ok_or_else(|| {
+                refuse(
+                    "plugin.outside",
+                    base,
+                    name,
+                    "it goes out of the folder of the plugin",
+                )
+            })?
         } else if self.paths.iter().any(|path| path == base) {
             let message = "a plugin imports its own files with `./` or `../` and the services from `webcyclone:plugin`; \
                            packages are not supported";
@@ -238,7 +278,12 @@ impl Resolver for PluginResolver {
         if self.paths.contains(&path) {
             Ok(path)
         } else {
-            Err(refuse("plugin.missing-file", base, name, "there is no such file in the plugin"))
+            Err(refuse(
+                "plugin.missing-file",
+                base,
+                name,
+                "there is no such file in the plugin",
+            ))
         }
     }
 }
@@ -291,7 +336,10 @@ impl Loader for PluginLoader {
 /// one can still break the memory of this instance, which is inside WASM: the host throws the instance away
 /// after a trap, its process is not touched.
 #[allow(unsafe_code)]
-fn load_module_bytecode<'js>(ctx: &Ctx<'js>, bytes: &[u8]) -> rquickjs::Result<Module<'js, Declared>> {
+fn load_module_bytecode<'js>(
+    ctx: &Ctx<'js>,
+    bytes: &[u8],
+) -> rquickjs::Result<Module<'js, Declared>> {
     // SAFETY: see above; the boundary is the sandbox of WASM, not this function.
     unsafe { Module::load(ctx.clone(), bytes) }
 }
@@ -362,7 +410,13 @@ fn new_runtime(code: Code, links: Links) -> rquickjs::Result<(Runtime, Context)>
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     runtime.set_interrupt_handler(Some(Box::new(calls::interrupted)));
     runtime.set_host_promise_rejection_tracker(Some(Box::new(calls::rejection)));
-    runtime.set_loader(PluginResolver { paths: code.paths(), links }, PluginLoader { code });
+    runtime.set_loader(
+        PluginResolver {
+            paths: code.paths(),
+            links,
+        },
+        PluginLoader { code },
+    );
     let context = Context::full(&runtime)?;
     Ok((runtime, context))
 }
@@ -370,19 +424,32 @@ fn new_runtime(code: Code, links: Links) -> rquickjs::Result<(Runtime, Context)>
 /// A fresh runtime for the plugin, with `console`, the encoder and the decoder of UTF-8, `ApiError` and the helpers of the conversions.
 fn start(place: &str, code: Code, links: Links) -> Result<(), ApiError> {
     unload();
-    let (runtime, context) = new_runtime(code, links).map_err(|error| errors::engine(place, error.to_string()))?;
+    let (runtime, context) =
+        new_runtime(code, links).map_err(|error| errors::engine(place, error.to_string()))?;
     context.with(|ctx| {
-        let installed = install_console(&ctx).and_then(|()| errors::install(&ctx)).and_then(|()| convert::install(&ctx)).and_then(|()| encoding::install(&ctx));
+        let installed = install_console(&ctx)
+            .and_then(|()| errors::install(&ctx))
+            .and_then(|()| convert::install(&ctx))
+            .and_then(|()| encoding::install(&ctx));
         installed.map_err(|error| errors::engine(place, error.to_string()))
     })?;
-    PLUGIN.with_borrow_mut(|plugin| *plugin = Some(Plugin { handlers: None, context, _runtime: runtime }));
+    PLUGIN.with_borrow_mut(|plugin| {
+        *plugin = Some(Plugin {
+            handlers: None,
+            context,
+            _runtime: runtime,
+        })
+    });
     Ok(())
 }
 
 pub async fn load_source(files: Vec<SourceFile>, main: String) -> Result<(), ApiError> {
     let call = engine_host::started();
     let place = "engine.load-source";
-    let files: BTreeMap<_, _> = files.into_iter().map(|file| (file.path, file.text)).collect();
+    let files: BTreeMap<_, _> = files
+        .into_iter()
+        .map(|file| (file.path, file.text))
+        .collect();
     if !files.contains_key(&main) {
         return Err(missing_main(place, &main));
     }
@@ -413,7 +480,12 @@ fn missing_main(place: &str, main: &str) -> ApiError {
 pub async fn load_bytecode(bytecode: Vec<u8>) -> Result<(), ApiError> {
     let call = engine_host::started();
     let place = "engine.load-bytecode";
-    let Container { main, modules, links, sources } = read_bytecode(&bytecode).map_err(|message| {
+    let Container {
+        main,
+        modules,
+        links,
+        sources,
+    } = read_bytecode(&bytecode).map_err(|message| {
         errors::error(
             "plugin.broken-bytecode",
             place,
@@ -492,7 +564,9 @@ fn read_bytecode(bytes: &[u8]) -> Result<Container, String> {
     }
     let format = reader.number()?;
     if format != BYTECODE_FORMAT {
-        return Err(format!("the format is {format}, the engine reads {BYTECODE_FORMAT}"));
+        return Err(format!(
+            "the format is {format}, the engine reads {BYTECODE_FORMAT}"
+        ));
     }
     let count = reader.number()?;
     let mut modules = BTreeMap::new();
@@ -502,10 +576,14 @@ fn read_bytecode(bytes: &[u8]) -> Result<Container, String> {
         let code = reader.bytes()?;
         match code {
             [version, ..] if *version != QUICKJS_BYTECODE => {
-                return Err(format!("{path}: the version of QuickJS is {version}, the engine has {QUICKJS_BYTECODE}"));
+                return Err(format!(
+                    "{path}: the version of QuickJS is {version}, the engine has {QUICKJS_BYTECODE}"
+                ));
             }
             [_, a, b, c, d, ..] if u32::from_le_bytes([*a, *b, *c, *d]) == UNCHECKED => {
-                return Err(format!("{path}: the checksum is the one QuickJS does not check"));
+                return Err(format!(
+                    "{path}: the checksum is the one QuickJS does not check"
+                ));
             }
             [_, _, _, _, _, ..] => {}
             _ => return Err(format!("{path}: too short")),
@@ -528,7 +606,12 @@ fn read_bytecode(bytes: &[u8]) -> Result<Container, String> {
         return Err("there are bytes after the sources".into());
     }
     let main = main.ok_or_else(|| "there are no modules".to_owned())?;
-    Ok(Container { main, modules, links, sources })
+    Ok(Container {
+        main,
+        modules,
+        links,
+        sources,
+    })
 }
 
 /// Bytecode of the entry module and of every module it imports, each with its lines for the stacks. QuickJS
@@ -538,7 +621,10 @@ fn read_bytecode(bytes: &[u8]) -> Result<Container, String> {
 pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, ApiError> {
     let call = engine_host::started();
     let place = "engine.compile";
-    let sources: BTreeMap<_, _> = files.into_iter().map(|file| (file.path, file.text)).collect();
+    let sources: BTreeMap<_, _> = files
+        .into_iter()
+        .map(|file| (file.path, file.text))
+        .collect();
     let Some(main_text) = sources.get(&main).cloned() else {
         return Err(missing_main(place, &main));
     };
@@ -556,8 +642,14 @@ pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, Ap
     errors::keep_sources(sources.clone());
     let texts = sources.clone();
     runtime.set_loader(
-        PluginResolver { paths, links: links.clone() },
-        CompilingLoader { sources, compiled: compiled.clone() },
+        PluginResolver {
+            paths,
+            links: links.clone(),
+        },
+        CompilingLoader {
+            sources,
+            compiled: compiled.clone(),
+        },
     );
     let context = Context::full(&runtime).map_err(engine_error)?;
     context.with(|ctx| -> Result<(), ApiError> {
@@ -585,7 +677,10 @@ pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, Ap
             write_part(&mut out, part.as_bytes());
         }
     }
-    let kept: Vec<_> = compiled.iter().filter_map(|(path, _)| Some((path, texts.get(path)?))).collect();
+    let kept: Vec<_> = compiled
+        .iter()
+        .filter_map(|(path, _)| Some((path, texts.get(path)?)))
+        .collect();
     out.extend_from_slice(&(kept.len() as u32).to_le_bytes());
     for (path, text) in kept {
         write_part(&mut out, path.as_bytes());
@@ -613,7 +708,9 @@ impl Loader for CompilingLoader {
             return Err(Error::new_loading(name));
         };
         let module = Module::declare(ctx.clone(), name, text.as_bytes())?;
-        self.compiled.borrow_mut().push((name.to_string(), module.write(WriteOptions::default())?));
+        self.compiled
+            .borrow_mut()
+            .push((name.to_string(), module.write(WriteOptions::default())?));
         Ok(module)
     }
 }
