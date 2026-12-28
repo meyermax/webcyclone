@@ -35,7 +35,6 @@ use crate::{
 pub const UNUSED: &str = "lsp.unused-exports";
 /// Whether the promises that nobody waits for are.
 pub const PROMISES: &str = "lsp.forgotten-promises";
-pub(crate) const TASK: &str = "lsp.own-checks";
 
 /// Who found a forgotten promise, and its code: all such problems of a file have one fix.
 const SOURCE: &str = "WebCyclone";
@@ -107,7 +106,8 @@ impl Lsp {
             }
             !std::mem::replace(&mut own.running, true)
         };
-        if start && self.host.background.start(TASK.into()).is_err() {
+        let task = self.ids.own_checks.clone();
+        if start && self.host.background.start(task).is_err() {
             self.state().own_checks.running = false;
         }
     }
@@ -128,7 +128,7 @@ impl Lsp {
             }
             let wanted = self.state().own_checks.wanted.clone();
             let open = self.host.documents.open_documents().into_iter();
-            let mut open = open.filter(|document| self.serves(&document.language));
+            let mut open = open.filter(|document| self.serves_document(document));
             let document = wanted.and_then(|(path, _)| open.find(|it| it.path == path));
             let Some(document) = document else {
                 continue;

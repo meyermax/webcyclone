@@ -22,3 +22,5 @@ mod project_tree;
 mod search;
 #[cfg(feature = "builtin-search")]
 mod search_on_disk;
+#[cfg(feature = "builtin-lsp")]
+mod tsserver;

@@ -32,7 +32,7 @@ use crate::{
         problems::intentions::{self, Entry, FixAll, Preview},
         refactor::{
             intentions::list::{self, Row},
-            rename,
+            rename, this,
         },
         regexp,
         source::{
@@ -172,6 +172,8 @@ pub(in crate::editor) enum Found {
     },
     /// The window of the members to generate (N20).
     ToChoose(Box<generate::choose::Choosing>),
+    /// The refactorings of the server, for the list Refactor This (N16).
+    Refactorings(this::Offered),
 }
 
 impl Tools {
@@ -778,6 +780,53 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     });
 }
 
+/// Asks for the refactorings of the server at the caret or for what is selected (N16); the answer goes to the list Refactor
+/// This. Whether there is anybody to ask.
+pub(in crate::editor) fn ask_refactorings(editor: &mut Editor, has_ours: bool) -> bool {
+    let Some((services, asked)) = asked(editor) else {
+        return false;
+    };
+    let Some(tab) = editor.front() else {
+        return false;
+    };
+    let selected = (tab.edit.anchor, tab.edit.focus);
+    let position = |offset| text::position(&tab.snapshot, offset);
+    let (start, end) = tab.edit.range();
+    let range = Range::new(position(start), position(end));
+    let kind = Some(CodeActionKind::Refactoring);
+    let Ok(request) = services.calls.code_actions(&asked.record, range, kind) else {
+        return false;
+    };
+    ask(editor, move |_| async move {
+        // A server that does not run offers nothing: ours do not need it.
+        let mut actions = request.await.unwrap_or_default();
+        actions.retain(|action| action.value.kind == CodeActionKind::Refactoring);
+        Found::Refactorings(this::Offered {
+            record: asked.record,
+            selected,
+            has_ours,
+            actions,
+        })
+    });
+    true
+}
+
+/// An action that was chosen in another list: a person sees what it changes and says yes, or it is made at once when they
+/// want no previews.
+pub(in crate::editor) fn offer_action(
+    editor: &mut Editor,
+    title: String,
+    record: Record,
+    action: Answer<CodeAction>,
+) {
+    if !super::is_on(editor, intentions::PREVIEW) {
+        return make_action(editor, record, action);
+    }
+    let row = action.value.title.clone();
+    list_actions(editor, title, record, vec![row], vec![action]);
+    editor.touched();
+}
+
 /// The action of the whole file with this name, made at once: the contract of the plugins has one kind for all of them but
 /// Optimize Imports (docs/decisions/0183).
 pub(in crate::editor) fn make_of_the_file(editor: &mut Editor, tool: String, title: &'static str) {
@@ -1115,6 +1164,12 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             tools.note = None;
             if is_current(choosing.version) {
                 generate::choose::open(editor, *choosing);
+            }
+        }
+        Found::Refactorings(offered) => {
+            tools.note = None;
+            if is_current(offered.record.version) {
+                this::heard(editor, offered);
             }
         }
         Found::Usages(usages) => {

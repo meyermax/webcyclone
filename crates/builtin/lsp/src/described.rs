@@ -188,12 +188,7 @@ fn client_of(
         permissions: None,
     };
     let has_settings = server.own().is_some();
-    let lsp = Arc::new(Lsp {
-        host,
-        state: std::sync::Mutex::default(),
-        ids,
-        kind: Kind::Described(Box::new(server)),
-    });
+    let lsp = Arc::new(Lsp::new(host, ids, Kind::Described(Box::new(server))));
     Plugin {
         manifest,
         handlers: Handlers {
@@ -628,12 +623,7 @@ impl Lsp {
             self.tell_refused(&error)?;
             return Ok(None);
         }
-        Ok(Some(Program {
-            path,
-            arguments,
-            version: String::new(),
-            origin,
-        }))
+        Ok(Some(Program::new(path, arguments, String::new(), origin)))
     }
 
     /// The task that runs when the client is registered: a document of its languages that is open already

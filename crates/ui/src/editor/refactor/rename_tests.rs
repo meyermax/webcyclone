@@ -6,7 +6,7 @@ use std::{fs, sync::Arc};
 use rune::{Key, Runtime};
 use webcyclone_core::api::{
     documents::DocumentEdits,
-    languages::{RenameCheck, RenameTarget},
+    languages::{CodeAction, CodeActionKind, RenameCheck, RenameTarget},
     text::{Range, TextEdit},
 };
 
@@ -163,6 +163,95 @@ fn n46_nv137_a_digit_chooses_in_the_list_of_the_refactorings() {
     typed(&mut rt, "1");
     assert_eq!(labels(&rt).len(), 2, "the expressions have no digits");
     assert_eq!(text(&rt), code);
+}
+
+/// N16: what the server can do besides comes after ours, shows what it changes and is done with one more Enter, as one step
+/// of undo. The one that ours stands for is left out.
+#[test]
+fn n16_the_refactorings_of_the_server_come_after_ours() {
+    let code = "function area(a: number, b: number) { return a * b; }\n";
+    let action = |title: &str, data: &str| CodeAction {
+        title: title.into(),
+        kind: CodeActionKind::Refactoring,
+        preferred: false,
+        data: data.into(),
+    };
+    let (parameters, returned) = (
+        "Convert parameters to destructured object",
+        "Infer function return type",
+    );
+    let at = position(code, code.find(") {").unwrap() + 1);
+    let edits = vec![DocumentEdits {
+        path: FILE.into(),
+        version: Some(1),
+        edits: vec![TextEdit::new(Range::at(at), ": number")],
+    }];
+    let answers = Answers {
+        actions: vec![
+            action(parameters, "parameters"),
+            action(returned, "returned"),
+        ],
+        previews: [("returned".to_owned(), edits.clone())].into(),
+        edits_of: [("returned".to_owned(), edits)].into(),
+        ..Answers::default()
+    };
+    let (_project, mut rt, _language) = window_of(TestProject::new(), code, answers);
+    let name = code.find("area").unwrap() + 1;
+    put_caret(&mut rt, name);
+    press_keys(&mut rt, "ctrl-t");
+    answered(&mut rt);
+    let lines = labels(&rt);
+    assert_eq!(lines[0], "Rename…");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "Convert Parameters to Destructured Object"),
+        "{lines:?}"
+    );
+    assert_eq!(lines.last().map(String::as_str), Some(returned));
+    assert!(!lines.iter().any(|line| line == parameters), "{lines:?}");
+
+    press(&mut rt, Key::End);
+    press(&mut rt, Key::Enter);
+    wait_until(&mut rt, "what it changes", |s| {
+        let pick = s.editor.language.tools.pick();
+        let preview = pick.and_then(|pick| pick.preview.as_ref());
+        preview.is_some_and(|preview| !preview.lines.is_empty())
+    });
+    assert_eq!(text(&rt), code, "nothing is done yet");
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    let changed = code.replace(") {", "): number {");
+    wait_until(&mut rt, "the edit", |s| {
+        s.editor.front().is_some_and(|tab| tab.edit.text == changed)
+    });
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(text(&rt), code);
+}
+
+/// Where nothing of ours works the list waits for the server, and nothing is said before it answers; one that was closed does
+/// not come back.
+#[test]
+fn n16_a_list_that_was_closed_does_not_come_back() {
+    let answers = Answers {
+        actions: vec![CodeAction {
+            title: "Infer function return type".into(),
+            kind: CodeActionKind::Refactoring,
+            preferred: false,
+            data: "returned".into(),
+        }],
+        ..Answers::default()
+    };
+    let (_project, mut rt, language) = window_of(TestProject::new(), "let a;\n", answers);
+    language.hold();
+    press_keys(&mut rt, "ctrl-t");
+    let is_open = |s: &State| s.editor.parts.refactor.choice.is_some();
+    wait_until(&mut rt, "the list", is_open);
+    press(&mut rt, Key::Escape);
+    language.release();
+    answered(&mut rt);
+    assert!(!is_open(&rt.state));
 }
 
 /// NV-139: the key pressed again opens the dialog: names that are suggested, what else is looked for. What is no code is
