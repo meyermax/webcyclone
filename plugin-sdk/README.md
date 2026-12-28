@@ -206,7 +206,23 @@ files = { read = ["project"] }
 
 Зачем плагину право, он говорит сам: таблица `[permissions]` в `strings/en.toml` с ключами `files-read`, `files-write`, `network`, `processes`, `clipboard-read`, `clipboard-write`, `secrets`, `commands`, до 200 знаков каждый. В вопросе эти слова стоят отдельной строкой «The plugin says: …», чтобы их не приняли за слова программы.
 
- Таблица функций и нужных им разрешений — `GUIDE.md`, «Разрешения».
+Таблица функций и нужных им разрешений — `GUIDE.md`, «Разрешения».
+
+**Файлы вне проекта.** Место называет `plugin.toml`, `~/` — домашняя папка человека; в коде путь к ней даёт `project.absolutePath`:
+
+```toml
+[permissions]
+files = { read = [{ path = "~/.ssh/config" }, { path = "~/.ssh/configs" }] }
+```
+
+```ts
+const folder = project.absolutePath("~/.ssh/configs");
+for (const entry of await project.readDirectory(folder)) {
+  const config = await documents.read(`${folder}/${entry.name}`);
+}
+```
+
+Этот же путь передавайте программам: `~` в их аргументах никто не раскроет. Без `absolutePath` `~/…` — папка с именем `~` в проекте.
 
 **Программы.** `processes.start` даёт номер, дальше — `processes.write`, `closeInput` и `read`. Пишут и читают байты: текст в них переводит `new TextEncoder().encode(текст)`, обратно — один `TextDecoder` на весь вывод, `decode(часть, { stream: true })`, потому что буква может оказаться разрезанной между двумя частями. Команда длится до 5 с, поэтому долгую программу не ждите: конец любой своей программы плагин с `[[project-listener]]` услышит событием `program-ended` — и когда она закончилась сама, и когда человек отозвал право или доверие.
 

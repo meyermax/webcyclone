@@ -78,13 +78,24 @@ interface project {
   /// order. The root is the empty path. Entries whose names are not Unicode are left out.
   ///
   /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
-  /// real path.
+  /// real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when
+  /// a person allowed it that place; built-in plugins read the project only.
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
 
   /// When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
   /// about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
   /// `read-directory`. Added in 0.4.2.
   read-times: async func(path: string) -> result<list<entry-time>, api-error>;
+
+  /// The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the
+  /// command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home
+  /// directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~`
+  /// for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not
+  /// be there, and symbolic links stay as they are.
+  ///
+  /// A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is
+  /// written: a path in the home directory has the name of the person. Added in 0.4.3.
+  absolute-path: func(path: string) -> result<string, api-error>;
 
   /// Whether the user said that the project is trusted. A plugin runs nothing that the project
   /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at

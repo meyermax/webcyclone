@@ -28,6 +28,7 @@ pub struct LocalProject {
     paths: Arc<ProjectPaths>,
     runtime: Arc<dyn Runtime>,
     trust: Option<ProjectTrust>,
+    reaches_outside: bool,
 }
 
 impl LocalProject {
@@ -38,7 +39,18 @@ impl LocalProject {
             paths: Arc::new(ProjectPaths::new(root)?),
             runtime,
             trust: None,
+            reaches_outside: false,
         })
+    }
+
+    /// With this, a directory outside of the project is read too, by its absolute path: for the third-party plugins, whose
+    /// every path is checked against what a person allowed before it comes here (PL-14). The built-in plugins have no such
+    /// check, and an agent names paths to their commands: they read the project only.
+    pub fn with_what_is_outside(self) -> Self {
+        Self {
+            reaches_outside: true,
+            ..self
+        }
     }
 
     /// With this, the project may be trusted; without, it never is.
@@ -57,7 +69,10 @@ impl LocalProject {
     }
 
     fn place(&self, path: &str) -> String {
-        self.paths.place(path)
+        match Path::new(path).is_absolute() {
+            true => format!("directory {path}"),
+            false => self.paths.place(path),
+        }
     }
 
     fn read_error(&self, path: &str, error: &io::Error) -> ApiError {
@@ -113,6 +128,12 @@ impl Project for LocalProject {
         self.trust.as_ref().is_some_and(ProjectTrust::is_trusted)
     }
 
+    fn absolute_path(&self, path: String) -> Result<String, ApiError> {
+        let home = std::env::home_dir();
+        let absolute = self.paths.from_home(&path, home.as_deref())?;
+        Ok(absolute.to_string_lossy().into_owned())
+    }
+
     fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
         Box::pin(self.read(path, describe))
     }
@@ -129,7 +150,10 @@ impl LocalProject {
         path: String,
         describe: fn(&fs::DirEntry) -> Option<T>,
     ) -> Result<Vec<T>, ApiError> {
-        let directory = self.resolve(&path)?;
+        let directory = match self.reaches_outside {
+            true => self.paths.absolute(&path)?,
+            false => self.resolve(&path)?,
+        };
         let (result, receiver) = async_channel::bounded(1);
         self.runtime.spawn(Box::pin(async move {
             let entries = list(&directory, describe, || !result.is_closed());
@@ -258,6 +282,45 @@ mod tests {
         assert!(runtime.result(&mut absent).is_none());
         let error = runtime.result(&mut absent).expect("an answer").unwrap_err();
         assert_eq!(error.code, "project.not-found");
+    }
+
+    /// The project of the third-party plugins reads a directory outside, once a person allowed it (the check is before it);
+    /// the one of the built-in plugins, to which an agent names paths, never does.
+    #[test]
+    fn s7_pl14_only_the_project_of_the_plugins_reads_outside() {
+        use crate::testing::ManualRuntime;
+
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("known.txt"), "").unwrap();
+        let path = outside.path().to_string_lossy().into_owned();
+        let runtime = ManualRuntime::new();
+        let local = LocalProject::new(project.path(), runtime.clone()).unwrap();
+        let mut reading = local.read_directory(path.clone());
+        let refused = runtime.result(&mut reading).expect("refused at once");
+        assert_eq!(refused.unwrap_err().code, "project.outside-root");
+        drop(reading);
+
+        let local = local.with_what_is_outside();
+        let mut reading = local.read_directory(path.clone());
+        assert!(runtime.result(&mut reading).is_none(), "a task of its own");
+        let entries = runtime.result(&mut reading).expect("the entries").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "known.txt");
+        let mut times = local.read_times(path.clone());
+        assert!(runtime.result(&mut times).is_none());
+        assert_eq!(runtime.result(&mut times).unwrap().unwrap().len(), 1);
+        // The project by its names, and what climbs nowhere.
+        let mut reading = local.read_directory(String::new());
+        assert!(runtime.result(&mut reading).is_none());
+        assert_eq!(runtime.result(&mut reading).unwrap().unwrap(), []);
+        let mut climbing = local.read_directory(format!("{path}/.."));
+        assert!(runtime.result(&mut climbing).unwrap().is_err());
+        let mut absent = local.read_directory(format!("{path}/nowhere"));
+        assert!(runtime.result(&mut absent).is_none());
+        let error = runtime.result(&mut absent).unwrap().unwrap_err();
+        assert_eq!(error.code, "project.not-found");
+        assert_eq!(error.place, format!("directory {path}/nowhere"));
     }
 
     /// A language server finds a file by its real path and takes another one for another file.

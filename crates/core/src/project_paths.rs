@@ -121,6 +121,19 @@ impl ProjectPaths {
         self.resolve(&name)
     }
 
+    /// The absolute path of a file that a plugin asks for (`project.absolute-path`): `~/` at the beginning is `home`, as in
+    /// the permissions of `plugin.toml`; the other paths are the ones of [`Self::absolute`].
+    pub fn from_home(&self, path: &str, home: Option<&Path>) -> Result<PathBuf, ApiError> {
+        let Some(rest) = path.strip_prefix("~/") else {
+            return self.absolute(path);
+        };
+        let home = home.ok_or_else(|| {
+            self.invalid(path, "the system does not say what the home directory is")
+        })?;
+        // `~//etc` is `etc` at home: joined as it is, it would be the one of the system.
+        self.absolute(&home.join(rest.trim_start_matches('/')).to_string_lossy())
+    }
+
     /// The absolute path of a file or a directory of the project that is named the way
     /// `project.read-directory` names it.
     pub fn resolve(&self, path: &str) -> Result<PathBuf, ApiError> {
@@ -226,6 +239,33 @@ mod tests {
             let found = paths().absolute(path).unwrap();
             assert_eq!(found, Path::new(absolute), "{path}");
         }
+    }
+
+    /// `~/` is the home directory for the one function that says so, and never leads anywhere else.
+    #[cfg(unix)]
+    #[test]
+    fn s7_pl14_a_path_from_the_home_directory_stays_in_it() {
+        let paths = paths();
+        let home = Some(Path::new("/Users/ada"));
+        let found = |path: &str| {
+            let found = paths.from_home(path, home);
+            found.map(|path| path.to_string_lossy().into_owned())
+        };
+        assert_eq!(found("~/.ssh/config").unwrap(), "/Users/ada/.ssh/config");
+        assert_eq!(found("~//etc/hosts").unwrap(), "/Users/ada/etc/hosts");
+        assert_eq!(found("/etc/hosts").unwrap(), "/etc/hosts");
+        let root = paths.root().to_string_lossy().into_owned();
+        assert_eq!(found("src/~/a.ts").unwrap(), format!("{root}/src/~/a.ts"));
+        for path in ["~/../grace/.ssh", "~/a/../../b", "~/a\0b", "../b"] {
+            assert!(found(path).is_err(), "{path}");
+        }
+        assert_eq!(
+            paths.from_home("~/a", None).unwrap_err().code,
+            "project.invalid-path"
+        );
+        // Everywhere else it is a name in the project.
+        let there = paths.absolute("~/a").unwrap();
+        assert_eq!(there.to_string_lossy(), format!("{root}/~/a"));
     }
 
     #[test]

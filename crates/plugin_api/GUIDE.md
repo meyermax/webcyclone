@@ -386,6 +386,8 @@ Page Up, Page Down, Home и End в дереве и списке окна вед�
 
 `project.root` — настоящий путь без символических ссылок, поэтому `async`: с ним говорят с другими программами (`rootUri` сервера). Ядро узнаёт файл проекта и по нему, и по пути, которым проект открыли, — также в проверке `processes.untrusted`. Процесс без каталога запускается в нём же.
 
+Путь из `plugin.toml`, который начинается с `~/`, делает настоящим `project.absolute-path`, и только он: в остальных вызовах `~` — имя в проекте. Папку вне проекта по такому пути читают `project.read-directory` и `read-times` стороннего плагина, если человек её разрешил; встроенным — только проект (`LocalProject::with_what_is_outside`, `docs/decisions/0216`).
+
 Язык документа — `core::language_of(путь)`, список в `documents.wit`.
 
 ## Документы: `documents`, `document-handler`
@@ -1642,6 +1644,7 @@ secrets = true
 | `project.root` | nothing |
 | `project.read-directory` | files: read |
 | `project.read-times` | files: read |
+| `project.absolute-path` | files: read |
 | `project.is-trusted` | nothing |
 | `documents.open-documents` | files: read |
 | `documents.active` | files: read |

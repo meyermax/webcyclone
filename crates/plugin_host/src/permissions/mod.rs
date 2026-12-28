@@ -258,11 +258,17 @@ impl Caller {
     /// disk: for what only adds to what the editor shows about a file, such as diagnostics and decorations
     /// (docs/decisions/0084).
     fn names_readable_file(&self, function: &str, path: &str) -> Result<(), ApiError> {
+        self.names_readable(function, path, path)
+    }
+
+    /// The same for a `path` that means the file `at`. The error says what the plugin wrote: where the home directory is,
+    /// it learns with the permission only.
+    fn names_readable(&self, function: &str, path: &str, at: &str) -> Result<(), ApiError> {
         let Granted { granted, asked } = self.granted();
         let files = self.files();
         let covers = |permissions: &Permissions| {
             files.is_some_and(|files| {
-                files.covers_by_name(&scopes(permissions, false), path, self.plugin())
+                files.covers_by_name(&scopes(permissions, false), at, self.plugin())
             })
         };
         if covers(&granted) {
@@ -270,7 +276,7 @@ impl Caller {
         }
         let named = format!("file {path}");
         // What no permission opens says so; otherwise the error names the permission that would (review C, C-11).
-        let closed = files.and_then(|files| files.closed_by_name(path, self.plugin()));
+        let closed = files.and_then(|files| files.closed_by_name(at, self.plugin()));
         if let Some(closed) = closed {
             let doing = format!("name the file {path}: it {closed}");
             return Err(not_granted(
@@ -282,7 +288,8 @@ impl Caller {
                 false,
             ));
         }
-        let needed = match std::path::Path::new(path).is_absolute() {
+        let is_outside = std::path::Path::new(path).is_absolute() || path != at;
+        let needed = match is_outside {
             true => Permission::ReadFiles(Scope::Path(path.to_owned())),
             false => Permission::ReadFiles(Scope::Project),
         };
@@ -479,7 +486,11 @@ impl Caller {
                     format!("plugin {}, {function}, {named}", self.0.plugin),
                     format!("the real path of the file cannot be found: {why}"),
                     "a file, or a new file in a directory that exists, named without `..`",
-                    "check the path",
+                    match found.name.starts_with("~/") {
+                        // The most likely mistake of someone who has just written it in `plugin.toml`.
+                        true => "`~/` is a name in the project here: pass what `project.absolute-path` gives for it",
+                        false => "check the path",
+                    },
                 );
             }
         };
@@ -758,6 +769,17 @@ impl Checks for Caller {
 
     fn project_read_times(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
         self.files_of("project.read-times", vec![path.to_owned()])
+    }
+
+    fn project_absolute_path(&self, path: &str) -> Result<(), ApiError> {
+        const FUNCTION: &str = "project.absolute-path";
+        self.rule(FUNCTION, &[Need::ReadFiles])?;
+        if !path.starts_with("~/") {
+            return self.names_readable_file(FUNCTION, path);
+        }
+        // Without a home directory, or with `..`, it is no file: refused as one that the plugin may not read.
+        let at = self.files().and_then(|files| files.from_home(path));
+        self.names_readable(FUNCTION, path, at.as_deref().unwrap_or("/.."))
     }
 
     fn project_is_trusted(&self, answer: bool) -> bool {
