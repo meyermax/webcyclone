@@ -778,6 +778,7 @@ mod tests {
         Server {
             description: "the language server JSON".into(),
             languages: vec!["json".into()],
+            left_out: Vec::new(),
             source: Source::Described(ServerProgram::Command(
                 webcyclone_plugin_api::language_servers::ServerCommand {
                     program: "server".into(),
