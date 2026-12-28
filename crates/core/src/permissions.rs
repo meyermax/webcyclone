@@ -234,6 +234,19 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "packages.install-types",
 ];
 
+/// The settings of the core that say something of the person and not how the program looks and works: their directories,
+/// the words they taught the spelling, what they called their own. A third-party plugin reads the other settings of the
+/// core and not these (SEC-1, docs/decisions/0216): with the right to one host it would tell them to it.
+pub const PERSONAL_SETTINGS: &[&str] = &[
+    "app.projects-directory",
+    "editor.spelling-dictionaries",
+    "editor.spelling-project-words",
+    "editor.spelling-words",
+    "ui.abbreviations",
+    "ui.background-picture",
+    "ui.quick-lists",
+];
+
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
 /// wrote into a file of theirs, so there is no list of them.
 pub const EXTERNAL_TOOL: &str = "external-tools.run-";

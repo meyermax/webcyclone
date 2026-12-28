@@ -253,6 +253,7 @@ pub fn plugin(
                 locale: "en".into(),
                 toml: include_str!("../../../locales/editor/endpoints.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

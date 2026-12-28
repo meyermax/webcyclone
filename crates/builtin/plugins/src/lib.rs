@@ -137,6 +137,7 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: texts::RESOURCES.into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

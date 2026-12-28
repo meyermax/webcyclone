@@ -14,17 +14,20 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use toml::de::DeTable;
 use webcyclone_core::{
-    ErrorCode,
+    ErrorCode, Pictures,
     api::{
         errors::{ApiError, SourcePlace},
+        icons::Icon,
         manifest::{Contribution, Manifest, StringResource},
         text::Position,
     },
     contribution_place,
+    pictures::{MAX_PICTURE, MAX_PICTURES, PICTURES, check_picture, is_picture_path},
 };
 
 mod generated;
@@ -55,9 +58,11 @@ pub struct ReadManifest {
     starts: Vec<Position>,
     /// The file from the folder of the plugin: `plugin.toml`, `frozen/plugin.toml` of a frozen plugin.
     file: String,
+    /// What is in the folder `icons` of the plugin, checked (docs/decisions/0216, section 5).
+    pub pictures: Pictures,
 }
 
-/// The files a manifest is read from, by their paths in its folder: `plugin.toml`, `strings/en.toml`.
+/// The files a manifest is read from, by their paths in its folder: `plugin.toml`, `strings/en.toml`, `icons/words.svg`.
 pub type ManifestFiles = BTreeMap<String, String>;
 
 impl ReadManifest {
@@ -115,12 +120,97 @@ pub fn read_with_files(
         let name = format!("{STRINGS}/{}.toml", strings.locale);
         files.insert(name, strings.toml.clone());
     }
+    // With them the snapshot of a frozen plugin has the pictures, and its fingerprint counts them.
+    let mut pictures = Pictures::new();
+    for (path, text) in read_pictures(folder, id, shown)? {
+        pictures.insert(path.clone(), Arc::from(text.as_bytes()));
+        files.insert(path, text);
+    }
     let read = ReadManifest {
         manifest,
         starts,
         file,
+        pictures,
     };
+    named_pictures(&read).map_err(|error| read.locate(error))?;
     Ok((read, files))
+}
+
+/// Every picture a contribution names is a file of the folder.
+fn named_pictures(read: &ReadManifest) -> Result<(), ApiError> {
+    let id = &read.manifest.id;
+    for contribution in &read.manifest.contributions {
+        let named: Vec<&Icon> = match contribution {
+            Contribution::ToolWindow(window) => {
+                let buttons = window.actions.iter().map(|action| &action.icon);
+                window.icon.iter().chain(buttons).collect()
+            }
+            Contribution::StatusItem(item) => {
+                let initial = item.initial.iter();
+                initial.flat_map(|status| &status.icon).collect()
+            }
+            _ => Vec::new(),
+        };
+        for icon in named {
+            if let Icon::Picture(path) = icon
+                && !read.pictures.contains_key(path)
+            {
+                return Err(ErrorCode::IconsInvalidPicture.error(
+                    contribution_place(id, contribution),
+                    format!("there is no picture `{}`", path.escape_debug()),
+                    "a file `.svg` right in the folder `icons` of the plugin: `icons/words.svg`",
+                    "put the file there or correct the name",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The files `icons/*.svg`, in the order of their names; each is a picture of shapes.
+fn read_pictures(folder: &Path, id: &str, shown: &str) -> Result<Vec<(String, String)>, ApiError> {
+    let directory = folder.join(PICTURES);
+    // The folder itself, not a link to another one.
+    if !fs::symlink_metadata(&directory).is_ok_and(|it| it.is_dir()) {
+        return Ok(Vec::new());
+    }
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return Ok(Vec::new());
+    };
+    let names = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok());
+    let mut paths: Vec<String> = names
+        .map(|name| format!("{PICTURES}/{name}"))
+        .filter(|path| is_picture_path(path))
+        .collect();
+    paths.sort();
+    let invalid = |file: &str, message: String| {
+        ErrorCode::IconsInvalidPicture.error(
+            place(id, file),
+            message,
+            format!(
+                "an SVG of at most {MAX_PICTURE} bytes made of shapes: no script, link, style, text or picture in it"
+            ),
+            "save the picture as a plain SVG with paths, or take the file out of `icons`",
+        )
+    };
+    if paths.len() > MAX_PICTURES {
+        let message = format!(
+            "the plugin has {} pictures, at most {MAX_PICTURES}",
+            paths.len()
+        );
+        return Err(invalid(&format!("{shown}{PICTURES}"), message));
+    }
+    let mut read = Vec::new();
+    for path in paths {
+        let name = format!("{shown}{path}");
+        let text = read_text(&folder.join(&path), &name, id)?;
+        check_picture(&text)
+            .map_err(|why| invalid(&name, format!("it is not a picture: {why}")))?;
+        read.push((path, text));
+    }
+    Ok(read)
 }
 
 /// The text of `plugin.toml`: the manifest without its strings, and where each contribution starts.

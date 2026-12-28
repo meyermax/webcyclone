@@ -148,3 +148,53 @@ fn pl9_a_confirmation_goes_to_the_window_with_its_texts_and_arguments() {
     assert_eq!(error.code, "contribution.unknown", "{error}");
     assert!(described(&requests).is_empty(), "nothing is shown");
 }
+
+/// PL-16, AR-4, docs/decisions/0216: a third-party plugin that asks in a loop keeps no queue, its question keeps no
+/// megabytes, and a prompt that begins with a file is refused.
+#[test]
+fn s7_pl16_a_question_of_a_plugin_is_short_and_there_is_no_queue() {
+    use crate::testing::confirmation;
+    let registry = Registry::new();
+    let ask = Plugin {
+        handlers: handlers(|_| ready(Ok(()))),
+        ..plugin(
+            "acme.ask",
+            vec![
+                text_command("acme.ask.go", &[]).into(),
+                text_command("acme.ask.got", &[("text", true)]).into(),
+                text_prompt("acme.ask.prompt", "acme.ask.got").into(),
+                confirmation("acme.ask.sure", "acme.ask.go").into(),
+            ],
+        )
+    };
+    registry.register(ask, TrustLevel::ThirdParty).unwrap();
+    let (service, requests) = pick_lists(registry);
+    for i in 0..1000 {
+        service
+            .ask_text("acme.ask.prompt".into(), i.to_string(), None, Vec::new())
+            .unwrap();
+    }
+    let pending = described(&requests);
+    assert_eq!(pending.len(), MOST_PENDING);
+    assert!(pending.last().unwrap().contains("999"), "{pending:?}");
+
+    let file = "x".repeat(MOST_TO_BEGIN_WITH + 1);
+    let refused = service.ask_text("acme.ask.prompt".into(), file, None, Vec::new());
+    assert_eq!(refused.unwrap_err().code, "call.too-big");
+    assert!(requests.take().is_empty());
+
+    let long = MessageArgument {
+        name: "what".into(),
+        value: "x".repeat(4 << 20),
+    };
+    service
+        .confirm("acme.ask.sure".into(), vec![long; 100], Vec::new())
+        .unwrap();
+    let asked = requests.take();
+    let [PickRequest::Confirm { texts, .. }] = &asked[..] else {
+        panic!("one question");
+    };
+    assert_eq!(texts.len(), crate::shown::SHOWN_ARGUMENTS);
+    let all: usize = texts.iter().map(|text| text.value.len()).sum();
+    assert!(all < 200_000, "{all} bytes of a question are kept");
+}

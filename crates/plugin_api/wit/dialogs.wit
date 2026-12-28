@@ -31,7 +31,8 @@ interface dialogs {
   /// closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
   /// the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
   /// or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
-  /// quick fixes, is not such a command. Otherwise it shows a notification with a button.
+  /// quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most
+  /// 10 000 bytes (`call.too-big`).
   ask-text: func(prompt: string, initial: string, error: option<message>, arguments: list<argument>) -> result<_, api-error>;
 
   /// A question whether to do something that cannot be undone, such as deleting a stash: `confirm` shows it,

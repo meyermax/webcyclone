@@ -628,6 +628,8 @@ impl ToJson for api::languages::Grammar {
         put(&mut map, "module", self.module.to_json());
         put(&mut map, "highlights", self.highlights.to_json());
         put(&mut map, "folds", self.folds.to_json());
+        put(&mut map, "structure", self.structure.to_json());
+        put(&mut map, "injections", self.injections.to_json());
         Json::Object(map)
     }
 }
@@ -639,6 +641,8 @@ impl FromJson for api::languages::Grammar {
             module: field(map, "module", at)?,
             highlights: field(map, "highlights", at)?,
             folds: field(map, "folds", at)?,
+            structure: field(map, "structure", at)?,
+            injections: field(map, "injections", at)?,
         })
     }
 }
@@ -649,6 +653,8 @@ impl super::json::Zero for api::languages::Grammar {
             module: super::json::Zero::zero(),
             highlights: super::json::Zero::zero(),
             folds: super::json::Zero::zero(),
+            structure: super::json::Zero::zero(),
+            injections: super::json::Zero::zero(),
         }
     }
 }
@@ -1743,6 +1749,7 @@ impl ToJson for api::icons::Icon {
             Self::Symbol(value) => tagged("symbol", Some(value.to_json())),
             Self::Severity(value) => tagged("severity", Some(value.to_json())),
             Self::Action(value) => tagged("action", Some(value.to_json())),
+            Self::Picture(value) => tagged("picture", Some(value.to_json())),
         }
     }
 }
@@ -1762,6 +1769,10 @@ impl FromJson for api::icons::Icon {
                 &format!("{at}.val"),
             )?)),
             "action" => Ok(Self::Action(FromJson::from_json(
+                val,
+                &format!("{at}.val"),
+            )?)),
+            "picture" => Ok(Self::Picture(FromJson::from_json(
                 val,
                 &format!("{at}.val"),
             )?)),
@@ -4818,6 +4829,7 @@ impl ToJson for api::plugins::PluginSummary {
         let mut map = Map::new();
         put(&mut map, "id", self.id.to_json());
         put(&mut map, "name", self.name.to_json());
+        put(&mut map, "author", self.author.to_json());
         put(&mut map, "version", self.version.to_json());
         put(&mut map, "origin", self.origin.to_json());
         put(&mut map, "state", self.state.to_json());
@@ -4841,6 +4853,7 @@ impl FromJson for api::plugins::PluginSummary {
         Ok(Self {
             id: field(map, "id", at)?,
             name: field(map, "name", at)?,
+            author: field(map, "author", at)?,
             version: field(map, "version", at)?,
             origin: field(map, "origin", at)?,
             state: field(map, "state", at)?,
@@ -4863,6 +4876,7 @@ impl super::json::Zero for api::plugins::PluginSummary {
         Self {
             id: super::json::Zero::zero(),
             name: super::json::Zero::zero(),
+            author: super::json::Zero::zero(),
             version: super::json::Zero::zero(),
             origin: super::json::Zero::zero(),
             state: super::json::Zero::zero(),

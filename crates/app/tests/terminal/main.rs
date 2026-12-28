@@ -358,6 +358,7 @@ fn with_runner(registry: &Registry, host: &PluginHost) -> Vec<ApiError> {
             locale: "en".into(),
             toml: "title = \"Sample\"".into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

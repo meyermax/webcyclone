@@ -106,6 +106,8 @@ pub fn check_grammar_files(
         Some(&grammar.module),
         Some(&grammar.highlights),
         grammar.folds.as_ref(),
+        grammar.structure.as_ref(),
+        grammar.injections.as_ref(),
     ];
     for file in files.into_iter().flatten() {
         let real = match root.join(file).canonicalize() {
@@ -213,6 +215,8 @@ mod tests {
                 module: module.into(),
                 highlights: highlights.into(),
                 folds: folds.map(str::to_owned),
+                structure: None,
+                injections: None,
             }),
             ..crate::testing::language("toml")
         };

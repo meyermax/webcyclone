@@ -352,6 +352,7 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: include_str!("../../../locales/editor/runs.en.toml").into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

@@ -1,6 +1,6 @@
 # `tool-window-handler`: handler
 
-A handler: the code of the plugin implements it as `toolWindowHandler` of its default export, and the core calls it. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A handler: the code of the plugin implements it as `toolWindowHandler` of its default export, and the core calls it. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -71,7 +71,7 @@ The items of a list in the order they are shown. The limit is 5 s.
 text?(window: string): Promise<string> | string;
 ```
 
-The text of the window. The limit is 5 s.
+The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
 
 ### `tableRows`
 
@@ -145,7 +145,7 @@ export type FieldKind =
  * for the button.
  */
 export interface FormContent {
-  /** The ids unique in the form (`tool-windows.invalid-form`). */
+  /** The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each. */
   fields: FormField[];
   submit: FormSubmit;
 }
@@ -185,7 +185,15 @@ export type Icon =
   | { tag: "directory" }
   | { tag: "symbol"; val: SymbolKind }
   | { tag: "severity"; val: Severity }
-  | { tag: "action"; val: ActionIcon };
+  | { tag: "action"; val: ActionIcon }
+  /**
+   * A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+   * reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+   * shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+   * second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+   * Added in 0.4.3.
+   */
+  | { tag: "picture"; val: string };
 
 /** What a node of a tree, an item of a list, a cell of a table or a choice says. */
 export type Label =
@@ -326,7 +334,10 @@ export interface TreeNode {
   icon?: Icon;
   /** The node may have children. The core asks for them when the user expands the node. */
   expandable: boolean;
-  /** The node is shown expanded until the user collapses it. */
+  /**
+   * The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+   * by themselves; the others the user expands.
+   */
   expanded: boolean;
   /** Something is going on, such as a script that runs: the core shows that it is. */
   busy: boolean;

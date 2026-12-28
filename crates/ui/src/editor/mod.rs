@@ -554,6 +554,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
+        status::indents::look_at_the_disk(&mut s.editor, &changes, &s.bell);
     }
     for (id, said) in s.editor.language.answers() {
         changed |= language::heard(&mut s.editor, id, said);
@@ -631,6 +632,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
     match parts::run(s, command, &args, tx) {
         Some(result) => Done::Did(result),
+        // Ours, and there is no text to do it in: a plugin that runs one hears that, and not that nobody knows it.
+        None if language::is_command(command) || command == plugin::GO_TO_LINE => {
+            Done::Did(Err(no_editor(command)))
+        }
         None => Done::NotMine(args),
     }
 }

@@ -182,6 +182,7 @@ fn client_of(
             locale: "en".into(),
             toml: texts.replace("%{name}", &toml_text(title)),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

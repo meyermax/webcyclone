@@ -26,7 +26,8 @@ interface terminals {
   /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
   /// user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
   /// with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
-  /// variables of the plugin.
+  /// variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20
+  /// within a minute (`processes.too-many`): each has a tab that stays.
   run: async func(title: string, command: process-command) -> result<u32, api-error>;
 
   /// Completes when the program of the run has ended: its exit code, none when it was killed. Answers at

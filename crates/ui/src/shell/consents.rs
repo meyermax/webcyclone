@@ -13,6 +13,7 @@ use crate::{
     consents::{Answer, Choice, Shown},
     icons, scroll_bars,
     surface::{self, Face},
+    theme::{self, Look},
     tool_windows::check_box,
     window::State,
 };
@@ -32,7 +33,8 @@ pub fn choice_key(at: usize) -> String {
 }
 
 pub(super) fn card(s: &State, shown: &Shown) -> El {
-    let look = &s.look;
+    // Whatever theme a plugin gave the window: the person sees what they allow, and to whom.
+    let look = &theme::of_questions(s);
     let consent = &shown.front.question;
     let small = |words: &str| {
         text(words.to_owned())
@@ -53,15 +55,19 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
         .w_full()
         .gap(8.)
         .child(el().pt(2.).child(mark.a11y_hidden()))
-        .child(body_text(s, &consent.title, 600.).grow(1.).min_w(0.))
-        .child(close_button(s, CONSENT_KEY, close));
+        .child(
+            body_text(look, "consent-title", &consent.title, 600.)
+                .grow(1.)
+                .min_w(0.),
+        )
+        .child(close_button(look, CONSENT_KEY, close));
     let who = consent.who.iter().map(|line| small(line));
-    let mut card = frame(s, CONSENT_KEY, "alertdialog", consent.label())
+    let mut card = frame(look, CONSENT_KEY, "alertdialog", consent.label())
         .child(title)
         .child(col().w_full().gap(2.).items_start().children(who));
     if !consent.choices.is_empty() {
         let choices = consent.choices.iter().enumerate();
-        let choices = choices.map(|(at, choice)| choice_row(s, shown, at, choice));
+        let choices = choices.map(|(at, choice)| choice_row(look, shown, at, choice));
         let choices = col()
             .key(CHOICES_KEY)
             .role("group")
@@ -82,7 +88,7 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
     }
     if let Some((words, _)) = &consent.keeps {
         let turn = |shown: &mut Shown| shown.turn_keeps(Instant::now());
-        let keeps = tick(s, KEEPS_KEY.into(), words, shown.keeps(), false, turn);
+        let keeps = tick(look, KEEPS_KEY.into(), words, shown.keeps(), false, turn);
         card = card.child(keeps);
     }
     let button = |key: &str, title: &str, face, answer: fn(&Shown) -> Option<Answer>| {
@@ -103,8 +109,7 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
 }
 
 /// A choice: its check box, its words, its marks, and under them what the plugin says.
-fn choice_row(s: &State, shown: &Shown, at: usize, choice: &Choice) -> El {
-    let look = &s.look;
+fn choice_row(look: &Look, shown: &Shown, at: usize, choice: &Choice) -> El {
     let mut words = choice.text().to_owned();
     if !choice.marks.is_empty() {
         words = format!("{words} ({})", choice.marks.join(", "));
@@ -112,7 +117,7 @@ fn choice_row(s: &State, shown: &Shown, at: usize, choice: &Choice) -> El {
     let turn = move |shown: &mut Shown| shown.turn(at, Instant::now());
     let is_on = shown.is_given(at);
     let mut choice_row = col().w_full().gap(2.).items_start().child(tick(
-        s,
+        look,
         choice_key(at),
         &words,
         is_on,
@@ -136,14 +141,13 @@ fn choice_row(s: &State, shown: &Shown, at: usize, choice: &Choice) -> El {
 
 /// A check box with its words. The card does not take the keyboard by a press, and Space and Return work on it.
 fn tick(
-    s: &State,
+    look: &Look,
     key: String,
     words: &str,
     is_on: bool,
     is_dangerous: bool,
     turn: impl Fn(&mut Shown) + 'static,
 ) -> El {
-    let look = &s.look;
     let color = match is_dangerous {
         true => look.color(ColorRole::Warning),
         false => look.popup_text(),

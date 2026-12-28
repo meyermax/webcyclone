@@ -128,6 +128,8 @@ pub(crate) fn grammar_files(
             Some(&grammar.module),
             Some(&grammar.highlights),
             grammar.folds.as_ref(),
+            grammar.structure.as_ref(),
+            grammar.injections.as_ref(),
         ]
         .into_iter()
         .flatten()

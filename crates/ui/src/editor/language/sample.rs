@@ -180,6 +180,7 @@ impl SampleLanguage {
                            mark = \"%{text}\"\n"
                         .into(),
                 }],
+                author: None,
                 implementation: None,
                 main: None,
                 activation: Vec::new(),

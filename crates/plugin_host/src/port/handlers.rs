@@ -71,7 +71,7 @@ pub const SDK_HANDLERS: [SdkHandler; 30] = [
         params: &[("window", "String")],
         ok: "String",
         is_event: false,
-        summary: "The text of the window.",
+        summary: "The text of the window; 100 000 lines are shown, and 5000 characters of a line.",
     },
     SdkHandler {
         name: "tool-window-handler.table-rows",
@@ -326,7 +326,7 @@ pub const SDK_HANDLERS: [SdkHandler; 30] = [
         params: &[("list", "String"), ("context", "Option<String>")],
         ok: "Vec<api::pick_lists::PickItem>",
         is_event: false,
-        summary: "The items of a list in the order they are shown.",
+        summary: "The items of a list in the order they are shown; of more than 10 000 the first ones are kept.",
     },
     SdkHandler {
         name: "terminal-handler.run",

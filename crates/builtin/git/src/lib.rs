@@ -264,6 +264,7 @@ fn made(host: Host, views: Option<&NativeViews>) -> (Plugin, Arc<Git>) {
                 locale: "en".into(),
                 toml: include_str!("../locales/en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

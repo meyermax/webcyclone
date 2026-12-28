@@ -53,7 +53,7 @@ fn pl1_pl2_qa2_every_example_and_the_template_is_a_whole_folder_of_a_plugin() {
 /// handler for each of its contributions: no problem is told.
 #[test]
 fn pl3_qa2_every_example_and_the_template_wakes_by_what_it_contributes() {
-    let all = [EXAMPLES[0], EXAMPLES[1], EXAMPLES[2], TEMPLATE];
+    let all = [EXAMPLES[0], EXAMPLES[1], EXAMPLES[2], EXAMPLES[3], TEMPLATE];
     let text = "export function f(): void {\n  // TODO: say why\n  console.log(\"f\");\n}\n";
     let world = World::with(&all, &[("src/app.ts", text)]);
     for id in all {
@@ -68,6 +68,7 @@ fn pl3_qa2_every_example_and_the_template_wakes_by_what_it_contributes() {
 
     world.run("acme.hello.greet").unwrap();
     world.run("author.my-plugin.hello").unwrap();
+    world.run("acme.headings.refresh").unwrap();
     let said = world.notifications();
     assert!(
         said.contains(&"Hello, world! Greeting number 1.".to_owned()),

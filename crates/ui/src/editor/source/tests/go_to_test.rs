@@ -74,6 +74,7 @@ fn window(files: &[&str]) -> (TestProject, Runtime<State>) {
                 locale: "en".into(),
                 toml: "name = \"Sample Files\"\n".into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

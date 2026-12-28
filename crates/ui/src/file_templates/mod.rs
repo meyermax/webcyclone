@@ -114,6 +114,7 @@ pub fn plugin(parts: Parts) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../../locales/file_templates.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
