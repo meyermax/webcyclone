@@ -22,7 +22,7 @@ use crate::{
         language::ask::Questions,
         sight::{self, Height},
         splits::tabs::Splits,
-        structure::Structure,
+        structure::{Structure, rules::Known},
         todo::patterns::Patterns,
     },
 };
@@ -78,8 +78,12 @@ pub struct OfTheText {
 }
 
 impl OfTheText {
-    fn of(language: &str, text: &str, patterns: &Arc<Patterns>) -> Self {
-        let structure = Structure::of(language, text);
+    /// `known`: the strings and the comments, when the grammar of the language has read the text (PL-11).
+    fn of(language: &str, text: &str, patterns: &Arc<Patterns>, known: Option<Vec<Known>>) -> Self {
+        let structure = match known {
+            Some(known) => Structure::by_a_grammar(language, text, &known),
+            None => Structure::of(language, text),
+        };
         Self {
             regions: regions::regions_of(&structure, language, text),
             todos: todos_of(&structure, language, text, patterns),
@@ -105,7 +109,8 @@ pub(super) fn read_now(tab: &mut Tab, at_first: AtFirst) {
         return;
     }
     let patterns = tab.parts.code_view.patterns.clone();
-    let found = OfTheText::of(&tab.language, &tab.snapshot, &patterns);
+    let known = tab.parts.grammars.known();
+    let found = OfTheText::of(&tab.language, &tab.snapshot, &patterns, known);
     heard(tab, tab.version, found, at_first);
 }
 
@@ -283,12 +288,12 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
         }
         let (id, version) = (tab.id, tab.version);
         let (language, text) = (tab.language.clone(), tab.snapshot.clone());
-        let patterns = patterns.clone();
+        let (patterns, known) = (patterns.clone(), tab.parts.grammars.known());
         let question = reading.ask(move |_| async move {
             Read::Text {
                 tab: id,
                 version,
-                found: OfTheText::of(&language, &text, &patterns),
+                found: OfTheText::of(&language, &text, &patterns, known),
             }
         });
         tab.parts.code_view.question = Some(question);

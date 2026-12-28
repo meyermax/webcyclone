@@ -13,6 +13,27 @@ pub struct Run {
     pub start: usize,
     pub end: usize,
     pub kind: Syntax,
+    /// What the word is a part of, such as an escape of its string.
+    pub of: Option<Whole>,
+}
+
+/// What brackets do not count in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whole {
+    String,
+    Comment,
+}
+
+/// What the captures over a word say it is a part of: code between the words of a string is no string.
+fn whole_of<'a>(captures: impl Iterator<Item = &'a str>) -> Option<Whole> {
+    captures.fold(None, |whole, name| {
+        match name.split('.').next().unwrap_or_default() {
+            "string" | "character" => Some(Whole::String),
+            "comment" => Some(Whole::Comment),
+            "embedded" | "interpolation" | "none" => None,
+            _ => whole,
+        }
+    })
 }
 
 /// What a grammar said of a text, with the kinds of the words in the place of the captures of its query.
@@ -34,12 +55,25 @@ impl Answer {
             let mut names = list.iter().rev();
             names.find_map(|capture| captures.get(*capture as usize).copied().flatten())
         };
-        let kinds: Vec<Option<Syntax>> = colors.lists.iter().map(kind_of_a_list).collect();
+        let whole_of_a_list = |list: &Vec<u32>| {
+            let names = list.iter();
+            let names = names.filter_map(|capture| colors.captures.get(*capture as usize));
+            whole_of(names.map(String::as_str))
+        };
+        let lists = colors.lists.iter();
+        let kinds: Vec<(Option<Syntax>, Option<Whole>)> = lists
+            .map(|list| (kind_of_a_list(list), whole_of_a_list(list)))
+            .collect();
         let whole = |at: usize| text.floor_char_boundary(at.min(text.len()));
         let runs = colors.runs.iter().filter_map(|(start, end, list)| {
-            let kind = (*kinds.get(*list as usize)?)?;
-            let (start, end) = (whole(*start), whole(*end));
-            (start < end).then_some(Run { start, end, kind })
+            let (kind, of) = *kinds.get(*list as usize)?;
+            let (start, end, kind) = (whole(*start), whole(*end), kind?);
+            (start < end).then_some(Run {
+                start,
+                end,
+                kind,
+                of,
+            })
         });
         Self {
             runs: runs.collect(),
@@ -89,6 +123,11 @@ impl Coloring {
 
     pub fn folds(&self) -> Option<&[(usize, usize)]> {
         self.folds.as_deref()
+    }
+
+    /// Whether the colors are the ones of the text as it is, not of an older one.
+    pub fn is_of_now(&self) -> bool {
+        !self.is_fresh && self.since.is_none() && self.pending.is_empty()
     }
 
     /// The text is another one, by one edit: the colors go with it.

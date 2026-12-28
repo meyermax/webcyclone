@@ -479,6 +479,15 @@ pub(in crate::editor) fn read_again(tab: &mut Tab) {
     }
 }
 
+/// The grammar has read the text that a thread read without it: the thread reads it once more, with its strings and its
+/// comments.
+pub(in crate::editor) fn read_with_the_grammar(tab: &mut Tab) {
+    let is_read = tab.structure().map(|structure| structure.is_by_a_grammar);
+    if is_read == Some(false) {
+        tab.parts.code_view.folding.is_stale = true;
+    }
+}
+
 /// The folding of a tab with its field, and the text both are of.
 pub(super) fn of(tab: &mut Tab) -> (&mut Folding, &mut TextEdit, Document<'_>) {
     let now = Document {

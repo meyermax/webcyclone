@@ -25,7 +25,7 @@ use webcyclone_core::{
 
 use super::{
     Colors, Grammars, Session, TextChange,
-    coloring::{Answer, Coloring, Run},
+    coloring::{Answer, Coloring, Run, Whole},
     kinds::kind_of,
 };
 use crate::{
@@ -470,6 +470,43 @@ fn pl11_ed4_the_lines_fold_as_the_grammar_says() {
     assert!(front_text(&rt).starts_with("NEW\nLINE\nONE {\n"));
 }
 
+/// PL-11, ED-2: a bracket in a comment is no pair of one in the code: the grammar says which are comments, and the signs of
+/// the language do until it has read the text.
+#[test]
+fn pl11_ed2_the_brackets_of_a_language_have_their_pairs() {
+    let project = TestProject::new().file("a.data", "ONE { # }\n  a\n} // {\n");
+    let (mut rt, grammars) = with_a_text(&project, "a.data");
+    let door = grammars.gate.close();
+    // Its own comments are others than the ones that its grammar knows.
+    comes(
+        &rt,
+        Language {
+            comment: Some("//".into()),
+            ..data()
+        },
+    );
+    wait_until(&mut rt, "the language", |s| {
+        s.editor.front().unwrap().language == "data"
+    });
+    let pair = |s: &State| {
+        let tab = s.editor.front().unwrap();
+        let structure = tab.structure()?;
+        let (open, close) = structure.pair_at("ONE ".len())?;
+        Some((open.start, close.start, structure.is_by_a_grammar))
+    };
+    wait_until(&mut rt, "by the signs", move |s| {
+        pair(s) == Some((4, 8, false))
+    });
+    drop(door);
+    let close = "ONE { # }\n  a\n".len();
+    wait_until(&mut rt, "by the grammar", move |s| {
+        pair(s) == Some((4, close, true))
+    });
+    select(&mut rt, 4..4);
+    done(&mut rt, "editor.match-brace");
+    assert_eq!(rt.state.editor.front().unwrap().edit.focus, close);
+}
+
 /// PL-11: both halves of a text in two groups have the colors.
 #[test]
 fn pl11_a_text_in_two_groups_has_its_colors_in_both() {
@@ -565,6 +602,7 @@ fn pl11_rel1_an_answer_that_does_not_fit_the_text() {
         start,
         end,
         kind: Syntax::String,
+        of: Some(Whole::String),
     };
     let answer = Answer::of(colors, text);
     assert_eq!(answer.runs(), [run(0, 2), run(0, 3), run(3, 4)]);

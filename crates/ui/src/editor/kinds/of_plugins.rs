@@ -17,7 +17,11 @@ use webcyclone_core::{
 use webcyclone_view_api::Says as _;
 
 use super::types;
-use crate::{editor::Tab, tool_windows::view::check_box, window::State};
+use crate::{
+    editor::{Tab, grammars},
+    tool_windows::view::check_box,
+    window::State,
+};
 
 /// `acme.toml/toml = plugin, acme.yaml/yaml = program`: who has the files of a language that both have.
 pub const SETTING: &str = "editor.files-of-plugins";
@@ -69,7 +73,7 @@ pub fn poll(s: &mut State) -> bool {
     });
     project.registry.give_the_files_to(given.collect());
     s.editor.parts.kinds.of_plugins.setting = Some(setting);
-    types::show_the_languages(&mut s.editor, |_| true);
+    grammars::the_languages_are_others(&mut s.editor, project);
     true
 }
 

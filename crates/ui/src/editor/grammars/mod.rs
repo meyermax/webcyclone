@@ -24,14 +24,18 @@ use webcyclone_core::{
 };
 
 pub use self::coloring::Run;
-use self::coloring::{Answer, Coloring};
+use self::coloring::{Answer, Coloring, Whole};
 use super::{
     Editor, Tab, code,
     code_view::folding::{
         self,
         regions::{Region, of_the_grammar},
     },
-    kinds::{level, types},
+    kinds::{level, own_types, types},
+    structure::{
+        Kind,
+        rules::{self, Known, Rules},
+    },
     text::Change,
     words,
 };
@@ -209,6 +213,34 @@ impl InTab {
         self.0.as_ref().map_or(&[], |text| text.coloring.runs())
     }
 
+    /// The strings and the comments of the text, each whole; `None`: no grammar has read it as it is now.
+    pub fn known(&self) -> Option<Vec<Known>> {
+        let text = self.0.as_ref().filter(|text| text.session.is_some())?;
+        if !text.coloring.is_of_now() {
+            return None;
+        }
+        let mut known: Vec<(Range<usize>, Whole)> = Vec::new();
+        for run in text.coloring.runs() {
+            let Some(of) = run.of else { continue };
+            match known.last_mut() {
+                Some((last, whole)) if last.end == run.start && *whole == of => last.end = run.end,
+                _ => known.push((run.start..run.end, of)),
+            }
+        }
+        let whole = text.coloring.text();
+        let known = known.into_iter().map(|(range, of)| {
+            let kind = match of {
+                Whole::String => Kind::String,
+                Whole::Comment if whole[range.clone()].trim_end().contains('\n') => {
+                    Kind::BlockComment
+                }
+                Whole::Comment => Kind::LineComment,
+            };
+            (range, kind)
+        });
+        Some(known.collect())
+    }
+
     /// What folds in the text as the grammar has it; `None`: it does not say, or there is none.
     pub fn regions(&self) -> Option<Vec<Region>> {
         let text = self.0.as_ref()?;
@@ -225,8 +257,7 @@ pub fn poll(s: &mut State) -> bool {
     };
     let mut changed = false;
     if s.editor.parts.grammars.is_another(project, &s.bell) {
-        types::show_the_languages(&mut s.editor, |_| true);
-        changed |= forget_the_gone(&mut s.editor, project);
+        changed |= the_languages_are_others(&mut s.editor, project);
     }
     let Some(grammars) = s.editor.parts.grammars.of_the_project(project) else {
         return changed;
@@ -237,6 +268,27 @@ pub fn poll(s: &mut State) -> bool {
         }
     }
     changed
+}
+
+/// A language came or went, or the person gave one the files of another: the tabs have the ones that count. Whether a text
+/// looks another way.
+pub(in crate::editor) fn the_languages_are_others(editor: &mut Editor, project: &Project) -> bool {
+    say_the_rules(project);
+    types::show_the_languages(editor, |_| true);
+    forget_the_gone(editor, project)
+}
+
+/// The brackets, the quotes and the comments of the languages that are not of the program: of the plugins of the person and
+/// the types of files the person described.
+fn say_the_rules(project: &Project) {
+    let all = project.registry.all::<Language>().into_iter();
+    let own = all.filter(|entry| {
+        let plugin = entry.plugin.as_str();
+        let counts = project.registry.find::<Language>(&entry.value.id);
+        let counts = counts.is_some_and(|counts| counts.id == entry.id);
+        counts && (plugin.contains('.') || plugin == own_types::PLUGIN)
+    });
+    rules::say(own.map(|entry| (entry.value.id.clone(), Rules::of(&entry.value))));
 }
 
 /// The grammars of the plugins that are gone end now, also behind the tabs nobody sees.
@@ -316,8 +368,12 @@ fn follow(tab: &mut Tab, grammars: &dyn Grammars, project: &Project, bell: &Bell
             Ok(Answer::of(colors, &whole))
         }));
     }
+    let is_read = text.coloring.is_of_now();
     if folds_otherwise {
         folding::read_again(tab);
+    }
+    if changed && is_read {
+        folding::read_with_the_grammar(tab);
     }
     changed
 }
