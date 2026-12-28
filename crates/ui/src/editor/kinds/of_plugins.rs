@@ -8,7 +8,7 @@ use webcyclone_core::{
     Contested, Registry, SettingsLayer,
     api::{
         languages::Language,
-        settings::{Setting, Settings as _},
+        settings::Setting,
         themes::ColorRole,
         values::{Value, ValueKind},
     },
@@ -17,7 +17,7 @@ use webcyclone_core::{
 use webcyclone_view_api::Says as _;
 
 use super::types;
-use crate::{editor::Tab, tool_windows::view::check_box, window::State};
+use crate::{editor::Tab, tool_windows::check_box, window::State};
 
 /// `acme.toml/toml = plugin, acme.yaml/yaml = program`: who has the files of a language that both have.
 pub const SETTING: &str = "editor.files-of-plugins";
@@ -143,7 +143,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
     let words = t!(
         "editor.kinds.of_plugins.asks",
         plugin = plugin,
-        id = contested.plugin,
+        id = &contested.plugin,
         names = contested.names.join(", "),
         language = language
     )
@@ -222,7 +222,7 @@ pub fn on_the_page(s: &State) -> Option<El> {
             "editor.kinds.of_plugins.line",
             language = language,
             plugin = plugin,
-            id = contested.plugin
+            id = &contested.plugin
         );
         let names = contested.names.join(", ");
         let whose = match is_given {
