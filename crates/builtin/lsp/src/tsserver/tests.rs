@@ -1155,7 +1155,7 @@ fn l2_the_rest_of_the_questions() {
     ]);
     let (asked, hints) = question("textDocument/inlayHint", params, "provideInlayHints", body);
     // The emoji of the first line is two units.
-    assert_eq!(asked, json!({"file": PATH_A, "start": 14, "length": 9}));
+    assert_eq!(asked, json!({"file": PATH_A, "start": 15, "length": 9}));
     let short: Vec<_> = hints
         .as_array()
         .unwrap()

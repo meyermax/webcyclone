@@ -132,7 +132,8 @@ impl Bridge {
     }
 
     fn completion(&self, params: &Value) -> Option<Step> {
-        let mut asked = place(params)?;
+        let at = place(params)?;
+        let mut asked = at.clone();
         let context = &params["context"];
         let trigger = context["triggerCharacter"].as_str();
         if let Some(trigger) = trigger.filter(|trigger| TRIGGERS.contains(trigger)) {
@@ -142,7 +143,6 @@ impl Bridge {
         // The names of the versions before the preferences had them.
         asked["includeExternalModuleExports"] = true.into();
         asked["includeInsertTextCompletions"] = true.into();
-        let at = asked.clone();
         let is_private = self.is_after_a_hash(params);
         Some(Step::ask("completionInfo", asked, move |_, body| {
             let replaced = &body["optionalReplacementSpan"];
@@ -419,12 +419,8 @@ fn details(item: &Value) -> Option<Step> {
         "name": item["data"]["name"].as_str()?,
         "source": item["data"]["source"], "data": item["data"]["data"],
     });
-    let asked_of = asked.as_object_mut()?;
-    for of_the_list in ["triggerCharacter", "triggerKind"] {
-        asked_of.remove(of_the_list);
-    }
-    asked_of.insert("entryNames".into(), json!([without_nothing(entry)]));
     let file = asked["file"].as_str()?.to_owned();
+    asked["entryNames"] = json!([without_nothing(entry)]);
     Some(Step::ask(
         "completionEntryDetails",
         asked,
