@@ -351,7 +351,7 @@ mod tests {
     /// plugin asks for is not a second press. A command that cannot run moves nothing, and what has moved goes back.
     #[test]
     fn s7_ui19_the_press_comes_before_what_the_plugin_asks_for() {
-        use webcyclone_core::testing::{command, plugin, tool_window};
+        use webcyclone_core::testing::{command, handlers, plugin, tool_window};
         const WINDOW: &str = "acme.tool.tree";
         const COMMAND: &str = "acme.tool.command";
         let registry = Registry::new();
@@ -359,7 +359,8 @@ mod tests {
             command(COMMAND).into(),
             tool_window(WINDOW, ContentKind::Tree).into(),
         ];
-        let acme = plugin("acme.tool", contributions);
+        let mut acme = plugin("acme.tool", contributions);
+        acme.handlers = handlers(|_| std::future::ready(Ok(())));
         registry.register(acme, TrustLevel::ThirdParty).unwrap();
         let (service, requests, presses) = tool_windows(registry);
         let taken = || std::mem::take(&mut lock(&requests.pending).moves);
