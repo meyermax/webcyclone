@@ -28,6 +28,7 @@
 | То же | Работать дальше, когда человек забрал доверие у проекта | **Дыра, починена**: программы и вкладки завершаются. На неё указала E5 | `s7_sec2_the_trust_taken_back_ends_the_programs_of_the_plugins`, `…_stops_the_runs_of_the_plugins` |
 | Дерево | Раскрывать себя без конца | **Дыра, починена**: окно спрашивало уровни, пока хватало памяти | `s7_pl16_a_tree_that_opens_itself_does_not_open_without_end` |
 | Любой текст | Прислать мегабайты | **Дыра, починена**: карточка была выше экрана, крестик и кнопки уходили за край | `s7_pl16_megabytes_in_a_text_do_not_hold_the_window` |
+| Ошибка плагина | Бросить мегабайты: их покажут окно плагина, сообщения и журнал агента | **Дыра, починена**: ошибка укорочена на выходе из хоста, в окне — до 400 знаков, кнопки под ней видны | `s7_pl16_an_error_of_a_plugin_is_short_in_every_part`, `s7_pl16_rel1_a_long_error_leaves_the_buttons_of_its_window_in_sight` |
 | Уведомления и ошибки | Закрыть карточками окно, вытеснить чужие из истории | **Дыра, починена**: 3 карточки, 20 записей из 100 | `s7_pl16_a_loud_plugin_has_a_few_cards`, `s7_pl16_a_loud_plugin_pushes_nobody_out` |
 | Вклады | Тысяча пунктов меню, заголовок на страницу | **Дыра, починена**: отказ при регистрации | `s7_pl16_a_third_party_plugin_does_not_fill_the_window_with_its_contributions`, `s7_pl15_a_title_…` |
 | Тема | Сделать строку предупреждения невидимой | **Дыра, починена**: вопросы программы — в её цветах | `s7_ag5_a_question_of_the_program_has_no_colors_of_a_plugin` |

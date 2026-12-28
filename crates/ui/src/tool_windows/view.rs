@@ -30,10 +30,10 @@ use super::{
     Panel, ToolWindows,
     elements::{Element, RowView},
     errors, form_view, options,
-    panel::{Content, Native, Text},
+    panel::{Content, Has, Native, Text},
     speed_search,
     statuses::{self, Outside},
-    table_view,
+    table_view, trouble,
 };
 use crate::{
     code_preview::beside,
@@ -52,6 +52,7 @@ use crate::{
     shell::title_branch,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
+    whose,
     window::State,
 };
 
@@ -140,7 +141,17 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         // Not made yet: the first poll after it was shown makes it.
         return frame(id, look).child(title_bar(s, id, None, cx));
     };
+    let registry = s.project.as_ref().map(|project| &project.registry);
+    let trouble = registry
+        .filter(|_| panel.has() == Has::Trouble)
+        .and_then(|registry| trouble::page(registry, panel, look));
     let body = match &panel.content {
+        _ if trouble.is_some() => trouble.unwrap_or_else(el),
+        _ if panel.is_restarting() => message(
+            t!("tool_windows.loading").into_owned(),
+            look.muted(),
+            "status",
+        ),
         Content::Elements(_) => elements(panel, look),
         Content::Text(load) => match load.content() {
             None => message(
@@ -173,7 +184,6 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     };
     // What a plugin drew for the person out of the secrets or the clipboard an agent does not read (SEC-1): it asks the
     // plugin itself with `tool-windows.content`.
-    let registry = s.project.as_ref().map(|project| &project.registry);
     let private = registry.is_some_and(|it| it.may_show_private(panel.entry.plugin.as_str()));
     let body = match private {
         true => body.test_id(PRIVATE),
@@ -254,11 +264,15 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
             .font(TextStyle::new(TEXT_SIZE, 600.))
             .color(look.panel_text())
             .truncate();
+        let whose = panel.and_then(|panel| whose_view(s, id, panel, &title));
         bar = bar.child(if tabs.is_some() || searches.is_some() {
             name.shrink_by(NAME_SHRINKS_FIRST)
+        } else if whose.is_some() {
+            name
         } else {
             name.grow(1.)
         });
+        bar = bar.children(whose);
     }
     if let Some(tabs) = &tabs {
         bar = bar.child(content_tabs(id, tabs, &title, look));
@@ -275,6 +289,31 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     // The button of the menu is the last one before the one that minimizes the window, whatever stands there.
     bar = bar.children(panel.map(|panel| options(s, panel)));
     crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
+}
+
+/// The key of the name of the third-party plugin in the title of its window.
+pub fn whose_key(window: &str) -> String {
+    format!("tool-window-whose-{window}")
+}
+
+/// Whose the window is, after its name: a third-party plugin does not pass for the program (docs/decisions/0213). In a
+/// narrow place it is cut before the name of the window is.
+fn whose_view(s: &State, id: &str, panel: &Panel, title: &str) -> Option<El> {
+    let registry = &s.project.as_ref()?.registry;
+    let plugin = panel.entry.plugin.as_str();
+    let whose = whose::beside(registry, plugin, title)?;
+    let full = whose::full(registry, plugin)?;
+    let view = text(whose)
+        .key(whose_key(id))
+        .role("status")
+        .label(full.clone())
+        .help(full)
+        .color(s.look.muted())
+        .truncate()
+        .ml(2.)
+        .grow(1.)
+        .shrink_by(NAME_SHRINKS_FIRST);
+    Some(view)
 }
 
 /// The tabs of the content in the title (UI-25): a tab list with a tab for each, the shown one selected. A click shows
@@ -384,11 +423,16 @@ fn options(s: &State, panel: &Panel) -> El {
     let size = look.measures().title_button;
     let window = panel.id().to_owned();
     let label = t!("tool_windows.options").into_owned();
-    row()
+    let button = row()
         .key(options_key(&window))
         .role("button")
-        .label(label.clone())
-        .help(label)
+        .label(label.clone());
+    // The tooltip would lie over the menu that the button has just opened.
+    let button = match s.tool_windows.has_menu() {
+        true => button,
+        false => button.help(label),
+    };
+    button
         .size(size, size)
         .center()
         .radius(CONTROL_RADIUS)

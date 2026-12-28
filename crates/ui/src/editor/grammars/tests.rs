@@ -260,6 +260,8 @@ fn data() -> Language {
             module: "grammar.wasm".into(),
             highlights: "highlights.scm".into(),
             folds: Some("folds.scm".into()),
+            structure: None,
+            injections: None,
         }),
         ..language("data")
     }

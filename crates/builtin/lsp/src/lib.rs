@@ -83,7 +83,7 @@ mod versions;
 pub use described::{Asked, Described, Permit, described, plugin_id};
 use glob::Glob;
 pub use package_servers::{BIOME, OXLINT, biome, oxlint};
-use versions::Place;
+use versions::{Answering, Place};
 
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
@@ -124,6 +124,11 @@ const SERVER: &str = "lsp.server";
 const PACKAGE: &str = "lsp.package";
 /// Starts the server again, also after it was stopped for good.
 pub const RESTART: &str = "lsp.restart";
+/// The application says who answers about TypeScript and JavaScript, as the person chose: `instead`, the name of the language server
+/// of a plugin, empty when it is ours, and `beside`, whether the project has such a server at all (docs/decisions/0217).
+pub const ANSWERING: &str = "lsp.answering";
+pub const INSTEAD: &str = "instead";
+pub const BESIDE: &str = "beside";
 /// Downloads the pinned version of the server.
 pub const DOWNLOAD: &str = "lsp.download";
 const MISSING: &str = "lsp.missing";
@@ -637,6 +642,20 @@ fn contributions() -> Vec<Contribution> {
         command(RESTART, "commands.restart"),
         command(services::SERVICES, "commands.services"),
         command(services::RESTART_CHECKS, "commands.restart-checks"),
+        Command {
+            id: ANSWERING.into(),
+            title_key: "commands.answering".into(),
+            condition: None,
+            // Required, so only a program runs it.
+            parameters: [(INSTEAD, ValueKind::Text), (BESIDE, ValueKind::Boolean)]
+                .map(|(name, kind)| Parameter {
+                    name: name.into(),
+                    kind,
+                    required: true,
+                })
+                .into(),
+        }
+        .into(),
         PickList {
             id: services::SERVICES.into(),
             title_key: "services.title".into(),
@@ -1374,6 +1393,20 @@ impl CommandHandler for Lsp {
                 // A download takes longer than a command may.
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
+                }
+                ANSWERING => {
+                    let value = |name: &str| {
+                        let arg = args.iter().find(|arg| arg.name == name);
+                        arg.map(|arg| arg.value.clone())
+                    };
+                    let instead = match value(INSTEAD) {
+                        Some(SettingValue::Text(name)) if !name.trim().is_empty() => Some(name),
+                        _ => None,
+                    };
+                    self.hear_who_answers(Answering {
+                        instead,
+                        beside: value(BESIDE) == Some(SettingValue::Boolean(true)),
+                    })
                 }
                 services::SERVICES => self.show_the_services(),
                 services::RESTART_CHECKS => self.restart_the_checks(),
