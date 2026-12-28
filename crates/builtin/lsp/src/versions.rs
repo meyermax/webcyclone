@@ -48,7 +48,6 @@ pub(crate) struct Answering {
     /// The one that the person gave the files to, by its name: neither of the two here answers then.
     pub(crate) instead: Option<String>,
     /// The project has such a server, whoever answers.
-    #[expect(dead_code, reason = "the list of the services will offer the choice")]
     pub(crate) beside: bool,
 }
 
