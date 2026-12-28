@@ -48,11 +48,19 @@ use crate::{
     project::Project,
     scroll_bars,
     surface::{self, CONTROL_RADIUS, Face},
+    theme::{self, Look},
     window::State,
 };
 
 /// How many errors the card of what is not used names.
 pub const ERRORS_SHOWN: usize = 5;
+/// How many cards of commands that failed are shown at once, the last ones.
+pub const COMMANDS_SHOWN: usize = 4;
+/// The highest text of a card: a longer one scrolls, the cross and the buttons stay in the window
+/// (docs/decisions/0216).
+const LONGEST_TEXT: f32 = 160.;
+/// The longest title of a button of a card, in characters.
+const LONGEST_BUTTON: usize = 40;
 /// The width of a card, and how far it is from the edge of the window.
 pub const WIDTH: f32 = 380.;
 const EDGE: f32 = 12.;
@@ -232,6 +240,9 @@ impl Cards {
                     text,
                     until: None,
                 });
+                // A command that fails again and again, each time with other words, does not fill the window.
+                let more = self.commands.len().saturating_sub(COMMANDS_SHOWN);
+                self.commands.drain(..more);
             }
         }
     }
@@ -378,8 +389,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
 
 /// The frame of a card: the colors of a popup, a soft shadow, the spring in and out, the time that stops under the
 /// pointer.
-pub(super) fn frame(s: &State, key: &str, role: &'static str, label: String) -> El {
-    let look = &s.look;
+pub(super) fn frame(look: &Look, key: &str, role: &'static str, label: String) -> El {
     let hovered = key.to_owned();
     col()
         .key(key.to_owned())
@@ -414,12 +424,11 @@ fn head(s: &State, card: &str, severity: Severity, title: El, close: Closing) ->
                 .child(icons::element(&Icon::Severity(severity), look.dark, 14.).a11y_hidden()),
         )
         .child(title.grow(1.).min_w(0.))
-        .child(close_button(s, card, close))
+        .child(close_button(look, card, close))
 }
 
 /// The cross of a card.
-pub(super) fn close_button(s: &State, card: &str, close: Closing) -> El {
-    let look = &s.look;
+pub(super) fn close_button(look: &Look, card: &str, close: Closing) -> El {
     el().key(close_key(card))
         .size(20., 20.)
         .radius(CONTROL_RADIUS)
@@ -437,7 +446,8 @@ pub(super) type Closing = Box<dyn Fn(&mut State)>;
 /// The question of an agent: who asks what, all of the files or of the command, and the answers. It has no cross: not to
 /// answer is an answer too, after a while.
 fn question_card(s: &State, front: &Front) -> El {
-    let (look, number) = (&s.look, front.number);
+    // Whatever theme a plugin gave the window: the person sees what they allow.
+    let (look, number) = (&theme::of_questions(s), front.number);
     let question = &front.question;
     let muted = |text_: String| {
         text(text_)
@@ -454,10 +464,19 @@ fn question_card(s: &State, front: &Front) -> El {
         .w_full()
         .gap(8.)
         .child(el().pt(2.).child(mark.a11y_hidden()))
-        .child(body_text(s, &who, 600.).grow(1.).min_w(0.));
-    let mut card = frame(s, QUESTION_KEY, "alertdialog", label)
+        .child(
+            body_text(look, "agent-question-who", &who, 600.)
+                .grow(1.)
+                .min_w(0.),
+        );
+    let mut card = frame(look, QUESTION_KEY, "alertdialog", label)
         .child(title)
-        .child(body_text(s, question.what(), 400.));
+        .child(body_text(
+            look,
+            "agent-question-what",
+            question.what(),
+            400.,
+        ));
     if !question.lines().is_empty() {
         let shown = question.lines().iter().take(LINES).map(|line| {
             text(line.clone())
@@ -538,12 +557,28 @@ fn show(s: &State, difference: &Difference) {
     }
 }
 
-pub(super) fn body_text(s: &State, text_: &str, weight: f32) -> El {
-    text(text_.to_owned())
+pub(super) fn body_text(look: &Look, card: &str, text_: &str, weight: f32) -> El {
+    let words = text(text_.to_owned())
         .wrap_anywhere()
         .font(TextStyle::new(13., weight))
-        .color(s.look.popup_text())
-        .a11y_hidden()
+        .color(look.popup_text())
+        .a11y_hidden();
+    scrolls_when_long(look, card, text_, words)
+}
+
+/// `words` as they are, or in a box of its own that scrolls when the text would not fit in it.
+fn scrolls_when_long(look: &Look, card: &str, text_: &str, words: El) -> El {
+    if text_.len() < 300 && text_.lines().count() <= 8 {
+        return words;
+    }
+    let lines = col()
+        .key(format!("{card}-text"))
+        .w_full()
+        .max_h(LONGEST_TEXT)
+        .items_start()
+        .scroll(ScrollSpec::default())
+        .child(words);
+    scroll_bars::down(lines, look)
 }
 
 fn notification_card(s: &State, notification: &ShownNotification) -> El {
@@ -551,11 +586,11 @@ fn notification_card(s: &State, notification: &ShownNotification) -> El {
     let id = notification.id.clone();
     let key = notification_key(&id);
     let closing = id.clone();
-    let mut card = frame(s, &key, "alert", notification.text.clone()).child(head(
+    let mut card = frame(look, &key, "alert", notification.text.clone()).child(head(
         s,
         &key,
         notification.severity,
-        body_text(s, &notification.text, 400.),
+        body_text(look, &key, &notification.text, 400.),
         Box::new(move |s| {
             if let Some(project) = &s.project {
                 project.services.notifications.close(&closing);
@@ -597,7 +632,8 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
         }
         super::run_command(s, &command);
     });
-    let (key, title) = (action_key(id, index), action.title.clone());
+    let (key, mut title) = (action_key(id, index), action.title.clone());
+    webcyclone_core::cut(&mut title, LONGEST_BUTTON);
     // As in `main`, Tab does not stop at it: a card must not take the focus from what a person types in.
     surface::small(surface::button(&key, title, face, look, pressed))
         .focusable(false)
@@ -606,22 +642,25 @@ fn action_button(s: &State, id: &str, index: usize, action: &ShownAction) -> El 
 
 fn message_card(s: &State, key: &str, title: &str, lines: &str, severity: Severity) -> El {
     let closing = key.to_owned();
-    frame(s, key, "alert", format!("{title}. {lines}"))
+    frame(&s.look, key, "alert", format!("{title}. {lines}"))
         .child(head(
             s,
             key,
             severity,
-            body_text(s, title, 600.),
+            body_text(&s.look, key, title, 600.),
             Box::new(move |s| close_message(s, &closing)),
         ))
-        .child(
+        .child(scrolls_when_long(
+            &s.look,
+            &format!("{key}-lines"),
+            lines,
             text(lines.to_owned())
                 .wrap_anywhere()
                 .font(TextStyle::new(12., 400.))
                 .color(s.look.muted())
                 .pl(24.)
                 .a11y_hidden(),
-        )
+        ))
 }
 
 /// The person closed the card of a message: what was in the card of what is not used does not come back.
@@ -681,22 +720,27 @@ fn refusal(s: &State) -> El {
         false => t!("write_refusal.text"),
     }
     .into_owned();
-    frame(s, WRITE_REFUSAL_KEY, "alert", format!("{title}. {body}"))
-        .child(head(
-            s,
-            WRITE_REFUSAL_KEY,
-            Severity::Error,
-            body_text(s, &title, 600.),
-            Box::new(|s| s.shell.cards.refusal_closed = true),
-        ))
-        .child(
-            text(body)
-                .wrap_anywhere()
-                .font(TextStyle::new(12., 400.))
-                .color(s.look.muted())
-                .pl(24.)
-                .a11y_hidden(),
-        )
+    frame(
+        &s.look,
+        WRITE_REFUSAL_KEY,
+        "alert",
+        format!("{title}. {body}"),
+    )
+    .child(head(
+        s,
+        WRITE_REFUSAL_KEY,
+        Severity::Error,
+        body_text(&s.look, WRITE_REFUSAL_KEY, &title, 600.),
+        Box::new(|s| s.shell.cards.refusal_closed = true),
+    ))
+    .child(
+        text(body)
+            .wrap_anywhere()
+            .font(TextStyle::new(12., 400.))
+            .color(s.look.muted())
+            .pl(24.)
+            .a11y_hidden(),
+    )
 }
 
 /// The scene `r1-cards`: a notification with buttons from a third-party plugin, one that informs, and the card of what

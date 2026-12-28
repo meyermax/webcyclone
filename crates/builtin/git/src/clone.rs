@@ -48,6 +48,7 @@ pub fn plugin() -> Plugin {
             api_version: VERSION.into(),
             contributions: processes.into(),
             strings: vec![strings],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

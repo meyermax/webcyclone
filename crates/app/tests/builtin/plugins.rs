@@ -154,6 +154,7 @@ fn third_party(id: &str, state: PluginState) -> PluginSummary {
     PluginSummary {
         id: id.into(),
         name: format!("Name of {id}"),
+        author: None,
         version: Some("1.0.0".into()),
         origin: PluginOrigin::Global,
         state,

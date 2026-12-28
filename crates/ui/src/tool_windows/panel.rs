@@ -44,11 +44,32 @@ pub(crate) struct Text {
     pub(crate) lines: Vec<SharedString>,
 }
 
+/// How many lines of a text a window shows, and how many characters of a line (AR-4, docs/decisions/0216): the last line
+/// says that there is more.
+const MOST_LINES: usize = 100_000;
+const LONGEST_LINE: usize = 5_000;
+/// How many characters of what went wrong a window shows: what a person can do about it stays in sight under it, and the
+/// log has all of it.
+const LONGEST_REASON: usize = 400;
+
 impl Text {
     fn new(text: &str) -> Self {
-        Self {
-            lines: text.lines().map(SharedString::new).collect(),
+        let line = |line: &str| match line.len() > LONGEST_LINE {
+            true => {
+                let end = line.char_indices().nth(LONGEST_LINE).map(|(end, _)| end);
+                match end {
+                    Some(end) => SharedString::from(format!("{}…", &line[..end])),
+                    None => SharedString::new(line),
+                }
+            }
+            false => SharedString::new(line),
+        };
+        let mut rest = text.lines();
+        let mut lines: Vec<SharedString> = rest.by_ref().take(MOST_LINES).map(line).collect();
+        if rest.next().is_some() {
+            lines.push(SharedString::new("…"));
         }
+        Self { lines }
     }
 }
 
@@ -252,7 +273,9 @@ pub(crate) fn failure(error: &ApiError) -> SharedString {
     if error.code == ErrorCode::CallTimeout.as_str() {
         return t!("tool_windows.timeout").into();
     }
-    t!("tool_windows.failed", reason = error.message).into()
+    let mut reason = error.message.clone();
+    webcyclone_core::cut(&mut reason, LONGEST_REASON);
+    t!("tool_windows.failed", reason = reason).into()
 }
 
 /// What the labels of `plugin` say in the language of the interface (QA-4).
@@ -317,7 +340,15 @@ impl Panel {
         let text = |key: &str| registry.text(entry.plugin.as_str(), key, &locale);
         let title = text(&entry.value.title_key);
         let content = match &entry.value.content {
-            ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
+            ContentKind::Tree | ContentKind::List => {
+                let info = registry.plugin(entry.plugin.as_str());
+                let is_third_party =
+                    info.is_none_or(|info| info.trust == webcyclone_core::TrustLevel::ThirdParty);
+                Content::Elements(Box::new(match is_third_party {
+                    true => Elements::of_a_third_party(),
+                    false => Elements::new(),
+                }))
+            }
             ContentKind::Text => Content::Text(Load::default()),
             ContentKind::Table(table) => {
                 let columns = table.columns.iter().map(|column| Column {
@@ -974,5 +1005,27 @@ pub(crate) fn step(now: usize, count: usize, by: isize) -> usize {
     match count {
         0 => now,
         count => (now as isize + by).rem_euclid(count as isize) as usize,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PL-16, AR-4 (docs/decisions/0216): a text of a window is as many lines, and each as long, as the window can draw;
+    /// what is left out has an ellipsis in its place.
+    #[test]
+    fn s7_pl16_a_text_of_a_window_has_an_end() {
+        let lines = |text: &str| Text::new(text).lines;
+        assert_eq!(lines("a\nb").len(), 2);
+        let long = "ж".repeat(LONGEST_LINE);
+        assert_eq!(lines(&long)[0].chars().count(), LONGEST_LINE, "it fits");
+        let longer = lines(&"ж".repeat(1 << 20)).remove(0);
+        assert_eq!(longer.chars().count(), LONGEST_LINE + 1);
+        assert!(longer.ends_with('…'));
+        assert_eq!(lines(&"x\n".repeat(MOST_LINES)).len(), MOST_LINES);
+        let many = lines(&"x\n".repeat(MOST_LINES + 1));
+        assert_eq!(many.len(), MOST_LINES + 1);
+        assert_eq!(&*many[MOST_LINES], "…");
     }
 }

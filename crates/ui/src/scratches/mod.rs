@@ -102,6 +102,7 @@ pub fn plugin(parts: Parts) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../../locales/scratches.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

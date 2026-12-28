@@ -14,6 +14,7 @@ interface system {
   /// (`system.cannot-open`).
   ///
   /// A third-party plugin needs the permission `network` with the host of the link, since what is in
-  /// the link goes out with it; `mailto` is not for third-party plugins.
+  /// the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so
+  /// a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
   open-url: async func(url: string) -> result<_, api-error>;
 }

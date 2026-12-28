@@ -706,6 +706,13 @@ impl Checks for Caller {
         };
         let owner = entry.plugin.as_str();
         let is_of_the_core = matches!(owner, "ui" | "navigation" | "editor" | "app");
+        if is_of_the_core && webcyclone_core::PERSONAL_SETTINGS.contains(&key) {
+            return Err(foreign_setting(
+                &self.0.plugin,
+                key,
+                "the person: it says what they have on their computer or what they write",
+            ));
+        }
         match owner == self.0.plugin || is_of_the_core {
             true => Ok(()),
             false => Err(foreign_setting(
@@ -982,7 +989,13 @@ impl Checks for Caller {
             )?;
             let host = host_of(url);
             match host.as_deref() {
-                Some(host) if allows_host(&self.granted().granted, host) => Ok(()),
+                // It brings another application to the front, as a dialog is shown (docs/decisions/0216).
+                Some(host) if allows_host(&self.granted().granted, host) => {
+                    match self.person_waits() {
+                        true => Ok(()),
+                        false => Err(not_waited_for(&self.0.plugin, FUNCTION)),
+                    }
+                }
                 Some(host) => Err(self.refuse(
                     FUNCTION,
                     &format!("link {url}"),
@@ -1162,6 +1175,20 @@ impl Checks for Caller {
     ) -> BoxFuture<'static, Result<(), ApiError>> {
         self.built_in_later("plugins.agent-session")
     }
+}
+
+/// `dialogs.not-asked` of a link: the browser would come over what the person does.
+fn not_waited_for(plugin: &str, function: &str) -> ApiError {
+    ErrorCode::DialogsNotAsked.error(
+        format!("plugin {plugin}, {function}"),
+        format!(
+            "a link opens another application in front of the person: no person started a command of the plugin or did \
+             something in its window in the last {} s",
+            ASKED_BY_PERSON_WITHIN.as_secs()
+        ),
+        "a link opened while a person waits for it: in a command they started",
+        "show a notification with a button that runs a command of the plugin, and open the link in that command",
+    )
 }
 
 fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {

@@ -232,6 +232,7 @@ pub fn plugin(host: Host) -> Plugin {
             locale: "en".into(),
             toml: strings.into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),
@@ -274,6 +275,7 @@ pub fn acme(host: Host) -> Plugin {
                    acme_tools_bottom = \"Acme Bottom\"\n"
                 .into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

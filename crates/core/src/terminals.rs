@@ -68,8 +68,16 @@ struct Inner {
     user_path: Mutex<UserPath>,
 }
 
+/// How many programs of a third-party plugin run in the terminal at once, and how many it starts within
+/// [`RUNS_WITHIN`] (PL-16, docs/decisions/0216): each has a tab, which stays after its end.
+pub const MAX_RUNS: usize = 8;
+pub const MAX_STARTED_RUNS: usize = 20;
+const RUNS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[derive(Default)]
 struct State {
+    /// When the last programs of each third-party plugin were started.
+    started: BTreeMap<String, Vec<std::time::Instant>>,
     last: u32,
     /// Grows when a run comes or ends.
     version: u64,
@@ -102,6 +110,7 @@ impl TerminalService {
         runtime: &dyn Runtime,
     ) -> Self {
         let mut changes = calls.registry().subscribe();
+        let mut trusts = trust.subscribe();
         let inner = Arc::new(Inner {
             calls,
             trust,
@@ -113,25 +122,21 @@ impl TerminalService {
         let narrowed = inner.calls.registry().subscribe_narrowed();
         let watching: Weak<Inner> = Arc::downgrade(&inner);
         runtime.spawn(Box::pin(async move {
-            while let Ok(plugin) = narrowed.recv().await {
+            while narrowed.recv().await.is_ok() {
                 let Some(inner) = watching.upgrade() else {
                     return;
                 };
-                let registry = inner.calls.registry().clone();
-                let stopped: Vec<(u32, ContributionId)> = {
-                    let state = lock(&inner.state);
-                    let runs = state.runs.iter().filter(|(_, run)| {
-                        run.code.is_none()
-                            && run.plugin.as_deref() == Some(plugin.as_str())
-                            && registry.may_run(plugin.as_str(), &run.program).is_err()
-                    });
-                    runs.map(|(number, run)| (*number, run.provider)).collect()
+                inner.stop_refused();
+            }
+        }));
+        // The same when they take back the trust of the project (SEC-2, docs/decisions/0216).
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while trusts.next().await.is_some() {
+                let Some(inner) = watching.upgrade() else {
+                    return;
                 };
-                for (number, provider) in stopped {
-                    if let Some(provider) = registry.look_up_by_id::<TerminalProvider>(provider) {
-                        inner.calls.terminal_stop(provider, number).detach();
-                    }
-                }
+                inner.stop_refused();
             }
         }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
@@ -195,6 +200,30 @@ impl TerminalService {
 }
 
 impl Inner {
+    /// Whether a third-party plugin may run the program now: the project is trusted and a person allows the program.
+    fn may_run(&self, plugin: &str, program: &str) -> bool {
+        self.trust.is_trusted() && self.calls.registry().may_run(plugin, program).is_ok()
+    }
+
+    /// Stops the runs of third-party plugins that may not run any more.
+    fn stop_refused(&self) {
+        let stopped: Vec<(u32, ContributionId)> = {
+            let state = lock(&self.state);
+            let runs = state.runs.iter().filter(|(_, run)| {
+                let plugin = run.plugin.as_deref();
+                run.code.is_none()
+                    && plugin.is_some_and(|plugin| !self.may_run(plugin, &run.program))
+            });
+            runs.map(|(number, run)| (*number, run.provider)).collect()
+        };
+        let registry = self.calls.registry();
+        for (number, provider) in stopped {
+            if let Some(provider) = registry.look_up_by_id::<TerminalProvider>(provider) {
+                self.calls.terminal_stop(provider, number).detach();
+            }
+        }
+    }
+
     /// The program of a run of a third-party plugin by its absolute path, which the provider starts as it is
     /// (docs/decisions/0090): a name in the directories of the `PATH` the program gets — the one of the shell of the
     /// user unless the command removes it —, a path in the project from its root. Reads the disk: on the thread of the
@@ -235,6 +264,33 @@ impl Inner {
         let in_path = path.and_then(|path| find_in_path(program, std::ffi::OsStr::new(path)));
         let in_path = in_path.ok_or_else(|| program_not_found(place, program, Some(found)))?;
         Ok(in_path.to_string_lossy().into_owned())
+    }
+}
+
+impl State {
+    /// Whether a third-party plugin may run one more program; it counts from now on.
+    fn room_for(&mut self, plugin: &str, place: &str) -> Result<(), ApiError> {
+        let of_it = |run: &&Run| run.plugin.as_deref() == Some(plugin) && run.code.is_none();
+        let running = self.runs.values().filter(of_it).count();
+        let now = std::time::Instant::now();
+        let started = self.started.entry(plugin.to_owned()).or_default();
+        started.retain(|at| now.duration_since(*at) < RUNS_WITHIN);
+        let (what, most) = if running >= MAX_RUNS {
+            (format!("{running} programs of the plugin run"), MAX_RUNS)
+        } else if started.len() >= MAX_STARTED_RUNS {
+            let started = started.len();
+            let what = format!("the plugin started {started} programs in the last minute");
+            (what, MAX_STARTED_RUNS)
+        } else {
+            started.push(now);
+            return Ok(());
+        };
+        Err(ErrorCode::ProcessesTooMany.error(
+            place,
+            format!("{what} in the terminal, each in a tab of its own"),
+            format!("at most {most}"),
+            "run a program when a person asks for it; one nobody watches runs with `processes.start`",
+        ))
     }
 }
 
@@ -321,7 +377,7 @@ impl Terminals for TerminalService {
                 .next();
             let provider = provider.ok_or_else(|| {
                 ErrorCode::TerminalsNoProvider.error(
-                    place,
+                    place.clone(),
                     "this build of the application has no terminal",
                     "a build with the built-in plugin of the terminal",
                     "use a build that has the terminal",
@@ -329,6 +385,13 @@ impl Terminals for TerminalService {
             })?;
             let number = {
                 let mut state = lock(&self.inner.state);
+                if let Some(plugin) = &third_party {
+                    // The trust may have gone while the PATH of the person was read.
+                    if !self.inner.trust.allows() {
+                        return Err(crate::processes::untrusted_program(&place));
+                    }
+                    state.room_for(plugin, &place)?;
+                }
                 state.last += 1;
                 state.version += 1;
                 let number = state.last;
@@ -526,6 +589,71 @@ mod tests {
 
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
+        }
+    }
+
+    /// SEC-2 (docs/decisions/0216): when a person takes back the trust of the project, the runs of third-party plugins in
+    /// the terminal stop; what a built-in plugin runs for the person goes on.
+    #[test]
+    fn s7_sec2_the_trust_taken_back_stops_the_runs_of_the_plugins() {
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        let tool = plugin("acme.tasks", Vec::new());
+        f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+        let granted = crate::api::manifest::Permissions {
+            processes: vec!["make".into()],
+            ..Default::default()
+        };
+        f.registry.set_granted("acme.tasks", granted);
+        let make = || ProcessCommand::new("make", ["lint"]);
+        let run = f.run_as(&f.service.of("acme.tasks"), make()).unwrap();
+        let own = f.run_as(&f.service.of("term"), make()).unwrap();
+        f.asked();
+        f.trust.set(false);
+        f.runtime.run();
+        let asked = f.asked();
+        assert!(
+            asked.contains(&format!("stop term.terminal {run}")),
+            "{asked:?}"
+        );
+        assert!(
+            !asked.contains(&format!("stop term.terminal {own}")),
+            "{asked:?}"
+        );
+    }
+
+    /// PL-16, UI-1: a third-party plugin does not fill the terminal with tabs: neither with programs that go on nor with
+    /// ones that end at once. A built-in plugin has no such limit.
+    #[test]
+    fn s7_pl16_a_third_party_plugin_does_not_fill_the_terminal_with_tabs() {
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        let tool = plugin("acme.tabs", Vec::new());
+        f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+        let service = f.service.of("acme.tabs");
+        let run = |service: &TerminalService| {
+            let command = ProcessCommand::new("/usr/bin/true", [""; 0]);
+            f.run_as(service, command).map_err(|error| error.code)
+        };
+        let refused = Err("processes.too-many".to_owned());
+        let running: Vec<_> = (0..MAX_RUNS).map(|_| run(&service).unwrap()).collect();
+        assert_eq!(run(&service), refused, "all of them go on");
+        for number in running {
+            f.service
+                .ended("term.terminal".into(), number, Some(0))
+                .unwrap();
+        }
+        for _ in MAX_RUNS..MAX_STARTED_RUNS {
+            let number = run(&service).unwrap();
+            f.service
+                .ended("term.terminal".into(), number, Some(0))
+                .unwrap();
+        }
+        assert_eq!(run(&service), refused, "none goes on, each left a tab");
+        for _ in 0..MAX_STARTED_RUNS + 1 {
+            run(&f.service.of("term")).unwrap();
         }
     }
 

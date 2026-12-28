@@ -98,7 +98,7 @@ interface processes {
   /// real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
   /// `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
   /// environment of the application, prints it once a process, when a program of a third-party plugin starts for the
-  /// first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+  /// first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
   /// `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
   start: async func(process: string, command: process-command) -> result<u32, api-error>;
 

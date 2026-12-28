@@ -583,6 +583,8 @@ impl From<wit::languages::Grammar> for api::languages::Grammar {
             module: value.module,
             highlights: value.highlights,
             folds: value.folds,
+            structure: value.structure,
+            injections: value.injections,
         }
     }
 }
@@ -593,6 +595,8 @@ impl From<api::languages::Grammar> for wit::languages::Grammar {
             module: value.module,
             highlights: value.highlights,
             folds: value.folds,
+            structure: value.structure,
+            injections: value.injections,
         }
     }
 }
@@ -602,6 +606,8 @@ impl crate::size::Size for wit::languages::Grammar {
         0u64.saturating_add(self.module.size())
             .saturating_add(self.highlights.size())
             .saturating_add(self.folds.size())
+            .saturating_add(self.structure.size())
+            .saturating_add(self.injections.size())
     }
 }
 
@@ -1650,6 +1656,7 @@ impl From<wit::icons::Icon> for api::icons::Icon {
             wit::icons::Icon::Symbol(value) => Self::Symbol(value.into()),
             wit::icons::Icon::Severity(value) => Self::Severity(value.into()),
             wit::icons::Icon::Action(value) => Self::Action(value.into()),
+            wit::icons::Icon::Picture(value) => Self::Picture(value),
         }
     }
 }
@@ -1662,6 +1669,7 @@ impl From<api::icons::Icon> for wit::icons::Icon {
             api::icons::Icon::Symbol(value) => Self::Symbol(value.into()),
             api::icons::Icon::Severity(value) => Self::Severity(value.into()),
             api::icons::Icon::Action(value) => Self::Action(value.into()),
+            api::icons::Icon::Picture(value) => Self::Picture(value),
         }
     }
 }
@@ -1674,6 +1682,7 @@ impl crate::size::Size for wit::icons::Icon {
             Self::Symbol(value) => value.size(),
             Self::Severity(value) => value.size(),
             Self::Action(value) => value.size(),
+            Self::Picture(value) => value.size(),
         }
     }
 }
@@ -4493,6 +4502,7 @@ impl From<wit::plugins::PluginSummary> for api::plugins::PluginSummary {
         Self {
             id: value.id,
             name: value.name,
+            author: value.author,
             version: value.version,
             origin: value.origin.into(),
             state: value.state.into(),
@@ -4523,6 +4533,7 @@ impl From<api::plugins::PluginSummary> for wit::plugins::PluginSummary {
         Self {
             id: value.id,
             name: value.name,
+            author: value.author,
             version: value.version,
             origin: value.origin.into(),
             state: value.state.into(),
@@ -4552,6 +4563,7 @@ impl crate::size::Size for wit::plugins::PluginSummary {
     fn size(&self) -> u64 {
         0u64.saturating_add(self.id.size())
             .saturating_add(self.name.size())
+            .saturating_add(self.author.size())
             .saturating_add(self.version.size())
             .saturating_add(self.origin.size())
             .saturating_add(self.state.size())

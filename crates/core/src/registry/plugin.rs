@@ -33,6 +33,8 @@ pub struct PluginInfo {
     /// Key of its name, see [`Registry::plugin_name`](super::Registry::plugin_name).
     pub name_key: String,
     pub version: Version,
+    /// Who made a third-party plugin, as its manifest says.
+    pub author: Option<String>,
     /// The version of the API the plugin is written for.
     pub api_version: Version,
     pub trust: TrustLevel,
@@ -106,6 +108,7 @@ impl PluginInfo {
             id: PluginId::new(id),
             name_key: name_key.to_owned(),
             version,
+            author: None,
             api_version,
             trust,
             code: None,

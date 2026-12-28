@@ -307,7 +307,15 @@ pub(super) struct Elements {
     unfolding: Option<Unfolding>,
     /// The last Expand Selected left folders collapsed at its limit, and the person has not been told yet.
     unfold_stopped: bool,
+    /// How many levels and rows the plugin may fill by the nodes it gives expanded ([`Self::of_a_third_party`]).
+    opens_by_itself: Option<(usize, usize)>,
 }
+
+/// The levels of a tree of a third-party plugin that open without the person, and the rows (PL-16, AR-4,
+/// docs/decisions/0216): a tree each node of which is expanded would be asked for without end. What stays collapsed the
+/// person opens.
+const LEVELS_BY_THEMSELVES: usize = 500;
+const ROWS_BY_THEMSELVES: usize = 50_000;
 
 /// How a tree was left (REL-3, docs/decisions/0140): what is expanded, the elements the plugin wants expanded that
 /// the person collapsed, and the selected element, by their ids.
@@ -342,6 +350,14 @@ struct Unfolding {
 }
 
 impl Elements {
+    /// Of a window of a third-party plugin: it does not open its tree without end.
+    pub(super) fn of_a_third_party() -> Self {
+        Self {
+            opens_by_itself: Some((LEVELS_BY_THEMSELVES, ROWS_BY_THEMSELVES)),
+            ..Self::new()
+        }
+    }
+
     pub(super) fn new() -> Self {
         let mut this = Self {
             levels: HashMap::new(),
@@ -361,6 +377,7 @@ impl Elements {
             rows_version: 0,
             unfolding: None,
             unfold_stopped: false,
+            opens_by_itself: None,
         };
         this.build_rows();
         this
@@ -384,7 +401,6 @@ impl Elements {
     }
 
     /// The plugin answered what the top level is; it may be empty.
-    #[cfg(any(test, feature = "testing"))]
     pub(super) fn has_content(&self) -> bool {
         match self.row(0) {
             // Below the top level they come after an element.
@@ -548,7 +564,14 @@ impl Elements {
                 .elements
                 .iter()
                 .filter(|element| element.starts_expanded && element.expandable);
-            for element in wanted {
+            // How many more levels may open without the person.
+            let left = self.opens_by_itself.map_or(usize::MAX, |(levels, rows)| {
+                match self.rows.len() < rows {
+                    true => levels.saturating_sub(self.by_parent.len()),
+                    false => 0,
+                }
+            });
+            for element in wanted.take(left) {
                 if is_on_the_way {
                     self.collapsed.remove(&element.id);
                 }

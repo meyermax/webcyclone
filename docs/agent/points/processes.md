@@ -1,6 +1,6 @@
 # `processes`: service
 
-A service: the code of the plugin calls it as `processes` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `processes` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -39,12 +39,12 @@ Starts a program and returns the number of the process. `process` is the id of t
 
 While the project is not trusted, a program inside of it is not started (`processes.untrusted`). That another program does not run the code of the project is up to the plugin. A call that is dropped leaves no process behind.
 
-A third-party plugin runs no program at all in a project that is not trusted (`processes.untrusted`); gives no value to a variable that the core gives the program itself — `HOME`, `PATH`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `XDG_*` and the like — and sets or removes none of the ones that change what a program runs, such as `NODE_OPTIONS`, `DYLD_*`, `GIT_*` (`processes.forbidden-environment`); its other names are its own. Its directory is in the project by its real path (`processes.outside-project`). Its program by its name is looked for in the directories of the `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the environment of the application, prints it once a process, when a program of a third-party plugin starts for the first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
+A third-party plugin runs no program at all in a project that is not trusted (`processes.untrusted`); gives no value to a variable that the core gives the program itself — `HOME`, `PATH`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `XDG_*` and the like — and sets or removes none of the ones that change what a program runs, such as `NODE_OPTIONS`, `DYLD_*`, `GIT_*` (`processes.forbidden-environment`); its other names are its own. Its directory is in the project by its real path (`processes.outside-project`). Its program by its name is looked for in the directories of the `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the environment of the application, prints it once a process, when a program of a third-party plugin starts for the first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
 
 - Permission: `processes = ["<the program as the command names it>"]` in `[permissions]` of `plugin.toml`.
 - Rule: a program of the project runs only while the project is trusted.
 - Throws `ApiError` when it fails.
-- Errors: `permissions.not-granted`, `processes.cannot-start`, `processes.forbidden-environment`, `processes.outside-project`, `processes.untrusted`.
+- Errors: `permissions.not-granted`, `processes.cannot-start`, `processes.forbidden-environment`, `processes.outside-project`, `processes.too-many`, `processes.untrusted`.
 
 ### `processes.write`
 

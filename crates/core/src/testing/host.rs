@@ -255,6 +255,7 @@ impl TestHost {
                         locale: "en".into(),
                         toml: "title = \"Title\"".into(),
                     }],
+                    author: None,
                     implementation: None,
                     main: None,
                     activation: Vec::new(),

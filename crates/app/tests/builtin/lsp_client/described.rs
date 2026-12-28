@@ -222,6 +222,7 @@ fn plugin(id: &str, language: Language, server: LanguageServer) -> Plugin {
                 locale: "en".into(),
                 toml: "name = \"TOML\"\nserver = \"Taplo\"\nlanguage = \"TOML\"\n".into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
