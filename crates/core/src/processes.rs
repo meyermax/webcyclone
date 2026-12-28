@@ -133,6 +133,10 @@ use child::{Child, Slot};
 /// How much may wait in the input of a process before `write` refuses more.
 const MAX_WAITING: usize = 16 * 1024 * 1024;
 
+/// How many programs a third-party plugin runs at once with `processes.start` (PL-16, docs/decisions/0216): one that
+/// waits for its turn waits in the plugin, not in the computer of the person. A program counts until it is gone.
+pub const MAX_PROCESSES: usize = 16;
+
 /// The biggest part of an output that `read` gives.
 const PART: usize = 64 * 1024;
 
@@ -170,8 +174,14 @@ struct State {
     last_number: u32,
     /// Until their `exited` is read. A number up to `last_number` that is not here has ended.
     children: BTreeMap<u32, Arc<Child>>,
+    /// By the third-party plugin: each of its programs, also one that starts, holds a copy.
+    turns: BTreeMap<String, Turn>,
     is_quitting: bool,
 }
+
+/// One of the [`MAX_PROCESSES`] of a third-party plugin, as long as somebody has it.
+#[derive(Clone, Default)]
+struct Turn(Arc<()>);
 
 /// What `start` checked before a thread looks at the disk.
 struct Plan {
@@ -181,6 +191,8 @@ struct Plan {
     written: String,
     /// The third-party plugin that starts it: its program runs while a person allows it, in the project.
     third_party: Option<String>,
+    /// Its turn to run a program, which goes on to the process.
+    turn: Option<Turn>,
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
@@ -429,11 +441,16 @@ impl Inner {
         if lock(&self.state).is_quitting {
             return Err(cannot_start(&place, "the application is quitting".into()));
         }
+        let turn = third_party
+            .as_deref()
+            .map(|plugin| self.turn(&place, plugin));
+        let turn = turn.transpose()?;
         Ok(Plan {
             place,
             contribution: entry.id,
             written,
             third_party,
+            turn,
             program,
             arguments,
             directory,
@@ -470,6 +487,23 @@ impl Inner {
             ));
         }
         Ok(())
+    }
+
+    /// The turn of a third-party plugin to run one more program.
+    fn turn(&self, place: &str, plugin: &str) -> Result<Turn, ApiError> {
+        let mut state = lock(&self.state);
+        let turn = state.turns.entry(plugin.to_owned()).or_default();
+        // The one in the table is nobody's.
+        let running = Arc::strong_count(&turn.0) - 1;
+        if running < MAX_PROCESSES {
+            return Ok(turn.clone());
+        }
+        Err(ErrorCode::ProcessesTooMany.error(
+            place,
+            format!("{running} programs of the plugin run already"),
+            format!("at most {MAX_PROCESSES} at once"),
+            "wait for the end of one: read each to `exited`, or end it with `processes.kill`",
+        ))
     }
 
     /// Whether the third-party plugin that started the process may still run its program: a person may have

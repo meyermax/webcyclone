@@ -75,6 +75,13 @@ impl Strings {
         Some(locale)
     }
 
+    /// The text of a key in every language that has it.
+    pub(crate) fn in_every_language(&self, key: &str) -> impl Iterator<Item = (&str, &str)> {
+        self.texts
+            .iter()
+            .filter_map(move |(locale, texts)| Some((locale.as_str(), texts.get(key)?.as_str())))
+    }
+
     pub(crate) fn has_english(&self, key: &str) -> bool {
         self.text(key, FALLBACK).is_some()
     }
@@ -83,9 +90,30 @@ impl Strings {
 /// The text with the values of the arguments in the place of `%{name}`. A name without an argument stays
 /// as it is written. Values are not looked into.
 pub(crate) fn substitute(text: &str, arguments: &[MessageArgument]) -> String {
+    substitute_at_most(text, arguments, usize::MAX)
+}
+
+/// The same with a text of at most `most` characters: the values are not copied past that.
+pub(crate) fn substitute_at_most<'a>(
+    text: &str,
+    arguments: &'a [MessageArgument],
+    most: usize,
+) -> String {
+    // One character more than is shown, so that the ellipsis says that there was more.
+    let short = |value: &'a str| match value.len() > most {
+        true => value
+            .char_indices()
+            .nth(most + 1)
+            .map_or(value, |(end, _)| &value[..end]),
+        false => value,
+    };
     let mut result = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once("%{") {
+        // A name of a value may stand in the text many times; a character has at most four bytes.
+        if result.len() > most.saturating_mul(4) {
+            break;
+        }
         result.push_str(before);
         let argument = after.split_once('}').and_then(|(name, after)| {
             let argument = arguments.iter().find(|argument| argument.name == name)?;
@@ -93,7 +121,7 @@ pub(crate) fn substitute(text: &str, arguments: &[MessageArgument]) -> String {
         });
         match argument {
             Some((argument, after)) => {
-                result.push_str(&argument.value);
+                result.push_str(short(&argument.value));
                 rest = after;
             }
             None => {
@@ -103,6 +131,7 @@ pub(crate) fn substitute(text: &str, arguments: &[MessageArgument]) -> String {
         }
     }
     result.push_str(rest);
+    crate::shown::cut(&mut result, most);
     result
 }
 
@@ -211,5 +240,20 @@ mod tests {
         let twice = [resource("en", ""), resource("en", "")];
         let error = Strings::parse(&twice, "p").unwrap_err();
         assert_eq!(error.message, "the language is listed twice");
+    }
+
+    /// PL-16, AR-4: a message with a long value is as long as what is shown, however often the value stands in it.
+    #[test]
+    fn s7_pl16_a_message_with_a_long_value_is_cut() {
+        let long = [MessageArgument {
+            name: "what".into(),
+            value: "ж".repeat(1 << 20),
+        }];
+        let message = substitute_at_most("said: %{what}", &long, 10);
+        assert_eq!(message, "said: жжжж…");
+        let often = "%{what}".repeat(10_000);
+        assert_eq!(substitute_at_most(&often, &long, 10).chars().count(), 11);
+        assert_eq!(substitute_at_most("%{what}", &long[..0], 10), "%{what}");
+        assert_eq!(substitute("%{what}", &long).chars().count(), 1 << 20);
     }
 }

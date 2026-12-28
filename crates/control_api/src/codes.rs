@@ -1564,6 +1564,21 @@ pub const CORE: &[CoreCode] = &[
         fix: "keep the bindings of the commands people use most; a person binds the others in their keymap",
     },
     CoreCode {
+        code: ErrorCode::ContributionTooMany,
+        meaning: "plugin.toml contributes more of a kind than a person can use, or a contribution has a longer list than that: 5 status items, 10 windows, 30 items in one menu, 200 notifications, 1000 commands, 4 buttons of a notification; the plugin is not registered",
+        fix: "keep the ones people use; what depends on data is an item of a list or a row of a window, not a contribution",
+    },
+    CoreCode {
+        code: ErrorCode::StringsInvalidTitle,
+        meaning: "the text of a `title-key`, a `name-key` or another title of plugin.toml has a line break, a control character or a mark of direction, or is longer than 200 characters",
+        fix: "write a short title of one line in every language; what needs more words is a description or the text of a notification",
+    },
+    CoreCode {
+        code: ErrorCode::ProcessesTooMany,
+        meaning: "the plugin runs 16 programs with `processes.start` already, or 8 in the terminal, or started 20 in the terminal within a minute",
+        fix: "wait for the end of one — read it to `exited` or end it with `processes.kill` — before the next is started",
+    },
+    CoreCode {
         code: ErrorCode::KeymapUnwritableFile,
         meaning: "the keymap file of the user could not be written",
         fix: "ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat; when a program that protects the computer did not answer in time or refused, WebCyclone tried again by itself before this error: repeat in a minute",

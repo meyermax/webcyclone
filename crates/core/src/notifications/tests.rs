@@ -290,3 +290,80 @@ fn u40_a_quiet_kind_is_in_the_history_only() {
     store.show("a.missing".into(), version("7")).unwrap();
     assert_eq!(on_the_screen(&store), ["a.missing"]);
 }
+
+/// A third-party plugin with ten notifications `acme.loud.n0`… beside the built-in `a`.
+fn with_a_loud_plugin() -> Registry {
+    let registry = registry();
+    let mut contributions: Vec<crate::api::manifest::Contribution> =
+        vec![command("acme.loud.go").into()];
+    for i in 0..10 {
+        contributions.push(notification(&format!("acme.loud.n{i}"), "acme.loud.go").into());
+    }
+    let mut loud = plugin("acme.loud", contributions);
+    loud.manifest.strings = vec![StringResource {
+        locale: "en".into(),
+        toml: "title = \"Loud %{version}\"".into(),
+    }];
+    registry.register(loud, TrustLevel::ThirdParty).unwrap();
+    registry
+}
+
+/// PL-16, UI-1, docs/decisions/0216: a third-party plugin that shows a notification after another takes neither the
+/// screen nor the history: three of its cards at once, the last ones, and twenty entries; what the others said stays.
+#[test]
+fn s7_pl16_a_loud_plugin_pushes_nobody_out() {
+    let store = NotificationStore::new(with_a_loud_plugin());
+    store.show("a.missing".into(), version("7")).unwrap();
+    let mut updates = store.subscribe();
+    for i in 0..10 {
+        store.show(format!("acme.loud.n{i}"), version("1")).unwrap();
+    }
+    let ids = || -> Vec<String> { shown(&store).into_iter().map(|(id, _)| id).collect() };
+    let last = ["a.missing", "acme.loud.n7", "acme.loud.n8", "acme.loud.n9"];
+    assert_eq!(ids(), last);
+    let changed = updates.try_next();
+    assert!(
+        changed.contains("acme.loud.n0"),
+        "the window hears that it left"
+    );
+    for i in 0..HISTORY * 3 {
+        store
+            .show("acme.loud.n1".into(), version(&i.to_string()))
+            .unwrap();
+    }
+    let past = store.past("en");
+    let of = |plugin: &str| past.iter().filter(|past| past.plugin == plugin).count();
+    assert_eq!(of("acme.loud"), HISTORY_OF_A_PLUGIN);
+    assert_eq!(of("a"), 1, "what the program said is still there");
+    let newest = format!("Loud {}", HISTORY * 3 - 1);
+    assert_eq!(past[0].notification.text, newest, "its last ones stay");
+    // A built-in plugin has the whole history, as before.
+    for i in 0..HISTORY + 5 {
+        store
+            .show("a.update".into(), version(&i.to_string()))
+            .unwrap();
+    }
+    assert_eq!(store.past("en").len(), HISTORY);
+}
+
+/// PL-16, REL-1: the history keeps no megabytes of what a third-party plugin said.
+#[test]
+fn s7_pl16_the_history_keeps_no_megabytes_of_a_plugin() {
+    let store = NotificationStore::new(with_a_loud_plugin());
+    let long = "x".repeat(4 << 20);
+    store.show("acme.loud.n1".into(), version(&long)).unwrap();
+    store.show("a.missing".into(), version(&long)).unwrap();
+    let kept = |plugin: &str| -> usize {
+        let past = store.past("en").into_iter();
+        let past = past.filter(|past| past.plugin == plugin);
+        past.flat_map(|past| past.arguments)
+            .map(|argument| argument.value.chars().count())
+            .sum()
+    };
+    assert_eq!(kept("acme.loud"), crate::shown::SHOWN_TEXT + 1);
+    assert_eq!(
+        kept("a"),
+        4 << 20,
+        "the words of the program are as they are"
+    );
+}

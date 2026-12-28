@@ -13,7 +13,9 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 
-use super::{GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, cannot_start, terminal};
+use super::{
+    GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, Turn, cannot_start, terminal,
+};
 use crate::{
     api::{errors::ApiError, processes::ProcessOutput},
     error::ErrorCode,
@@ -87,6 +89,8 @@ pub(super) struct Child {
     /// allows it (docs/decisions/0084).
     pub(super) program: String,
     pub(super) plugin: Option<String>,
+    /// It is one of the programs the plugin may run at once until it is gone.
+    _turn: Option<Turn>,
     /// The pseudoterminal of a process that has one (`process-command.terminal`).
     pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,
@@ -176,6 +180,7 @@ impl Child {
             contribution: plan.contribution,
             program: plan.written.clone(),
             plugin: plan.third_party.clone(),
+            _turn: plan.turn.clone(),
             terminal,
             started,
             timing,

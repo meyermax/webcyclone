@@ -68,8 +68,16 @@ struct Inner {
     user_path: Mutex<UserPath>,
 }
 
+/// How many programs of a third-party plugin run in the terminal at once, and how many it starts within
+/// [`RUNS_WITHIN`] (PL-16, docs/decisions/0216): each has a tab, which stays after its end.
+pub const MAX_RUNS: usize = 8;
+pub const MAX_STARTED_RUNS: usize = 20;
+const RUNS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[derive(Default)]
 struct State {
+    /// When the last programs of each third-party plugin were started.
+    started: BTreeMap<String, Vec<std::time::Instant>>,
     last: u32,
     /// Grows when a run comes or ends.
     version: u64,
@@ -238,6 +246,33 @@ impl Inner {
     }
 }
 
+impl State {
+    /// Whether a third-party plugin may run one more program; it counts from now on.
+    fn room_for(&mut self, plugin: &str, place: &str) -> Result<(), ApiError> {
+        let of_it = |run: &&Run| run.plugin.as_deref() == Some(plugin) && run.code.is_none();
+        let running = self.runs.values().filter(of_it).count();
+        let now = std::time::Instant::now();
+        let started = self.started.entry(plugin.to_owned()).or_default();
+        started.retain(|at| now.duration_since(*at) < RUNS_WITHIN);
+        let (what, most) = if running >= MAX_RUNS {
+            (format!("{running} programs of the plugin run"), MAX_RUNS)
+        } else if started.len() >= MAX_STARTED_RUNS {
+            let started = started.len();
+            let what = format!("the plugin started {started} programs in the last minute");
+            (what, MAX_STARTED_RUNS)
+        } else {
+            started.push(now);
+            return Ok(());
+        };
+        Err(ErrorCode::ProcessesTooMany.error(
+            place,
+            format!("{what} in the terminal, each in a tab of its own"),
+            format!("at most {most}"),
+            "run a program when a person asks for it; one nobody watches runs with `processes.start`",
+        ))
+    }
+}
+
 impl Run {
     fn end(&mut self, code: Option<i32>) {
         self.code = Some(code);
@@ -321,7 +356,7 @@ impl Terminals for TerminalService {
                 .next();
             let provider = provider.ok_or_else(|| {
                 ErrorCode::TerminalsNoProvider.error(
-                    place,
+                    place.clone(),
                     "this build of the application has no terminal",
                     "a build with the built-in plugin of the terminal",
                     "use a build that has the terminal",
@@ -329,6 +364,9 @@ impl Terminals for TerminalService {
             })?;
             let number = {
                 let mut state = lock(&self.inner.state);
+                if let Some(plugin) = &third_party {
+                    state.room_for(plugin, &place)?;
+                }
                 state.last += 1;
                 state.version += 1;
                 let number = state.last;
@@ -526,6 +564,40 @@ mod tests {
 
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
+        }
+    }
+
+    /// PL-16, UI-1: a third-party plugin does not fill the terminal with tabs: neither with programs that go on nor with
+    /// ones that end at once. A built-in plugin has no such limit.
+    #[test]
+    fn s7_pl16_a_third_party_plugin_does_not_fill_the_terminal_with_tabs() {
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        let tool = plugin("acme.tabs", Vec::new());
+        f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+        let service = f.service.of("acme.tabs");
+        let run = |service: &TerminalService| {
+            let command = ProcessCommand::new("/usr/bin/true", [""; 0]);
+            f.run_as(service, command).map_err(|error| error.code)
+        };
+        let refused = Err("processes.too-many".to_owned());
+        let running: Vec<_> = (0..MAX_RUNS).map(|_| run(&service).unwrap()).collect();
+        assert_eq!(run(&service), refused, "all of them go on");
+        for number in running {
+            f.service
+                .ended("term.terminal".into(), number, Some(0))
+                .unwrap();
+        }
+        for _ in MAX_RUNS..MAX_STARTED_RUNS {
+            let number = run(&service).unwrap();
+            f.service
+                .ended("term.terminal".into(), number, Some(0))
+                .unwrap();
+        }
+        assert_eq!(run(&service), refused, "none goes on, each left a tab");
+        for _ in 0..MAX_STARTED_RUNS + 1 {
+            run(&f.service.of("term")).unwrap();
         }
     }
 

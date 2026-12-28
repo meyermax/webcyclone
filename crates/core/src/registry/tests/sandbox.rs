@@ -604,3 +604,168 @@ fn rename(contributions: &[Contribution]) -> Vec<Contribution> {
         })
         .collect()
 }
+
+/// The plugin `acme.many` with the contributions and what every one of them needs.
+fn of_many(contributions: Vec<Contribution>) -> Plugin {
+    let mut all: Vec<Contribution> = vec![command("acme.many.go").into()];
+    all.extend(contributions);
+    full_plugin("acme.many", all)
+}
+
+/// PL-16, UI-1, docs/decisions/0216: a third-party plugin does not fill the window with what it contributes: one more of
+/// a kind than a person can use and it is refused with the number. The most of them is registered, and a built-in
+/// plugin has no such number.
+#[test]
+fn s7_pl16_a_third_party_plugin_does_not_fill_the_window_with_its_contributions() {
+    use crate::{
+        api::menus::{Menu, MenuItem},
+        testing::{notification, status_item},
+    };
+    type Make = fn(usize) -> Contribution;
+    let kinds: [(&str, usize, Make); 4] = [
+        ("status items", 5, |i| {
+            status_item(&format!("acme.many.item{i}")).into()
+        }),
+        ("notifications", 200, |i| {
+            notification(&format!("acme.many.said{i}"), "acme.many.go").into()
+        }),
+        ("commands", 999, |i| {
+            command(&format!("acme.many.c{i}")).into()
+        }),
+        ("one menu", 30, |i| {
+            MenuItem {
+                command: "acme.many.go".into(),
+                menu: Menu::Editor,
+                group: 90,
+                order: i as i32,
+            }
+            .into()
+        }),
+    ];
+    for (what, most, make) in kinds {
+        let registry = Registry::new();
+        let fits: Vec<_> = (0..most).map(make).collect();
+        assert_eq!(registered(&registry, of_many(fits)), Ok(()), "{what}");
+        let registry = Registry::new();
+        let more: Vec<_> = (0..most + 1).map(make).collect();
+        let refused = registry.register(of_many(more.clone()), TrustLevel::ThirdParty);
+        let error = refused.unwrap_err();
+        assert_eq!(error.code, "contribution.too-many", "{what}");
+        assert!(error.message.contains(what), "{what}: {}", error.message);
+        assert!(registry.plugin("acme.many").is_none(), "{what}");
+        let built_in = registry.register(of_many(more), TrustLevel::BuiltIn);
+        assert!(built_in.is_ok(), "{what}: {built_in:?}");
+    }
+    // The lists in a contribution: the buttons of a notification.
+    let mut crowded = notification("acme.many.said", "acme.many.go");
+    let button = crowded.actions[0].clone();
+    crowded.actions = vec![button; 5];
+    let registry = Registry::new();
+    assert_eq!(
+        registered(&registry, of_many(vec![crowded.into()])),
+        Err("contribution.too-many".to_owned())
+    );
+}
+
+/// PL-15, UI-1, docs/decisions/0216: a title of a third-party plugin is one short line in every language; its texts may
+/// have lines. The titles of a built-in plugin are its own business.
+#[test]
+fn s7_pl15_a_title_of_a_third_party_plugin_is_one_short_line() {
+    let with = |title: &str, locale: &str| {
+        let mut plugin = full_plugin("acme.titled", vec![command("acme.titled.go").into()]);
+        let key = match &plugin.manifest.contributions[0] {
+            Contribution::Command(command) => command.title_key.clone(),
+            _ => unreachable!(),
+        };
+        let texts = |title: &str| format!("title = \"Fine\"\n{key} = {}", toml_string(title));
+        let english = if locale == "en" { title } else { "Fine" };
+        plugin.manifest.strings = vec![crate::api::manifest::StringResource {
+            locale: "en".into(),
+            toml: match key == "title" {
+                true => format!("title = {}", toml_string(english)),
+                false => texts(english),
+            },
+        }];
+        if locale != "en" {
+            plugin
+                .manifest
+                .strings
+                .push(crate::api::manifest::StringResource {
+                    locale: locale.into(),
+                    toml: format!("{key} = {}", toml_string(title)),
+                });
+        }
+        plugin
+    };
+    let long = "x".repeat(201);
+    for (title, locale) in [
+        ("two\nlines", "en"),
+        ("turned \u{202E}back", "en"),
+        (long.as_str(), "en"),
+        ("две\nстроки", "ru"),
+    ] {
+        let registry = Registry::new();
+        let refused = registry.register(with(title, locale), TrustLevel::ThirdParty);
+        let error = refused.unwrap_err();
+        assert_eq!(error.code, "strings.invalid-title", "{title:?} {locale}");
+        assert!(error.place.contains(&format!("`{locale}`")), "{error:?}");
+        assert!(
+            registry
+                .register(with(title, locale), TrustLevel::BuiltIn)
+                .is_ok(),
+            "{title:?}"
+        );
+    }
+    let registry = Registry::new();
+    assert_eq!(registered(&registry, with("Show Todos", "en")), Ok(()));
+}
+
+/// PL-16, AR-4, docs/decisions/0216: what the window shows of a text of a third-party plugin is cut, wherever it comes
+/// from: the resources, a value of a message, a key it has no text for. The texts of the program are not.
+#[test]
+fn s7_pl16_the_texts_of_a_third_party_plugin_are_cut_to_what_is_shown() {
+    use crate::{
+        api::texts::{Message, MessageArgument},
+        shown::SHOWN_TEXT,
+    };
+    let registry = Registry::new();
+    for (id, trust) in [
+        ("acme.long", TrustLevel::ThirdParty),
+        ("long", TrustLevel::BuiltIn),
+    ] {
+        let mut plugin = full_plugin(id, vec![command(&format!("{id}.go")).into()]);
+        let resource = &mut plugin.manifest.strings[0];
+        resource.toml = format!(
+            "{}\nlong = \"{}\"\nsays = \"says %{{what}}\"",
+            resource.toml,
+            "x".repeat(SHOWN_TEXT * 2)
+        );
+        registry.register(plugin, trust).unwrap();
+    }
+    let length = |text: String| text.chars().count();
+    let said = Message {
+        key: "says".into(),
+        arguments: vec![MessageArgument {
+            name: "what".into(),
+            value: "ж".repeat(SHOWN_TEXT * 2),
+        }],
+    };
+    let unknown = "k".repeat(SHOWN_TEXT * 2);
+    assert_eq!(
+        length(registry.text("acme.long", "long", "en")),
+        SHOWN_TEXT + 1
+    );
+    assert_eq!(
+        length(registry.text("acme.long", &unknown, "en")),
+        SHOWN_TEXT + 1
+    );
+    assert_eq!(
+        length(registry.message("acme.long", &said, "en")),
+        SHOWN_TEXT + 1
+    );
+    assert_eq!(length(registry.text("long", "long", "en")), SHOWN_TEXT * 2);
+    assert_eq!(
+        length(registry.message("long", &said, "en")),
+        SHOWN_TEXT * 2 + 5
+    );
+}

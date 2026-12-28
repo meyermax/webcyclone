@@ -13,7 +13,7 @@
     allow(dead_code)
 )]
 
-mod support;
+pub mod support;
 mod together;
 use crate::support::waiting;
 

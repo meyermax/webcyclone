@@ -1,6 +1,6 @@
 //! What a contribution must satisfy to get into the registry.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     PluginCode, PluginInfo, PluginRecord,
@@ -125,6 +125,162 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
     }
 }
 
+/// The ones of [`text_keys`] that are a text of their own and not a title: they may have several lines.
+fn is_a_text(contribution: &Contribution, key: &str) -> bool {
+    match contribution {
+        Contribution::Setting(setting) => setting.description_key == key,
+        Contribution::Confirmation(confirmation) => confirmation.text_key == key,
+        Contribution::Notification(notification) => notification.text_key == key,
+        Contribution::StatusItem(item) => {
+            let tooltip = item.initial.as_ref().and_then(|it| it.tooltip.as_ref());
+            tooltip.is_some_and(|tooltip| tooltip.key == key)
+        }
+        _ => false,
+    }
+}
+
+/// The titles of a third-party plugin — of its commands, windows, buttons, columns — are one short line in every
+/// language (PL-15, PL-16, docs/decisions/0216): a menu, a stripe or a question is not theirs to fill.
+fn titles(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
+    if record.info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    let keys = text_keys(contribution).into_iter();
+    for key in keys.filter(|key| !is_a_text(contribution, key)) {
+        for (locale, title) in record.strings.in_every_language(key) {
+            let Some(problem) = crate::shown::title_problem(title) else {
+                continue;
+            };
+            let place = place(&record.info.id, contribution);
+            return Err(ErrorCode::StringsInvalidTitle.error(
+                format!("{place}, strings `{locale}`"),
+                format!("the text `{key}` is not a title: {problem}"),
+                format!(
+                    "one line of at most {} characters without control characters and marks of direction",
+                    crate::shown::SHOWN_TITLE
+                ),
+                "write a short title; what needs more words is a description",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// How many contributions of a kind a third-party plugin may have (PL-16, docs/decisions/0216): more of them are no use
+/// to a person and take the place of everything else — a stripe full of windows, a menu longer than the screen.
+/// Contributions for built-in plugins only have no number here: the level of trust refuses them.
+pub fn most_contributions(point: ExtensionPoint) -> usize {
+    match point {
+        ExtensionPoint::StatusItems => 5,
+        ExtensionPoint::ToolWindows | ExtensionPoint::SearchSources => 10,
+        ExtensionPoint::DocumentListeners
+        | ExtensionPoint::ProjectListeners
+        | ExtensionPoint::LanguageProviders
+        | ExtensionPoint::LanguageServers => 20,
+        ExtensionPoint::Languages | ExtensionPoint::DecorationSources => 50,
+        ExtensionPoint::Themes
+        | ExtensionPoint::Processes
+        | ExtensionPoint::PickLists
+        | ExtensionPoint::TextPrompts
+        | ExtensionPoint::Confirmations => 100,
+        ExtensionPoint::MenuItems | ExtensionPoint::Notifications => 200,
+        ExtensionPoint::Settings => 500,
+        ExtensionPoint::Commands => 1_000,
+        // The ones past `MAX_KEY_BINDINGS` are not registered and each is a problem that is told: not without end.
+        ExtensionPoint::KeyBindings => 2_000,
+        ExtensionPoint::BackgroundTasks
+        | ExtensionPoint::Downloads
+        | ExtensionPoint::EditorViews
+        | ExtensionPoint::VcsProviders
+        | ExtensionPoint::TerminalProviders => usize::MAX,
+    }
+}
+
+/// How many items of a third-party plugin one menu has.
+pub const MOST_IN_A_MENU: usize = 30;
+
+/// The lists in a contribution of a third-party plugin: what they are of, how many there are, how many may be.
+fn parts(contribution: &Contribution) -> Vec<(&'static str, usize, usize)> {
+    match contribution {
+        Contribution::Command(command) => vec![("parameters", command.parameters.len(), 100)],
+        Contribution::Setting(setting) => vec![("choices", setting.choices.len(), 500)],
+        Contribution::ToolWindow(window) => {
+            let columns = match &window.content {
+                ContentKind::Table(table) => table.columns.len(),
+                _ => 0,
+            };
+            vec![
+                ("buttons", window.actions.len(), 10),
+                ("columns", columns, 50),
+            ]
+        }
+        Contribution::Notification(notification) => {
+            vec![("buttons", notification.actions.len(), 4)]
+        }
+        Contribution::Language(language) => vec![
+            ("extensions", language.extensions.len(), 200),
+            ("names of files", language.file_names.len(), 200),
+            ("brackets", language.brackets.len(), 50),
+            (
+                "pairs that close by themselves",
+                language.auto_closing.len(),
+                50,
+            ),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// A third-party plugin with more contributions of a kind, or longer lists in one, than a person can use is refused
+/// ([`most_contributions`]).
+pub(super) fn too_many(plugin: &PluginId, contributions: &[Contribution]) -> Result<(), ApiError> {
+    let refused = |place: String, what: String, count: usize, most: usize| {
+        Err(ErrorCode::ContributionTooMany.error(
+            place,
+            format!("the plugin has {count} {what}"),
+            format!("at most {most}"),
+            "keep the ones people use; what depends on data is an item of a list or of a window, not a contribution",
+        ))
+    };
+    let mut counts = BTreeMap::<ExtensionPoint, usize>::new();
+    let mut menus: Vec<(&Menu, usize)> = Vec::new();
+    for contribution in contributions {
+        let point = ExtensionPoint::of(contribution);
+        let count = counts.entry(point).or_default();
+        *count += 1;
+        let most = most_contributions(point);
+        if *count > most {
+            let count = contributions
+                .iter()
+                .filter(|other| ExtensionPoint::of(other) == point)
+                .count();
+            return refused(place(plugin, contribution), point.to_string(), count, most);
+        }
+        if let Contribution::MenuItem(item) = contribution {
+            let count = match menus.iter_mut().find(|(menu, _)| **menu == item.menu) {
+                Some((_, count)) => {
+                    *count += 1;
+                    *count
+                }
+                None => {
+                    menus.push((&item.menu, 1));
+                    1
+                }
+            };
+            if count > MOST_IN_A_MENU {
+                let what = "items or more in one menu".to_owned();
+                return refused(place(plugin, contribution), what, count, MOST_IN_A_MENU);
+            }
+        }
+        for (what, count, most) in parts(contribution) {
+            if count > most {
+                return refused(place(plugin, contribution), what.to_owned(), count, most);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `plugin themes, command themes.toggle`: how the errors of the registry name a contribution, so that the
 /// reader of `plugin.toml` puts them at its line (`crate::contribution_place`).
 pub(super) fn place(plugin: &PluginId, contribution: &Contribution) -> String {
@@ -227,6 +383,7 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
     for key in text_keys(contribution) {
         text(record, &place(plugin, contribution), key)?;
     }
+    titles(record, contribution)?;
     if let Some((has, handler)) = handler(&record.handlers, contribution)
         && !has
     {

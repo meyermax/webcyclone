@@ -128,8 +128,8 @@ pub use keymap::{
 pub use languages::{EXTENSIONS, LANGUAGES, check_grammar_files, language_of, language_of_plugins};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{
-    AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction,
-    ShownNotification,
+    AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, SHOWN_OF_A_PLUGIN,
+    ShownAction, ShownNotification,
 };
 pub use operations::{
     CallOperation, CoreText, EndedOperation, HearsEnds, Operation, OperationText, Operations,
@@ -140,9 +140,9 @@ pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
     AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, EXTERNAL_TOOL,
-    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission, QUICK_LIST,
-    RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command, allows_host,
-    allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
+    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, PERSONAL_SETTINGS,
+    Permission, QUICK_LIST, RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command,
+    allows_host, allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
     is_for_a_person, line_of, need_of, not_granted,
 };
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
@@ -169,7 +169,9 @@ pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
     SettingsSeverity, SettingsStore, ValueCheck, ValueRefusal, WATCH_INTERVAL,
 };
-pub use shown::{is_shown_text, shown_line, shown_text_problem};
+pub use shown::{
+    SHOWN_TEXT, SHOWN_TITLE, cut, is_named, is_shown_text, shown_line, shown_text_problem,
+};
 pub use status_items::{ShownStatusItem, StatusItems};
 pub use storage::{
     DataStores, KEY_LIMIT as STORAGE_KEY_LIMIT, PluginStorage, STORE_LIMIT, StorageService,

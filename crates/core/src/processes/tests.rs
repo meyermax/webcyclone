@@ -755,6 +755,41 @@ fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_
     );
 }
 
+/// PL-16, REL-1: a third-party plugin that a person allowed a program does not start it without end: the one past the
+/// limit is refused, and there is room again once one has ended.
+#[test]
+fn s7_pl16_a_third_party_plugin_runs_a_limited_number_of_programs_at_once() {
+    let f = Fixture::new("too-many-programs");
+    let tool = plugin("acme.many", vec![process("acme.many.proc").into()]);
+    f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    f.trust.set(true);
+    let granted = crate::api::manifest::Permissions {
+        processes: vec!["/bin/cat".into()],
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.many", granted);
+    let start = || {
+        let mut command = command("/bin/cat", &[]);
+        command.environment = Vec::new();
+        wait(f.processes.start("acme.many.proc".into(), command)).map_err(|error| error.code)
+    };
+    let started: Vec<_> = (0..MAX_PROCESSES).map(|_| start().unwrap()).collect();
+    assert_eq!(start(), Err("processes.too-many".to_owned()));
+    f.processes.close_input(started[0]).unwrap();
+    f.read_all(started[0]);
+    // The threads of the process that ended let it go a moment after its end is read.
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut again = start();
+    while again.is_err() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        again = start();
+    }
+    assert!(again.is_ok(), "{again:?}");
+    assert_eq!(start(), Err("processes.too-many".to_owned()));
+    // A built-in plugin has no such limit: git and a test run at once are the work of the person.
+    wait(f.processes.quit());
+}
+
 /// The names of the variables a process got, by `/usr/bin/env`, which prints its environment as it is.
 fn environment_of(
     f: &Fixture,

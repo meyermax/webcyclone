@@ -196,6 +196,9 @@ impl Registry {
             trust,
         )?;
         check::third_party_id(&info)?;
+        if trust == TrustLevel::ThirdParty {
+            check::too_many(&info.id, &manifest.contributions)?;
+        }
         (info.code, info.permissions) = check::code(&manifest, trust)?;
         let Manifest {
             id,
@@ -648,7 +651,12 @@ impl Registry {
             .as_ref()
             .ok()
             .and_then(|record| record.strings.text(key, locale));
-        text.unwrap_or(key).to_owned()
+        let text = text.unwrap_or(key);
+        // A text of a third-party plugin may be megabytes, and so may be a key it has no text for.
+        match is_of_the_program(&record) || text.len() <= crate::shown::SHOWN_TEXT {
+            true => text.to_owned(),
+            false => crate::strings::substitute_at_most(text, &[], crate::shown::SHOWN_TEXT),
+        }
     }
 
     /// The name of a plugin in a language.
@@ -659,7 +667,25 @@ impl Registry {
 
     /// The text of a message of a plugin in a language, with its arguments.
     pub fn message(&self, plugin: &str, message: &Message, locale: &str) -> String {
-        strings::substitute(&self.text(plugin, &message.key, locale), &message.arguments)
+        let text = self.text(plugin, &message.key, locale);
+        match is_of_the_program(&self.record(plugin)) {
+            true => strings::substitute(&text, &message.arguments),
+            false => {
+                strings::substitute_at_most(&text, &message.arguments, crate::shown::SHOWN_TEXT)
+            }
+        }
+    }
+
+    /// The arguments of a message of a third-party plugin that the core keeps, as long as what is shown of them.
+    pub(crate) fn bound_arguments(&self, plugin: &str, arguments: &mut Vec<MessageArgument>) {
+        if is_of_the_program(&self.record(plugin)) {
+            return;
+        }
+        arguments.truncate(crate::shown::SHOWN_ARGUMENTS);
+        for argument in arguments {
+            crate::shown::cut(&mut argument.value, crate::shown::SHOWN_TEXT);
+            crate::shown::cut(&mut argument.name, crate::shown::SHOWN_TITLE);
+        }
     }
 
     /// Whether the plugin has the text of a message (QA-4).
@@ -781,6 +807,13 @@ pub fn contribution_place(plugin: &str, contribution: &Contribution) -> String {
 pub(crate) struct Found<T> {
     pub(crate) entry: Arc<Entry<T>>,
     pub(crate) record: Arc<PluginRecord>,
+}
+
+/// Whether the texts are the ones of a built-in plugin, which are as long as they are. What nobody knows is not.
+fn is_of_the_program(record: &Result<Arc<PluginRecord>, ApiError>) -> bool {
+    record
+        .as_ref()
+        .is_ok_and(|record| record.info.trust == TrustLevel::BuiltIn)
 }
 
 impl State {

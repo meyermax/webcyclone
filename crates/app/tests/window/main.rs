@@ -7,6 +7,8 @@
 
 #[path = "../agents/main.rs"]
 mod agents;
+#[path = "../boundaries/main.rs"]
+mod boundaries;
 #[path = "../control/main.rs"]
 mod control;
 #[path = "../find/main.rs"]

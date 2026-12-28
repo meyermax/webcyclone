@@ -1180,3 +1180,62 @@ fn u10_the_selection_follows_its_elements() {
     });
     assert_eq!(window.chosen(), "0!");
 }
+
+/// PL-16, AR-4 (docs/decisions/0216): a tree of a third-party plugin each node of which is expanded, with children like
+/// itself, is not opened without end: some hundreds of levels, then the nodes stay collapsed, and the person opens them. A
+/// window of the program opens what its plugin says.
+#[test]
+fn s7_pl16_a_tree_of_a_third_party_plugin_does_not_open_without_end() {
+    let answered = |elements: &mut Elements, most: usize| {
+        let mut asked = 0;
+        loop {
+            let requests = elements.take_requests();
+            if requests.is_empty() || asked >= most {
+                return asked;
+            }
+            for request in requests {
+                asked += 1;
+                let ids = [format!("{asked}a+/"), format!("{asked}b+/")];
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                elements.loaded(request, Ok(level(&ids)));
+            }
+        }
+    };
+    let mut elements = Elements::of_a_third_party();
+    let asked = answered(&mut elements, 5_000);
+    assert!(
+        (LEVELS_BY_THEMSELVES / 2..=LEVELS_BY_THEMSELVES + 1).contains(&asked),
+        "{asked} levels"
+    );
+    // One that stayed collapsed opens when the person wants it, and is asked for.
+    let row = rows(&elements)
+        .iter()
+        .position(|row| row.trim_start().starts_with('+'))
+        .expect("some stay collapsed");
+    elements.select(row);
+    assert!(elements.toggle(row).is_some());
+    assert_eq!(elements.take_requests().len(), 1);
+
+    let mut own = Elements::new();
+    assert!(
+        answered(&mut own, 2_000) >= 2_000,
+        "a window of the program"
+    );
+}
+
+/// The same for a level of nodes that are all expanded: they are not all asked for at once.
+#[test]
+fn s7_pl16_a_wide_level_does_not_ask_for_all_of_its_nodes_at_once() {
+    let ids: Vec<String> = (0..20_000).map(|i| format!("{i}+/")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut elements = Elements::of_a_third_party();
+    let request = elements.take_requests().remove(0);
+    elements.loaded(request, Ok(level(&ids)));
+    let asked = elements.take_requests().len();
+    assert!(asked <= LEVELS_BY_THEMSELVES, "{asked} questions at once");
+    assert_eq!(
+        rows(&elements).len(),
+        20_000 + asked,
+        "every node has its row"
+    );
+}

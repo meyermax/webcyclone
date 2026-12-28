@@ -188,6 +188,10 @@ pub enum ErrorCode {
     KeymapTaken,
     ManifestNotAFile,
     KeymapTooMany,
+    // The limits of what a third-party plugin puts on the screen and on the computer (docs/decisions/0216).
+    ContributionTooMany,
+    StringsInvalidTitle,
+    ProcessesTooMany,
     // The control API of stage 5 (docs/decisions/0092): the channel, the projects of a call, the repository of the
     // configuration (changes), the recordings.
     ControlInvalidMessage,
@@ -299,7 +303,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 272] = [
+    pub const ALL: [Self; 275] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -479,6 +483,9 @@ impl ErrorCode {
         Self::KeymapTaken,
         Self::ManifestNotAFile,
         Self::KeymapTooMany,
+        Self::ContributionTooMany,
+        Self::StringsInvalidTitle,
+        Self::ProcessesTooMany,
         Self::ControlInvalidMessage,
         Self::ControlInvalidParams,
         Self::ControlUnknownMethod,
@@ -757,6 +764,9 @@ impl ErrorCode {
             Self::KeymapTaken => "keymap.taken",
             Self::ManifestNotAFile => "manifest.not-a-file",
             Self::KeymapTooMany => "keymap.too-many",
+            Self::ContributionTooMany => "contribution.too-many",
+            Self::StringsInvalidTitle => "strings.invalid-title",
+            Self::ProcessesTooMany => "processes.too-many",
             Self::ControlInvalidMessage => "control.invalid-message",
             Self::ControlInvalidParams => "control.invalid-params",
             Self::ControlUnknownMethod => "control.unknown-method",
