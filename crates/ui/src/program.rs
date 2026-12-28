@@ -47,6 +47,7 @@ pub trait Program: Any + Send + Sync {
         s: &mut State,
         command: &str,
         args: &[Argument],
+        tx: &mut rune::Tx,
     ) -> Option<Result<(), ApiError>>;
 
     /// Clones a repository for the window Clone Repository (G50) aside; `None`: this build has no git.

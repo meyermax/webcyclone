@@ -15,6 +15,7 @@ mod launcher;
 mod merge;
 pub mod permissions;
 mod plugin;
+pub mod plugin_folders;
 mod plugin_tests;
 mod plugins_service;
 pub mod port;
