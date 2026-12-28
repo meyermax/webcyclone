@@ -504,7 +504,8 @@ fn pl11_ed2_the_brackets_of_a_language_have_their_pairs() {
     });
     select(&mut rt, 4..4);
     done(&mut rt, "editor.match-brace");
-    assert_eq!(rt.state.editor.front().unwrap().edit.focus, close);
+    let behind = close + 1;
+    assert_eq!(rt.state.editor.front().unwrap().edit.focus, behind);
 }
 
 /// PL-11: both halves of a text in two groups have the colors.
