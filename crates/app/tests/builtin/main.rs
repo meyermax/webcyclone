@@ -13,3 +13,5 @@ mod lsp;
 mod package_servers;
 #[cfg(feature = "builtin-project-tree")]
 mod project_tree;
+#[cfg(feature = "builtin-lsp")]
+mod tsserver;

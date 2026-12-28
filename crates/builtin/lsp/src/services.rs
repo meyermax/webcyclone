@@ -252,6 +252,9 @@ impl SettingsHandler for Lsp {
             if self.own().is_some() {
                 return self.package_switched();
             }
+            if [crate::WHICH, crate::PACKAGE_FOLDER].contains(&key) {
+                self.place_everything().await?;
+            }
             let is_of = |tool: &Tool| {
                 let Keys {
                     when,
