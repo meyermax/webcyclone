@@ -2,7 +2,8 @@
 # A language server of the tests, in the place of the one of TypeScript 7: it says what the file of answers has for a
 # question. A key of the file is the method, the method and the name of the file, or these and the place:
 # `textDocument/references a.ts 0:13`. `{root}` in an answer is the URI of the project. What it is asked it writes to the
-# file `asked` beside the answers. A question without an answer gets `null`.
+# file `asked` beside the answers, what it is told to `asked.told`, a JSON on each line. A question without an answer gets
+# `null`.
 use strict;
 use warnings;
 use JSON::PP;
@@ -28,6 +29,11 @@ while (1) {
     my $message = decode_json($body);
     my $method = $message->{method};
     exit 0 if defined $method && $method eq 'exit';
+    if (defined $method && !defined $message->{id}) {
+        open(my $log, '>>', "$asked.told") or die;
+        print $log encode_json($message) . "\n";
+        close($log);
+    }
     next unless defined $method && defined $message->{id};
     my $params = ref $message->{params} eq 'HASH' ? $message->{params} : {};
     my $result;
@@ -36,7 +42,11 @@ while (1) {
         $result = {
             capabilities => {
                 positionEncoding => 'utf-16',
-                textDocumentSync => {openClose => JSON::PP::true, change => 2},
+                textDocumentSync => {
+                    openClose => JSON::PP::true,
+                    change => 2,
+                    save => JSON::PP::true,
+                },
                 diagnosticProvider => {
                     interFileDependencies => JSON::PP::true,
                     workspaceDiagnostics => JSON::PP::false,
