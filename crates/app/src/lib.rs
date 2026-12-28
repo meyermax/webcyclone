@@ -11,7 +11,7 @@ mod clone;
 pub mod control;
 pub mod ctl;
 mod grammars;
-mod language_servers;
+pub mod language_servers;
 mod launcher;
 mod merge;
 pub mod permissions;
