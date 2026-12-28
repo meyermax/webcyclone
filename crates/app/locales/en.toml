@@ -268,6 +268,7 @@ question_changed = "The code of %{name} is not the one you allowed this. Allow i
 question_more = "%{name} asks for more"
 question_review = "What %{name} may do"
 who = "%{name} (%{id}) %{version}"
+author = "By %{author}, as the plugin says"
 made_by_an_agent = "Made by an agent of the control API"
 changed_by_an_agent = "Its code was changed by an agent of the control API"
 installed_global = "Installed for every project: %{folder}"

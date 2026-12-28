@@ -42,7 +42,7 @@ const MAIN: &str = "import { documents, notifications, type Plugin } from \"webc
 /// file and tells what happened.
 fn write_asker(plugins: &Path) {
     let manifest = "id = \"acme.asker\"\nname-key = \"name\"\nversion = \"1.2.0\"\napi-version = \"0.4.0\"\n\
-        implementation = \"ts\"\n\n[[command]]\nid = \"acme.asker.go\"\ntitle-key = \"go\"\n\n\
+        author = \"Ann of Acme\"\nimplementation = \"ts\"\n\n[[command]]\nid = \"acme.asker.go\"\ntitle-key = \"go\"\n\n\
         [[notification]]\nid = \"acme.asker.said\"\nseverity = \"information\"\ntext-key = \"said\"\n\n\
         [permissions]\nfiles = { read = [\"project\"], write = [\"project\"] }\nprocesses = [\"sh\"]\n\
         secrets = true\n";
@@ -140,6 +140,7 @@ fn s7_pl15_a_person_allows_each_thing_apart() {
     let words = testing::element_text(&running.rt.borrow(), CONSENT_KEY).unwrap();
     for part in [
         "Asker (acme.asker) 1.2.0",
+        "By Ann of Acme, as the plugin says",
         "Installed for every project: ",
         "Read the files of the project",
         "Change the files of the project (Caution)",
@@ -208,6 +209,7 @@ fn s7_pl15_sec1_other_code_is_asked_about_again() {
         .into_iter()
         .find(|plugin| plugin.id == ASKER)
         .unwrap();
+    assert_eq!(listed.author.as_deref(), Some("Ann of Acme"));
     let waits = listed
         .permissions
         .iter()
@@ -331,6 +333,7 @@ fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
     let said = words(&running);
     for part in [
         "Asker (acme.asker) 1.2.0",
+        "By Ann of Acme, as the plugin says",
         "From ",
         "3 files, 0.0 MB",
         "It will ask for:",

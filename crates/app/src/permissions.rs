@@ -262,6 +262,7 @@ struct About {
     origin: Origin,
     name: String,
     version: String,
+    author: Option<String>,
     folder: String,
     place: GrantPlace,
     code: String,
@@ -293,6 +294,12 @@ pub(crate) fn name_to_ask(id: &str, name: Option<&str>) -> String {
     name.unwrap_or(id).to_owned()
 }
 
+/// The line of a question that says who made a plugin; nothing when it does not say, or says it as the program would.
+pub(crate) fn made_by(id: &str, author: Option<&str>) -> Option<String> {
+    let author = author.filter(|it| webcyclone_core::third_party_plugin_name(it, id).is_ok())?;
+    Some(t!("permissions.author", author = author).into_owned())
+}
+
 impl PluginPermissions {
     /// What the plugin is asked about now; `None`: it is gone, off, not read, or asks for nothing.
     fn about(&self, id: &str, origin: Origin) -> Option<About> {
@@ -319,6 +326,7 @@ impl PluginPermissions {
         Some(About {
             name: name_to_ask(id, status.name.as_deref()),
             version: status.version.clone().unwrap_or_default(),
+            author: status.author.clone(),
             folder: folder_of_a_person(&status.folder),
             by_agents: (
                 self.made_by_agent(&status),
@@ -435,6 +443,7 @@ impl About {
             )
             .into_owned(),
         ];
+        who.extend(made_by(&self.id, self.author.as_deref()));
         match self.by_agents {
             (true, _) => who.push(t!("permissions.made_by_an_agent").into_owned()),
             (false, true) => who.push(t!("permissions.changed_by_an_agent").into_owned()),
