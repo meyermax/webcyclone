@@ -6,7 +6,7 @@ A service: the code of the plugin calls it as `system` of the module `webcyclone
 
 The operating system, and what the sandbox of a third-party plugin has of it.
 
-The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`. `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the plugin, or show UTC and say so.
+The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8 only. `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the plugin, or show UTC and say so.
 
 ## In the code
 

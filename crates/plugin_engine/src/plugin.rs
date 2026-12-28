@@ -21,7 +21,7 @@ use crate::{
             plugin::errors::ApiError,
         },
     },
-    calls, convert, errors, generated,
+    calls, convert, encoding, errors, generated,
 };
 
 /// The module of the services: `import { documents, ApiError } from "webcyclone:plugin"`.

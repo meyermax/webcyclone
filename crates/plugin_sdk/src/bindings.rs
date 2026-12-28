@@ -5298,6 +5298,47 @@ pub mod webcyclone {
                         .finish()
                 }
             }
+            #[derive(Clone, Copy)]
+            pub enum EndedProgram {
+                /// The number that `processes.start` gave.
+                Process(u32),
+                /// The number that `terminals.run` gave.
+                Run(u32),
+            }
+            impl ::core::fmt::Debug for EndedProgram {
+                fn fmt(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    match self {
+                        EndedProgram::Process(e) => {
+                            f.debug_tuple("EndedProgram::Process").field(e).finish()
+                        }
+                        EndedProgram::Run(e) => {
+                            f.debug_tuple("EndedProgram::Run").field(e).finish()
+                        }
+                    }
+                }
+            }
+            /// A program that is gone.
+            #[repr(C)]
+            #[derive(Clone, Copy)]
+            pub struct ProgramEnd {
+                pub program: EndedProgram,
+                /// The exit code; absent when it was killed.
+                pub code: ::core::option::Option<i32>,
+            }
+            impl ::core::fmt::Debug for ProgramEnd {
+                fn fmt(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.debug_struct("ProgramEnd")
+                        .field("program", &self.program)
+                        .field("code", &self.code)
+                        .finish()
+                }
+            }
             #[repr(u8)]
             #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
             pub enum ChangeKind {
@@ -5367,6 +5408,12 @@ pub mod webcyclone {
                 /// that is woken was being loaded: look again at these files and directories, at the directories with
                 /// everything in them. Empty means the whole project, and `is-trusted` too.
                 Rescan(_rt::Vec<_rt::String>),
+                /// A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+                /// back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+                /// `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+                /// a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+                /// before the call that started it has given the number. Added in 0.4.3.
+                ProgramEnded(ProgramEnd),
             }
             impl ::core::fmt::Debug for ProjectEvent {
                 fn fmt(
@@ -5382,6 +5429,9 @@ pub mod webcyclone {
                         }
                         ProjectEvent::Rescan(e) => {
                             f.debug_tuple("ProjectEvent::Rescan").field(e).finish()
+                        }
+                        ProjectEvent::ProgramEnded(e) => {
+                            f.debug_tuple("ProjectEvent::ProgramEnded").field(e).finish()
                         }
                     }
                 }
@@ -5485,7 +5535,8 @@ pub mod webcyclone {
             /// order. The root is the empty path. Entries whose names are not Unicode are left out.
             ///
             /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
-            /// real path.
+            /// real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when
+            /// a person allowed it that place; built-in plugins read the project only.
             #[allow(async_fn_in_trait)]
             pub async fn read_directory(
                 path: _rt::String,
@@ -6010,6 +6061,182 @@ pub mod webcyclone {
                     }
                         .call((path,))
                         .await
+                }
+            }
+            #[allow(unused_unsafe, clippy::all)]
+            /// The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the
+            /// command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home
+            /// directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~`
+            /// for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not
+            /// be there, and symbolic links stay as they are.
+            ///
+            /// A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is
+            /// written: a path in the home directory has the name of the person. Added in 0.4.3.
+            #[allow(async_fn_in_trait)]
+            pub fn absolute_path(
+                path: &str,
+            ) -> ::core::result::Result<_rt::String, ApiError> {
+                unsafe {
+                    #[cfg_attr(target_pointer_width = "64", repr(align(8)))]
+                    #[cfg_attr(target_pointer_width = "32", repr(align(4)))]
+                    struct RetArea(
+                        [::core::mem::MaybeUninit<
+                            u8,
+                        >; 8 + 14 * ::core::mem::size_of::<*const u8>()],
+                    );
+                    let mut ret_area = RetArea(
+                        [::core::mem::MaybeUninit::uninit(); 8
+                            + 14 * ::core::mem::size_of::<*const u8>()],
+                    );
+                    let vec0 = path;
+                    let ptr0 = vec0.as_ptr().cast::<u8>();
+                    let len0 = vec0.len();
+                    let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
+                    #[cfg(target_arch = "wasm32")]
+                    #[link(wasm_import_module = "webcyclone:plugin/project@0.4.3")]
+                    unsafe extern "C" {
+                        #[link_name = "absolute-path"]
+                        fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    unsafe extern "C" fn wit_import2(_: *mut u8, _: usize, _: *mut u8) {
+                        unreachable!()
+                    }
+                    wit_import2(ptr0.cast_mut(), len0, ptr1);
+                    let l3 = i32::from(*ptr1.add(0).cast::<u8>());
+                    let result28 = match l3 {
+                        0 => {
+                            let e = {
+                                let l4 = *ptr1
+                                    .add(::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l5 = *ptr1
+                                    .add(2 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len6 = l5;
+                                let bytes6 = _rt::Vec::from_raw_parts(
+                                    l4.cast(),
+                                    len6,
+                                    len6,
+                                );
+                                _rt::string_lift(bytes6)
+                            };
+                            Ok(e)
+                        }
+                        1 => {
+                            let e = {
+                                let l7 = *ptr1
+                                    .add(::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l8 = *ptr1
+                                    .add(2 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len9 = l8;
+                                let bytes9 = _rt::Vec::from_raw_parts(
+                                    l7.cast(),
+                                    len9,
+                                    len9,
+                                );
+                                let l10 = *ptr1
+                                    .add(3 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l11 = *ptr1
+                                    .add(4 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len12 = l11;
+                                let bytes12 = _rt::Vec::from_raw_parts(
+                                    l10.cast(),
+                                    len12,
+                                    len12,
+                                );
+                                let l13 = *ptr1
+                                    .add(5 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l14 = *ptr1
+                                    .add(6 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len15 = l14;
+                                let bytes15 = _rt::Vec::from_raw_parts(
+                                    l13.cast(),
+                                    len15,
+                                    len15,
+                                );
+                                let l16 = *ptr1
+                                    .add(7 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l17 = *ptr1
+                                    .add(8 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len18 = l17;
+                                let bytes18 = _rt::Vec::from_raw_parts(
+                                    l16.cast(),
+                                    len18,
+                                    len18,
+                                );
+                                let l19 = *ptr1
+                                    .add(9 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<*mut u8>();
+                                let l20 = *ptr1
+                                    .add(10 * ::core::mem::size_of::<*const u8>())
+                                    .cast::<usize>();
+                                let len21 = l20;
+                                let bytes21 = _rt::Vec::from_raw_parts(
+                                    l19.cast(),
+                                    len21,
+                                    len21,
+                                );
+                                let l22 = i32::from(
+                                    *ptr1
+                                        .add(11 * ::core::mem::size_of::<*const u8>())
+                                        .cast::<u8>(),
+                                );
+                                super::super::super::webcyclone::plugin::errors::ApiError {
+                                    code: _rt::string_lift(bytes9),
+                                    place: _rt::string_lift(bytes12),
+                                    message: _rt::string_lift(bytes15),
+                                    expected: _rt::string_lift(bytes18),
+                                    fix: _rt::string_lift(bytes21),
+                                    source: match l22 {
+                                        0 => None,
+                                        1 => {
+                                            let e = {
+                                                let l23 = *ptr1
+                                                    .add(12 * ::core::mem::size_of::<*const u8>())
+                                                    .cast::<*mut u8>();
+                                                let l24 = *ptr1
+                                                    .add(13 * ::core::mem::size_of::<*const u8>())
+                                                    .cast::<usize>();
+                                                let len25 = l24;
+                                                let bytes25 = _rt::Vec::from_raw_parts(
+                                                    l23.cast(),
+                                                    len25,
+                                                    len25,
+                                                );
+                                                let l26 = *ptr1
+                                                    .add(14 * ::core::mem::size_of::<*const u8>())
+                                                    .cast::<i32>();
+                                                let l27 = *ptr1
+                                                    .add(4 + 14 * ::core::mem::size_of::<*const u8>())
+                                                    .cast::<i32>();
+                                                super::super::super::webcyclone::plugin::errors::SourcePlace {
+                                                    path: _rt::string_lift(bytes25),
+                                                    position: super::super::super::webcyclone::plugin::text::Position {
+                                                        line: l26 as u32,
+                                                        character: l27 as u32,
+                                                    },
+                                                }
+                                            };
+                                            Some(e)
+                                        }
+                                        _ => _rt::invalid_enum_discriminant(),
+                                    },
+                                }
+                            };
+                            Err(e)
+                        }
+                        _ => _rt::invalid_enum_discriminant(),
+                    };
+                    result28
                 }
             }
             #[allow(unused_unsafe, clippy::all)]
@@ -9124,9 +9351,9 @@ pub mod webcyclone {
         /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
         /// `start`), then the changes of the command. The contribution owns the process, the call names the program.
         ///
-        /// What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
-        /// `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
-        /// c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+        /// What a process reads and writes is bytes, `Uint8Array` in TypeScript: `new TextEncoder().encode(text)` gives the bytes
+        /// of a text in UTF-8, and one `TextDecoder` for an output gives the text of its parts, `decode(part, { stream: true })`
+        /// — a letter may be cut between two of them.
         ///
         /// A process belongs to a contribution. When that is removed and when the application quits, the core
         /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -15173,7 +15400,8 @@ pub mod webcyclone {
         /// The operating system, and what the sandbox of a third-party plugin has of it.
         ///
         /// The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
-        /// `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+        /// `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8
+        /// only.
         /// `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
         /// `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
         /// plugin, or show UTC and say so.
@@ -27786,20 +28014,22 @@ pub mod exports {
                     arg0: i32,
                     arg1: *mut u8,
                     arg2: usize,
+                    arg3: i32,
+                    arg4: i32,
                 ) -> i32 {
                     unsafe {
                         #[cfg(target_arch = "wasm32")] _rt::run_ctors_once();
                         wit_bindgen::rt::async_support::start_task(async move {
                             let _task_cancel = wit_bindgen::rt::async_support::TaskCancelOnDrop::new();
-                            let result10 = &{
-                                use super::super::super::super::webcyclone::plugin::project::ProjectEvent as V9;
-                                let v9 = match arg0 {
+                            let result11 = &{
+                                use super::super::super::super::webcyclone::plugin::project::ProjectEvent as V10;
+                                let v10 = match arg0 {
                                     0 => {
-                                        let e9 = _rt::bool_lift(arg1 as i32 as u8);
-                                        V9::TrustChanged(e9)
+                                        let e10 = _rt::bool_lift(arg1 as i32 as u8);
+                                        V10::TrustChanged(e10)
                                     }
                                     1 => {
-                                        let e9 = {
+                                        let e10 = {
                                             let base4 = arg1;
                                             let len4 = arg2;
                                             let mut result4 = _rt::Vec::with_capacity(len4);
@@ -27838,11 +28068,10 @@ pub mod exports {
                                             );
                                             result4
                                         };
-                                        V9::FilesChanged(e9)
+                                        V10::FilesChanged(e10)
                                     }
-                                    n => {
-                                        debug_assert_eq!(n, 2, "invalid enum discriminant");
-                                        let e9 = {
+                                    2 => {
+                                        let e10 = {
                                             let base8 = arg1;
                                             let len8 = arg2;
                                             let mut result8 = _rt::Vec::with_capacity(len8);
@@ -27871,29 +28100,58 @@ pub mod exports {
                                             );
                                             result8
                                         };
-                                        V9::Rescan(e9)
+                                        V10::Rescan(e10)
+                                    }
+                                    n => {
+                                        debug_assert_eq!(n, 3, "invalid enum discriminant");
+                                        let e10 = {
+                                            use super::super::super::super::webcyclone::plugin::project::EndedProgram as V9;
+                                            let v9 = match arg1 as i32 {
+                                                0 => {
+                                                    let e9 = arg2 as i32 as u32;
+                                                    V9::Process(e9)
+                                                }
+                                                n => {
+                                                    debug_assert_eq!(n, 1, "invalid enum discriminant");
+                                                    let e9 = arg2 as i32 as u32;
+                                                    V9::Run(e9)
+                                                }
+                                            };
+                                            super::super::super::super::webcyclone::plugin::project::ProgramEnd {
+                                                program: v9,
+                                                code: match arg3 {
+                                                    0 => None,
+                                                    1 => {
+                                                        let e = arg4;
+                                                        Some(e)
+                                                    }
+                                                    _ => _rt::invalid_enum_discriminant(),
+                                                },
+                                            }
+                                        };
+                                        V10::ProgramEnded(e10)
                                     }
                                 };
-                                T_::event(v9).await
+                                T_::event(v10).await
                             };
                             let (
-                                result21_0,
-                                result21_1,
-                                result21_2,
-                                result21_3,
-                                result21_4,
-                                result21_5,
-                                result21_6,
-                                result21_7,
-                                result21_8,
-                                result21_9,
-                                result21_10,
-                                result21_11,
-                                result21_12,
-                                result21_13,
-                                result21_14,
-                                result21_15,
-                            ) = match result10 {
+                                result22_0,
+                                result22_1,
+                                result22_2,
+                                result22_3,
+                                result22_4,
+                                result22_5,
+                                result22_6,
+                                result22_7,
+                                result22_8,
+                                result22_9,
+                                result22_10,
+                                result22_11,
+                                result22_12,
+                                result22_13,
+                                result22_14,
+                                result22_15,
+                            ) = match result11 {
                                 Ok(_) => {
                                     (
                                         0i32,
@@ -27916,61 +28174,59 @@ pub mod exports {
                                 }
                                 Err(e) => {
                                     let super::super::super::super::webcyclone::plugin::errors::ApiError {
-                                        code: code11,
-                                        place: place11,
-                                        message: message11,
-                                        expected: expected11,
-                                        fix: fix11,
-                                        source: source11,
+                                        code: code12,
+                                        place: place12,
+                                        message: message12,
+                                        expected: expected12,
+                                        fix: fix12,
+                                        source: source12,
                                     } = e;
-                                    let vec12 = code11;
-                                    let ptr12 = vec12.as_ptr().cast::<u8>();
-                                    let len12 = vec12.len();
-                                    let vec13 = place11;
+                                    let vec13 = code12;
                                     let ptr13 = vec13.as_ptr().cast::<u8>();
                                     let len13 = vec13.len();
-                                    let vec14 = message11;
+                                    let vec14 = place12;
                                     let ptr14 = vec14.as_ptr().cast::<u8>();
                                     let len14 = vec14.len();
-                                    let vec15 = expected11;
+                                    let vec15 = message12;
                                     let ptr15 = vec15.as_ptr().cast::<u8>();
                                     let len15 = vec15.len();
-                                    let vec16 = fix11;
+                                    let vec16 = expected12;
                                     let ptr16 = vec16.as_ptr().cast::<u8>();
                                     let len16 = vec16.len();
+                                    let vec17 = fix12;
+                                    let ptr17 = vec17.as_ptr().cast::<u8>();
+                                    let len17 = vec17.len();
                                     let (
-                                        result20_0,
-                                        result20_1,
-                                        result20_2,
-                                        result20_3,
-                                        result20_4,
-                                    ) = match source11 {
+                                        result21_0,
+                                        result21_1,
+                                        result21_2,
+                                        result21_3,
+                                        result21_4,
+                                    ) = match source12 {
                                         Some(e) => {
                                             let super::super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                path: path17,
-                                                position: position17,
+                                                path: path18,
+                                                position: position18,
                                             } = e;
-                                            let vec18 = path17;
-                                            let ptr18 = vec18.as_ptr().cast::<u8>();
-                                            let len18 = vec18.len();
+                                            let vec19 = path18;
+                                            let ptr19 = vec19.as_ptr().cast::<u8>();
+                                            let len19 = vec19.len();
                                             let super::super::super::super::webcyclone::plugin::text::Position {
-                                                line: line19,
-                                                character: character19,
-                                            } = position17;
+                                                line: line20,
+                                                character: character20,
+                                            } = position18;
                                             (
                                                 1i32,
-                                                ptr18.cast_mut(),
-                                                len18,
-                                                _rt::as_i32(line19),
-                                                _rt::as_i32(character19),
+                                                ptr19.cast_mut(),
+                                                len19,
+                                                _rt::as_i32(line20),
+                                                _rt::as_i32(character20),
                                             )
                                         }
                                         None => (0i32, ::core::ptr::null_mut(), 0usize, 0i32, 0i32),
                                     };
                                     (
                                         1i32,
-                                        ptr12.cast_mut(),
-                                        len12,
                                         ptr13.cast_mut(),
                                         len13,
                                         ptr14.cast_mut(),
@@ -27979,11 +28235,13 @@ pub mod exports {
                                         len15,
                                         ptr16.cast_mut(),
                                         len16,
-                                        result20_0,
-                                        result20_1,
-                                        result20_2,
-                                        result20_3,
-                                        result20_4,
+                                        ptr17.cast_mut(),
+                                        len17,
+                                        result21_0,
+                                        result21_1,
+                                        result21_2,
+                                        result21_3,
+                                        result21_4,
                                     )
                                 }
                             };
@@ -27993,7 +28251,7 @@ pub mod exports {
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
-                                fn wit_import22(
+                                fn wit_import23(
                                     _: i32,
                                     _: *mut u8,
                                     _: usize,
@@ -28013,7 +28271,7 @@ pub mod exports {
                                 );
                             }
                             #[cfg(not(target_arch = "wasm32"))]
-                            unsafe extern "C" fn wit_import22(
+                            unsafe extern "C" fn wit_import23(
                                 _: i32,
                                 _: *mut u8,
                                 _: usize,
@@ -28034,23 +28292,23 @@ pub mod exports {
                                 unreachable!()
                             }
                             _task_cancel.forget();
-                            wit_import22(
-                                result21_0,
-                                result21_1,
-                                result21_2,
-                                result21_3,
-                                result21_4,
-                                result21_5,
-                                result21_6,
-                                result21_7,
-                                result21_8,
-                                result21_9,
-                                result21_10,
-                                result21_11,
-                                result21_12,
-                                result21_13,
-                                result21_14,
-                                result21_15,
+                            wit_import23(
+                                result22_0,
+                                result22_1,
+                                result22_2,
+                                result22_3,
+                                result22_4,
+                                result22_5,
+                                result22_6,
+                                result22_7,
+                                result22_8,
+                                result22_9,
+                                result22_10,
+                                result22_11,
+                                result22_12,
+                                result22_13,
+                                result22_14,
+                                result22_15,
                             );
                         })
                     }
@@ -28080,9 +28338,9 @@ pub mod exports {
                         const _ : () = { #[unsafe (export_name =
                         "[async-lift]webcyclone:plugin/project-handler@0.4.3#event")]
                         unsafe extern "C" fn export_event(arg0 : i32, arg1 : * mut u8,
-                        arg2 : usize,) -> i32 { unsafe { $($path_to_types)*::
-                        _export_event_cabi::<$ty > (arg0, arg1, arg2) } } #[unsafe
-                        (export_name =
+                        arg2 : usize, arg3 : i32, arg4 : i32,) -> i32 { unsafe {
+                        $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
+                        arg2, arg3, arg4) } } #[unsafe (export_name =
                         "[callback][async-lift]webcyclone:plugin/project-handler@0.4.3#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
@@ -35758,9 +36016,9 @@ macro_rules! __export_plugin_engine_impl {
         #[cfg(target_arch = "wasm32")] #[unsafe (link_section =
         "component-type:wit-bindgen:0.63.0:webcyclone:engine@0.1.0:plugin-engine:imports and exports")]
         #[doc(hidden)] #[allow(clippy::octal_escapes)] pub static
-        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18360] = *
+        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18490] = *
         b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb3\x8e\x01\x01A\x02\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb5\x8f\x01\x01A\x02\
 \x01A\x86\x01\x01B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\
 \x03\0\0\x01r\x05\x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs\
 -exception\x03\0\x02\x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\
@@ -35905,17 +36163,20 @@ selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\0\x11tool-window-
 event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\xc7\0\x04\0\x07r\
 efresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04show\x01I\x01@\x01\
 \x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04nodes\0\xc7\0\x04\
-\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B\x1c\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05oth\
-er\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\
-\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentr\
-y-time\x03\0\x06\x01m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\
-\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfile-change\x03\0\x0a\x01p\x0b\x01\
-ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-changed\x01\x0c\0\x06rescan\x01\x0d\
-\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\x04\0\x04root\x01\x10\x01p\x05\x01\
-j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\0\x0eread-directory\x01\x13\x01p\x07\
-\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\x04\0\x0aread-times\x01\x16\x01@\0\
-\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
+\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B$\x02\x03\
+\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05other\x04\
+\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\x04\
+\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentry-ti\
+me\x03\0\x06\x01q\x02\x07process\x01y\0\x03run\x01y\0\x04\0\x0dended-program\x03\
+\0\x08\x01kz\x01r\x02\x07program\x09\x04code\x0a\x04\0\x0bprogram-end\x03\0\x0b\x01\
+m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x0d\x01r\x02\x04\
+paths\x04kind\x0e\x04\0\x0bfile-change\x03\0\x0f\x01p\x10\x01ps\x01q\x04\x0dtrus\
+t-changed\x01\x7f\0\x0dfiles-changed\x01\x11\0\x06rescan\x01\x12\0\x0dprogram-en\
+ded\x01\x0c\0\x04\0\x0dproject-event\x03\0\x13\x01C\0\0s\x04\0\x04root\x01\x15\x01\
+p\x05\x01j\x01\x16\x01\x01\x01C\x01\x04paths\0\x17\x04\0\x0eread-directory\x01\x18\
+\x01p\x07\x01j\x01\x19\x01\x01\x01C\x01\x04paths\0\x1a\x04\0\x0aread-times\x01\x1b\
+\x01j\x01s\x01\x01\x01@\x01\x04paths\0\x1c\x04\0\x0dabsolute-path\x01\x1d\x01@\0\
+\0\x7f\x04\0\x0ais-trusted\x01\x1e\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
 \x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\
 \0\x04\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\
@@ -36186,8 +36447,8 @@ pub use __export_plugin_engine_impl as export_world;
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14772] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x90r\x01A\x02\x01AT\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14902] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x92s\x01A\x02\x01AT\x01\
 B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\x03\0\0\x01r\x05\
 \x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs-exception\x03\0\x02\
 \x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\x01@\0\0w\x04\0\x07\
@@ -36332,17 +36593,20 @@ selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\0\x11tool-window-
 event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\xc7\0\x04\0\x07r\
 efresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04show\x01I\x01@\x01\
 \x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04nodes\0\xc7\0\x04\
-\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B\x1c\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05oth\
-er\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\
-\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentr\
-y-time\x03\0\x06\x01m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\
-\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfile-change\x03\0\x0a\x01p\x0b\x01\
-ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-changed\x01\x0c\0\x06rescan\x01\x0d\
-\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\x04\0\x04root\x01\x10\x01p\x05\x01\
-j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\0\x0eread-directory\x01\x13\x01p\x07\
-\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\x04\0\x0aread-times\x01\x16\x01@\0\
-\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
+\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B$\x02\x03\
+\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05other\x04\
+\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\x04\
+\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentry-ti\
+me\x03\0\x06\x01q\x02\x07process\x01y\0\x03run\x01y\0\x04\0\x0dended-program\x03\
+\0\x08\x01kz\x01r\x02\x07program\x09\x04code\x0a\x04\0\x0bprogram-end\x03\0\x0b\x01\
+m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x0d\x01r\x02\x04\
+paths\x04kind\x0e\x04\0\x0bfile-change\x03\0\x0f\x01p\x10\x01ps\x01q\x04\x0dtrus\
+t-changed\x01\x7f\0\x0dfiles-changed\x01\x11\0\x06rescan\x01\x12\0\x0dprogram-en\
+ded\x01\x0c\0\x04\0\x0dproject-event\x03\0\x13\x01C\0\0s\x04\0\x04root\x01\x15\x01\
+p\x05\x01j\x01\x16\x01\x01\x01C\x01\x04paths\0\x17\x04\0\x0eread-directory\x01\x18\
+\x01p\x07\x01j\x01\x19\x01\x01\x01C\x01\x04paths\0\x1a\x04\0\x0aread-times\x01\x1b\
+\x01j\x01s\x01\x01\x01@\x01\x04paths\0\x1c\x04\0\x0dabsolute-path\x01\x1d\x01@\0\
+\0\x7f\x04\0\x0ais-trusted\x01\x1e\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
 \x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\
 \x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\
 \0\x04\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\
