@@ -136,7 +136,9 @@ fn list(look: &Look, number: u64, gap: f32, rows: Vec<El>) -> El {
         .key(list_key(number))
         .role("group")
         .w_full()
+        // It gives way in a card that is as high as it may be; everything else in the card stays.
         .min_h(0.)
+        .shrink()
         .gap(gap)
         .pr(BAR)
         .items_start()
