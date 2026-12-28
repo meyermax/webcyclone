@@ -5,8 +5,10 @@
 # The window and its button are known before a line of the code runs; the code wakes when the window is shown.
 id = "acme.headings"
 name-key = "name"
+author = "The authors of the examples"
 version = "1.0.0"
-api-version = "0.4.0"
+# The pictures of a plugin and its author are in the API since 0.4.3; a plugin without them may say 0.4.0.
+api-version = "0.4.3"
 implementation = "ts"
 main = "src/main.ts"
 
@@ -29,7 +31,7 @@ title-key = "commands.refresh"
 id = "acme.headings.tree"
 title-key = "windows.tree"
 location = "left"
-icon = { action = "structure" }
+icon = { picture = "icons/headings.svg" }
 toggle-command = "acme.headings.toggle"
 content = "tree"
 open-at-start = false

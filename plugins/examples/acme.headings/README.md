@@ -12,6 +12,7 @@
 | Команда, которая показывает и прячет окно | `toggle-command`, `toolWindows.toggle` |
 | Кнопка в заголовке окна | `actions` окна — команда `acme.headings.refresh` |
 | Открыть файл на месте | `toolWindowHandler.event`, `activated`; команда ядра `editor.open-file` |
+| Свой рисунок на кнопке окна | `icon = { picture = "icons/headings.svg" }` |
 | Право читать файлы проекта | `[permissions]`, `project.readDirectory`, `documents.read` |
 | Настройка с выбором | `[[setting]]` с `choices`, `settings.get`, `settingsHandler.changed` |
 | Изменения файлов | `[[project-listener]]`, `projectHandler.event` |
@@ -36,6 +37,14 @@
 ```
 
 `expanded: true` раскрывает узел сразу. Так раскрываются первые 500 узлов окна, остальные раскроет человек.
+
+## Рисунок
+
+```toml
+icon = { picture = "icons/headings.svg" }
+```
+
+Файл лежит в папке `icons` плагина, до 16 КиБ. В нём бывают только фигуры: `path`, `rect`, `circle` и подобные, без скриптов, ссылок, стилей и текста. Программа рисует его одним цветом темы, поэтому второй файл для тёмной темы не нужен. Подойдёт и готовый значок: `icon = { action = "structure" }`.
 
 ## Право
 

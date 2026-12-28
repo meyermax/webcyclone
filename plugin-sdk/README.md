@@ -117,11 +117,13 @@ export default {
 id = "acme.headings.tree"
 title-key = "windows.tree"
 location = "left"
-icon = { action = "structure" }
+icon = { picture = "icons/headings.svg" }
 toggle-command = "acme.headings.toggle"
 content = "tree"
 open-at-start = false
 ```
+
+**Рисунок** кнопки — свой файл `icons/<имя>.svg` из одних фигур (`picture`) или готовый значок (`action`).
 
 **Дерево** рисует программа. Плагин отвечает, что лежит под узлом; без `parent` — на верхнем уровне:
 
