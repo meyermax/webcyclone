@@ -103,8 +103,8 @@ fn pl9_what_a_third_party_plugin_asks_says_whose_question_it_is() {
             Some("Asked by the plugin Notebook (acme.asks)"),
             "{question}"
         );
-        running.press("enter");
-        running.press("escape");
+        press(&running, "enter");
+        press(&running, "escape");
         assert!(!running.is_palette_open(), "{question}");
     }
     running.settle();

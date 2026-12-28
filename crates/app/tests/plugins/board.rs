@@ -6,10 +6,11 @@ use std::time::Duration;
 use webcyclone_core::api::{status_bar::StatusItem, values::Value};
 use webcyclone_ui::{
     settings_window,
-    shell::{cards, status_bar, stripes},
+    shell::{self, cards, status_bar, stripes},
     testing,
     tool_windows::{
-        action_key, input_key, menu_item_key, options_key, row_key, submit_key, whose_key,
+        action_key, input_key, menu_item_key, options_key, row_key, submit_key, table_row_key,
+        whose_key,
     },
 };
 
@@ -42,13 +43,13 @@ fn s7_pl9_every_kind_of_window_is_drawn_and_hears_the_person() {
     running.until("the rows of the table", |running| table(running).len() == 3);
     assert_eq!(
         table(&running)[0],
-        "To do, Count the cart again, 3, Not checked",
-        "an icon, a text, a number and a check box"
+        "To do, Count the cart again, 3",
+        "an icon, a text and a number; the check box says itself"
     );
 
     // Space on the selected row of the tree checks its box.
     running.click(&row_key(TASKS, "cart"));
-    running.press("space");
+    press(&running, "space");
     running.until("the plugin heard", |running| {
         has_said(running, "Count the cart again is finished")
     });
@@ -149,8 +150,8 @@ fn s7_ui19_a_press_toggles_the_window_once() {
         assert_eq!(is_open(running, TASKS), is_open_then, "and it stays so");
     };
     toggle(&running, false, &|running| press_button(running, TASKS));
-    toggle(&running, true, &|running| running.press("ctrl-alt-b"));
-    toggle(&running, false, &|running| running.press("ctrl-alt-b"));
+    toggle(&running, true, &|running| press(running, "ctrl-alt-b"));
+    toggle(&running, false, &|running| press(running, "ctrl-alt-b"));
     toggle(&running, true, &|running| {
         run_from_find_action(running, "Tasks");
     });
@@ -189,7 +190,7 @@ fn s7_sec1_the_window_says_whose_a_thing_is() {
         .into_iter()
         .find(|(label, _)| label == "Close Task");
     assert_eq!(of_the_program, Some(row("Close Task", None)));
-    running.press("escape");
+    press(&running, "escape");
 
     running.execute_by_person(webcyclone_ui::plugin::MORE_TOOL_WINDOWS, Vec::new());
     let windows = found(&running);
@@ -235,6 +236,18 @@ fn s7_ui23_the_buttons_and_the_menus_of_a_window() {
     running.until("the task of the row is finished", |running| {
         has_said(running, "Count the cart again is finished")
     });
+
+    // The rows of a table have their menu as well.
+    press_button(&running, SIZES);
+    let row = table_row_key(SIZES, 1);
+    running.until("the table", |running| running.shows(&row));
+    right_click(&running, &row);
+    let lines = running.rt.borrow().state.tool_windows.menu(SIZES);
+    let titles = testing::shown_in_menu(&lines.unwrap_or_default());
+    assert_eq!(titles, ["Finish the Task"]);
+    let selected = running.drawn(SIZES, "row");
+    assert!(selected[1].ends_with('*'), "{selected:?}");
+    press(&running, "escape");
 
     let options = options_key(TASKS);
     assert!(has_tooltip(&running, &options, "Options"));
@@ -336,10 +349,9 @@ fn s7_ui2_the_layout_keeps_the_windows_of_a_plugin_and_does_without_them() {
     press_button(&running, TASKS);
     until_rows(&running, TASKS, &ALL);
     let right = Slot::second(Dock::Right);
-    running.update(|s| {
-        s.shell.places.move_to(TASKS, right, None);
-        s.shell.sync_shown();
-    });
+    let mut rt = running.rt.borrow_mut();
+    rt.update(|s, tx| shell::moving::move_window(s, TASKS, right, None, tx));
+    drop(rt);
     running.settle();
     let of_others = |running: &Running| {
         let rt = running.rt.borrow();

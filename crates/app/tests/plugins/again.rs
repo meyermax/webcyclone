@@ -5,7 +5,7 @@ use webcyclone_core::api::tool_windows::Dock;
 use webcyclone_plugin_host::lifecycle::{Origin, PluginState};
 use webcyclone_ui::{
     projects::desk::{Directory, Person},
-    shell::{Slot, is_tool_window_open},
+    shell::{Slot, is_tool_window_open, moving},
     testing,
     tool_windows::row_key,
 };
@@ -131,8 +131,8 @@ fn rel3_ui2_the_windows_of_a_plugin_are_as_they_were_left() {
     let button = webcyclone_ui::shell::stripes::button_key;
     press(&first, &project, &button(TASKS));
     let slot = Slot::first(Dock::Bottom);
-    first.desk().project(project.root()).rt.update(|s, _| {
-        s.shell.places.move_to(TASKS, slot, None);
+    first.desk().project(project.root()).rt.update(|s, tx| {
+        moving::move_window(s, TASKS, slot, None, tx);
     });
     press(&first, &project, &button(PEOPLE));
     assert!(is_open(&first, &project, PEOPLE));

@@ -141,6 +141,12 @@ group = 20
 order = 1
 
 [[menu-item]]
+command = "acme.board.finish"
+menu = { tool-window = "acme.board.sizes" }
+group = 10
+order = 1
+
+[[menu-item]]
 command = "acme.board.finished"
 menu = { tool-window-title = { window = "acme.board.tasks", setting = "acme.board.show-finished" } }
 group = 10

@@ -187,6 +187,12 @@ pub fn right_click(running: &Running, key: &str) {
     running.settle();
 }
 
+/// Presses keys as a keymap writes them, Space and Tab among them.
+pub fn press(running: &Running, keys: &str) {
+    testing::press_keys(&mut running.rt.borrow_mut(), keys);
+    running.settle();
+}
+
 /// Lets real time pass with the window alive: for what must not happen.
 pub fn wait(running: &Running, time: Duration) {
     let end = std::time::Instant::now() + time;

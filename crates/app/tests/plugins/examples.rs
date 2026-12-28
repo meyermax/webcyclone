@@ -61,9 +61,9 @@ fn greet_three_times(running: &Running, profile: &Profile) {
         let text = format!("Hello, Ada! Greeting number {number}.");
         running.until(&text, |running| has_said(running, &text));
     };
-    running.press("ctrl-alt-g");
+    press(running, "ctrl-alt-g");
     greeted(running, 1);
-    running.press("ctrl-alt-g");
+    press(running, "ctrl-alt-g");
     greeted(running, 2);
     run_from_find_action(running, "Say Hello");
     greeted(running, 3);
@@ -106,12 +106,12 @@ fn pl21_qa2_the_command_example_frozen_greets_the_same_and_keeps_to_its_snapshot
     let louder = text.replace("value: name() }", "value: name().toUpperCase() }");
     assert_ne!(louder, text, "the test follows the code of the example");
     std::fs::write(&main, louder).unwrap();
-    running.press("ctrl-alt-g");
+    press(&running, "ctrl-alt-g");
     running.until("the snapshot greets", |running| {
         has_said(running, "Hello, Ada! Greeting number 4.")
     });
     unfreeze(&running, HELLO);
-    running.press("ctrl-alt-g");
+    press(&running, "ctrl-alt-g");
     running.until("the draft greets", |running| {
         has_said(running, "Hello, ADA! Greeting number 5.")
     });
@@ -150,7 +150,9 @@ fn list_the_marks(running: &Running) {
         let rt = running.rt.borrow();
         let front = rt.state.editor.front();
         front.is_some_and(|tab| {
-            tab.name == "src/marked.ts" && tab.edit.selection() == (at, at + "FIXME".len())
+            let selected = (tab.edit.anchor, tab.edit.focus);
+            tab.name == "src/marked.ts"
+                && (selected == (at, at + "FIXME".len()) || selected == (at + "FIXME".len(), at))
         })
     });
 
@@ -176,7 +178,7 @@ fn list_the_marks(running: &Running) {
             .iter()
             .any(|(label, _)| label == "FIXME: from the disk")
     });
-    running.press("escape");
+    press(running, "escape");
 }
 
 /// PL-3, PL-6, PL-9, PL-10, QA-2: the list example as a draft: its commands and its item of the status bar are there
@@ -233,14 +235,14 @@ fn until_underlined(running: &Running, lines: &[u32]) {
 fn take_the_fix(running: &Running) {
     let at = LOGGED.find("console").unwrap();
     running.select(at..at);
-    running.press("alt-enter");
+    press(running, "alt-enter");
     running.until("the fix is offered", |running| {
         let rt = running.rt.borrow();
         let pick = rt.state.editor.language.tools.pick();
         let first = pick.and_then(|pick| pick.rows.first());
         first.is_some_and(|(title, _)| title == "Remove console.log")
     });
-    running.press("enter");
+    press(running, "enter");
 }
 
 fn text_is(running: &Running, text: &str) -> bool {
@@ -396,7 +398,7 @@ fn pl20_sec2_qa2_an_example_of_an_untrusted_project_runs_no_line() {
     let is_kept_out =
         |running: &Running| state(running, HELLO) == Some(PluginState::UntrustedProject);
     running.until("it is found", is_kept_out);
-    running.press("ctrl-alt-g");
+    press(&running, "ctrl-alt-g");
     wait(&running, Duration::from_millis(200));
     assert!(running.app.registry.plugin(HELLO).is_none());
     assert!(!actions(&running).contains(&"Say Hello".to_owned()));
