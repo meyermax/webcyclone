@@ -565,15 +565,30 @@ impl ProjectPlugins {
     /// The folder that the programs of a plugin's language servers (place `plugin`) run from: the one of a draft.
     /// A frozen plugin runs none — its snapshot does not have them, and a program that is not in the snapshot is
     /// not what was frozen (PL-21, docs/decisions/0084).
+    ///
+    /// Asked for before the right to run the program is looked up: when the folder has other code than a person allowed that
+    /// for, the right is gone by then, and the folder is looked at (docs/decisions/0214). Reads the disk: not on the thread
+    /// that draws.
     pub fn program_folders(&self) -> FolderOf {
         let project = Arc::downgrade(&self.0);
         Arc::new(move |id| {
             let project = project.upgrade()?;
             let folder = project.registered_folder(id)?;
-            match folder.file_name().is_some_and(|name| name == FROZEN) {
-                true => None,
-                false => Some(folder),
+            if folder.file_name().is_some_and(|name| name == FROZEN) {
+                return None;
             }
+            let of_a_member = [Origin::Global, Origin::Project]
+                .into_iter()
+                .find_map(|origin| Some((origin, project.lazy(id, origin)?)));
+            // One on its way into the registry was read just now.
+            if let Some((origin, lazy)) = of_a_member
+                && !project.is_what_was_allowed(id, &folder, &lazy)
+            {
+                let _ = project
+                    .jobs
+                    .try_send(Job::Refresh(id.to_owned(), origin).now());
+            }
+            Some(folder)
         })
     }
 
@@ -1460,12 +1475,19 @@ impl Project {
         let (read, source, draft_differs) = match read {
             Ok(read) => read,
             Err(error) => {
-                let registered = self.lazy(id, origin).is_some();
-                match registered && !frozen {
-                    // The manifest before it stays registered.
-                    true => self.problem(id, origin, &folder, error),
+                match self.lazy(id, origin).filter(|_| !frozen) {
+                    // The manifest before it stays registered, and what a person allowed only with the code they saw.
+                    Some(lazy) => {
+                        if !self.is_what_was_allowed(id, &folder, &lazy) {
+                            lazy.permissions_changed(&[]);
+                            self.set(id, origin, &folder, |status| {
+                                status.granted = Some(Permissions::default());
+                            });
+                        }
+                        self.problem(id, origin, &folder, error);
+                    }
                     // A frozen plugin runs from its snapshot or not at all.
-                    false => {
+                    None => {
                         self.unregister(id, origin);
                         self.failed(id, origin, &folder, error);
                     }
@@ -1643,6 +1665,16 @@ impl Project {
         }
     }
 
+    /// Whether the folder of a draft in the registry has the code that a person allowed it something for; if not, it has
+    /// nothing until they are asked (docs/decisions/0214).
+    fn is_what_was_allowed(&self, id: &str, folder: &Path, lazy: &Lazy) -> bool {
+        let manifest = &lazy.read().manifest;
+        let requested = manifest.permissions.clone().unwrap_or_default();
+        let programs = programs_of(manifest);
+        let now = self.content_of(id, folder, &requested, &programs, &None, None);
+        lazy.is_what_was_allowed(now.ok().as_ref())
+    }
+
     /// The plugin of the project with the id of a global one is told that it is not used.
     fn refresh_duplicate(&self, id: &str) {
         let project = (id.to_owned(), Origin::Project);
@@ -1794,7 +1826,7 @@ impl Project {
                 lazy.set_refused(refused.map(|error| read.locate(error)).collect());
             }
             if let Err(error) = registered {
-                // The manifest before it works on, with what it was allowed before.
+                // The manifest before it works on.
                 lazy.set_read(before.clone());
                 let again = Plugin {
                     manifest: before.manifest.clone(),
@@ -1809,8 +1841,16 @@ impl Project {
                 }
                 let status = self.context.statuses.all().into_iter();
                 let before = status.filter(|status| status.id == id && status.origin == origin);
-                let granted = before.filter_map(|status| status.granted).next_back();
-                self.registry.set_granted(id, granted.unwrap_or_default());
+                let granted = match bound.is_some() {
+                    // Not for other code: what the person allowed this one, if anything (docs/decisions/0214).
+                    true => granted,
+                    false => {
+                        let granted = before.filter_map(|status| status.granted).next_back();
+                        granted.unwrap_or_default()
+                    }
+                };
+                allow(lazy, &granted, bound);
+                self.set(id, origin, folder, |status| status.granted = Some(granted));
                 self.problem(id, origin, folder, read.locate(error));
                 return;
             }
@@ -1821,12 +1861,7 @@ impl Project {
             }
         }
         // From its next call on: more after an answer, less after one that took it back.
-        lazy.allow(granted.clone(), bound);
-        let as_said: Vec<String> = Permission::all(&granted)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        lazy.permissions_changed(&as_said);
+        allow(lazy, &granted, bound);
         lock(&self.told).remove(&(id.to_owned(), origin));
         let version = read.manifest.version.clone();
         let unheard = lazy.manifest_problems();
@@ -2076,6 +2111,16 @@ fn manifest_stamp(folder: &Path) -> u64 {
         std::fs::read(&file).ok().hash(&mut hasher);
     }
     hasher.finish()
+}
+
+/// What a registered plugin may do from its next call on; a recording of what it did with other permissions ends.
+fn allow(lazy: &Lazy, granted: &Permissions, bound: Option<Content>) {
+    lazy.allow(granted.clone(), bound);
+    let as_said: Vec<String> = Permission::all(granted)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    lazy.permissions_changed(&as_said);
 }
 
 /// The programs that come with a plugin: the language servers it runs from its folder, with their arguments.

@@ -907,6 +907,20 @@ impl Lazy {
         }
     }
 
+    /// Its folder has the content `now`; `None`: nobody can say. When a person allowed it something for another one, it has
+    /// nothing from now on, until they are asked: `false`.
+    pub(super) fn is_what_was_allowed(&self, now: Option<&Content>) -> bool {
+        let bound = lock(&self.bound);
+        let is_so = bound
+            .as_ref()
+            .is_none_or(|bound| now.is_some_and(|now| now.fingerprint == bound.fingerprint));
+        if !is_so {
+            let registry = &self.context.registry;
+            registry.set_granted(&self.id, Permissions::default());
+        }
+        is_so
+    }
+
     /// What it may do changed: a recording of what it did with the permissions before ends.
     pub(crate) fn permissions_changed(&self, granted: &[String]) {
         let differs = lock(&self.recording)

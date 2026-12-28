@@ -162,7 +162,7 @@ pub fn poll(s: &mut State) -> bool {
 fn look(tab: &mut Tab, line: f32, height: f32) -> bool {
     let rows = words::in_sight(tab, &tab.rows(), line, height);
     let now = (tab.version, rows);
-    if tab.parts.regexp.of.as_ref() == Some(&now) || *tab.edit.text != *tab.snapshot {
+    if tab.parts.regexp.of.as_ref() == Some(&now) || !tab.is_of_the_version() {
         return false;
     }
     let Some(structure) = tab.structure() else {
@@ -356,7 +356,7 @@ fn source_of(pattern: &str) -> String {
 /// The expression at the caret of the text in front.
 fn at_the_caret(editor: &Editor) -> Option<Here> {
     let tab = editor.front()?;
-    if !code::is_a_script(&tab.language) || *tab.edit.text != *tab.snapshot {
+    if !code::is_a_script(&tab.language) || !tab.is_of_the_version() {
         return None;
     }
     let caret = tab.edit.focus;

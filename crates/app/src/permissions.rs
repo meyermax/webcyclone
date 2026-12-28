@@ -9,7 +9,12 @@
 //! No call of a plugin gives permissions (AG-5): the answer is a button of a window, not a command, and the two commands
 //! here are refused to every plugin and every agent (`core::PERSON_ONLY_COMMANDS`).
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
 use webcyclone_core::{
@@ -18,6 +23,7 @@ use webcyclone_core::{
         commands::Argument, errors::ApiError, manifest::Permissions,
         notifications::Notifications as _, texts::MessageArgument, values::Value,
     },
+    shown_text_problem,
 };
 use webcyclone_plugin_host::lifecycle::{Answers, Origin, PluginStatus, ProjectPlugins, Says};
 use webcyclone_ui::{
@@ -89,19 +95,24 @@ pub fn lines_with_programs(
                 },
                 Permission::Network(host) => t!("permissions.network", host = host).into_owned(),
                 Permission::Process(program) => {
-                    let own = programs.iter().find(|(own, _)| own == program);
-                    match own {
-                        Some((_, arguments)) => {
-                            let arguments = arguments.join(" ");
-                            t!(
-                                "permissions.process_of_plugin",
-                                program = program,
-                                arguments = arguments
-                            )
-                            .into_owned()
-                        }
-                        None => t!("permissions.process", program = program).into_owned(),
+                    let mut own = programs.iter().filter(|(own, _)| own == program).peekable();
+                    let is_own = own.peek().is_some();
+                    let arguments = own.map(|(_, arguments)| arguments.join(" "));
+                    let arguments: BTreeSet<String> = arguments
+                        .filter(|arguments| !arguments.is_empty())
+                        .map(|arguments| format!("\"{arguments}\""))
+                        .collect();
+                    let arguments = arguments.into_iter().collect::<Vec<_>>().join(", ");
+                    match (is_own, arguments.is_empty()) {
+                        (false, _) => t!("permissions.process", program = program),
+                        (true, true) => t!("permissions.process_of_plugin", program = program),
+                        (true, false) => t!(
+                            "permissions.process_of_plugin_with",
+                            program = program,
+                            arguments = arguments
+                        ),
                     }
+                    .into_owned()
                 }
                 Permission::ReadClipboard => t!("permissions.clipboard_read").into_owned(),
                 Permission::WriteClipboard => t!("permissions.clipboard_write").into_owned(),
@@ -279,7 +290,7 @@ struct About {
 }
 
 /// The folder as a person writes it: from the home directory.
-pub(crate) fn folder_of_a_person(folder: &std::path::Path) -> String {
+pub(crate) fn folder_of_a_person(folder: &Path) -> String {
     let home = std::env::home_dir();
     match home.and_then(|home| folder.strip_prefix(home).ok().map(ToOwned::to_owned)) {
         Some(inside) => format!("~/{}", inside.display()),
@@ -403,19 +414,40 @@ fn risk_of(permission: &Permission) -> Risk {
     }
 }
 
-/// Whether the place outside of the project that a permission names is not on the disk: it may come, and then it is
-/// allowed as well. Looks at the disk.
-fn is_not_there(permission: &Permission) -> bool {
+/// What the disk says of the place outside of the project that a permission names: it is not there — it may come, and then
+/// it is allowed as well —, or a link leads from it, and what is allowed is where that leads. Looks at the disk.
+fn mark_of_a_place(permission: &Permission) -> Option<String> {
     let (Permission::ReadFiles(Scope::Path(path)) | Permission::WriteFiles(Scope::Path(path))) =
         permission
     else {
-        return false;
+        return None;
     };
     let place = match path.strip_prefix("~/") {
-        Some(rest) => std::env::home_dir().map(|home| home.join(rest)),
-        None => Some(path.into()),
+        // Where the home directory itself is says nothing of the place.
+        Some(rest) => {
+            let home = std::env::home_dir()?;
+            std::fs::canonicalize(&home).unwrap_or(home).join(rest)
+        }
+        None => PathBuf::from(path),
     };
-    place.is_some_and(|place| std::fs::symlink_metadata(place).is_err())
+    let real = match std::fs::canonicalize(&place) {
+        Ok(real) => real,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Some(t!("permissions.not_there").into_owned());
+        }
+        Err(_) => return None,
+    };
+    // `/tmp` and `/etc` of macOS are in `/private`, and its disk does not tell the cases of a name apart.
+    let is_the_place = [Path::new("/"), Path::new("/private")].iter().any(|root| {
+        let place = root.join(place.strip_prefix("/").unwrap_or(&place));
+        place.as_os_str().eq_ignore_ascii_case(real.as_os_str())
+    });
+    let leads = folder_of_a_person(&real);
+    let leads = match shown_text_problem(&leads) {
+        Some(_) => leads.escape_debug().to_string(),
+        None => leads,
+    };
+    (!is_the_place).then(|| t!("permissions.leads_to", path = leads).into_owned())
 }
 
 impl About {
@@ -475,9 +507,7 @@ impl About {
             if self.why == Why::OtherCode && is_allowed {
                 choice.marks.push(t!("permissions.before").into_owned());
             }
-            if is_not_there(permission) {
-                choice.marks.push(t!("permissions.not_there").into_owned());
-            }
+            choice.marks.extend(mark_of_a_place(permission));
             choice.risk = risk_of(permission);
             match choice.risk {
                 Risk::High => choice.marks.push(t!("permissions.high_risk").into_owned()),

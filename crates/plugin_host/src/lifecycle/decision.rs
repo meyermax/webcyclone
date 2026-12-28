@@ -307,8 +307,9 @@ impl Answers {
         let (requested, allowed) = (requested.clone(), allowed.clone());
         let code = code.to_owned();
         self.change(id, place, move |grant| {
-            grant.follows_edits = follows_edits;
+            // First the answer: whether the one before was for this code is what it said before.
             grant.answer(&requested, &allowed, &code);
+            grant.follows_edits = follows_edits;
         })
     }
 
@@ -377,10 +378,10 @@ impl Answers {
         )
     }
 
-    /// The folder of the plugin is gone, not by the button of the window. The answer stays for the code it had last, which
-    /// may come back with a branch; that it holds for every later code ends: what comes under the name next is another
-    /// plugin, as far as anybody knows.
-    pub(crate) fn went(&self, id: &str, place: &GrantPlace, code: Option<String>) {
+    /// The folder of the plugin is gone, not by the button of the window, or a person installs another one in its place. The
+    /// answer stays for the code it had last, which may come back with a branch; that it holds for every later code ends:
+    /// what comes under the name next is another plugin, as far as anybody knows.
+    pub fn went(&self, id: &str, place: &GrantPlace, code: Option<String>) {
         let follows = self.grant(id, place).is_some_and(|it| it.follows_edits);
         if !follows {
             return;

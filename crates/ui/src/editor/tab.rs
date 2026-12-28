@@ -126,6 +126,14 @@ pub enum Conflict {
     NotText { reason: String },
 }
 
+/// Two texts by their places in the memory (see [`Tab::is_of_the_version`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Texts {
+    changes: u64,
+    field: (usize, usize),
+    version: usize,
+}
+
 /// A tab of the editors.
 pub struct Tab {
     /// Unique in the window while it runs: the keys of the elements of the tab.
@@ -139,6 +147,8 @@ pub struct Tab {
     pub version: u32,
     /// The text of [`Self::version`], which the store of the documents has.
     pub snapshot: Arc<str>,
+    /// What [`Self::is_of_the_version`] found last, and of which texts.
+    pub(super) compared: Cell<Option<(Texts, bool)>>,
     /// The text of the file as the tab last read or wrote it.
     pub saved: Arc<str>,
     pub format: FileFormat,
@@ -229,8 +239,48 @@ impl Tab {
             near: guides::Near::default(),
             parts: parts::OfTab::default(),
             told_selection: None,
+            compared: Cell::default(),
         }
         .measured()
+    }
+
+    /// Whether the text of the field is the one of [`Self::version`]: between a key and the next frame it is newer. The two
+    /// are compared once: a long file has megabytes, and a frame asks this many times (webcyclone-d2x.2).
+    pub fn is_of_the_version(&self) -> bool {
+        let texts = self.texts();
+        if let Some((of, is_the_same)) = self.compared.get()
+            && of == texts
+        {
+            return is_the_same;
+        }
+        let is_the_same = text::is_the_same(&self.edit.text, &self.snapshot);
+        self.compared.set(Some((texts, is_the_same)));
+        is_the_same
+    }
+
+    /// The two texts as they are in the memory. The field counts its changes; the place and the length are for a text that is
+    /// put into the field as a whole.
+    fn texts(&self) -> Texts {
+        Texts {
+            changes: self.edit.content_revision(),
+            field: (self.edit.text.as_ptr().addr(), self.edit.text.len()),
+            version: self.snapshot.as_ptr().addr(),
+        }
+    }
+
+    /// The text of the field is a new version.
+    fn take_the_text(&mut self) {
+        self.snapshot = Arc::from(self.edit.text.as_str());
+        self.compared.set(Some((self.texts(), true)));
+        self.is_it_the_saved_one();
+    }
+
+    /// A text that is the one of the disk is the same one in the memory too, so that nobody compares them again.
+    pub(super) fn is_it_the_saved_one(&mut self) {
+        let is_one = Arc::ptr_eq(&self.snapshot, &self.saved);
+        if !is_one && text::is_the_same(&self.snapshot, &self.saved) {
+            self.saved = self.snapshot.clone();
+        }
     }
 
     fn measured(mut self) -> Self {
@@ -262,7 +312,8 @@ impl Tab {
 
     /// Whether the person changed something that is not on the disk; a file that is only gone from it has none.
     pub(crate) fn has_edits(&self) -> bool {
-        self.format.is_changed() || *self.snapshot != *self.saved
+        let is_one = Arc::ptr_eq(&self.snapshot, &self.saved);
+        self.format.is_changed() || !is_one && !text::is_the_same(&self.snapshot, &self.saved)
     }
 
     pub fn is_deleted(&self) -> bool {
@@ -307,13 +358,15 @@ impl Tab {
     /// The text of the field became another one: a new version for the store, and the change for the plugins. `None`
     /// when the text is the one of the version the tab has.
     pub fn follow(&mut self, store: &DocumentStore) -> Option<DocumentEvent> {
-        if self.edit.text.len() == self.snapshot.len() && *self.edit.text == *self.snapshot {
+        // The texts themselves, whatever was found before: what is missed here is lost for the documents and for the disk.
+        if text::is_the_same(&self.edit.text, &self.snapshot) {
+            self.compared.set(Some((self.texts(), true)));
             return None;
         }
         let change = text::change(&self.snapshot, &self.edit.text, self.anchor);
         let previous_version = self.version;
         self.version = store.next_version();
-        self.snapshot = Arc::from(self.edit.text.as_str());
+        self.take_the_text();
         let edit = change.as_ref().map(|change| {
             // The anchor moves with the text around it; one in the replaced text goes to its start.
             let (at, line) = self.anchor;
@@ -358,7 +411,7 @@ impl Tab {
         let change = text::change(&self.snapshot, &self.edit.text, self.anchor);
         let previous_version = self.version;
         self.version = store.next_version();
-        self.snapshot = Arc::from(self.edit.text.as_str());
+        self.take_the_text();
         self.measure();
         if let Some(change) = &change {
             parts::edited(self, change);
@@ -430,6 +483,7 @@ impl Tab {
     pub fn written(&mut self, text: Arc<str>, stamp: Stamp, hash: u64) {
         self.saving = false;
         self.saved = text;
+        self.is_it_the_saved_one();
         self.format.is_on_the_disk();
         self.on_disk = OnDisk::File { stamp, hash };
         self.conflict = None;
@@ -442,6 +496,7 @@ impl Tab {
         let new = read.file.text.clone();
         replace_by_lines(&mut self.edit, &new);
         self.saved = Arc::from(new.as_str());
+        self.is_it_the_saved_one();
         self.format.read_again(&read.file);
         self.on_disk = OnDisk::File {
             stamp: read.stamp,

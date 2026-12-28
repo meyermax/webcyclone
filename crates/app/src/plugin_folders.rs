@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
-    ErrorCode, NotificationStore,
+    ErrorCode, GrantPlace, NotificationStore,
     api::{
         commands::Argument, errors::ApiError, notifications::Notifications as _,
         texts::MessageArgument, values::Value,
@@ -109,6 +109,11 @@ impl Installing {
         let waiting = consents.ask(self.consent(&package, before.as_ref()), bell);
         if !matches!(waiting.answer().await, Some(Answer::Allowed(_))) {
             return Ok(());
+        }
+        // "Also for its later code" was said about the one that goes: this one asks (docs/decisions/0214).
+        if let (Some(before), Some(process)) = (before, &self.process) {
+            let answers = process.answers();
+            answers.went(&package.id, &GrantPlace::Global, before.code);
         }
         let target = install::copy(&package, plugins).await?;
         // It is the person's, not of whatever agent changes the settings next (docs/decisions/0094).

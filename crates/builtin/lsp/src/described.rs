@@ -600,6 +600,8 @@ impl Lsp {
                         )
                     }
                     ProgramPlace::Plugin => {
+                        // First the folder, then the right: the folder is compared with the one the right was given for,
+                        // and the right is gone when it is another (docs/decisions/0214).
                         let Some(folder) = (server.folder)() else {
                             self.tell_cannot_start(&ApiError {
                                 code: "lsp.unknown-folder".into(),

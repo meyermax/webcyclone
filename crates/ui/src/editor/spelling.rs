@@ -335,7 +335,7 @@ pub fn poll(s: &mut State) -> bool {
 fn look(tab: &mut Tab, own: &mut InWindow, line: f32, height: f32, left: &mut usize) -> bool {
     let rows = sight::in_sight(tab, &tab.rows(), line, height);
     let now = (tab.version, own.version, rows);
-    if tab.parts.spelling.of.as_ref() == Some(&now) || *tab.edit.text != *tab.snapshot {
+    if tab.parts.spelling.of.as_ref() == Some(&now) || !tab.is_of_the_version() {
         return false;
     }
     let Some(candidates) = candidates(tab, &now.2) else {
@@ -612,7 +612,7 @@ pub(super) fn rows(editor: &Editor) -> Vec<Row> {
     let Some(tab) = editor.front() else {
         return Vec::new();
     };
-    if *tab.edit.text != *tab.snapshot {
+    if !tab.is_of_the_version() {
         return Vec::new();
     }
     let caret = tab.edit.focus;

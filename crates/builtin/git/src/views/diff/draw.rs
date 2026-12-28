@@ -47,6 +47,9 @@ use crate::{
 pub const ROOT: &str = "git-diff";
 /// The key of the viewport of the lines.
 pub const BODY: &str = "git-diff-body";
+/// What the viewport is called for the tests once the lines are dressed: the colors of the code are not in the tree of the
+/// elements, and they come after the lines.
+pub const DRESSED: &str = "git-diff-dressed";
 
 /// How much of the color of its kind a changed line has over the background, and a changed word over the line. The code
 /// on them is readable in both themes (UI-5).
@@ -656,6 +659,10 @@ fn body(core: &Rc<Core>, inner: &Inner, comment: &TextEdit, look: &Look) -> El {
                 .child(row().w_full().items_start().children(columns))
                 .children(talk::blocks(core, inner, comment, look)),
         );
+    let viewport = match inner.dress.is_made() {
+        true => viewport.test_id(DRESSED),
+        false => viewport,
+    };
     let widths = match inner.is_split() {
         true => [EDGE + SIGN, drawing.numbers_width(), drawing.wider()],
         false => [drawing.numbers_width(), 0., 0.],

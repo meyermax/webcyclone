@@ -35,6 +35,8 @@ mod changes;
 mod files;
 /// The undo of a change of several files (RS-13).
 mod group_undo;
+/// How often a frame goes over a whole text (webcyclone-d2x.2).
+mod walks;
 
 /// A project with the plugins of the core and its window, open.
 pub(super) fn window(project: &TestProject) -> Runtime<State> {
