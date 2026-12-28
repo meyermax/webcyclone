@@ -22,7 +22,7 @@ use crate::{
     Lsp, RESTART, STATUS,
     checkers::{Keys, Tool},
     live, prettier, project_errors,
-    status::{Shown, shorten},
+    status::{CHOOSE_A_SERVER, Shown, shorten},
     style,
 };
 
@@ -130,11 +130,17 @@ impl Lsp {
             .then(|| self.reason())
             .filter(|it| !it.is_empty());
         let check = Message::new("commands.check-project");
-        vec![
+        let mut items = vec![
             restart,
             item(group, check, project_errors::CHECK, Vec::new()),
-            settings(group, "typescript", shown == Shown::Off),
-        ]
+        ];
+        // A plugin has a server for TypeScript too.
+        if self.answering().beside {
+            let choose = Message::new("services.who-answers");
+            items.push(item(group, choose, CHOOSE_A_SERVER, Vec::new()));
+        }
+        items.push(settings(group, "typescript", shown == Shown::Off));
+        items
     }
 
     /// Nothing about a tool that the project does not have, or that it has for another one, as ESLint is for Standard.

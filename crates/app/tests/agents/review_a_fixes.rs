@@ -948,6 +948,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "editor.files-of-plugins",
         "which plugins have the files of the program (PL-11)",
     ),
+    (
+        "editor.typescript-answers",
+        "which of the servers that run already answers (PL-11)",
+    ),
     ("editor.font-family", "the font of the editor (UI-15)"),
     (
         "git.issue-links",

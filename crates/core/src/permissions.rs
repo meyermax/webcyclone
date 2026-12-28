@@ -239,9 +239,12 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
 /// core and not these (SEC-1, docs/decisions/0216): with the right to one host it would tell them to it.
 pub const PERSONAL_SETTINGS: &[&str] = &[
     "app.projects-directory",
+    // Which plugins the person gave their files to.
+    "editor.files-of-plugins",
     "editor.spelling-dictionaries",
     "editor.spelling-project-words",
     "editor.spelling-words",
+    "editor.typescript-answers",
     "ui.abbreviations",
     "ui.background-picture",
     "ui.quick-lists",

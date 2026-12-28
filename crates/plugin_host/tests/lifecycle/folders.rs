@@ -418,3 +418,37 @@ fn ar4_rel1_an_attribute_on_a_folder_of_plugins_reads_no_plugin_again() {
     eventually(|| !world.told.lock().unwrap().is_empty());
     assert_eq!(world.told_codes(), ["manifest.wrong-type"]);
 }
+
+/// PL-11: who hears that a plugin is in the registry knows its folder at once: the client of a language server starts a program
+/// from it then.
+#[test]
+fn pl11_the_folder_of_a_plugin_is_known_when_the_registry_has_it() {
+    const COUNT: usize = 20;
+    let world = World::new();
+    let mut changes = world.test.registry.subscribe();
+    let (programs, folders) = (world.plugins.program_folders(), world.plugins.folders());
+    let hearing = std::thread::spawn(move || {
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let (mut heard, mut unknown) = (0, Vec::new());
+        while heard < COUNT && std::time::Instant::now() < until {
+            let Some(change) = changes.try_next() else {
+                std::thread::yield_now();
+                continue;
+            };
+            let Change::PluginRegistered(id) = change else {
+                continue;
+            };
+            heard += 1;
+            let id = id.as_str();
+            if programs(id).is_none() || folders(id).is_none() {
+                unknown.push(id.to_owned());
+            }
+        }
+        (heard, unknown)
+    });
+    for number in 0..COUNT {
+        let id = format!("acme.late{number}");
+        write_plugin(&world.global(), &id, &command(&id), &tracing(&id, "1"));
+    }
+    assert_eq!(hearing.join().unwrap(), (COUNT, Vec::new()));
+}
