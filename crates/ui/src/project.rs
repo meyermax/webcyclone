@@ -343,6 +343,7 @@ pub fn open(
     let runtime: Arc<dyn Runtime> = Arc::new(project_runtime.clone());
 
     let registry = Registry::new();
+    registry.set_who_draws(Arc::new(crate::icons::can_be_drawn));
     let calls = Calls::new(registry.clone(), runtime.clone());
     let trust = ProjectTrust::new(calls.clone());
     let local = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());

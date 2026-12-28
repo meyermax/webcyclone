@@ -221,7 +221,7 @@ impl ProjectHandler for Search {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match event {
-                ProjectEvent::TrustChanged(_) => Ok(()),
+                ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => Ok(()),
                 ProjectEvent::FilesChanged(changes) => {
                     if libraries::are_changed(&changes) {
                         self.libraries.outdate();

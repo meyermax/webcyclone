@@ -36,6 +36,8 @@ pub struct Package {
     pub id: String,
     /// Its name in English, as its texts have it.
     pub name: Option<String>,
+    /// Who made it, as its manifest says.
+    pub author: Option<String>,
     pub version: String,
     /// The real path of the folder.
     pub from: PathBuf,
@@ -82,6 +84,7 @@ pub fn look(from: &Path, plugins: &Path) -> Result<Package, ApiError> {
     Ok(Package {
         id: read.manifest.id.clone(),
         name: described.name,
+        author: read.manifest.author.clone(),
         version: read.manifest.version.clone(),
         from,
         requested: read.manifest.permissions.unwrap_or_default(),

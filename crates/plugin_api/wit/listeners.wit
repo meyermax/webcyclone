@@ -16,7 +16,7 @@ interface listeners {
   /// sleeps: it hears them from the time something else wakes it — its command, its window, a file of the project
   /// that `activation` names — and reads the state then.
   record project-listener {
-    /// Whether the plugin is told about changes of files. It is told about the rest anyway.
+    /// Whether the plugin is told about changes of files. It is told about the rest anyway, the end of its programs too.
     file-changes: bool,
   }
 }

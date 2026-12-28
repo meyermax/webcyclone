@@ -133,6 +133,8 @@ impl ProjectHandler for Filtered<dyn ProjectHandler> {
         Box::pin(async move {
             let event = match event {
                 ProjectEvent::TrustChanged(trusted) => ProjectEvent::TrustChanged(trusted),
+                // Of its own program: the core tells nobody else.
+                ProjectEvent::ProgramEnded(end) => ProjectEvent::ProgramEnded(end),
                 ProjectEvent::FilesChanged(changes) => {
                     let paths = changes.iter().map(|change| change.path.clone()).collect();
                     let readable = self.filter.caller.readable(paths).await;

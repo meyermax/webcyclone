@@ -38,7 +38,7 @@ use crate::{
         listeners::{DocumentListener, ProjectListener},
         pick_lists::{PickItem, PickList},
         processes::ProcessCommand,
-        project::ProjectEvent,
+        project::{ProgramEnd, ProjectEvent},
         search::{SearchQuery, SearchSource},
         settings::Setting,
         terminals::TerminalProvider,
@@ -683,7 +683,8 @@ impl Calls {
     pub fn project_event(&self, event: ProjectEvent) {
         let is_about_files = match event {
             ProjectEvent::FilesChanged(_) | ProjectEvent::Rescan(_) => true,
-            ProjectEvent::TrustChanged(_) => false,
+            // The second one goes to its plugin only: `program_ended`.
+            ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => false,
         };
         let mut told = BTreeSet::new();
         let notice = Notice::project(event);
@@ -730,6 +731,17 @@ impl Calls {
                 found.record,
                 Notice::project(ProjectEvent::Rescan(Vec::new())),
             );
+        }
+    }
+
+    /// Tells a third-party plugin that listens to the project that a program it started is gone
+    /// (`project-event.program-ended`, docs/decisions/0216, section 5). Returns at once.
+    pub(crate) fn program_ended(&self, plugin: &str, end: ProgramEnd) {
+        let listeners = self.registry.look_up_all::<ProjectListener>().into_iter();
+        let mut listeners = listeners.filter(|found| found.entry.plugin.as_str() == plugin);
+        if let Some(found) = listeners.next() {
+            let event = ProjectEvent::ProgramEnded(end);
+            self.notify(found.record, Notice::project(event));
         }
     }
 

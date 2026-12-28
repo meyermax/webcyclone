@@ -1054,5 +1054,12 @@ pub fn close() -> Picture {
     Picture::mask(expui!("general/close.svg"), Tone::Plain)
 }
 
+/// Whether the picture of a plugin with this text can be drawn, and why not in the words of Rune: its limits are its own, and
+/// the plugin hears of them when it is registered (`Registry::set_who_draws`, docs/decisions/0216).
+pub fn can_be_drawn(text: &str) -> Result<(), String> {
+    let drawn = rune::OwnedIcon::from_restricted_svg("picture", text);
+    drawn.map(drop).map_err(|error| error.message)
+}
+
 #[cfg(test)]
 mod tests;

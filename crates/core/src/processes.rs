@@ -25,6 +25,7 @@ use crate::{
             EnvironmentVariable, ForegroundGroup, Process, ProcessCommand, ProcessOutput,
             Processes, TerminalSize,
         },
+        project::{EndedProgram, ProgramEnd},
     },
     error::ErrorCode,
     id::ContributionId,
@@ -522,6 +523,17 @@ impl Inner {
         child.plugin.as_deref().is_none_or(|plugin| {
             self.trust.is_trusted() && self.registry.may_run(plugin, &child.program).is_ok()
         })
+    }
+
+    /// Tells the third-party plugin of a process that it is gone.
+    fn tell_end(&self, child: &Child) {
+        if let Some(plugin) = &child.plugin {
+            let program = EndedProgram::Process(child.number);
+            let code = child.exit_code();
+            self.trust
+                .calls()
+                .program_ended(plugin, ProgramEnd { program, code });
+        }
     }
 
     /// Ends the processes of third-party plugins that may not run any more.
