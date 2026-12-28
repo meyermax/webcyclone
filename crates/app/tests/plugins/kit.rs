@@ -6,6 +6,7 @@ use webcyclone_plugin_host::lifecycle::{GrantAsked, PluginState, PluginStatus};
 use webcyclone_ui::{
     shell::{is_tool_window_open, stripes},
     testing,
+    tool_windows::content_key,
 };
 
 pub use crate::agents::support::{Profile, Running, Starting};
@@ -89,7 +90,17 @@ pub fn state(running: &Running, id: &str) -> Option<PluginState> {
 /// What the notifications said, the first one first.
 pub fn said(running: &Running) -> Vec<String> {
     let shown = running.app.services.notifications.history("en").into_iter();
-    shown.map(|shown| shown.text).collect()
+    shown.map(|shown| shown.text).rev().collect()
+}
+
+/// The words of a role in a tool window: `status`, `alert`.
+pub fn words(running: &Running, window: &str, role: &str) -> Vec<String> {
+    let seen = running.seen();
+    let content = seen.under(&content_key(window)).unwrap_or_default();
+    let of_the_role = content.iter().filter(|element| element.role == role);
+    of_the_role
+        .filter_map(|element| element.name.clone().or(element.text.clone()))
+        .collect()
 }
 
 pub fn has_said(running: &Running, text: &str) -> bool {

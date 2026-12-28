@@ -49,7 +49,7 @@ fn started(main: &str) -> (std::rc::Rc<Profile>, Running) {
 fn page(running: &Running) -> Vec<String> {
     ["alert", "status"]
         .into_iter()
-        .flat_map(|role| running.drawn(LIST, role))
+        .flat_map(|role| words(running, LIST, role))
         // The title of the window says whose it is as well.
         .filter(|words| words != "Weak (acme.weak)")
         .collect()
@@ -112,7 +112,7 @@ fn s7_rel1_restart_brings_back_a_plugin_that_got_stuck() {
     let page = trouble_key(TASKS, TROUBLE_ID);
     running.until("the page", |running| running.shows(&page));
     assert_eq!(
-        running.drawn(TASKS, "alert"),
+        words(&running, TASKS, "alert"),
         ["Cannot show the content: the board fell off the wall"]
     );
     assert_eq!(state(&running, BOARD), Some(PluginState::Running));

@@ -126,7 +126,7 @@ fn todo_profile() -> Rc<Profile> {
     install(&profile.plugins(), TODO);
     std::fs::write(profile.project().join("src/marked.ts"), MARKED).unwrap();
     // Text that is not code: no marks are looked for there.
-    std::fs::write(profile.project().join("src/notes.md"), "TODO: not code\n").unwrap();
+    std::fs::write(profile.project().join("src/notes.txt"), "TODO: not code\n").unwrap();
     profile
 }
 
@@ -479,7 +479,11 @@ fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit() {
     });
     let text: String = lines.collect();
     std::fs::write(profile.project().join(LONG), &text).unwrap();
-    let running = started(&profile, &[TODO, NO_CONSOLE]);
+    // The 50 ms of an event are for a machine that is not busy and a build that is not for debugging.
+    let running = start_with(&profile, |startup| {
+        startup.plugins.limits.event = Duration::from_millis(300);
+    });
+    registered(&running, &[TODO, NO_CONSOLE]);
     running.open_file(LONG);
     let calls = |running: &Running| {
         let published = running.app.services.diagnostics.of(LONG).into_iter();

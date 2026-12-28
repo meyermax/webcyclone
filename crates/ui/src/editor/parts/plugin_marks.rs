@@ -7,6 +7,7 @@ pub use crate::editor::plugin_marks::{InTab, InWindow};
 
 pub(super) const PART: Part = Part {
     name: "plugin_marks",
+    strings: include_str!("../../../locales/editor/plugin_marks.en.toml"),
     poll: |s, _, _| plugin_marks::poll(s),
     edited: plugin_marks::edited,
     highlights: plugin_marks::highlights,

@@ -93,9 +93,7 @@ fn s7_pl9_an_empty_window_says_so() {
     running.execute_by_person("acme.board.clear", Vec::new());
     for window in [TASKS, PEOPLE] {
         running.until("it says so", |running| {
-            running
-                .drawn(window, "status")
-                .contains(&"Nothing to show".to_owned())
+            words(running, window, "status").contains(&"Nothing to show".to_owned())
         });
     }
 }
@@ -118,7 +116,7 @@ fn s7_ui19_the_button_does_not_wait_for_the_code_of_the_plugin() {
     press_button(&running, TASKS);
     assert!(is_open(&running, TASKS) && has_focus(&running, TASKS));
     assert_eq!(
-        running.drawn(TASKS, "status"),
+        words(&running, TASKS, "status"),
         ["Task Board (acme.board)", "Loading…"]
     );
     press_button(&running, TASKS);
@@ -126,7 +124,7 @@ fn s7_ui19_the_button_does_not_wait_for_the_code_of_the_plugin() {
     press_button(&running, TASKS);
     // Longer than the calls wait for the code, several times over.
     wait(&running, Duration::from_millis(500));
-    assert_eq!(running.drawn(TASKS, "alert"), [""; 0], "it only loads");
+    assert_eq!(words(&running, TASKS, "alert"), [""; 0], "it only loads");
     until_rows(&running, TASKS, &ALL);
     assert!(is_open(&running, TASKS) && has_focus(&running, TASKS));
     assert_eq!(running.messages(), [""; 0]);
@@ -171,6 +169,11 @@ fn s7_sec1_the_window_says_whose_a_thing_is() {
     assert!(!running.shows(&whose_key("project-tree.project")));
     let button = stripes::button_key(TASKS);
     assert!(has_tooltip(&running, &button, "Tasks — Task Board  ⌃⌥B"));
+    // The plugin says more of its item once it has something to say.
+    running.execute_by_person("acme.board.refresh", Vec::new());
+    running.until("it said", |running| {
+        status_items(running).contains(&"Board: 2 left".to_owned())
+    });
     let item = status_bar::item_key("acme.board.left");
     let tooltip = "The tasks that are not finished — Task Board";
     assert!(has_tooltip(&running, &item, tooltip));
@@ -316,6 +319,8 @@ fn s7_pl9_the_card_of_a_plugin() {
         Some("Task Board (acme.board)")
     );
     assert!(!is_open(&running, TASKS));
+    // The card has come to its place.
+    wait(&running, Duration::from_millis(300));
     running.click(&cards::action_key(id, 0));
     until_rows(&running, TASKS, &ALL);
 }

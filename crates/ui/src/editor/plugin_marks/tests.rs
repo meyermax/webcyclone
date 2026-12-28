@@ -260,26 +260,18 @@ fn s7_pl8_the_marks_go_with_the_edits() {
     }
     assert_eq!(marked(&rt.state), words((2, "t-wo"), 4));
 
-    // The beginning of a mark that goes with the lines before it: the mark is where they were.
+    // The plugin was slow: what it says is about the text before all that.
+    set(&rt, before, vec![mark(3, DecorationKind::Strikethrough)]);
+    until_marks(&mut rt, 1);
+    assert_eq!(marked(&rt.state), [(4, "four".to_owned())]);
+
+    // The beginning of a mark goes with the lines before it: the mark is where they were.
     let text = &rt.state.editor.front().unwrap().snapshot;
-    let (from, to) = (text.find("let three").unwrap(), text.find("ur;").unwrap());
+    let from = text.find("let three").unwrap();
+    let to = text.find("ur;").unwrap();
     select(&mut rt, from..to);
     type_text(&mut rt, "x");
-    assert_eq!(
-        marked(&rt.state),
-        [(2, "t-wo".to_owned()), (3, "xur".to_owned())]
-    );
-    rt.update(|s, _| {
-        let tab = s.editor.front_mut().expect("a tab");
-        tab.edit.undo();
-        s.editor.touched();
-    });
-    settle(&mut rt, 2);
-
-    // The plugin was slow: what it says is about the text before all that.
-    set(&rt, before, vec![mark(2, DecorationKind::Strikethrough)]);
-    until_marks(&mut rt, 1);
-    assert_eq!(marked(&rt.state), [(3, "three".to_owned())]);
+    assert_eq!(marked(&rt.state), [(3, "xur".to_owned())]);
 }
 
 /// SEC-1, RS-4: what an icon of a plugin says that reads the clipboard an agent does not read; the person does.

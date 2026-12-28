@@ -11,7 +11,7 @@ use webcyclone_ui::{
 };
 
 use super::kit::{BOARD, TASKS, install};
-use crate::agents::together::Together;
+use crate::agents::Together;
 
 const HELLO: &str = "acme.hello";
 const LOCAL: &str = "acme.no-console";
@@ -71,8 +71,11 @@ fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_
     install(&plugins, HELLO);
     install(&plugins, BOARD);
     install(&project.root().join(".webcyclone/plugins"), LOCAL);
+    // The person trusted the project before.
+    let trusted = person.paths().trusted_projects();
+    std::fs::create_dir_all(trusted.parent().unwrap()).unwrap();
+    std::fs::write(trusted, format!("projects = [{:?}]\n", project.root())).unwrap();
     let first = start(&person, Some(&project));
-    first.app(&project).trust.set(true);
     for id in [HELLO, BOARD, LOCAL] {
         registered(&first, &project, id);
     }
