@@ -102,7 +102,7 @@ impl Lsp {
             .documents
             .open_documents()
             .into_iter()
-            .filter(|document| self.serves(&document.language))
+            .filter(|document| self.serves_document(document))
             .collect();
         documents.sort_by_key(|document| Some(&document.path) != active.as_ref());
         documents
@@ -225,7 +225,8 @@ impl Lsp {
     }
 
     /// A closed document has no diagnostics of the plugin but the errors of the project, once it was checked.
-    pub(crate) fn forget_diagnostics(&self, path: &str) {
+    /// `first` keeps the errors of the project.
+    pub(crate) fn forget_diagnostics(&self, path: &str, first: &Self) {
         self.forget_own(path);
         let had = {
             let mut state = self.state();
@@ -236,10 +237,10 @@ impl Lsp {
             })
         };
         let Some(said) = had else {
-            self.text_saved(path);
+            first.text_saved(path);
             return;
         };
-        if !self.keep_errors(path, said) {
+        if !first.keep_errors(path, said) {
             let _ = self.host.diagnostics.publish(
                 self.ids.provider.clone(),
                 path.to_owned(),

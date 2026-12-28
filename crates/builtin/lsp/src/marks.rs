@@ -194,9 +194,12 @@ impl Symbols {
     /// The same, and the class of a constructor: the server leads there from `new Name()`.
     fn type_or_its_constructor_at(&self, at: Position, text: &Text) -> Option<usize> {
         self.type_at(at, text).or_else(|| {
-            let constructor = *self.by_place.get(&at)?;
-            let is_one = self.all[constructor].kind == CONSTRUCTOR;
-            let mut types = (0..self.all.len()).filter(|_| is_one);
+            // Of `private constructor` TypeScript 5 and 6 name the first word, TypeScript 7 the last one.
+            let is_it = |one: &Symbol| {
+                one.kind == CONSTRUCTOR && [one.selection.start, one.range.start].contains(&at)
+            };
+            let constructor = self.all.iter().position(is_it)?;
+            let mut types = 0..self.all.len();
             types.find(|index| self.all[*index].children.contains(&constructor))
         })
     }

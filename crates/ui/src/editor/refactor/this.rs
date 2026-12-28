@@ -1,10 +1,14 @@
 //! Refactor This (N46, NV-137, docs/decisions/0187): the refactorings that work at the caret, as the list of [`choice`]
-//! with a digit for each of them.
+//! with a digit for each of them. A server may know more of them, as TypeScript 5 and 6 do (N16, docs/decisions/0217): they
+//! come after ours, when it answers, and show what they change before it is done.
 
 use std::sync::Arc;
 
 use rust_i18n::t;
-use webcyclone_core::api::errors::ApiError;
+use webcyclone_core::{
+    Answer,
+    api::{documents::Document as Record, errors::ApiError, languages::CodeAction},
+};
 
 use super::{
     asked,
@@ -21,7 +25,7 @@ use super::{
     signature::{changing::CHANGE_SIGNATURE, function_at},
 };
 use crate::{
-    editor::{Tab, find, follow_the_front, language, language::tools, menu},
+    editor::{Editor, Tab, find, follow_the_front, language, language::tools, menu},
     window::State,
 };
 
@@ -95,21 +99,78 @@ pub fn this(s: &mut State) -> Result<(), ApiError> {
         commands.push(command);
         rows.push(Row::new(title, Vec::new()));
     }
-    if rows.is_empty() {
-        tools::say(
-            &mut s.editor,
-            t!("editor.refactor.this.nothing").into_owned(),
-        );
-        s.editor.touched();
-        return Ok(());
+    let has_ours = !rows.is_empty();
+    choice::ask(&mut s.editor, id, list(rows), move |s, at| {
+        asked::run(&s.editor, commands[at], Vec::new());
+    });
+    // The list does not wait for the server.
+    if !tools::ask_refactorings(&mut s.editor, has_ours) && !has_ours {
+        say_nothing(&mut s.editor);
     }
-    let list = List {
+    Ok(())
+}
+
+fn list(rows: Vec<Row>) -> List {
+    List {
         title: t!("editor.refactor.this.title").into_owned(),
         rows,
         has_digits: true,
-    };
-    choice::ask(&mut s.editor, id, list, move |s, at| {
-        asked::run(&s.editor, commands[at], Vec::new());
+    }
+}
+
+fn say_nothing(editor: &mut Editor) {
+    tools::say(editor, t!("editor.refactor.this.nothing").into_owned());
+    editor.touched();
+}
+
+/// The one of the server that ours stands for, where ours can be done: the words of TypeScript.
+const OF_PARAMETERS: &str = "Convert parameters to destructured object";
+
+/// What a server offers for the place that the list is about.
+pub(in crate::editor) struct Offered {
+    pub record: Record,
+    /// What was selected when it was asked.
+    pub selected: (usize, usize),
+    /// The list had lines of ours: they are gone with it when the person closed it.
+    pub has_ours: bool,
+    pub actions: Vec<Answer<CodeAction>>,
+}
+
+/// The server answered: its lines come after ours.
+pub(in crate::editor) fn heard(editor: &mut Editor, offered: Offered) {
+    let Offered {
+        record,
+        selected,
+        has_ours,
+        actions,
+    } = offered;
+    let rows = actions.into_iter().map(|action| {
+        let label = action.value.title.clone();
+        Row {
+            offered: Some(Box::new((record.clone(), action))),
+            ..Row::new(label, Vec::new())
+        }
     });
-    Ok(())
+    let mut rows: Vec<Row> = rows.collect();
+    let Some(tab) = editor.front() else {
+        return;
+    };
+    let (id, now) = (tab.id, (tab.edit.anchor, tab.edit.focus));
+    if now != selected {
+        return;
+    }
+    if has_ours {
+        let Some(choice) = &mut editor.parts.refactor.choice else {
+            return;
+        };
+        let parameters = t!("editor.refactor.commands.convert_parameters");
+        if choice.rows().iter().any(|row| row.label == parameters) {
+            rows.retain(|row| row.label != OF_PARAMETERS);
+        }
+        choice.add(&t!("editor.refactor.this.title"), rows);
+    } else if rows.is_empty() {
+        say_nothing(editor);
+    } else {
+        choice::ask(editor, id, list(rows), |_, _| {});
+    }
 }
