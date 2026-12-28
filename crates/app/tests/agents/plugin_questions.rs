@@ -472,3 +472,71 @@ fn ag13_ag5_only_a_person_allows_the_download_of_the_rust_compiler() {
     let message = running.the_message();
     assert!(message.contains("the tests do not download"), "{message}");
 }
+
+/// U17, PL-20 (docs/decisions/0214): the examples and the template of the SDK are installed from their folders as a person
+/// does it, each asks for what it says it needs, and works once that is allowed.
+#[test]
+fn s7_u17_the_examples_are_installed_as_a_person_does_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (profile, running) = start(|_| {});
+    first_frame(&running);
+    let files = "– Read the files of the project";
+    let changes = "– Change the files of the project";
+    for (folder, title, asked) in [
+        ("plugins/examples/acme.hello", "Install Hello?", vec![]),
+        ("plugins/examples/acme.todo", "Install TODO?", vec![files]),
+        (
+            "plugins/examples/acme.no-console",
+            "Install No console.log?",
+            vec![files, changes],
+        ),
+    ] {
+        let folder = root.join(folder);
+        let id = folder.file_name().unwrap().to_string_lossy().into_owned();
+        running.update(|s| {
+            webcyclone_app::plugin_folders::install(s, &running.app, folder.clone());
+        });
+        running.until(title, |running| question(running).is_some());
+        running.settle();
+        assert_eq!(question(&running).as_deref(), Some(title));
+        let said = words(&running);
+        for line in &asked {
+            assert!(said.contains(line), "{id}, {line}: {said}");
+        }
+        assert_eq!(said.contains("It asks for no permission"), asked.is_empty());
+        agree(&running);
+        let state = |running: &Running| {
+            let mut statuses = running.app.plugins.statuses().into_iter();
+            statuses.find(|status| status.id == id).map(|it| it.state)
+        };
+        if !asked.is_empty() {
+            running.until("it asks", |running| {
+                state(running) == Some(PluginState::WaitsForPermissions)
+            });
+            let plugin = vec![Argument::new(PLUGIN_ARGUMENT, id.as_str())];
+            running.execute_by_person(PLUGIN_PERMISSIONS, plugin);
+            running.until("the question", |running| question(running).is_some());
+            std::thread::sleep(TOO_EARLY);
+            running.settle();
+            for at in 0..asked.len() {
+                // Reading comes with writing: its own box is held then.
+                if at + 1 == asked.len() {
+                    running.click(&choice_key(at));
+                }
+            }
+            running.click(ALLOW_KEY);
+        }
+        running.until("it is registered", |running| {
+            matches!(
+                state(running),
+                Some(PluginState::Registered | PluginState::Running)
+            )
+        });
+        assert!(profile.plugins().join(&id).join("plugin.toml").is_file());
+    }
+    let greeted = running.app.registry.plugin("acme.hello");
+    assert!(greeted.is_some());
+    let failed: Vec<_> = running.app.plugins.statuses().into_iter().collect();
+    let failed = failed.iter().filter(|status| !status.problems.is_empty());
+    assert_eq!(failed.count(), 0);
+}
