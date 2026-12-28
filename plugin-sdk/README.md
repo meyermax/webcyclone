@@ -6,7 +6,7 @@
 | --- | --- |
 | `template/` | Шаблон нового плагина: команда и уведомление. Копия его папки — работающий плагин |
 | `webcyclone.d.ts` | Объявления модуля `webcyclone:plugin`: службы, типы, обработчики, класс `ApiError`. Пишет генератор по WIT-файлам `crates/plugin_api/wit` (AR-2): `sh scripts/update-plugin-api.sh`, он же обновляет копии в шаблоне и примерах; тест сверяет все с WIT. Объявлено только то, что открыто сторонним плагинам |
-| `build-grammar.sh`, `grammar/` | Модуль грамматики языка плагина (PL-11, `docs/decisions/0080`): `sh plugin-sdk/build-grammar.sh <папка грамматики \| crates.io:<пакет>@<версия>> <модуль.wasm>` собирает рантайм tree-sitter, грамматику автора и гостя `grammar/` в один модуль `wasm32-wasip1`, который хост исполняет в песочнице. Папка грамматики — с Rust-привязкой, которую делает `tree-sitter init` (константа `LANGUAGE`). Нужны цель `wasm32-wasip1` и wasi-sdk (`WASI_SDK`). Одни входы — одни байты |
+| `build-grammar.sh`, `grammar/` | Модуль грамматики языка плагина (PL-11, `docs/decisions/0080`): `sh plugin-sdk/build-grammar.sh <папка грамматики \| crates.io:<пакет>@<версия>> <модуль.wasm>` собирает рантайм tree-sitter, грамматику автора и гостя `grammar/` в один модуль `wasm32-wasip1`, который хост исполняет в песочнице. Папка грамматики — с Rust-привязкой, которую делает `tree-sitter init` (константа `LANGUAGE`). Запросы опубликованной грамматики подходят как есть: `highlights.scm`, `folds.scm`, `tags.scm` (поле `structure`), `injections.scm`. Нужны цель `wasm32-wasip1` и wasi-sdk (`WASI_SDK`). Одни входы — одни байты |
 | `check/` | Образец плагина, на котором `sh scripts/check-plugin-sdk.sh <каталог>` проверяет объявления настоящим `tsc` 7.0.2; тот же скрипт проверяет примеры и шаблон |
 
 ## Примеры
