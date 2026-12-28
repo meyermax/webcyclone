@@ -204,6 +204,44 @@ fn s7_sec1_the_window_says_whose_a_thing_is() {
     assert!(windows.contains(&row("Project", None)), "{windows:?}");
 }
 
+/// UI-142: the name of the plugin is in the title whole or not at all: in a narrow window there is only the name of the window,
+/// and its tooltip says whose it is.
+#[test]
+fn s7_ui142_the_name_of_a_plugin_is_not_cut_in_a_narrow_title() {
+    use webcyclone_core::api::tool_windows::Dock;
+    let (_profile, running) = with_plugin(BOARD);
+    press_button(&running, TASKS);
+    until_rows(&running, TASKS, &ALL);
+    let name = format!("tool-window-whose-name-{TASKS}");
+    // How far the name is below the title, and how far it goes over the place it has.
+    let place = |running: &Running| {
+        let rt = running.rt.borrow();
+        let [x, y, width, _] = testing::rect(&rt, &name);
+        let [left, top, room, height] = testing::rect(&rt, &whose_key(TASKS));
+        (y < top + height, x + width <= left + room + 0.5)
+    };
+    assert_eq!(place(&running), (true, true), "there is room for it");
+    let size = |running: &Running, width: f32| {
+        let mut rt = running.rt.borrow_mut();
+        rt.update(|s, _| {
+            let room = s.shell.room.get();
+            s.shell.places.drag_to(Dock::Left, width, room);
+        });
+        drop(rt);
+        wait(running, Duration::from_millis(300));
+    };
+    size(&running, 185.);
+    assert!(!place(&running).0, "it is out of sight");
+    let heading = format!("tool-window-name-{TASKS}");
+    assert!(has_tooltip(
+        &running,
+        &heading,
+        "Tasks — Task Board (acme.board)"
+    ));
+    size(&running, 300.);
+    assert_eq!(place(&running), (true, true));
+}
+
 /// UI-142: a plugin called as its window says its id beside the name of the window, not the name twice.
 #[test]
 fn s7_sec1_a_window_named_as_its_plugin_has_the_id_beside_it() {
