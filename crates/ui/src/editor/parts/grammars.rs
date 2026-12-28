@@ -9,7 +9,8 @@ pub use crate::editor::grammars::{InTab, InWindow};
 pub(super) const PART: Part = Part {
     name: "grammars",
     strings: include_str!("../../../locales/editor/grammars.en.toml"),
-    poll: |s, _, _| grammars::poll(s),
+    poll: grammars::poll,
+    closed: grammars::closed,
     edited: grammars::edited,
     highlights: grammars::highlights,
     ..Part::NONE

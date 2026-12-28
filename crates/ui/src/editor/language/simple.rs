@@ -78,6 +78,14 @@ pub trait Rules: Send + Sync + 'static {
     }
     /// What Structure and File Structure show, in the order of the text.
     fn symbols(&self, path: &str, text: &str) -> Vec<DocumentSymbol>;
+    /// The same of a version of a document, for a language that is read elsewhere.
+    fn symbols_of_a_version<'a>(
+        &'a self,
+        document: &'a Document,
+        text: &'a str,
+    ) -> BoxFuture<'a, Vec<DocumentSymbol>> {
+        Box::pin(std::future::ready(self.symbols(&document.path, text)))
+    }
 }
 
 type Bytes = std::ops::Range<usize>;
@@ -197,10 +205,10 @@ impl<R: Rules> LanguageHandler for Simple<R> {
         document: Document,
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
         Box::pin(async move {
-            let text = self.0.text_of(&document.path);
-            Ok(text
-                .map(|text| self.0.symbols(&document.path, &text))
-                .unwrap_or_default())
+            let Some(text) = self.0.text_of(&document.path) else {
+                return Ok(Vec::new());
+            };
+            Ok(self.0.symbols_of_a_version(&document, &text).await)
         })
     }
 
