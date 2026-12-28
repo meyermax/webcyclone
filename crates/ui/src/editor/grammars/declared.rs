@@ -207,6 +207,7 @@ pub fn answers_for(
             main: None,
             activation: Vec::new(),
             permissions: None,
+            author: None,
         },
         handlers: Handlers {
             language_handler: Some(Arc::new(Simple(OfGrammars {
