@@ -1585,8 +1585,8 @@ pub const CORE: &[CoreCode] = &[
     },
     CoreCode {
         code: ErrorCode::IconsInvalidPicture,
-        meaning: "a `picture` of plugin.toml is not a file `.svg` in the folder `icons` of the plugin, or a file there is not a picture of shapes: it has a script, a link, a style or a text, or is larger than 16 KiB",
-        fix: "put the file into `icons/` and name it `icons/<name>.svg`; keep only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon` in it",
+        meaning: "a `picture` of plugin.toml is not a file `.svg` in the folder `icons` of the plugin, or a file there is not a picture of shapes: it has a script, a link, a style or a text, or is larger than 16 KiB; or, while the plugin works, the window cannot draw it: it has no `viewBox`, is too large or has too many shapes",
+        fix: "put the file into `icons/` and name it `icons/<name>.svg`; keep only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon` in it, and a `viewBox` of 1 to 4096 a side",
     },
     CoreCode {
         code: ErrorCode::ProcessesTooMany,

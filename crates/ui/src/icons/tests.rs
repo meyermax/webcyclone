@@ -128,6 +128,42 @@ fn every_icon() -> Vec<Icon> {
     icons
 }
 
+/// PL-9, UI-18 (docs/decisions/0216): what the core takes for a picture of shapes and Rune does not draw is said with words
+/// when the plugin is registered; the pictures of the examples are drawn.
+#[test]
+fn s7_pl9_a_picture_that_cannot_be_drawn_says_why() {
+    let svg = |attributes: &str, inside: &str| format!("<svg {attributes}>{inside}</svg>");
+    let shape = "<path d=\"M1 1H9V9Z\"/>";
+    let size = "viewBox=\"0 0 16 16\"";
+    let deep = format!("{}{shape}{}", "<g>".repeat(20), "</g>".repeat(20));
+    let fine = [
+        svg(size, shape),
+        include_str!("../../../../plugins/examples/acme.headings/icons/headings.svg").to_owned(),
+    ];
+    let bad = [
+        "<svg/>".to_owned(),
+        svg("viewBox=\"0 0 100000 100000\"", shape),
+        svg("viewBox=\"0 0 0.5 0.5\"", shape),
+        svg(size, &shape.repeat(65)),
+        svg(size, &deep),
+        svg(
+            size,
+            "<path d=\"M1 1H9\" stroke=\"#fff\" stroke-width=\"300\"/>",
+        ),
+        svg(size, "<path d=\"M1 1H9\" d=\"M1 1H9\"/>"),
+    ];
+    for text in &fine {
+        assert_eq!(webcyclone_core::pictures::check_picture(text), Ok(()));
+        assert_eq!(can_be_drawn(text), Ok(()), "{text}");
+    }
+    for text in &bad {
+        let of_shapes = webcyclone_core::pictures::check_picture(text);
+        assert_eq!(of_shapes, Ok(()), "the core lets it in: {text}");
+        let why = can_be_drawn(text).expect_err(text);
+        assert!(!why.is_empty() && why.len() < 200, "{why}");
+    }
+}
+
 /// UI-5, UI-18, RU-3: whatever a plugin names, the interface has a picture for it, among the ones it carries, and Rune
 /// reads its square: every picture the product carries is drawn for some icon, and keeps the first line of its file —
 /// its owner and its license — the reference has.
