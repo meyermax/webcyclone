@@ -563,9 +563,9 @@ mod registry {
     #[test]
     fn r26_a_half_typed_file_of_a_workspace() {
         let pnpm = manager("pnpm", &says(FOUND));
-        let root = "{\n  \"packageManager\": \"pnpm@12.1.0\",\n  \"dependencies\": {\n    \"zo\"\n  }\n}\n";
+        let half_typed = "{\n  \"packageManager\": \"pnpm@12.1.0\",\n  \"dependencies\": {\n    \"zo\"\n  }\n}\n";
         let project = TestProject::new()
-            .file("package.json", root)
+            .file("package.json", half_typed)
             .file("yarn.lock", "")
             .file("apps/shop/package.json", "{\"dependencies\": {\"zo\"}}")
             .with_user_path(format!("{}:/usr/bin:/bin", pnpm.path().display()));

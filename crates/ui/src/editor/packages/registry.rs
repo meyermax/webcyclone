@@ -50,7 +50,6 @@ enum About {
 }
 
 /// What came of it.
-#[derive(Debug)]
 pub(in crate::editor) struct Found {
     pub items: Vec<Item>,
     /// What is said when the list has nothing to show.
@@ -207,8 +206,7 @@ impl Question {
 fn asked_of(install: &Install) -> Option<Manager> {
     let text = installed::read(&install.directory.join("package.json")).unwrap_or_default();
     let named = list::field(&text, "packageManager");
-    let named = serde_json::json!({ "packageManager": named }).to_string();
-    Manager::of(&named, |file| install.directory.join(file).is_file())
+    Manager::named(named, |file| install.directory.join(file).is_file())
 }
 
 impl About {
