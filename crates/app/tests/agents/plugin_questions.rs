@@ -203,6 +203,16 @@ fn s7_pl15_sec1_other_code_is_asked_about_again() {
     running.until("it is asked about", asks);
     assert_eq!(granted(&running), [""; 0]);
     assert_eq!(reads(&running), REFUSED);
+    let listed = running.app.host.plugins.all().unwrap();
+    let listed = listed
+        .into_iter()
+        .find(|plugin| plugin.id == ASKER)
+        .unwrap();
+    let waits = listed
+        .permissions
+        .iter()
+        .all(|line| line.new && !line.granted);
+    assert!(waits && listed.asking, "the window says it: {listed:?}");
     let title = review(&running);
     assert!(title.contains("is not the one you allowed"), "{title}");
     let words = testing::element_text(&running.rt.borrow(), CONSENT_KEY).unwrap();
