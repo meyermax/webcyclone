@@ -1,0 +1,186 @@
+# A plugin of the tests made like one that a person writes for the files of a server (S7, docs/decisions/0213): a tree at the
+# right that is read level by level over its `ssh`, a file that opens as a copy on this machine and goes back when it is saved.
+# The tests put a folder of theirs in the place of `~`. The program is called `acme-ssh`, a script of the tests: no system has
+# one of that name, so a plugin that does not find the script runs nothing, and never the `ssh` of the person.
+id = "acme.remote"
+name-key = "name"
+version = "0.3.0"
+api-version = "0.4.3"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+processes = ["acme-ssh", "mkdir", "dd"]
+commands = ["terminal.new-tab"]
+
+[permissions.files]
+read = [
+  { path = "~/.cache/acme-remote" },
+  { path = "~/.ssh/config" },
+  { path = "~/.ssh/configs" },
+  { path = "~/.ssh/acme-hosts" },
+]
+
+[[process]]
+id = "acme.remote.ssh"
+
+[[process]]
+id = "acme.remote.copy"
+
+[[command]]
+id = "acme.remote.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.remote.add"
+title-key = "commands.add"
+
+[[command]]
+id = "acme.remote.added"
+title-key = "commands.added"
+parameters = [{ name = "text", kind = "text", required = true }]
+
+[[command]]
+id = "acme.remote.choose"
+title-key = "commands.choose"
+
+[[command]]
+id = "acme.remote.chosen"
+title-key = "commands.chosen"
+parameters = [{ name = "host", kind = "text", required = true }]
+
+[[command]]
+id = "acme.remote.refresh"
+title-key = "commands.refresh"
+
+[[command]]
+id = "acme.remote.open"
+title-key = "commands.open"
+parameters = [{ name = "element", kind = "text", required = false }]
+
+[[command]]
+id = "acme.remote.create"
+title-key = "commands.create"
+parameters = [{ name = "element", kind = "text", required = false }]
+
+[[command]]
+id = "acme.remote.named"
+title-key = "commands.named"
+parameters = [{ name = "text", kind = "text", required = true }, { name = "folder", kind = "text", required = true }]
+
+[[command]]
+id = "acme.remote.send"
+title-key = "commands.send"
+parameters = [{ name = "path", kind = "text", required = true }]
+
+[[command]]
+id = "acme.remote.disconnect"
+title-key = "commands.disconnect"
+parameters = [{ name = "element", kind = "text", required = false }]
+
+[[command]]
+id = "acme.remote.terminal"
+title-key = "commands.terminal"
+
+[[tool-window]]
+id = "acme.remote.files"
+title-key = "windows.files"
+location = "right"
+icon = { picture = "icons/remote.svg" }
+toggle-command = "acme.remote.toggle"
+content = "tree"
+open-at-start = false
+actions = [
+  { command = "acme.remote.add", icon = { action = "add" } },
+  { command = "acme.remote.refresh", icon = { action = "refresh" } },
+  { command = "acme.remote.disconnect", icon = { action = "stop" } },
+]
+
+[[menu-item]]
+command = "acme.remote.open"
+menu = { tool-window = "acme.remote.files" }
+group = 10
+order = 1
+
+[[menu-item]]
+command = "acme.remote.create"
+menu = { tool-window = "acme.remote.files" }
+group = 10
+order = 2
+
+[[menu-item]]
+command = "acme.remote.terminal"
+menu = { tool-window = "acme.remote.files" }
+group = 20
+order = 1
+
+[[menu-item]]
+command = "acme.remote.disconnect"
+menu = { tool-window = "acme.remote.files" }
+group = 30
+order = 1
+
+[[text-prompt]]
+id = "acme.remote.host"
+title-key = "prompts.host"
+placeholder-key = "prompts.host-hint"
+command = "acme.remote.added"
+
+[[text-prompt]]
+id = "acme.remote.name"
+title-key = "prompts.name"
+command = "acme.remote.named"
+
+[[pick-list]]
+id = "acme.remote.hosts"
+title-key = "prompts.choose"
+
+[[status-item]]
+id = "acme.remote.state"
+side = "right"
+order = 58
+initial = { text = { key = "status.none" }, level = "normal", command = "acme.remote.choose" }
+
+[[document-listener]]
+languages = []
+
+# It hears that a program of its own is gone.
+[[project-listener]]
+file-changes = false
+
+[[notification]]
+id = "acme.remote.connected"
+severity = "information"
+text-key = "notifications.connected"
+
+[[notification]]
+id = "acme.remote.sent"
+severity = "information"
+text-key = "notifications.sent"
+
+[[notification]]
+id = "acme.remote.nowhere"
+severity = "information"
+text-key = "notifications.nowhere"
+actions = [{ title-key = "notifications.add", command = "acme.remote.add" }]
+
+[[notification]]
+id = "acme.remote.lost"
+severity = "warning"
+text-key = "notifications.lost"
+actions = [{ title-key = "notifications.again", command = "acme.remote.refresh" }]
+
+[[notification]]
+id = "acme.remote.unsent"
+severity = "warning"
+text-key = "notifications.unsent"
+actions = [{ title-key = "notifications.again", command = "acme.remote.refresh" }]
+
+[[notification]]
+id = "acme.remote.failed"
+severity = "error"
+text-key = "notifications.failed"
+actions = [
+  { title-key = "notifications.again", command = "acme.remote.refresh" },
+  { title-key = "notifications.add", command = "acme.remote.add" },
+]

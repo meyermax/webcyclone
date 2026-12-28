@@ -27,7 +27,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
-    Panel, ToolWindows,
+    Panel, ToolWindows, allowed,
     elements::{Element, RowView},
     errors, form_view, options,
     panel::{Content, Has, Native, Text},
@@ -203,6 +203,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
         })
         .child(title_bar(s, id, Some(panel), cx))
+        .children(registry.and_then(|registry| allowed::bar(registry, panel, look)))
         .child(
             crate::editor::debugger::frames::beside(
                 s,
@@ -430,7 +431,13 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .size(size, size)
             .center()
             .radius(CONTROL_RADIUS)
-            .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
+            .child(
+                icons::of_plugin(registry, panel.entry.plugin.as_str(), &action.icon).element(
+                    s.look.dark,
+                    ICON_SIZE,
+                    None,
+                ),
+            );
         if available {
             button =
                 button
@@ -644,10 +651,15 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let is_root = window == options::PROJECT && element.path.as_deref() == Some("");
             // The branch at the root of the project (G36, docs/decisions/0195).
             let branch = title_branch::words(s).filter(|_| is_root);
+            let project = s.project.as_ref();
+            let icon = element.icon.as_ref().zip(project).map(|(icon, project)| {
+                icons::of_plugin(&project.registry, panel.entry.plugin.as_str(), icon)
+            });
             let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
+                icon.as_ref(),
                 depth,
                 expanded,
                 selected,
@@ -700,6 +712,8 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                     .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
+                            .key(failed_key(window, index))
+                            .help_when_truncated(reason.to_string())
                             .color(look.color(error_role()))
                             .truncate(),
                     ),
@@ -709,12 +723,18 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
     }
 }
 
+/// The key of the words of a level that did not come, by the place of their row.
+pub fn failed_key(window: &str, index: usize) -> String {
+    format!("tool-window-failed-{window}-{index}")
+}
+
 /// The row of an element: across the window, the plate in it with a margin on each side (UI-14).
 #[allow(clippy::too_many_arguments)]
 fn element_row(
     window: &str,
     is_tree: bool,
     element: &Element,
+    icon: Option<&icons::Shown>,
     depth: usize,
     expanded: bool,
     selected: bool,
@@ -795,9 +815,9 @@ fn element_row(
     // Busy: the mark in place of the icon (`tree-node.busy`).
     if element.busy {
         plate = plate.child(busy_mark(look).key(format!("{key}/{BUSY_ID}")).mr(ICON_GAP));
-    } else if let Some(icon) = &element.icon {
+    } else if let Some(icon) = icon {
         plate = plate.child(
-            icons::element(icon, look.dark, ICON_SIZE)
+            icon.element(look.dark, ICON_SIZE, None)
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );

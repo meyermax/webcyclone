@@ -19,7 +19,6 @@ use webcyclone_core::{
     DecorationsStore, Entry, ExtensionPoint, Registry, SourceDecorations,
     api::{
         decorations::{DecorationKind, DecorationSource},
-        icons::Icon,
         listeners::DocumentListener,
         search::CommandTarget,
         themes::ColorRole,
@@ -52,7 +51,7 @@ pub fn icon_key(line: usize) -> String {
 /// An icon on the margin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sign {
-    pub icon: Icon,
+    pub icon: icons::Shown,
     /// What it says, with whose it is; a plugin that says nothing about it is named still.
     pub tooltip: String,
     pub command: Option<CommandTarget>,
@@ -304,7 +303,7 @@ fn placed(
                     None => whose::full(registry, &set.plugin).unwrap_or_default(),
                 };
                 Paint::Sign(Box::new(Sign {
-                    icon: it.icon.clone(),
+                    icon: icons::of_plugin(registry, &set.plugin, &it.icon),
                     tooltip,
                     command: it.command.clone(),
                     is_private,
@@ -448,7 +447,7 @@ pub(in crate::editor) fn icons_of(
             .center()
             .label(sign.tooltip.clone())
             .help(sign.tooltip.clone())
-            .child(icons::element(&sign.icon, look.dark, PICTURE).a11y_hidden());
+            .child(sign.icon.element(look.dark, PICTURE, None).a11y_hidden());
         let icon = match sign.is_private {
             true => icon.test_id(PRIVATE),
             false => icon,

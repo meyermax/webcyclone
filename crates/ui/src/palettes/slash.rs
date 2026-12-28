@@ -117,7 +117,7 @@ fn settings(wanted: &str, project: &Project) -> Vec<Row> {
                 group: None,
                 target: Target::Setting(setting.key.clone()),
                 decor: Decor {
-                    icon: Some(Icon::Action(ActionIcon::Settings)),
+                    icon: Some(Icon::Action(ActionIcon::Settings).into()),
                     is_on: is_on(project, &setting.key),
                     ..Decor::default()
                 },

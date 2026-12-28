@@ -2,6 +2,7 @@
 
 use std::{path::Path, rc::Rc, sync::Arc, time::Duration};
 
+use rune::{Color, PaintCommand};
 use webcyclone_plugin_host::lifecycle::{GrantAsked, PluginState, PluginStatus};
 use webcyclone_ui::{
     shell::{is_tool_window_open, stripes},
@@ -152,6 +153,32 @@ pub fn until_rows(running: &Running, window: &str, expected: &[&str]) {
     });
 }
 
+/// The icons that are painted in the element with a key: what each is, its side and its color.
+pub fn icons(running: &Running, key: &str) -> Vec<(String, f32, Option<Color>)> {
+    let mut rt = running.rt.borrow_mut();
+    let painted = rt.frame_snapshot(0.);
+    let elements = rt.elements();
+    let is_it = |at: &usize| elements[*at].key.as_deref() == Some(key) && !elements[*at].exiting;
+    let Some(of) = (0..elements.len()).find(is_it) else {
+        return Vec::new();
+    };
+    let (own, inside) = (&elements[of].path, format!("{}/", elements[of].path));
+    let commands = painted.snapshot.commands.into_iter();
+    let icons = commands.filter_map(|command| match command {
+        PaintCommand::Icon {
+            element_index: Some(at),
+            rect,
+            name,
+            tint,
+            ..
+        } if elements[at].path == *own || elements[at].path.starts_with(&inside) => {
+            Some((name.into_owned(), rect[2], tint))
+        }
+        _ => None,
+    });
+    icons.collect()
+}
+
 /// What a screen reader says of the element.
 pub fn name_of(running: &Running, key: &str) -> Option<String> {
     let rt = running.rt.borrow();
@@ -204,6 +231,19 @@ pub fn right_click(running: &Running, key: &str) {
 pub fn press(running: &Running, keys: &str) {
     testing::press_keys(&mut running.rt.borrow_mut(), keys);
     running.settle();
+}
+
+/// What comes in with a movement is in its place: a press lands where the element is.
+pub fn until_still(running: &Running, key: &str) {
+    running.until(&format!("{key} stands still"), |running| {
+        let rt = running.rt.borrow();
+        let mut elements = rt.elements().into_iter();
+        let element = elements.find(|it| it.key.as_deref() == Some(key) && !it.exiting);
+        element.is_some_and(|it| {
+            let mut sides = it.rect.iter().zip(it.target);
+            it.opacity > 0.99 && sides.all(|(now, then)| (now - then).abs() < 0.5)
+        })
+    });
 }
 
 /// Lets real time pass with the window alive: for what must not happen.

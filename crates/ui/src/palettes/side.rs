@@ -6,7 +6,6 @@ use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{Palette, Row, Target};
 use crate::{
-    icons,
     surface::{self, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
 };
@@ -94,7 +93,7 @@ pub(super) fn view(side: &Side, title: String, height: f32, look: &Look) -> El {
     let rows = side.rows.iter().enumerate().map(|(index, found)| {
         let on = side.selected == Some(index);
         let icon = match &found.decor.icon {
-            Some(icon) => icons::element(icon, look.dark, ICON).a11y_hidden(),
+            Some(icon) => icon.element(look.dark, ICON, None).a11y_hidden(),
             None => el().w(ICON),
         };
         let name = text(found.label.as_str())

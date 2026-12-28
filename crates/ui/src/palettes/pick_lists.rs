@@ -18,7 +18,7 @@ use webcyclone_core::{
 };
 
 use super::{Decor, Palette, Row, Target, matched};
-use crate::{project::Project, remedy, window::State};
+use crate::{icons, project::Project, remedy, window::State};
 
 /// The items of a list as its plugin answered: `None` until it did.
 pub type Items = Option<Result<Vec<PickItem>, ApiError>>;
@@ -118,6 +118,9 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
             let mut groups: Vec<Group> = Vec::new();
             for item in items {
                 let label = text(&item.label);
+                let icon = item.icon.as_ref();
+                let icon =
+                    icon.map(|icon| icons::of_plugin(&project.registry, plugin.as_str(), icon));
                 let row = Row {
                     matches: matched(query, &label),
                     label,
@@ -127,7 +130,7 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
                     group: None,
                     target: Target::Found(SearchTarget::Command(item.command.clone())),
                     decor: Decor {
-                        icon: item.icon.clone(),
+                        icon,
                         ..Decor::default()
                     },
                 };

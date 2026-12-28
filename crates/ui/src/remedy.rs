@@ -14,7 +14,7 @@ use webcyclone_core::{
 use crate::projects::plugin::TRUST_PROJECT;
 
 /// The command of the window Plugins that shows the question about the plugin it gets as `plugin`.
-const REVIEW_PERMISSIONS: &str = "plugins.review-permissions";
+pub const REVIEW_PERMISSIONS: &str = "plugins.review-permissions";
 
 /// A command and what its button says.
 pub struct Remedy {
