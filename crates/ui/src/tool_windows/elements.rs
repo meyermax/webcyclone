@@ -384,7 +384,6 @@ impl Elements {
     }
 
     /// The plugin answered what the top level is; it may be empty.
-    #[cfg(any(test, feature = "testing"))]
     pub(super) fn has_content(&self) -> bool {
         match self.row(0) {
             // Below the top level they come after an element.
