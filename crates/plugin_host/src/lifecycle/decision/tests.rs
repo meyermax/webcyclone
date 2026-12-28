@@ -138,7 +138,6 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
     assert!(matches!(
         answers.decide(&manifest(Some(reads_project())), &project, CODE),
         Decision::Ask(Asking {
-            before: BTreeSet::new(),
             meanwhile: None,
             ..
         })
@@ -156,7 +155,6 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
     assert!(matches!(
         answers.decide(&manifest(Some(reads_project())), &place, CODE),
         Decision::Ask(Asking {
-            before: BTreeSet::new(),
             meanwhile: Some(_),
             ..
         })
@@ -240,7 +238,6 @@ fn pl15_rel1_a_broken_or_foreign_file_grants_nothing_and_is_kept() {
             matches!(
                 decided,
                 Decision::Ask(Asking {
-                    before: BTreeSet::new(),
                     meanwhile: None,
                     ..
                 })
@@ -496,7 +493,6 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
                 CODE
             ),
             Decision::Ask(Asking {
-                before: BTreeSet::new(),
                 meanwhile: None,
                 ..
             })
@@ -649,7 +645,6 @@ fn pl15_the_answers_of_another_process_stay_in_the_file_and_take_effect_after_a_
         matches!(
             one.decide(&manifest_of("acme.b", wants.clone()), &place, CODE),
             Decision::Ask(Asking {
-                before: BTreeSet::new(),
                 meanwhile: None,
                 ..
             })

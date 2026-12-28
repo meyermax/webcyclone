@@ -6,6 +6,7 @@ use std::time::Instant;
 use rune::{El, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::{diagnostics::Severity, icons::Icon, themes::ColorRole};
+use webcyclone_view_api::Says as _;
 
 use super::cards::{Closing, body_text, close_button, frame};
 use crate::{

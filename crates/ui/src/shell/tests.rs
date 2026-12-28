@@ -4,6 +4,7 @@
 
 mod away;
 mod compact;
+mod consents;
 mod history;
 mod layouts;
 mod moving;
