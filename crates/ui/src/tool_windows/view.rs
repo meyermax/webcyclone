@@ -266,6 +266,15 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
             .color(look.panel_text())
             .truncate();
         let whose = panel.and_then(|panel| whose_view(s, id, panel, &title));
+        // The tooltip of the name says it where there is no room beside it.
+        let name = match (panel, s.project.as_ref()) {
+            (Some(panel), Some(project)) if whose.is_some() => {
+                let plugin = panel.entry.plugin.as_str();
+                let full = whose::full(&project.registry, plugin).unwrap_or_default();
+                name.help(format!("{title} — {full}"))
+            }
+            _ => name,
+        };
         bar = bar.child(if tabs.is_some() || searches.is_some() {
             name.shrink_by(NAME_SHRINKS_FIRST)
         } else if whose.is_some() {
@@ -297,23 +306,41 @@ pub fn whose_key(window: &str) -> String {
     format!("tool-window-whose-{window}")
 }
 
-/// Whose the window is, after its name: a third-party plugin does not pass for the program (docs/decisions/0213). In a
-/// narrow place it is cut before the name of the window is.
+/// The key of the words in it: they are seen when there is room for all of them.
+fn whose_name_key(window: &str) -> String {
+    format!("tool-window-whose-name-{window}")
+}
+
+/// Whose the window is, after its name: a third-party plugin does not pass for the program (docs/decisions/0213). The name
+/// is there whole or not at all: a part of one, such as `max.…`, says nothing. The tooltip has all of it in any window.
 fn whose_view(s: &State, id: &str, panel: &Panel, title: &str) -> Option<El> {
     let registry = &s.project.as_ref()?.registry;
     let plugin = panel.entry.plugin.as_str();
     let whose = whose::beside(registry, plugin, title)?;
     let full = whose::full(registry, plugin)?;
-    let view = text(whose)
+    // Less than the line under the title: the edge of the bar stays in sight.
+    let height = s.look.measures().title - 1.;
+    let name = row()
+        .key(whose_name_key(id))
+        .h(height)
+        .center_y()
+        .shrink_by(0.)
+        .child(text(whose).color(s.look.muted()).a11y_hidden());
+    // What does not fit in the row beside nothing goes to the next one, which is cut off.
+    let view = row()
         .key(whose_key(id))
         .role("status")
         .label(full.clone())
         .help(full)
-        .color(s.look.muted())
-        .truncate()
         .ml(2.)
+        .h(height)
         .grow(1.)
-        .shrink_by(NAME_SHRINKS_FIRST);
+        .min_w(0.)
+        .shrink_by(NAME_SHRINKS_FIRST)
+        .flex_wrap()
+        .clip_y()
+        .child(el().w(0.).h(height))
+        .child(name);
     Some(view)
 }
 
