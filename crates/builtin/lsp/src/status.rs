@@ -24,12 +24,22 @@ pub(crate) enum Shown {
     Restarting,
     Stopped,
     Missing,
+    /// Of a server of a plugin: the person has not allowed its program, or does not trust the project (docs/decisions/0215).
+    Refused {
+        reason: String,
+        is_untrusted: bool,
+    },
     Downloading,
     /// The person turned the server off in the settings (docs/decisions/0120).
     Off,
     /// Nobody asked it anything for a while, and it gave its memory back (docs/decisions/0217).
     Asleep,
+    /// Of a server of a plugin: the person chose another one for the files that are open (docs/decisions/0215).
+    LeftOut,
 }
+
+/// The list of who answers for TypeScript, a command of the window.
+pub(crate) const CHOOSE_A_SERVER: &str = "editor.choose-typescript-server";
 
 /// The longest reason of a failure the user reads.
 const LONGEST_REASON: usize = 300;
@@ -96,6 +106,15 @@ impl Lsp {
             Shown::Asleep => {
                 let tooltip = Some(message("status.asleep-tooltip"));
                 (message("status.asleep"), tooltip, StatusLevel::Normal, None)
+            }
+            Shown::LeftOut => {
+                let tooltip = Some(message("status.left-out-tooltip"));
+                (
+                    message("status.left-out"),
+                    tooltip,
+                    StatusLevel::Normal,
+                    None,
+                )
             }
             Shown::Ready => {
                 // Where the server is from and how long the steps of its start took (NAV-1).
@@ -194,15 +213,29 @@ impl Lsp {
                     false => restart,
                 }),
             ),
+            Shown::Refused { reason, .. } => {
+                let tooltip = message("status.refused-tooltip").with("reason", reason);
+                (
+                    message("status.refused"),
+                    Some(tooltip),
+                    StatusLevel::Warning,
+                    Some(restart),
+                )
+            }
             Shown::Downloading => {
                 let text = message("status.downloading").with("version", PINNED);
                 (text, None, StatusLevel::Busy, None)
             }
         };
         // The list has the restart too; what is missing is downloaded at once.
-        let command = match self.described().is_some() || command == Some(download) {
-            true => command,
-            false => Some(services::SERVICES),
+        let command = match self.described() {
+            _ if command == Some(download) => command,
+            // Who answers is chosen at the item; one that stopped is started there, as every other one.
+            Some(server) if server.is_a_choice() && level == StatusLevel::Normal => {
+                Some(CHOOSE_A_SERVER)
+            }
+            Some(_) => command,
+            None => Some(services::SERVICES),
         };
         let (tooltip, level) = match (trouble, level) {
             (Some((tool, why)), StatusLevel::Normal) => {

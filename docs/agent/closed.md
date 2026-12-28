@@ -668,6 +668,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.choose-json-schema` | opens a list where a person chooses | settings.set with `data-files.schemas` |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.choose-typescript-server` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
 | `editor.http-environment` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -888,6 +889,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `data-files.schemas-from-the-network` | lets the schemas that a file names come from the network |
 | `editor.files-of-plugins` | gives a plugin the files that the program has a language for |
+| `editor.typescript-answers` | says whose language server answers for TypeScript: the one of the project or the one of a plugin |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 | `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 

@@ -80,7 +80,7 @@ mod tsserver;
 mod uri;
 mod versions;
 
-pub use described::{Asked, Described, Permit, described, plugin_id};
+pub use described::{Asked, Described, Folder, Permit, described, plugin_id};
 use glob::Glob;
 pub use package_servers::{BIOME, OXLINT, biome, oxlint};
 use versions::{Answering, Place};
@@ -1217,7 +1217,7 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            if self.takes(&event) || self.is_idle(&event) {
+            if self.takes(&event) || self.is_idle(&event) || self.leaves_out(&event)? {
                 return Ok(());
             }
             // The types below and above may be other ones now (NAV-8).
@@ -1372,6 +1372,9 @@ impl CommandHandler for Lsp {
                 // The user asks: it starts also when no document needs it.
                 // A person or an agent waits for it: it starts also off the screen (docs/decisions/0119).
                 command if command == ids.restart => {
+                    if self.ask_the_person()? {
+                        return Ok(());
+                    }
                     for server in self.servers() {
                         let is_running = {
                             let mut state = server.state();

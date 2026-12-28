@@ -103,6 +103,9 @@ pub(super) struct Project {
     decision: Arc<dyn LoadDecision>,
     context: Arc<Context>,
     members: Mutex<BTreeMap<(String, Origin), Member>>,
+    /// The folders of the plugins that are on their way into the registry: who hears of one there asks for its folder at once,
+    /// such as the client of its language server (PL-11), and it is no member yet.
+    coming: Mutex<BTreeMap<String, PathBuf>>,
     /// The fingerprint of the files of the grammars of each registered plugin: a plugin whose grammar changed is
     /// registered again, so its documents take the new one (docs/decisions/0080).
     grammars: Mutex<BTreeMap<(String, Origin), Vec<u8>>>,
@@ -223,6 +226,7 @@ impl ProjectPlugins {
                 decision: decision.clone(),
                 context: context.clone(),
                 members: Mutex::default(),
+                coming: Mutex::default(),
                 grammars: Mutex::default(),
                 languages: Arc::new(languages),
                 jobs: jobs.clone(),
@@ -1655,6 +1659,10 @@ impl Project {
 
     /// The folder of the plugin of this id that is in the registry.
     fn registered_folder(&self, id: &str) -> Option<PathBuf> {
+        // First: it is a member before it is no more on its way.
+        if let Some(folder) = lock(&self.coming).get(id) {
+            return Some(folder.clone());
+        }
         let origin = {
             let members = lock(&self.members);
             let registered = |origin: &Origin| {
@@ -1699,12 +1707,14 @@ impl Project {
             manifest: read.manifest.clone(),
             handlers: lazy.handlers(),
         };
+        lock(&self.coming).insert(id.to_owned(), grammar_folder(&folder, frozen));
         let refused = match self
             .registry
             .register_with_problems(plugin, TrustLevel::ThirdParty)
         {
             Ok((_, refused)) => refused,
             Err(error) => {
+                lock(&self.coming).remove(id);
                 lazy.close();
                 self.failed(id, origin, &folder, read.locate(error));
                 return;
@@ -1744,6 +1754,7 @@ impl Project {
                 lazy: Some(lazy.clone()),
             },
         );
+        lock(&self.coming).remove(id);
         self.listen_to_languages();
         self.wake_if_activated(&lazy, None);
     }

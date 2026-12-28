@@ -31,7 +31,11 @@ restarting-tooltip = "The language server stopped: %{reason}"
 stopped = "%{name}: stopped"
 stopped-tooltip = "The language server stopped: %{reason}. Press to start it again"
 missing = "%{name}: no language server"
+refused = "%{name}: not allowed to run"
+refused-tooltip = "%{reason}. Press to review it"
 downloading = "%{name}: downloading"
+left-out = "%{name}: not used"
+left-out-tooltip = "The TypeScript of the project answers for these files, or another plugin. Press to choose who does"
 
 [notifications]
 missing = "The language server %{name} is not downloaded. Download it from %{host}?"
@@ -44,6 +48,7 @@ message = "%{name}: %{message}"
 
 [actions]
 download = "Download"
+review = "Review…"
 trust = "Trust Project"
 start = "Start Again"
 retry = "Try Again"

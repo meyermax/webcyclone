@@ -7,12 +7,14 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use serde_json::json;
+use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    ProjectTurns, SHOWN_AFTER, SHOWN_AT_LEAST, TOLD_EVERY, Turns, api::status_bar::StatusLevel,
+    ProjectTurns, SHOWN_AFTER, SHOWN_AT_LEAST, TOLD_EVERY, Turns,
+    api::{commands::Argument, status_bar::StatusLevel},
     testing::ManualRuntime,
 };
 
-use super::support::{Client, MAIN, Server};
+use super::support::{Client, MAIN, Server, pending};
 
 /// The limit of a turn in these tests: the one of the product.
 const LIMIT: Duration = webcyclone_core::TURN_LIMIT;
@@ -290,4 +292,41 @@ fn ar4_typing_in_a_project_whose_server_waits_does_not_wait() {
     let error = waiting.result(hover, runtime).unwrap_err();
     assert_eq!(error.code, "lsp.not-running");
     assert_eq!(waiting.processes(), 0);
+}
+
+/// L2, PL-11 (docs/decisions/0215): the person gives the files to the server of a plugin while TypeScript waits for its turn: its
+/// item goes at once, and the turn starts nothing; taken back, it waits or starts as before.
+#[test]
+fn l2_pl11_a_choice_reaches_a_server_that_waits_for_its_turn() {
+    let runtime = &ManualRuntime::new();
+    let turns = process(runtime);
+    let (silent, _) = project(&turns, true, runtime);
+    let (waits, _) = project(&turns, true, runtime);
+    open_in_order(&[&silent, &waits], runtime);
+    let shown = || {
+        let items = waits.host.services.status_items.items("en").into_iter();
+        items.map(|item| item.text).collect::<Vec<_>>()
+    };
+    let answering = |instead: &str| {
+        let args = vec![
+            Argument::new(lsp::INSTEAD, instead),
+            Argument::new(lsp::BESIDE, true),
+        ];
+        let call = waits.host.calls.run_command(lsp::ANSWERING, args);
+        pending(call.unwrap(), runtime).take(runtime).unwrap();
+        runtime.run();
+    };
+    assert_eq!(shown(), [WAITING]);
+    answering("Acme");
+    assert_eq!(shown(), [""; 0]);
+    answering("");
+    assert_eq!(shown(), [WAITING], "it waits as before");
+    answering("Acme");
+    runtime.advance(LIMIT);
+    runtime.run();
+    assert_eq!(waits.processes(), 0, "its turn came, and nobody asks it");
+    assert!(!turns.is_held());
+    assert_eq!(shown(), [""; 0]);
+    answering("");
+    assert_eq!(waits.processes(), 1);
 }

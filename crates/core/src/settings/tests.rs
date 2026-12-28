@@ -1415,3 +1415,23 @@ fn ag4_a_write_of_the_user_file_that_is_not_an_agents_is_told() {
         [fixture.file(User), fixture.file(User)]
     );
 }
+
+/// SEC-1: a project does not say whom the person gives their files to; the choice of the person counts and is heard while the
+/// project has one of its own.
+#[test]
+fn pl11_sec1_a_project_does_not_choose_for_the_person() {
+    for key in ["editor.files-of-plugins", "editor.typescript-answers"] {
+        let fixture = Fixture::new();
+        fixture.register("editor", vec![setting(key, "").into()]);
+        let own = key.strip_prefix("editor.").unwrap();
+        fixture.load(Project, &format!("[editor]\n{own} = \"of the project\"\n"));
+        assert_eq!(fixture.get(key), Value::Text(String::new()));
+        assert_eq!(fixture.store.origin(key), Ok(None));
+        let mut changes = fixture.store.subscribe();
+        fixture.set(User, key, "of the person").unwrap();
+        let value = Some(Value::Text("of the person".into()));
+        assert_eq!(fixture.get(key), value.clone().unwrap());
+        assert_eq!(fixture.store.origin(key), Ok(Some(User)));
+        assert_eq!(changes.try_next().and_then(|change| change.value), value);
+    }
+}
