@@ -4,7 +4,10 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use webcyclone_app::{
@@ -12,7 +15,10 @@ use webcyclone_app::{
     projects::{Application, projects_in_open_order},
 };
 use webcyclone_core::{UserPath, api::commands::Argument};
-use webcyclone_plugin_host::lifecycle::{GrantAsked, PluginState};
+use webcyclone_plugin_host::{
+    lifecycle::{Decision, GrantAsked, GrantPlace, LoadDecision, PluginState},
+    manifest::Manifest,
+};
 use webcyclone_ui::{
     editor::grammars::Syntax,
     projects::desk::{Desk, Directory, Making, Person, cards},
@@ -82,13 +88,17 @@ impl OfALanguage {
 }
 
 fn start(person: &Person, project: &Directory) -> Desk {
+    // What they ask for is not the subject of most tests here.
+    start_with(person, project, Arc::new(GrantAsked))
+}
+
+fn start_with(person: &Person, project: &Directory, decision: Arc<dyn LoadDecision>) -> Desk {
     let behind = ProgramStartup {
         user: Some(person.paths()),
         plugins: PluginStartup {
             // Compiled once for the tests of a run.
             cache: Some(Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugin-lifecycle-cache")),
-            // What they ask for is not the subject here.
-            decision: Some(Arc::new(GrantAsked)),
+            decision: Some(decision),
             user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
             ..PluginStartup::default()
         },
@@ -348,4 +358,110 @@ fn pl11_rel1_the_grammars_end_with_their_texts() {
         });
     }
     assert_eq!(app.plugins.grammars().memory_of("acme.lines"), 0);
+}
+
+/// What the person answers about the plugin: everything it asks for, or nothing of it.
+struct Answer {
+    allows: AtomicBool,
+    changed: (async_channel::Sender<()>, async_channel::Receiver<()>),
+}
+
+impl Answer {
+    fn is(&self, allows: bool) {
+        self.allows.store(allows, Ordering::SeqCst);
+        self.changed.0.try_send(()).unwrap();
+    }
+}
+
+struct AnswerOf(Arc<Answer>);
+
+impl LoadDecision for AnswerOf {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
+        let asked = manifest.permissions.clone().unwrap_or_default();
+        Decision::Load(match self.0.allows.load(Ordering::SeqCst) {
+            true => asked,
+            false => Default::default(),
+        })
+    }
+
+    fn subscribe(&self) -> Option<async_channel::Receiver<()>> {
+        Some(self.0.changed.1.clone())
+    }
+}
+
+/// Adds a language server to a plugin of a language: a script in its folder that writes down that it ran, says hello and
+/// what is wrong with a file, and reads what it is told.
+fn add_a_server(folder: &Path, id: &str, ran: &Path, file: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let framed = |body: &str| format!("Content-Length: {}\\r\\n\\r\\n{body}", body.len());
+    let hello = r#"{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":1},"serverInfo":{"name":"lines","version":"1.0"}}}"#;
+    let wrong = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":"file://{}","diagnostics":[{{"range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":1}}}},"severity":2,"message":"Of the plugin","source":"lines"}}]}}}}"#,
+        file.display()
+    );
+    let script = format!(
+        "#!/bin/sh\necho ran >> '{}'\nprintf '{}'\nprintf '{}'\nexec cat > /dev/null\n",
+        ran.display(),
+        framed(hello),
+        framed(&wrong)
+    );
+    let server = folder.join("server.sh");
+    std::fs::write(&server, script).unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let manifest = folder.join("plugin.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    text.push_str(&format!(
+        "\n[[language-server]]\nid = \"acme.{id}.server\"\ntitle-key = \"name\"\nlanguages = [\"{id}\"]\n\
+         program = {{ command = {{ program = \"server.sh\", place = \"plugin\" }} }}\n\n\
+         [permissions]\nprocesses = [\"server.sh\"]\n"
+    ));
+    std::fs::write(manifest, text).unwrap();
+}
+
+/// PL-11, SEC-2, PL-14: the language server that a plugin describes runs only in a project the person trusts and with the
+/// right to run its program; taken back, the right takes the process and what it said. The colors need neither.
+#[test]
+fn pl11_sec2_the_server_of_a_plugin_runs_with_trust_and_the_right() {
+    let person = Person::new();
+    let project = Directory::new("sample").file("a.lines", "{\"a\": 1}\n");
+    let folder = LINES.write(&person.paths().plugins());
+    let ran = person.paths().config_dir().join("ran");
+    let file = project.root().canonicalize().unwrap().join("a.lines");
+    add_a_server(&folder, "lines", &ran, &file);
+    let answer = Arc::new(Answer {
+        allows: AtomicBool::new(false),
+        changed: async_channel::unbounded(),
+    });
+    let decision = Arc::new(AnswerOf(answer.clone()));
+    let mut desk = start_with(&person, &project, decision);
+    until_registered(&mut desk, "acme.lines");
+    let app = app(&mut desk);
+    let says = || {
+        let published = app.services.diagnostics.of("a.lines").into_iter();
+        published.map(|own| own.diagnostics.len()).sum::<usize>()
+    };
+    desk.open_file("a.lines");
+    until_colored(&mut desk);
+    desk.settle(30);
+    assert!(!ran.exists(), "neither trust nor the right");
+
+    // The right without the trust.
+    answer.is(true);
+    desk.settle(60);
+    assert!(!ran.exists(), "the project is not trusted");
+    // The trust without the right.
+    answer.is(false);
+    desk.settle(30);
+    app.trust.set(true);
+    desk.settle(60);
+    assert!(!ran.exists(), "nobody let it run the program");
+    assert!(!front(&mut desk).1.is_empty(), "the colors stay");
+
+    answer.is(true);
+    desk.wait("the server says what is wrong", |_| says() == 1);
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    answer.is(false);
+    desk.wait("the server ended", |_| says() == 0);
+    desk.settle(30);
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
 }
