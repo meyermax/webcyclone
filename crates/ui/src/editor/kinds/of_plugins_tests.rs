@@ -9,10 +9,13 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::{CHECKED, UNCHECKED};
 
-use super::of_plugins::{BAR, GIVE_ID, KEEP_ID, SETTING, line_key};
+use super::{
+    of_plugins::{BAR, GIVE_ID, KEEP_ID, SETTING, line_key},
+    types::FILE_TYPES,
+};
 use crate::{
     editor::tests::{open, window},
-    settings_window::{self, Page},
+    settings_window::{self, Page, setting_key},
     testing::{TestProject, click, element, element_text, settle, wait_until},
     window::State,
 };
@@ -107,6 +110,9 @@ fn pl11_sec1_the_page_has_the_answers_and_changes_them() {
 
     rt.update(|s, tx| settings_window::open_at(s, Page::FILE_TYPES, tx));
     settle(&mut rt, 5);
+    // The answers are switches, not a row of a setting.
+    assert!(rt.find(&setting_key(FILE_TYPES)).is_some());
+    assert!(rt.find(&setting_key(SETTING)).is_none());
     let line = line_key("acme.toml", "toml");
     let says = |rt: &Runtime<State>| element(rt, &line).test_id;
     assert_eq!(says(&rt).as_deref(), Some(UNCHECKED));

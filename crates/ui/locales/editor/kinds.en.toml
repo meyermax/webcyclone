@@ -44,7 +44,7 @@ not_associated = "No Type for %{pattern}"
 
 [editor.kinds.settings]
 file_types = "The types of files by their names, with commas between them: *.foo = typescript, Jakefile = javascript"
-files_of_plugins = "Which plugins have the files that the program has a language for too: acme.toml/toml = plugin, acme.yaml/yaml = program. The switches below say the same"
+files_of_plugins = "Which plugins have the files that the program has a language for too: acme.toml/toml = plugin, acme.yaml/yaml = program. The page Editor | File Types has a switch for each"
 indent_size = "How many spaces a level of the indentation is, or how wide a tab is shown, from 1 to 16, in the files that say nothing about it; the standard one is 4"
 indent_with_tabs = "Indent the files that say nothing about it with tabs"
 detect_indents = "Take the indentation from the text of a file when `.editorconfig` does not say it"
