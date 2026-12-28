@@ -166,6 +166,9 @@ impl Lsp {
     /// on the screen (docs/decisions/0119); what the editor asks by itself, such as the marks of the lines, waits for
     /// the project to be shown.
     pub(crate) async fn server(&self, wanted: bool) -> Result<(), ApiError> {
+        if self.is_given_away() {
+            return Err(self.not_running());
+        }
         self.talk()?;
         if wanted && self.state().ready.is_none() {
             self.wanted();

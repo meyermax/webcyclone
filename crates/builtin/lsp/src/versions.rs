@@ -39,6 +39,17 @@ pub(crate) struct Versions {
     of: HashMap<String, Version>,
     first: Option<Version>,
     second: Option<Version>,
+    answering: Answering,
+}
+
+/// The language servers of plugins that know TypeScript and JavaScript too, as the application says it ([`crate::ANSWERING`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Answering {
+    /// The one that the person gave the files to, by its name: neither of the two here answers then.
+    pub(crate) instead: Option<String>,
+    /// The project has such a server, whoever answers.
+    #[expect(dead_code, reason = "the list of the services will offer the choice")]
+    pub(crate) beside: bool,
 }
 
 impl Versions {
@@ -83,7 +94,8 @@ impl Versions {
     }
 
     fn clear(&mut self) {
-        *self = Self::default();
+        self.of.clear();
+        (self.first, self.second) = (None, None);
     }
 }
 
@@ -111,6 +123,31 @@ impl Lsp {
 
     pub(crate) fn is_second(&self) -> bool {
         self.place == Place::Second
+    }
+
+    #[expect(dead_code, reason = "the list of the services will offer the choice")]
+    pub(crate) fn answering(&self) -> Answering {
+        self.versions().answering.clone()
+    }
+
+    /// Whether the server of a plugin has the files of TypeScript and JavaScript instead.
+    pub(crate) fn is_given_away(&self) -> bool {
+        self.versions().answering.instead.is_some()
+    }
+
+    /// The person gave the files to the language server of a plugin, or took them back. What nobody asks ends and gives its memory
+    /// back; ESLint, Prettier and the check of the whole project stay ours.
+    pub(crate) fn hear_who_answers(&self, now: Answering) -> Result<(), ApiError> {
+        let instead = now.instead.clone();
+        let before = std::mem::replace(&mut self.versions().answering, now);
+        if before.instead.is_some() == instead.is_some() {
+            return Ok(());
+        }
+        for server in self.servers() {
+            // The conversation looks anew who answers.
+            server.restart()?;
+        }
+        Ok(())
     }
 
     /// The client whose server has an open document, or would answer about a file that is not open.
