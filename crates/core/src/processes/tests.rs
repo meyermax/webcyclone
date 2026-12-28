@@ -1034,6 +1034,37 @@ fn pl15_a_program_taken_back_ends_its_processes() {
     eventually(|| f.processes.running_count() == 0);
 }
 
+/// SEC-2, PL-12 (docs/decisions/0216): when a person takes back the trust of the project, the programs of third-party
+/// plugins that run in it end, and the plugin neither writes to them nor reads them; a program of the application goes on.
+#[test]
+fn s7_sec2_the_trust_taken_back_ends_the_programs_of_the_plugins() {
+    let f = Fixture::new("trust-taken-back");
+    f.trust.set(true);
+    third_party(&f, &["/bin/cat"]);
+    let of_the_plugin = start_third_party(&f, command("/bin/cat", &[])).unwrap();
+    let own = f.start("/bin/cat", &[]).unwrap();
+    assert_eq!(f.processes.running_count(), 2);
+    f.trust.set(false);
+    let refused = f.processes.write(of_the_plugin, b"x".to_vec());
+    let code = refused.map_err(|error| error.code).unwrap_err();
+    assert!(
+        [
+            "processes.untrusted",
+            "processes.ended",
+            "processes.unknown"
+        ]
+        .contains(&code.as_str()),
+        "{code}"
+    );
+    eventually(|| f.processes.running_count() == 1);
+    f.processes.write(own, b"goes on\n".to_vec()).unwrap();
+    assert_eq!(
+        f.read(own).unwrap(),
+        ProcessOutput::Standard(b"goes on\n".to_vec())
+    );
+    wait(f.processes.quit());
+}
+
 /// Review A, finding A-9 (PL-15): a process whose program a person took back while it was starting — the news of the
 /// narrowing came before the process was there — is ended as soon as it is: the core asks again when it registers.
 #[test]

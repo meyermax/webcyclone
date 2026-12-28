@@ -110,6 +110,7 @@ impl TerminalService {
         runtime: &dyn Runtime,
     ) -> Self {
         let mut changes = calls.registry().subscribe();
+        let mut trusts = trust.subscribe();
         let inner = Arc::new(Inner {
             calls,
             trust,
@@ -121,25 +122,21 @@ impl TerminalService {
         let narrowed = inner.calls.registry().subscribe_narrowed();
         let watching: Weak<Inner> = Arc::downgrade(&inner);
         runtime.spawn(Box::pin(async move {
-            while let Ok(plugin) = narrowed.recv().await {
+            while narrowed.recv().await.is_ok() {
                 let Some(inner) = watching.upgrade() else {
                     return;
                 };
-                let registry = inner.calls.registry().clone();
-                let stopped: Vec<(u32, ContributionId)> = {
-                    let state = lock(&inner.state);
-                    let runs = state.runs.iter().filter(|(_, run)| {
-                        run.code.is_none()
-                            && run.plugin.as_deref() == Some(plugin.as_str())
-                            && registry.may_run(plugin.as_str(), &run.program).is_err()
-                    });
-                    runs.map(|(number, run)| (*number, run.provider)).collect()
+                inner.stop_refused();
+            }
+        }));
+        // The same when they take back the trust of the project (SEC-2, docs/decisions/0216).
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while trusts.next().await.is_some() {
+                let Some(inner) = watching.upgrade() else {
+                    return;
                 };
-                for (number, provider) in stopped {
-                    if let Some(provider) = registry.look_up_by_id::<TerminalProvider>(provider) {
-                        inner.calls.terminal_stop(provider, number).detach();
-                    }
-                }
+                inner.stop_refused();
             }
         }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
@@ -203,6 +200,30 @@ impl TerminalService {
 }
 
 impl Inner {
+    /// Whether a third-party plugin may run the program now: the project is trusted and a person allows the program.
+    fn may_run(&self, plugin: &str, program: &str) -> bool {
+        self.trust.is_trusted() && self.calls.registry().may_run(plugin, program).is_ok()
+    }
+
+    /// Stops the runs of third-party plugins that may not run any more.
+    fn stop_refused(&self) {
+        let stopped: Vec<(u32, ContributionId)> = {
+            let state = lock(&self.state);
+            let runs = state.runs.iter().filter(|(_, run)| {
+                let plugin = run.plugin.as_deref();
+                run.code.is_none()
+                    && plugin.is_some_and(|plugin| !self.may_run(plugin, &run.program))
+            });
+            runs.map(|(number, run)| (*number, run.provider)).collect()
+        };
+        let registry = self.calls.registry();
+        for (number, provider) in stopped {
+            if let Some(provider) = registry.look_up_by_id::<TerminalProvider>(provider) {
+                self.calls.terminal_stop(provider, number).detach();
+            }
+        }
+    }
+
     /// The program of a run of a third-party plugin by its absolute path, which the provider starts as it is
     /// (docs/decisions/0090): a name in the directories of the `PATH` the program gets — the one of the shell of the
     /// user unless the command removes it —, a path in the project from its root. Reads the disk: on the thread of the
@@ -365,6 +386,10 @@ impl Terminals for TerminalService {
             let number = {
                 let mut state = lock(&self.inner.state);
                 if let Some(plugin) = &third_party {
+                    // The trust may have gone while the PATH of the person was read.
+                    if !self.inner.trust.allows() {
+                        return Err(crate::processes::untrusted_program(&place));
+                    }
                     state.room_for(plugin, &place)?;
                 }
                 state.last += 1;
@@ -565,6 +590,37 @@ mod tests {
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
         }
+    }
+
+    /// SEC-2 (docs/decisions/0216): when a person takes back the trust of the project, the runs of third-party plugins in
+    /// the terminal stop; what a built-in plugin runs for the person goes on.
+    #[test]
+    fn s7_sec2_the_trust_taken_back_stops_the_runs_of_the_plugins() {
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        let tool = plugin("acme.tasks", Vec::new());
+        f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+        let granted = crate::api::manifest::Permissions {
+            processes: vec!["make".into()],
+            ..Default::default()
+        };
+        f.registry.set_granted("acme.tasks", granted);
+        let make = || ProcessCommand::new("make", ["lint"]);
+        let run = f.run_as(&f.service.of("acme.tasks"), make()).unwrap();
+        let own = f.run_as(&f.service.of("term"), make()).unwrap();
+        f.asked();
+        f.trust.set(false);
+        f.runtime.run();
+        let asked = f.asked();
+        assert!(
+            asked.contains(&format!("stop term.terminal {run}")),
+            "{asked:?}"
+        );
+        assert!(
+            !asked.contains(&format!("stop term.terminal {own}")),
+            "{asked:?}"
+        );
     }
 
     /// PL-16, UI-1: a third-party plugin does not fill the terminal with tabs: neither with programs that go on nor with

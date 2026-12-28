@@ -222,6 +222,7 @@ impl SystemProcesses {
         trust: ProjectTrust,
         runtime: &dyn Runtime,
     ) -> Self {
+        let mut trusts = trust.subscribe();
         let inner = Arc::new(Inner {
             registry: registry.clone(),
             paths,
@@ -234,17 +235,22 @@ impl SystemProcesses {
         let narrowed = registry.subscribe_narrowed();
         let watching: Weak<Inner> = Arc::downgrade(&inner);
         runtime.spawn(Box::pin(async move {
-            while let Ok(plugin) = narrowed.recv().await {
+            while narrowed.recv().await.is_ok() {
                 let Some(inner) = watching.upgrade() else {
                     return;
                 };
-                for child in inner.running() {
-                    if child.plugin.as_deref() == Some(plugin.as_str())
-                        && !inner.still_allowed(&child)
-                    {
-                        child.kill();
-                    }
-                }
+                inner.end_refused();
+            }
+        }));
+        // The same when they take back the trust of the project: a third-party plugin runs no program in one that is not
+        // trusted, also none that began before (SEC-2, docs/decisions/0216).
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while trusts.next().await.is_some() {
+                let Some(inner) = watching.upgrade() else {
+                    return;
+                };
+                inner.end_refused();
             }
         }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
@@ -507,12 +513,20 @@ impl Inner {
     }
 
     /// Whether the third-party plugin that started the process may still run its program: a person may have
-    /// taken the permission back (docs/decisions/0084). A process of a built-in plugin may.
+    /// taken back the permission (docs/decisions/0084) or the trust of the project. A process of a built-in plugin may.
     fn still_allowed(&self, child: &Child) -> bool {
-        child
-            .plugin
-            .as_deref()
-            .is_none_or(|plugin| self.registry.may_run(plugin, &child.program).is_ok())
+        child.plugin.as_deref().is_none_or(|plugin| {
+            self.trust.is_trusted() && self.registry.may_run(plugin, &child.program).is_ok()
+        })
+    }
+
+    /// Ends the processes of third-party plugins that may not run any more.
+    fn end_refused(&self) {
+        for child in self.running() {
+            if !self.still_allowed(&child) {
+                child.kill();
+            }
+        }
     }
 
     /// A process whose program its third-party plugin may not run any more is ended, and the plugin is told so.
@@ -522,6 +536,12 @@ impl Inner {
         }
         child.kill();
         let plugin = child.plugin.clone().unwrap_or_default();
+        if !self.trust.is_trusted() {
+            return Err(untrusted_program(&format!(
+                "plugin {plugin}, process {}",
+                child.number
+            )));
+        }
         Err(self
             .registry
             .may_run(&plugin, &child.program)
