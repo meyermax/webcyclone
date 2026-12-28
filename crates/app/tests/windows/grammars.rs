@@ -14,11 +14,11 @@ use webcyclone_app::{
     program::{PluginStartup, Program, ProgramStartup},
     projects::{Application, projects_in_open_order},
 };
-use webcyclone_core::{UserPath, api::commands::Argument};
-use webcyclone_plugin_host::{
-    lifecycle::{Decision, GrantAsked, GrantPlace, LoadDecision, PluginState},
-    manifest::Manifest,
+use webcyclone_core::{
+    GrantPlace, UserPath,
+    api::{commands::Argument, manifest::Manifest},
 };
+use webcyclone_plugin_host::lifecycle::{Decision, GrantAsked, LoadDecision, PluginState};
 use webcyclone_ui::{
     editor::grammars::Syntax,
     projects::desk::{Desk, Directory, Making, Person, cards},
