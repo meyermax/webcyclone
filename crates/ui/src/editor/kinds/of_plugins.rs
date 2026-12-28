@@ -262,13 +262,13 @@ pub fn on_the_page(s: &State) -> Option<El> {
                     .a11y_hidden()
                     .child(
                         text(words.into_owned())
-                            .wrap()
+                            .wrap_anywhere()
                             .font(BODY)
                             .color(look.text()),
                     )
                     .child(
                         text(whose.into_owned())
-                            .wrap()
+                            .wrap_anywhere()
                             .font(SMALL)
                             .color(look.muted()),
                     ),

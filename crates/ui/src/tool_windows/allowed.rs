@@ -125,7 +125,7 @@ pub(super) fn bar(registry: &Registry, panel: &Panel, look: &Look) -> Option<El>
             text(said)
                 .font(TextStyle::new(12., 400.))
                 .color(look.panel_text())
-                .wrap()
+                .wrap_anywhere()
                 .shrink()
                 .a11y_hidden(),
         )

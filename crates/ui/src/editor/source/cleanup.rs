@@ -816,7 +816,7 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
     let title = t!("editor.source.cleanup.title").into_owned();
     let words = |words: String, color| {
         text(words)
-            .wrap()
+            .wrap_anywhere()
             .font(TextStyle::new(14., 400.))
             .color(color)
     };
@@ -917,7 +917,7 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
             text(title)
                 .role("heading")
                 .focusable(true)
-                .wrap()
+                .wrap_anywhere()
                 .pr(24.)
                 .font(TextStyle::new(16., 600.))
                 .color(look.text()),

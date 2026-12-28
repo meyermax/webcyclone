@@ -138,10 +138,74 @@ impl Consents {
     }
 }
 
+/// How much of the list of a question the window shows: a person does not agree to a list whose end they have not come to
+/// (docs/decisions/0214).
+#[derive(Clone, Debug, Default)]
+pub struct Sight {
+    /// Of each row, whether its end is in sight now.
+    ends: Vec<bool>,
+    /// Where the list is scrolled to, and how high its place is, in points.
+    offset: f32,
+    height: f32,
+    goes_on: bool,
+    was_at_the_end: bool,
+}
+
+/// How much of a page is there again after the next one, in points: a line or two.
+const AGAIN: f32 = 32.;
+
+impl Sight {
+    fn of(rows: usize) -> Self {
+        Self {
+            ends: vec![false; rows],
+            was_at_the_end: rows == 0,
+            ..Self::default()
+        }
+    }
+
+    /// The end of a row came in sight, or went.
+    pub fn saw(&mut self, row: usize, is_in_sight: bool) {
+        self.was_at_the_end |= is_in_sight && row + 1 == self.ends.len();
+        if let Some(end) = self.ends.get_mut(row) {
+            *end = is_in_sight;
+        }
+    }
+
+    /// The list has its place, or was scrolled in it: how far it is, and the farthest it goes. Whether its card looks
+    /// different now.
+    pub fn scrolled(&mut self, offset: f32, farthest: f32, height: f32) -> bool {
+        let before = (self.goes_on, self.was_at_the_end);
+        (self.offset, self.height) = (offset, height);
+        self.goes_on = farthest - offset > 1.;
+        self.was_at_the_end |= !self.goes_on && height > 0.;
+        before != (self.goes_on, self.was_at_the_end)
+    }
+
+    /// How many rows are below what is in sight, with one that is there in part.
+    pub fn below(&self) -> usize {
+        if !self.goes_on {
+            return 0;
+        }
+        let last = self.ends.iter().rposition(|is_in_sight| *is_in_sight);
+        let in_sight = last.map_or(0, |last| last + 1);
+        (self.ends.len() - in_sight).max(1)
+    }
+
+    pub fn was_at_the_end(&self) -> bool {
+        self.was_at_the_end
+    }
+
+    /// Where the next page of the list begins.
+    pub fn next_page(&self) -> f32 {
+        self.offset + (self.height - AGAIN).max(AGAIN)
+    }
+}
+
 /// The question that the window shows, with what is ticked in it.
 #[derive(Clone, Debug)]
 pub struct Shown {
     pub front: questions::Front<Consent>,
+    pub sight: Sight,
     ticked: Vec<bool>,
     keeps: bool,
 }
@@ -158,6 +222,7 @@ impl Shown {
         Some(Self {
             ticked: consent.choices.iter().map(|it| it.is_ticked).collect(),
             keeps: consent.keeps.as_ref().is_some_and(|(_, is_on)| *is_on),
+            sight: Sight::of(consent.choices.len() + consent.lines.len()),
             front,
         })
     }
@@ -189,6 +254,11 @@ impl Shown {
         is_ticked && !self.front.question.is_impossible
     }
 
+    /// Whether the button that agrees does something: something is ticked, and the person has come to the end of the list.
+    pub fn may_agree(&self) -> bool {
+        self.has_something() && self.sight.was_at_the_end
+    }
+
     /// A press on the check box of a choice. Not in the first moment: the press was meant for something else.
     pub fn turn(&mut self, at: usize, now: Instant) {
         if self.front.is_too_early(now) || self.is_held(at) {
@@ -205,7 +275,7 @@ impl Shown {
 
     /// What a press on the button that agrees says; `None`: nothing yet.
     pub fn agreed(&self, now: Instant) -> Option<Answer> {
-        let may = self.has_something() && !self.front.is_too_early(now);
+        let may = self.may_agree() && !self.front.is_too_early(now);
         may.then(|| {
             Answer::Allowed(Given {
                 choices: (0..self.ticked.len()).map(|at| self.is_given(at)).collect(),
@@ -247,6 +317,8 @@ mod tests {
         assert_eq!(shown.agreed(came + TOO_EARLY), None, "nothing is ticked");
         let later = came + TOO_EARLY;
         shown.turn(1, later);
+        assert_eq!(shown.agreed(later), None, "a part of it was not shown");
+        shown.sight.saw(2, true);
         assert!(shown.is_given(0) && shown.is_held(0) && !shown.is_held(1));
         shown.turn(0, later);
         assert_eq!(shown.agreed(came), None, "too early");
@@ -273,6 +345,34 @@ mod tests {
         let _third = consents.ask(impossible, Bell::default());
         let shown = Shown::next(Some(&shown), &consents, later).unwrap();
         assert!(!shown.has_something() && shown.agreed(later + TOO_EARLY).is_none());
+    }
+
+    /// PL-15 (docs/decisions/0214): a list that goes on says how much is below, and its end is remembered.
+    #[test]
+    fn s7_pl15_a_list_says_what_is_below_it() {
+        let mut sight = Sight::of(7);
+        assert!(!sight.was_at_the_end() && sight.below() == 0);
+        (0..6).for_each(|row| sight.saw(row, true));
+        assert!(sight.scrolled(0., 40., 220.), "it goes on");
+        assert_eq!(sight.below(), 1);
+        assert!(!sight.scrolled(8., 40., 220.), "nothing else to draw");
+        assert_eq!(sight.next_page(), 8. + 220. - AGAIN);
+        sight.saw(5, false);
+        assert_eq!(sight.below(), 2);
+        assert!(!sight.was_at_the_end());
+        sight.saw(6, true);
+        assert!(sight.was_at_the_end() && sight.below() == 1, "in part");
+        assert!(sight.scrolled(40., 40., 220.));
+        assert_eq!(sight.below(), 0);
+        // Back at the top: it is still a list that the person has seen.
+        sight.saw(6, false);
+        assert!(sight.scrolled(0., 40., 220.));
+        assert!(sight.was_at_the_end() && sight.below() == 2);
+
+        let mut fits = Sight::of(2);
+        assert!(!fits.scrolled(0., 0., 0.), "it has no place yet");
+        assert!(fits.scrolled(0., 0., 60.) && fits.was_at_the_end());
+        assert!(Sight::of(0).was_at_the_end(), "a question without a list");
     }
 
     /// SEC-1: the words of a plugin are cut and show what is not seen.

@@ -661,7 +661,7 @@ pub(super) fn view(s: &Window) -> El {
             .min_w(0.)
             .gap(2.)
             .child(text(title.clone()).font(BODY).color(look.text()))
-            .child(text(detail).wrap().font(SMALL).color(look.muted()));
+            .child(text(detail).wrap_anywhere().font(SMALL).color(look.muted()));
         row()
             .w_full()
             .py(8.)
@@ -685,7 +685,7 @@ pub(super) fn view(s: &Window) -> El {
         text(said.text.as_str())
             .key(SAID_ID)
             .role(role)
-            .wrap()
+            .wrap_anywhere()
             .font(SMALL)
             .color(color)
     });

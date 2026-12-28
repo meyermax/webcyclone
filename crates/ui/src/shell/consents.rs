@@ -3,14 +3,14 @@
 
 use std::time::Instant;
 
-use rune::{El, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
+use rune::{El, ScrollPos, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::{diagnostics::Severity, icons::Icon, themes::ColorRole};
 use webcyclone_view_api::Says as _;
 
 use super::cards::{Closing, body_text, close_button, frame};
 use crate::{
-    consents::{Answer, Choice, Risk, Shown},
+    consents::{Answer, Choice, Risk, Shown, Sight},
     icons, scroll_bars,
     surface::{self, Face},
     theme::{self, Look},
@@ -18,21 +18,27 @@ use crate::{
     window::State,
 };
 
-/// The card, its list of choices, and its buttons.
+/// The card, and its buttons; [`MORE_KEY`] goes on in a list that does not fit.
 pub const CONSENT_KEY: &str = "consent";
-const CHOICES_KEY: &str = "consent-choices";
+pub const MORE_KEY: &str = "consent-more";
 pub const ALLOW_KEY: &str = "consent-allow";
 pub const REFUSE_KEY: &str = "consent-refuse";
 pub const KEEPS_KEY: &str = "consent-keeps";
-/// The highest list of the choices: it scrolls then.
-const CHOICES: f32 = 220.;
+/// What the bar of the list takes at its right.
+const BAR: f32 = 10.;
 
 /// The key of the check box of a choice.
 pub fn choice_key(at: usize) -> String {
     format!("consent-choice-{at}")
 }
 
-pub(super) fn card(s: &State, shown: &Shown) -> El {
+/// The key of the list of a question. Each has a list of its own: it begins at its top, and says again what is in sight.
+pub fn list_key(number: u64) -> String {
+    format!("consent-list-{number}")
+}
+
+/// The card, not higher than `highest`: its list scrolls then.
+pub(super) fn card(s: &State, shown: &Shown, highest: f32) -> El {
     // Whatever theme a plugin gave the window: the person sees what they allow, and to whom.
     let look = &theme::of_questions(s);
     let consent = &shown.front.question;
@@ -63,25 +69,16 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
         .child(close_button(look, CONSENT_KEY, close));
     let who = consent.who.iter().map(|line| small(line));
     let mut card = frame(look, CONSENT_KEY, "alertdialog", consent.label())
+        .max_h(highest)
         .child(title)
         .child(col().w_full().gap(2.).items_start().children(who));
-    if !consent.choices.is_empty() {
-        let choices = consent.choices.iter().enumerate();
-        let choices = choices.map(|(at, choice)| choice_row(look, shown, at, choice));
-        let choices = col()
-            .key(CHOICES_KEY)
-            .role("group")
-            .w_full()
-            .max_h(CHOICES)
-            .gap(8.)
-            .items_start()
-            .scroll(ScrollSpec::default())
-            .children(choices);
-        card = card.child(scroll_bars::down(choices, look));
-    }
-    if !consent.lines.is_empty() {
-        let lines = consent.lines.iter().map(|line| small(line));
-        card = card.child(col().w_full().gap(3.).items_start().children(lines));
+    let choices = consent.choices.iter().enumerate();
+    let choices = choices.map(|(at, choice)| choice_row(look, shown, at, choice));
+    let lines = consent.lines.iter().map(|line| small(line));
+    let rows: Vec<El> = choices.chain(lines).collect();
+    if !rows.is_empty() {
+        let gap = if consent.choices.is_empty() { 3. } else { 8. };
+        card = card.child(list(look, number, gap, rows));
     }
     if !consent.note.is_empty() {
         card = card.child(small(&consent.note));
@@ -104,9 +101,9 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
             .keyboard_focus_only()
     };
     let agree = |shown: &Shown| shown.agreed(Instant::now());
-    let allow = match shown.has_something() {
+    let allow = match shown.may_agree() {
         true => button(ALLOW_KEY, &consent.allow, Face::Main, agree),
-        // Nothing is ticked: it looks as a button that does nothing.
+        // Nothing is ticked, or a part of the list was not shown yet: it looks as a button that does nothing.
         false => {
             let words = consent.allow.clone();
             surface::small(surface::idle_button(ALLOW_KEY, words, Face::Main, look))
@@ -115,7 +112,69 @@ pub(super) fn card(s: &State, shown: &Shown) -> El {
     let refuse = button(REFUSE_KEY, &consent.refuse, Face::Plain, |_| {
         Some(Answer::Refused)
     });
-    card.child(row().gap(8.).child(allow).child(refuse))
+    let more = more_button(look, number, &shown.sight);
+    let buttons = row().w_full().gap(8.).child(allow).child(refuse);
+    card.child(buttons.child(el().grow(1.)).children(more))
+}
+
+/// The rows of the question. Its bar does not wait for the pointer: who sees a part of a list knows that it is one.
+fn list(look: &Look, number: u64, gap: f32, rows: Vec<El>) -> El {
+    let rows = rows.into_iter().enumerate().map(|(at, shown)| {
+        let end = el()
+            .key(format!("consent-end-{number}-{at}"))
+            .w_full()
+            .h(1.)
+            .a11y_hidden()
+            .on_visible(move |s: &mut State, is_in_sight, _: &mut Tx| {
+                if let Some(sight) = sight_of(s, number) {
+                    sight.saw(at, is_in_sight);
+                }
+            });
+        col().w_full().items_start().child(shown).child(end)
+    });
+    let list = col()
+        .key(list_key(number))
+        .role("group")
+        .w_full()
+        .min_h(0.)
+        .gap(gap)
+        .pr(BAR)
+        .items_start()
+        .scroll(ScrollSpec::default())
+        .on_scroll_offset_state(move |s: &mut State, at: ScrollPos, tx: &mut Tx| {
+            let sight = sight_of(s, number);
+            let (offset, farthest, height) = (at.offset[1], at.max[1], at.viewport[1]);
+            if !sight.is_some_and(|sight| sight.scrolled(offset, farthest, height)) {
+                tx.live_only();
+            }
+        })
+        .children(rows);
+    scroll_bars::always(list, look)
+}
+
+/// How many rows are below, as a button that shows the next ones. It is the one to press until the end of the list was
+/// there.
+fn more_button(look: &Look, number: u64, sight: &Sight) -> Option<El> {
+    let count = Some(sight.below()).filter(|count| *count > 0)?;
+    let face = match sight.was_at_the_end() {
+        true => Face::Plain,
+        false => Face::Main,
+    };
+    let pressed = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
+        if let Some(sight) = sight_of(s, number) {
+            tx.scroll_to_y(list_key(number), sight.next_page());
+        }
+    });
+    let words = t!("consents.below", count = count).into_owned();
+    let button = surface::small(surface::button(MORE_KEY, words, face, look, pressed));
+    Some(button.keyboard_focus_only())
+}
+
+/// What the window shows of the list of this question, while it is in front.
+fn sight_of(s: &mut State, number: u64) -> Option<&mut Sight> {
+    let shown = s.shell.cards.consent.as_mut();
+    let shown = shown.filter(|shown| shown.front.number == number);
+    shown.map(|shown| &mut shown.sight)
 }
 
 /// A choice: its check box, its words, its marks, and under them what the plugin says.

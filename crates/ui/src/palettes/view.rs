@@ -226,7 +226,7 @@ fn heading(title: String, style: TextStyle, color: Color) -> El {
 fn said(note: &str, look: &Look) -> El {
     text(note)
         .key(NOTE_ID)
-        .wrap()
+        .wrap_anywhere()
         .font(TEXT)
         .color(look.muted())
 }
@@ -279,7 +279,7 @@ fn question(card: El, palette: &Palette, title: String, asked_by: Option<El>, lo
         }
         buttons = buttons.child(button);
     }
-    card.child(heading(title, style, look.text()).wrap())
+    card.child(heading(title, style, look.text()).wrap_anywhere())
         .child(words)
         .children(asked_by)
         .child(buttons)
