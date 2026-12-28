@@ -25,6 +25,12 @@ pub fn down(viewport: El, look: &Look) -> El {
     viewport.scroll_bar_styled(style(look))
 }
 
+/// The same with a bar that is there whatever the system says while something does not fit: a person answers a question
+/// about all of its list, and has to see that there is more (docs/decisions/0214).
+pub fn always(viewport: El, look: &Look) -> El {
+    viewport.scroll_bar_styled(style(look).always_visible())
+}
+
 /// What scrolls both ways, with so many points at the right edge that are not the bar's.
 pub fn both(viewport: El, right: f32, look: &Look) -> El {
     let style = style(look);

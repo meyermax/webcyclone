@@ -20,9 +20,14 @@ use webcyclone_core::{
 };
 use webcyclone_plugin_host::lifecycle::{Decision, GrantAsked, LoadDecision, PluginState};
 use webcyclone_ui::{
-    editor::{grammars::Syntax, menu::view::item_key},
+    editor::grammars::Syntax,
     projects::desk::{Desk, Directory, Making, Person, cards},
-    testing::{click, press_keys, select, type_text, words_under_pointer},
+    testing::{press_keys, select, type_text},
+};
+#[cfg(feature = "builtin-lsp")]
+use webcyclone_ui::{
+    editor::menu::view::item_key,
+    testing::{click, words_under_pointer},
 };
 
 const JSON: &str = r#"

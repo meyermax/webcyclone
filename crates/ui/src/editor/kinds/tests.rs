@@ -9,7 +9,8 @@ use crate::{
         tests::{done, front_text, open, press, until_text, window},
     },
     testing::{
-        TestProject, click, element_text, press_keys, select, settle, type_text, wait_until,
+        TestProject, click, element, element_text, press_keys, select, settle, type_text,
+        wait_until,
     },
     window::State,
 };
@@ -63,6 +64,37 @@ fn e22_the_first_letter_in_a_library_asks_and_goes_in_after_the_answer() {
     settle(&mut rt, 2);
     assert!(is_asked(&rt), "the file beside is another one");
     assert_eq!(front_text(&rt), "lib\n");
+}
+
+/// UI-3 (the remark of the owner, 28.12): the name of a copy of a file of a server is long and has no place to break; it
+/// stays in the card.
+#[test]
+fn s7_ui3_a_long_name_stays_in_the_question() {
+    let directory = format!("node_modules/{}", "sample-host%2Fhome%2Fann%2F".repeat(5));
+    let file = format!(
+        "{directory}/{}/index.js",
+        "notes-of-a-long-project".repeat(6)
+    );
+    let project = TestProject::new()
+        .settings("[editor]\nautosave = false\n")
+        .file(&file, "lib\n");
+    let mut rt = window(&project);
+    open(&mut rt, &file);
+    type_text(&mut rt, "x");
+    settle(&mut rt, 60);
+    let (card, detail) = (element(&rt, "protection-dialog"), element(&rt, DETAIL_ID));
+    let width = detail.text_size.expect("a text")[0];
+    let ([left, _, across, _], [x, _, own, _]) = (card.rect, detail.rect);
+    assert!(width <= own + 0.5, "{width} in {own}");
+    assert!(left <= x && x + own <= left + across);
+    // All of the name is there for who listens and under the pointer; the card has its beginning and its end.
+    assert!(detail.label.unwrap().contains(&file));
+    let shown = detail.text.unwrap();
+    assert!(
+        shown.contains("node_modules/") && shown.contains("project/index.js"),
+        "{shown}"
+    );
+    assert!(shown.contains('…'), "{shown}");
 }
 
 #[test]
