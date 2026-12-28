@@ -71,8 +71,8 @@ pub use table_view::{column_key, table_row_key};
 pub use trouble::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
-    content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
-    whose_key,
+    content_key, content_tab_key, failed_key, minimize_key, options_key, row_key, rows_key,
+    title_key, whose_key,
 };
 pub(crate) use view::{check_box, expand};
 

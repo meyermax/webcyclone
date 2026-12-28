@@ -12,7 +12,9 @@ use webcyclone_ui::{
     editor::kinds::protection,
     shell::{consents, status_bar},
     testing,
-    tool_windows::{REFUSED_ID, REVIEW_ID, action_key, menu_item_key, row_key, trouble_key},
+    tool_windows::{
+        REFUSED_ID, REVIEW_ID, action_key, failed_key, menu_item_key, row_key, trouble_key,
+    },
 };
 
 use super::kit::*;
@@ -266,6 +268,12 @@ fn s7_pl15_the_window_says_what_is_not_allowed() {
         let mut said = said(running).into_iter();
         said.any(|text| text.contains("(permissions.not-granted)"))
     });
+    // The row of the host is too narrow for the whole reason: the tooltip has it.
+    let failed = failed_key(FILES, 2);
+    running.until("the row says why", |running| running.shows(&failed));
+    let words = testing::words_under_pointer(&mut running.rt.borrow_mut(), &failed);
+    let whole = "Cannot show the content: the plugin";
+    assert!(words.iter().any(|it| it.starts_with(whole)), "{words:?}");
     running.click(&trouble_key(FILES, REVIEW_ID));
     running.until("the question", |running| {
         running.shows(consents::CONSENT_KEY)

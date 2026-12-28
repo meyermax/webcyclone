@@ -712,6 +712,8 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                     .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
+                            .key(failed_key(window, index))
+                            .help_when_truncated(reason.to_string())
                             .color(look.color(error_role()))
                             .truncate(),
                     ),
@@ -719,6 +721,11 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
         }
         Some(RowView::Empty) | None => base(),
     }
+}
+
+/// The key of the words of a level that did not come, by the place of their row.
+pub fn failed_key(window: &str, index: usize) -> String {
+    format!("tool-window-failed-{window}-{index}")
 }
 
 /// The row of an element: across the window, the plate in it with a margin on each side (UI-14).
