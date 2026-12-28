@@ -1496,6 +1496,7 @@ impl Project {
                 status.draft_differs = draft_differs;
                 status.granted = None;
                 status.name = name;
+                status.author = read.manifest.author.clone();
                 status.requested = read.manifest.permissions.clone();
                 status.programs = programs_of(&read.manifest);
                 status.place = Some(place);
@@ -1527,6 +1528,7 @@ impl Project {
         let programs = programs_of(&read.manifest);
         let requested = read.manifest.permissions.clone().unwrap_or_default();
         let says = Says::of(&english(&read.manifest).unwrap_or_default());
+        let author = read.manifest.author.clone();
         // The code an answer about its permissions is for (docs/decisions/0214).
         let module = judged.module.as_ref().map(|module| module.sha256());
         let content = match self.content_of(id, &folder, &requested, &programs, &snapshot, module) {
@@ -1566,6 +1568,7 @@ impl Project {
                         status.draft_differs = draft_differs;
                         status.granted = None;
                         status.name = name;
+                        status.author = read.manifest.author.clone();
                         status.requested = Some(requested);
                         status.says = says;
                         status.programs = programs;
@@ -1601,6 +1604,7 @@ impl Project {
         // Once the registry has what it says: whoever sees the question sees the plugin with its new manifest.
         self.set(id, origin, &self.folder_of(id, origin), |status| {
             status.name = name;
+            status.author = author;
             status.requested = Some(requested);
             status.says = says;
             status.programs = programs;

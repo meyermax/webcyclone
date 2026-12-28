@@ -187,8 +187,8 @@ pub fn below(s: &State, window: &str) -> Option<El> {
         let pressed = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
             replace::replace(s, selected, tx);
         });
-        let button = surface::button(key, title, Face::Plain, look, pressed);
-        surface::small(button).disabled(!is_ready)
+        let button = surface::button_while(is_ready, key, title, Face::Plain, look, pressed);
+        surface::small(button)
     };
     let all = t!("editor.find.window_replace_all").into_owned();
     let selected = t!("editor.find.window_replace_selected").into_owned();
