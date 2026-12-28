@@ -635,6 +635,121 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
     });
 }
 
+/// `tsserver` of TypeScript 5 for a test, which `/bin/sh` runs in the place of Node.js: writes down that it ran, and says what
+/// is wrong with a file each time it is asked.
+#[cfg(feature = "builtin-lsp")]
+const TSSERVER: &str = r#"
+echo ran >> 'RAN'
+say() { printf 'Content-Length: %s\r\n\r\n%s\n' "$((${#1} + 1))" "$1"; }
+answer() { say "{\"seq\":0,\"type\":\"response\",\"command\":\"any\",\"request_seq\":$seq,\"success\":true,\"body\":$1}"; }
+event() { say "{\"seq\":0,\"type\":\"event\",\"event\":\"$1\",\"body\":$2}"; }
+while IFS= read -r line; do
+  seq=$(printf %s "$line" | sed -n 's/.*"seq":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"command":"change"'*) ;;
+    *'"command":"geterr"'*)
+      event syntaxDiag '{"file":"FILE","diagnostics":[]}'
+      event semanticDiag '{"file":"FILE","diagnostics":[{"start":{"line":1,"offset":1},"end":{"line":1,"offset":2},"text":"Of TypeScript 5","code":1,"category":"error"}]}'
+      event suggestionDiag '{"file":"FILE","diagnostics":[]}'
+      event requestCompleted "{\"request_seq\":$seq}" ;;
+    *'"command":"status"'*) answer '{"version":"5.9.3"}' ;;
+    *) answer null ;;
+  esac
+done
+"#;
+
+/// PL-11, L2, LG-008: the same where a package has TypeScript 5 of its own beside the TypeScript 7 of the project: both give way
+/// to the server of the plugin together, both answer again when it may not run, and each has its documents and its place in the
+/// status bar.
+#[cfg(feature = "builtin-lsp")]
+#[test]
+fn pl11_l2_two_versions_of_typescript_give_way_and_come_back() {
+    let Some(platform) = webcyclone_builtin_lsp::platform() else {
+        return;
+    };
+    let person = Person::new().settings("lsp.node = \"/bin/sh\"\n");
+    let native = format!("node_modules/@typescript/typescript-{platform}");
+    let seven = r#"{"name": "typescript", "version": "7.0.2"}"#;
+    let (of_a_package, old) = ("packages/old/b.ts", "packages/old/node_modules/typescript");
+    let project = Directory::new("sample")
+        .file("a.ts", "let a = 1;\n")
+        .file("node_modules/typescript/package.json", seven)
+        .file(&format!("{native}/package.json"), seven)
+        .file(&format!("{native}/lib/tsc"), "")
+        .file(of_a_package, "let b = 1;\n")
+        .file(
+            &format!("{old}/package.json"),
+            r#"{"name": "typescript", "version": "5.9.3"}"#,
+        );
+    let root = project.root().canonicalize().unwrap();
+    let ran = |what: &str| person.paths().config_dir().join(what);
+    let tsc = project.root().join(native).join("lib/tsc");
+    write_a_server(&tsc, "7.0.2", &ran("ran-seven"), &root.join("a.ts"));
+    let script = TSSERVER.replace("RAN", &ran("ran-old").display().to_string());
+    let script = script.replace("FILE", &root.join(of_a_package).display().to_string());
+    std::fs::create_dir_all(root.join(old).join("lib")).unwrap();
+    std::fs::write(root.join(old).join("lib/tsserver.js"), script).unwrap();
+    let folder = LINES.write(&person.paths().plugins());
+    let languages = "\"typescript\", \"typescriptreact\"";
+    let of_plugin = ran("ran-plugin");
+    add_a_server(&folder, "lines", languages, &of_plugin, &root.join("a.ts"));
+    let runs = || {
+        ["ran-seven", "ran-old"]
+            .map(|what| std::fs::read_to_string(ran(what)).map_or(0, |ran| ran.lines().count()))
+    };
+
+    let answer = Arc::new(Answer::new(true));
+    let mut desk = start_with(&person, &project, Arc::new(AnswerOf(answer.clone())));
+    until_registered(&mut desk, "acme.lines");
+    let app = app(&mut desk);
+    app.trust.set(true);
+    // The items of the two versions.
+    let shown = || {
+        let items = app.services.status_items.items("en");
+        ["lsp.status", "lsp.second-status"].map(|id| {
+            let mut items = items.iter();
+            let item = items.find(|item| item.id == id);
+            item.map(|item| item.text.clone()).unwrap_or_default()
+        })
+    };
+    let both = ["TypeScript 7.0.2", "TypeScript 5.9.3"];
+    let wrong = || {
+        let published = app.services.diagnostics.of(of_a_package).into_iter();
+        let all = published.flat_map(|own| own.diagnostics.to_vec());
+        all.map(|own| own.message).collect::<Vec<_>>()
+    };
+    desk.open_file("a.ts");
+    desk.wait("TypeScript of the project", |_| shown()[0] == both[0]);
+    desk.open_file(of_a_package);
+    desk.wait("the one of the package", |_| {
+        shown() == both && wrong() == ["Of TypeScript 5"]
+    });
+    assert_eq!(runs(), [1, 1]);
+
+    chooses_who_answers(&mut desk, "only:acme.lines.server");
+    desk.wait("both are gone", |_| shown() == ["", ""]);
+    desk.settle(30);
+    assert!(wrong().is_empty(), "{:?}", wrong());
+    assert_eq!(runs(), [1, 1]);
+
+    // The person takes the right to run the program of the plugin, then gives it again.
+    answer.is(false);
+    desk.wait("both answer again", |_| {
+        shown() == both && wrong() == ["Of TypeScript 5"]
+    });
+    assert_eq!(runs(), [2, 2]);
+    answer.is(true);
+    desk.wait("the choice holds again", |_| {
+        shown() == ["", ""] && wrong().is_empty()
+    });
+
+    chooses_who_answers(&mut desk, "program");
+    desk.wait("the files are ours", |_| {
+        shown() == both && wrong() == ["Of TypeScript 5"]
+    });
+    assert_eq!(runs(), [3, 3]);
+}
+
 /// The window names the commands of a client by the id of its server, as the client does.
 #[cfg(feature = "builtin-lsp")]
 #[test]
