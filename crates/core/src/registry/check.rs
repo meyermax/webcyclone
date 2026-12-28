@@ -1021,11 +1021,16 @@ fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Whether the languages of one plugin leave their names and files to the ones of another: a plugin of the person knows
-/// more about its language than the parts of the program, which only color it and complete a few words
-/// (docs/decisions/0207). The ids of the plugins of the program are one segment (`id::RESERVED`).
+/// The ids of the plugins of the program are one segment (`id::RESERVED`).
+pub(super) fn is_of_the_program(plugin: &PluginId) -> bool {
+    !plugin.as_str().contains('.')
+}
+
+/// Whether a plugin may have a language for the names and the files that another plugin has one for: a plugin of the person
+/// may know more about its language than the parts of the program, which only color it and complete a few words
+/// (docs/decisions/0207). Whose the files are says the person (`super::languages`).
 pub(super) fn gives_way(of_the_program: &PluginId, to: &PluginId) -> bool {
-    !of_the_program.as_str().contains('.') && to.as_str().contains('.')
+    is_of_the_program(of_the_program) && !is_of_the_program(to)
 }
 
 /// A language takes its name, extensions and names of files from nobody: not from a built-in language, not

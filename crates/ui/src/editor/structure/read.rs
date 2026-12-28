@@ -5,11 +5,17 @@ use std::{cmp::Reverse, ops::Range};
 
 use super::{
     Code, Kind, NO_PARENT, Node, Reading, SCRIPT, STYLE, STYLE_WITH_LINE_COMMENTS, Structure,
+    rules::{self, Rules},
 };
 use crate::editor::data::markup;
 
 pub(super) fn read(language: &str, text: &str) -> Structure {
     let reading = Reading::of(language);
+    if reading == Reading::Prose
+        && let Some(rules) = rules::of(language)
+    {
+        return by_the_rules(language, text, &rules, None);
+    }
     let mut reader = Reader {
         language,
         text,
@@ -38,7 +44,41 @@ pub(super) fn read(language: &str, text: &str) -> Structure {
             Reading::Prose => {}
         }
     }
-    let mut nodes = reader.nodes;
+    Structure {
+        reading,
+        language: language.to_owned(),
+        nodes: nested(reader.nodes),
+        embedded: reader.embedded,
+        imports: reader.imports,
+        customs: reader.customs,
+        is_by_a_grammar: false,
+    }
+}
+
+/// The structure of a text in a language that says itself what its signs are.
+pub(super) fn by_the_rules(
+    language: &str,
+    text: &str,
+    rules: &Rules,
+    known: Option<&[rules::Known]>,
+) -> Structure {
+    let nodes = match u32::try_from(text.len()) {
+        Ok(_) => rules::read(rules, text, known),
+        Err(_) => Vec::new(),
+    };
+    Structure {
+        reading: Reading::Prose,
+        language: language.to_owned(),
+        nodes: nested(nodes),
+        embedded: Vec::new(),
+        imports: Vec::new(),
+        customs: Vec::new(),
+        is_by_a_grammar: known.is_some(),
+    }
+}
+
+/// The nodes in the order of their beginnings, each with the one around it.
+fn nested(mut nodes: Vec<Node>) -> Vec<Node> {
     nodes.sort_by_key(|node| (node.start, Reverse(node.end)));
     let mut around: Vec<u32> = Vec::new();
     for at in 0..nodes.len() {
@@ -50,14 +90,7 @@ pub(super) fn read(language: &str, text: &str) -> Structure {
         nodes[at].parent = around.last().copied().unwrap_or(NO_PARENT);
         around.push(at as u32);
     }
-    Structure {
-        reading,
-        language: language.to_owned(),
-        nodes,
-        embedded: reader.embedded,
-        imports: reader.imports,
-        customs: reader.customs,
-    }
+    nodes
 }
 
 /// What a comment says of the regions a person marks.

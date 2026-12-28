@@ -2,6 +2,7 @@
 //! build, without a screen: their pages, their settings, their keys. What the window does with a plugin of its own is
 //! tested beside it (`crates/ui/src/settings_window/tests.rs`).
 
+mod grammars;
 #[cfg(all(
     target_os = "macos",
     feature = "builtin-git",
