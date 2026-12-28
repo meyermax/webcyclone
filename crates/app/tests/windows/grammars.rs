@@ -457,11 +457,25 @@ fn pl11_sec2_the_server_of_a_plugin_runs_with_trust_and_the_right() {
     assert!(!ran.exists(), "nobody let it run the program");
     assert!(!front(&mut desk).1.is_empty(), "the colors stay");
 
+    // The right comes to a server that was refused.
+    let runs = || std::fs::read_to_string(&ran).unwrap().lines().count();
     answer.is(true);
     desk.wait("the server says what is wrong", |_| says() == 1);
-    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    assert_eq!(runs(), 1);
     answer.is(false);
-    desk.wait("the server ended", |_| says() == 0);
+    desk.wait("the server ended with its right", |_| says() == 0);
     desk.settle(30);
-    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+    assert_eq!(runs(), 1);
+
+    // The trust that is taken back ends one that runs.
+    answer.is(true);
+    desk.wait("the server runs again", |_| says() == 1);
+    assert_eq!(runs(), 2);
+    app.trust.set(false);
+    desk.wait("the server ended with the trust", |_| says() == 0);
+    desk.settle(30);
+    assert_eq!(runs(), 2);
+    app.trust.set(true);
+    desk.wait("the server runs with the trust", |_| says() == 1);
+    assert_eq!(runs(), 3);
 }

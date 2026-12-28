@@ -69,6 +69,8 @@ pub struct Registry {
     /// Who wants to know that what a person allowed a plugin changed: what it started with the permissions it
     /// lost ends (docs/decisions/0084).
     granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
+    /// The same for a plugin that was allowed more: what it could not start may start now (docs/decisions/0215).
+    granted_more: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
     /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
     /// Where the operations of the plugins of this registry go, once the application says (UI-10).
@@ -126,6 +128,7 @@ impl Registry {
             own: Arc::default(),
             calls: Arc::default(),
             granted_changed: Arc::default(),
+            granted_more: Arc::default(),
             agent_rule: Arc::default(),
             operations: Arc::default(),
             associations: Arc::default(),
@@ -407,17 +410,20 @@ impl Registry {
         let Ok(record) = self.record(plugin) else {
             return false;
         };
-        let narrower = {
-            let before = record.granted();
-            crate::permissions::Permission::all(&before)
-                .iter()
-                .any(|permission| !permission.is_in(&crate::permissions::Permission::all(&granted)))
-        };
+        let before = crate::permissions::Permission::all(&record.granted());
+        let after = crate::permissions::Permission::all(&granted);
         record.set_granted(granted);
-        if narrower {
-            let id = record.info.id.clone();
-            lock(&self.granted_changed)
-                .retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+        let is_less = before.iter().any(|permission| !permission.is_in(&after));
+        let is_more = after.iter().any(|permission| !permission.is_in(&before));
+        let changes = [
+            (is_less, &self.granted_changed),
+            (is_more, &self.granted_more),
+        ];
+        for (is_so, subscribers) in changes {
+            if is_so {
+                let id = record.info.id.clone();
+                lock(subscribers).retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+            }
         }
         true
     }
@@ -427,6 +433,14 @@ impl Registry {
     pub fn subscribe_narrowed(&self) -> async_channel::Receiver<PluginId> {
         let (sender, receiver) = async_channel::unbounded();
         lock(&self.granted_changed).push(sender);
+        receiver
+    }
+
+    /// The plugins that a person allowed more than before, from now on: a language server whose program was refused may
+    /// start (docs/decisions/0215).
+    pub fn subscribe_widened(&self) -> async_channel::Receiver<PluginId> {
+        let (sender, receiver) = async_channel::unbounded();
+        lock(&self.granted_more).push(sender);
         receiver
     }
 

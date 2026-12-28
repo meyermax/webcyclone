@@ -208,6 +208,7 @@ impl Joining for NewProject {
         crate::language_servers::follow(
             registry,
             host,
+            &self.trust,
             self.folders.folder_of(),
             Arc::new(move |error| report.not_used(vec![error])),
             self.owners.clone(),
