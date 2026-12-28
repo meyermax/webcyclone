@@ -122,7 +122,7 @@ pub(crate) fn view(s: &Window) -> El {
         .children(trust.refused.as_ref().map(|refused| {
             text(refused.as_str())
                 .role("alert")
-                .wrap()
+                .wrap_anywhere()
                 .font(SMALL)
                 .color(look.color(ColorRole::Error))
         }))
@@ -170,7 +170,12 @@ fn line(s: &Window, at: usize, what: &Trusted, look: &Look) -> El {
                 .grow(1.)
                 .min_w(0.)
                 .gap(2.)
-                .child(text(path.clone()).font(BODY).color(look.text()).wrap())
+                .child(
+                    text(path.clone())
+                        .font(BODY)
+                        .color(look.text())
+                        .wrap_anywhere(),
+                )
                 .child(text(kind).font(SMALL).color(look.muted())),
         )
         .child(button.description(path))
