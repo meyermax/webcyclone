@@ -12,6 +12,7 @@ use crate::{
         commands::{Command, Parameter},
         downloads::Download,
         errors::ApiError,
+        icons::Icon,
         language_servers::{LanguageServer, ProgramPlace, ServerProgram},
         languages::{Delimiters, Feature, Grammar, Language, LanguageProvider},
         manifest::{
@@ -162,6 +163,40 @@ fn titles(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiE
                 "write a short title; what needs more words is a description",
             ));
         }
+    }
+    Ok(())
+}
+
+/// The icons a contribution names.
+fn icons(contribution: &Contribution) -> Vec<&Icon> {
+    match contribution {
+        Contribution::ToolWindow(window) => {
+            let buttons = window.actions.iter().map(|action| &action.icon);
+            window.icon.iter().chain(buttons).collect()
+        }
+        Contribution::StatusItem(item) => {
+            let initial = item.initial.iter();
+            initial.flat_map(|status| &status.icon).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A picture is named as a file of the folder of the pictures of a third-party plugin (docs/decisions/0216, section 5):
+/// a built-in plugin has no folder. Whether the file is there the reader of `plugin.toml` says.
+fn pictures(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
+    for icon in icons(contribution) {
+        let Icon::Picture(path) = icon else { continue };
+        let is_third_party = record.info.trust == TrustLevel::ThirdParty;
+        if is_third_party && crate::pictures::is_picture_path(path) {
+            continue;
+        }
+        return Err(ErrorCode::IconsInvalidPicture.error(
+            place(&record.info.id, contribution),
+            format!("`{}` is not a picture of the plugin", path.escape_debug()),
+            "a file `.svg` in the folder `icons` of a third-party plugin: `icons/words.svg`",
+            "put the picture into `icons/` of the folder of the plugin and name it so",
+        ));
     }
     Ok(())
 }
@@ -384,6 +419,7 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
         text(record, &place(plugin, contribution), key)?;
     }
     titles(record, contribution)?;
+    pictures(record, contribution)?;
     if let Some((has, handler)) = handler(&record.handlers, contribution)
         && !has
     {
@@ -1160,6 +1196,8 @@ fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
         (Some(&grammar.module), ".wasm"),
         (Some(&grammar.highlights), ".scm"),
         (grammar.folds.as_ref(), ".scm"),
+        (grammar.structure.as_ref(), ".scm"),
+        (grammar.injections.as_ref(), ".scm"),
     ];
     for (file, extension) in files {
         let Some(file) = file else { continue };
@@ -1851,6 +1889,31 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
     };
     match name_problem(name) {
         Some(problem) => Err(invalid_name(name, place, &problem)),
+        None => Ok(()),
+    }
+}
+
+/// Who made a third-party plugin, as its manifest says: the window Plugins shows it beside the name, so the same rule
+/// holds. A built-in plugin has none (docs/decisions/0216, section 5).
+pub(super) fn author(
+    plugin: &str,
+    author: Option<&str>,
+    trust: TrustLevel,
+) -> Result<(), ApiError> {
+    let Some(author) = author else {
+        return Ok(());
+    };
+    let problem = match trust {
+        TrustLevel::BuiltIn => Some("a plugin of the program has no author of its own".to_owned()),
+        TrustLevel::ThirdParty if author.trim().is_empty() => Some("it is empty".to_owned()),
+        TrustLevel::ThirdParty => name_problem(author),
+    };
+    match problem {
+        Some(problem) => Err(invalid_name(
+            author,
+            &format!("plugin {plugin}, author"),
+            &problem,
+        )),
         None => Ok(()),
     }
 }

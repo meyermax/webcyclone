@@ -1574,6 +1574,11 @@ pub const CORE: &[CoreCode] = &[
         fix: "write a short title of one line in every language; what needs more words is a description or the text of a notification",
     },
     CoreCode {
+        code: ErrorCode::IconsInvalidPicture,
+        meaning: "a `picture` of plugin.toml is not a file `.svg` in the folder `icons` of the plugin, or a file there is not a picture of shapes: it has a script, a link, a style or a text, or is larger than 16 KiB",
+        fix: "put the file into `icons/` and name it `icons/<name>.svg`; keep only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon` in it",
+    },
+    CoreCode {
         code: ErrorCode::ProcessesTooMany,
         meaning: "the plugin runs 16 programs with `processes.start` already, or 8 in the terminal, or started 20 in the terminal within a minute",
         fix: "wait for the end of one — read it to `exited` or end it with `processes.kill` — before the next is started",

@@ -28,6 +28,10 @@ interface manifest {
     id: string,
     /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
     name-key: string,
+    /// Who made a third-party plugin, as the window Plugins says it: one line of at most 64 printable characters that does
+    /// not say the name of the product (`plugin.invalid-name`). The plugin says it itself: nobody checks who it is. A
+    /// built-in plugin has none. Added in 0.4.3.
+    author: option<string>,
     /// Version of the plugin, semver.
     version: string,
     /// Version of this API the plugin is written for, semver. The core accepts the plugin when its

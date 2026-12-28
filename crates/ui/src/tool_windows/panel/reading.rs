@@ -491,7 +491,7 @@ fn form(
 }
 
 /// What an icon stands for, in a word: `file:<name>`, `directory`, `symbol:<kind>`, `severity:<severity>`,
-/// `action:<name>`.
+/// `action:<name>`, `picture:<path>`.
 pub fn icon_name(icon: &Icon) -> String {
     match icon {
         Icon::File(name) => format!("file:{name}"),
@@ -499,6 +499,7 @@ pub fn icon_name(icon: &Icon) -> String {
         Icon::Symbol(kind) => format!("symbol:{}", kebab(&format!("{kind:?}"))),
         Icon::Severity(severity) => format!("severity:{}", kebab(&format!("{severity:?}"))),
         Icon::Action(action) => format!("action:{}", kebab(&format!("{action:?}"))),
+        Icon::Picture(path) => format!("picture:{path}"),
     }
 }
 

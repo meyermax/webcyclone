@@ -15,6 +15,7 @@ fn manifest(permissions: Option<Permissions>) -> Manifest {
         api_version: "0.4.0".into(),
         contributions: Vec::new(),
         strings: Vec::new(),
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

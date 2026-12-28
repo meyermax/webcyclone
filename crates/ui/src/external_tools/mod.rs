@@ -140,6 +140,7 @@ fn plugin(tools: Vec<Tool>, host: Host) -> Plugin {
             locale: "en".into(),
             toml: strings,
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

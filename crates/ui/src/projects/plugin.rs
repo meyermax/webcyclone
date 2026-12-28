@@ -202,6 +202,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             locale: "en".into(),
             toml: include_str!("../../locales/en.toml").into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

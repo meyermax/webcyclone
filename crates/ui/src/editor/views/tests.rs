@@ -146,6 +146,7 @@ fn register(registry: &Registry, _host: &Host) -> Vec<ApiError> {
             locale: "en".into(),
             toml: "name = \"Pad\"\nsheet = \"The sheet\"".into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

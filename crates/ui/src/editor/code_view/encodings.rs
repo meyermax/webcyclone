@@ -270,6 +270,7 @@ fn plugin(parts: Parts) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../../../locales/file_encodings.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

@@ -48,6 +48,7 @@ pub mod package_versions;
 mod paths;
 mod permissions;
 mod pick_lists;
+pub mod pictures;
 mod point;
 mod processes;
 pub mod program_log;
@@ -154,8 +155,8 @@ pub use processes::{
 pub use project::LocalProject;
 pub use project_paths::{EncodingOf, ProjectPaths};
 pub use registry::{
-    AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
-    REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,
+    AgentRule, Allowed, Change, Changes, Contributed, Entry, Pictures, PluginCode, PluginInfo,
+    PluginStats, REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,
     third_party_plugin_name,
 };
 pub use runtime::Runtime;

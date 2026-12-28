@@ -99,7 +99,12 @@ struct State {
     contributions: BTreeMap<ContributionId, (ExtensionPoint, PluginId)>,
     last_contribution: u64,
     subscribers: Subscribers,
+    /// The pictures of the third-party plugins, by the plugin and the path of the file.
+    pictures: BTreeMap<String, Pictures>,
 }
+
+/// The pictures of a plugin by their paths in its folder, checked: `icons/words.svg` (docs/decisions/0216, section 5).
+pub type Pictures = BTreeMap<String, Arc<[u8]>>;
 
 impl Default for Registry {
     fn default() -> Self {
@@ -196,6 +201,8 @@ impl Registry {
             trust,
         )?;
         check::third_party_id(&info)?;
+        check::author(&manifest.id, manifest.author.as_deref(), trust)?;
+        info.author = manifest.author.clone();
         if trust == TrustLevel::ThirdParty {
             check::too_many(&info.id, &manifest.contributions)?;
         }
@@ -657,6 +664,22 @@ impl Registry {
             true => text.to_owned(),
             false => crate::strings::substitute_at_most(text, &[], crate::shown::SHOWN_TEXT),
         }
+    }
+
+    /// The pictures of a third-party plugin from now on: the host has read and checked them, before it registers the
+    /// plugin.
+    pub fn set_pictures(&self, plugin: &str, pictures: Pictures) {
+        let mut state = lock(&self.state);
+        match pictures.is_empty() {
+            true => state.pictures.remove(plugin),
+            false => state.pictures.insert(plugin.to_owned(), pictures),
+        };
+    }
+
+    /// The text of a picture that a third-party plugin names with `icons.icon.picture`, checked to be a picture of shapes;
+    /// `None`: the plugin has no such picture.
+    pub fn picture(&self, plugin: &str, path: &str) -> Option<Arc<[u8]>> {
+        lock(&self.state).pictures.get(plugin)?.get(path).cloned()
     }
 
     /// The name of a plugin in a language.

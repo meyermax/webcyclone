@@ -525,6 +525,8 @@ fn pl11_a_language_of_a_plugin_takes_nothing_of_another_one() {
             module: module.into(),
             highlights: highlights.into(),
             folds: None,
+            structure: None,
+            injections: None,
         }),
         ..language("a4")
     };

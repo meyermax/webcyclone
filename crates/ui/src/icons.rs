@@ -632,6 +632,8 @@ pub fn picture(icon: &Icon) -> Picture {
         Icon::Symbol(kind) => symbol(*kind),
         Icon::Severity(severity) => severity_picture(*severity),
         Icon::Action(action) => action_picture(*action),
+        // The picture is of a plugin, which this does not know: `Registry::picture` has it.
+        Icon::Picture(_) => action_picture(ActionIcon::Plugin),
     }
 }
 
