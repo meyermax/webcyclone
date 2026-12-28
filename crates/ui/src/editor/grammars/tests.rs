@@ -564,8 +564,9 @@ fn pl11_the_windows_hear_what_a_text_declares() {
         }));
         answer
     };
-    let names = |rt: &mut Runtime<State>, answer: async_channel::Receiver<_>| {
-        let mut found: Option<Result<Vec<DocumentSymbol>, ApiError>> = None;
+    type Symbols = Result<Option<webcyclone_core::Answer<Vec<DocumentSymbol>>>, ApiError>;
+    let names = |rt: &mut Runtime<State>, answer: async_channel::Receiver<Symbols>| {
+        let mut found: Option<Symbols> = None;
         for _ in 0..2000 {
             rt.frame(1. / 60.);
             if let Ok(symbols) = answer.try_recv() {
@@ -575,7 +576,7 @@ fn pl11_the_windows_hear_what_a_text_declares() {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let symbols = found.expect("an answer").expect("no error");
-        let symbols = symbols.into_iter();
+        let symbols = symbols.expect("a provider with symbols").value.into_iter();
         let symbols = symbols.map(|one| (one.name, one.depth, one.range.end.line));
         symbols.collect::<Vec<_>>()
     };
