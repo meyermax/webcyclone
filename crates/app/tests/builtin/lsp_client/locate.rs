@@ -129,7 +129,7 @@ fn sec3_a_package_with_another_checksum_is_not_run() {
 }
 
 #[test]
-fn nav1_the_package_is_the_pinned_one_of_this_platform(_cx: &Arc<ManualRuntime>) {
+fn nav1_the_package_is_the_pinned_one_of_this_platform() {
     let url = lsp::package_url().unwrap();
     let name = format!("typescript-{}", platform());
     assert_eq!(

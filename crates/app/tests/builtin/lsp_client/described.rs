@@ -1010,8 +1010,7 @@ fn pl15_a_server_whose_program_is_taken_back_ends() {
 #[test]
 fn pl11_nav1_servers_of_plugins_start_one_at_a_time_and_only_on_the_screen() {
     let runtime = &ManualRuntime::new();
-    let runtime = runtime.clone();
-    let turns = webcyclone_core::Turns::new(runtime);
+    let turns = webcyclone_core::Turns::new(runtime.clone());
     let plugged = Plugged::new(runtime);
     plugged
         .host
