@@ -337,6 +337,18 @@ fn ag13_nothing_is_downloaded_without_the_consent_of_a_person() {
     assert_eq!(question.server, "static.rust-lang.org");
     assert_eq!(question.files.len(), 3);
     assert_eq!(question.download_bytes, pinned.download_bytes());
+    // The room there is, though the directory is not there yet (docs/decisions/0214).
+    assert!(question.free_bytes.is_some_and(|free| free > 0));
+    let mut full = question.clone();
+    full.free_bytes = Some(full.download_bytes + full.installed_bytes);
+    assert!(full.has_room());
+    full.free_bytes = full.free_bytes.map(|bytes| bytes - 1);
+    assert!(!full.has_room());
+    full.free_bytes = None;
+    assert!(
+        full.has_room(),
+        "the system did not say: the person decides"
+    );
     assert_eq!(
         question.place,
         Some(fixture.data().join("toolchains/rust-9.9.9-test-host"))

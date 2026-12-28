@@ -34,8 +34,9 @@ use webcyclone_core::{
 
 use super::{
     Decision, Gate, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins, RecordingEnds,
-    Statuses,
+    Says, Statuses,
     activation::{self, LanguageWatch},
+    content::Content,
     found,
     frozen::{self, FROZEN, FROZEN_TOML, Material},
     global::{Changed, changed_since, folders},
@@ -481,6 +482,14 @@ impl ProjectPlugins {
             let _ = version.recv().await;
             Ok(())
         })
+    }
+
+    /// Reads the folder of the plugin again: it was installed or removed just now.
+    pub fn look_again(&self, id: &str) {
+        for origin in [Origin::Global, Origin::Project] {
+            let job = Job::Refresh(id.to_owned(), origin);
+            let _ = self.0.jobs.try_send(job.now());
+        }
     }
 
     /// Turns the plugin off (`false`) or on (`true`) where it is from: a global plugin in every project of the
@@ -1096,6 +1105,14 @@ impl Project {
             main: draft.map(|draft| draft.main.clone()),
         };
         let fingerprint = material.fingerprint();
+        // What it may do goes with the code that is frozen, when that is the code a person answered about.
+        let (contents, reading, name) = (self.process.clone(), folder.clone(), id.to_owned());
+        let programs = programs_of(&material.read.manifest);
+        let drafted = in_thread("plugin files", move || {
+            contents.contents().of(&reading, &name, &programs).ok()
+        });
+        let drafted = drafted.await.flatten();
+        let drafted = drafted.filter(|content| content.has(material.texts()));
         // The bytecode is made before anything is written: what does not compile is not frozen.
         if let Some(draft) = draft
             && let Some((files, main, links)) = frozen::snapshot_code(&draft.code)
@@ -1126,7 +1143,16 @@ impl Project {
         }
         let seam = self.process.freeze_seam();
         let (writing, name) = (folder.clone(), id.to_owned());
+        let (answers, place, frozen) = (
+            self.process.answers().clone(),
+            self.place(origin),
+            fingerprint.clone(),
+        );
         let written = in_thread("plugin files", move || {
+            if let Some(drafted) = drafted {
+                // An answer that is not written holds in this run.
+                let _ = answers.is_the_same_code(&name, &place, &drafted.fingerprint, &frozen);
+            }
             frozen::write(&writing, &name, &material, seam.as_ref())
         });
         written.await.unwrap_or_else(|| Err(closed_error(id)))?;
@@ -1473,18 +1499,51 @@ impl Project {
                 status.requested = read.manifest.permissions.clone();
                 status.programs = programs_of(&read.manifest);
                 status.place = Some(place);
+                status.code = None;
                 status.asking = None;
             });
             lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
             return;
         }
-        let decision = self.decision.decide(&read.manifest, &place);
-        if let Some(problem) = self.decision.problem() {
-            (self.context.tell)(vec![problem]);
-        }
+        // What runs a frozen global plugin: its module when the record of the gate matches, else its TypeScript, the
+        // state of its port saying why (docs/decisions/0131).
+        let snapshot = match &source {
+            Source::Frozen(snapshot) => Some(snapshot.fingerprint.clone()),
+            Source::Draft => None,
+        };
+        let judged = match origin {
+            Origin::Global => {
+                let data = self.process.data().cloned();
+                let judge =
+                    || super::port::judge(&folder, data.as_deref(), id, snapshot.as_deref());
+                super::port::unless_it_falls(|| self.process.falling(id), judge)
+            }
+            Origin::Project => super::port::Judged {
+                state: port,
+                module: None,
+            },
+        };
         let name = name_of(&read.manifest);
         let programs = programs_of(&read.manifest);
         let requested = read.manifest.permissions.clone().unwrap_or_default();
+        let says = Says::of(&english(&read.manifest).unwrap_or_default());
+        // The code an answer about its permissions is for (docs/decisions/0214).
+        let module = judged.module.as_ref().map(|module| module.sha256());
+        let content = match self.content_of(id, &folder, &requested, &programs, &snapshot, module) {
+            Ok(content) => content,
+            Err(error) => {
+                self.unregister(id, origin);
+                self.failed(id, origin, &folder, error);
+                return;
+            }
+        };
+        let code = content.fingerprint.clone();
+        let decision = self.decision.decide(&read.manifest, &place, &code);
+        if let Some(problem) = self.decision.problem() {
+            (self.context.tell)(vec![problem]);
+        }
+        // A frozen plugin runs from what was read of its snapshot; the files of a draft are read again when it wakes.
+        let bound = (snapshot.is_none() && self.decision.is_bound(id, &place)).then_some(content);
         let (granted, asking) = match decision {
             Decision::Load(granted) => (granted, None),
             Decision::Ask(mut asking) => match asking.meanwhile.clone() {
@@ -1508,8 +1567,10 @@ impl Project {
                         status.granted = None;
                         status.name = name;
                         status.requested = Some(requested);
+                        status.says = says;
                         status.programs = programs;
                         status.place = Some(place);
+                        status.code = Some(code);
                         status.asking = Some(asking);
                     });
                     lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
@@ -1517,29 +1578,12 @@ impl Project {
                 }
             },
         };
-        // What runs a frozen global plugin: its module when the record of the gate matches, else its TypeScript, the
-        // state of its port saying why (docs/decisions/0131).
-        let snapshot = match &source {
-            Source::Frozen(snapshot) => Some(snapshot.fingerprint.clone()),
-            Source::Draft => None,
-        };
-        let judged = match origin {
-            Origin::Global => {
-                let data = self.process.data().cloned();
-                let judge =
-                    || super::port::judge(&folder, data.as_deref(), id, snapshot.as_deref());
-                super::port::unless_it_falls(|| self.process.falling(id), judge)
-            }
-            Origin::Project => super::port::Judged {
-                state: port,
-                module: None,
-            },
-        };
         let state = judged.state.clone();
         self.set(id, origin, &folder, |status| status.port = state);
         match self.lazy(id, origin) {
             None => {
-                self.register(id, origin, folder, read, granted, source);
+                let allowed = (granted, bound);
+                self.register(id, origin, folder, read, allowed, source);
                 if let Some(lazy) = self.lazy(id, origin) {
                     lazy.set_module(judged.module);
                 }
@@ -1548,21 +1592,44 @@ impl Project {
                 // Before the new version is made: the one that answers goes first, so that nothing of the new one is
                 // answered by the old (the probe of the guest, section 8).
                 lazy.set_module(judged.module);
-                self.update(id, origin, &folder, &lazy, read, granted, source);
+                let allowed = (granted, bound);
+                self.update(id, origin, &folder, &lazy, read, allowed, source);
             }
         }
         // Once the registry has what it says: whoever sees the question sees the plugin with its new manifest.
         self.set(id, origin, &self.folder_of(id, origin), |status| {
             status.name = name;
             status.requested = Some(requested);
+            status.says = says;
             status.programs = programs;
             status.place = Some(place);
+            status.code = Some(code);
             status.asking = asking;
             status.frozen = frozen;
             status.draft_differs = draft_differs;
         });
         if origin == Origin::Global {
             self.refresh_duplicate(id);
+        }
+    }
+
+    /// The content of the plugin that an answer about its permissions is for (docs/decisions/0214); nothing is read for
+    /// one that asks for nothing.
+    fn content_of(
+        &self,
+        id: &str,
+        folder: &Path,
+        requested: &Permissions,
+        programs: &[(String, Vec<String>)],
+        snapshot: &Option<String>,
+        module: Option<&str>,
+    ) -> Result<Content, ApiError> {
+        if *requested == Permissions::default() {
+            return Ok(Content::default());
+        }
+        match snapshot {
+            Some(snapshot) => Ok(Content::of_frozen(snapshot, module)),
+            None => self.process.contents().of(folder, id, programs),
         }
     }
 
@@ -1610,7 +1677,7 @@ impl Project {
         origin: Origin,
         folder: PathBuf,
         read: ReadManifest,
-        granted: Permissions,
+        (granted, bound): (Permissions, Option<Content>),
         source: Source,
     ) {
         let frozen = source.is_frozen();
@@ -1645,7 +1712,7 @@ impl Project {
                 .collect(),
         );
         // What a person allowed holds from its first call (docs/decisions/0078).
-        self.registry.set_granted(id, granted.clone());
+        lazy.allow(granted.clone(), bound);
         // Healthy: an error of it later is news again.
         lock(&self.told).remove(&(id.to_owned(), origin));
         let grammars =
@@ -1685,7 +1752,7 @@ impl Project {
         folder: &Path,
         lazy: &Arc<Lazy>,
         read: ReadManifest,
-        granted: Permissions,
+        (granted, bound): (Permissions, Option<Content>),
         source: Source,
     ) {
         let frozen = source.is_frozen();
@@ -1736,7 +1803,7 @@ impl Project {
             }
         }
         // From its next call on: more after an answer, less after one that took it back.
-        self.registry.set_granted(id, granted.clone());
+        lazy.allow(granted.clone(), bound);
         let as_said: Vec<String> = Permission::all(&granted)
             .iter()
             .map(ToString::to_string)
@@ -1808,16 +1875,19 @@ impl Project {
 
     /// The folder is gone: the plugin and its status too, and the bytecode of a frozen one.
     fn forget(&self, id: &str, origin: Origin) {
-        let frozen = self
-            .context
-            .statuses
-            .all()
-            .iter()
-            .any(|status| status.id == id && status.origin == origin && status.frozen);
+        let known = self.context.statuses.all().into_iter();
+        let mut known = known.filter(|status| status.id == id && status.origin == origin);
+        let known = known.next();
+        let frozen = known.as_ref().is_some_and(|status| status.frozen);
+        if let Some(status) = known {
+            let answers = self.process.answers();
+            answers.went(id, &self.place(origin), status.code);
+        }
         self.unregister(id, origin);
         lock(&self.members).remove(&(id.to_owned(), origin));
         lock(&self.told).remove(&(id.to_owned(), origin));
         self.context.statuses.remove(id, origin);
+        self.process.contents().forget(&self.folder_of(id, origin));
         if frozen {
             let (cache, id) = (self.context.bytecode.clone(), id.to_owned());
             let _ = std::thread::Builder::new()
@@ -2008,13 +2078,31 @@ fn programs_of(manifest: &Manifest) -> Vec<(String, Vec<String>)> {
     servers.collect()
 }
 
+/// What a question about a plugin says of its manifest.
+pub(crate) struct Described {
+    /// Its name in English.
+    pub(crate) name: Option<String>,
+    /// The programs that come with it, with their arguments.
+    pub(crate) programs: Vec<(String, Vec<String>)>,
+}
+
+pub(crate) fn describe(manifest: &Manifest) -> Described {
+    Described {
+        name: name_of(manifest),
+        programs: programs_of(manifest),
+    }
+}
+
+/// The texts of a plugin in English.
+fn english(manifest: &Manifest) -> Option<toml::Table> {
+    let mut strings = manifest.strings.iter();
+    let english = strings.find(|strings| strings.locale == "en")?;
+    english.toml.parse().ok()
+}
+
 /// The name of a plugin from its texts in English, for the question to a person.
 fn name_of(manifest: &Manifest) -> Option<String> {
-    let english = manifest
-        .strings
-        .iter()
-        .find(|strings| strings.locale == "en")?;
-    let table: toml::Table = english.toml.parse().ok()?;
+    let table = english(manifest)?;
     let mut value = None;
     let mut table = Some(&table);
     for part in manifest.name_key.split('.') {

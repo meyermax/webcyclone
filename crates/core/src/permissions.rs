@@ -97,6 +97,11 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "plugins.revoke-permissions",
     "plugins.revoke-confirmed",
     "plugins.show-folder",
+    // Bring a plugin from a folder of the computer, and take one away (docs/decisions/0214).
+    "app.install-plugin",
+    "plugins.remove",
+    "plugins.remove-confirmed",
+    "app.remove-plugin",
     // A rollback of the person in the repository of the configuration: an agent may roll back the changes of agents
     // as itself, never as the person (docs/decisions/0094).
     "app.roll-back-agent-change",

@@ -400,7 +400,8 @@ fn summary(status: PluginStatus, window_drawn: bool, threshold: Option<Duration>
     let new: BTreeSet<Permission> = status
         .asking
         .as_ref()
-        .map(|asking| asking.new.clone())
+        // What its code had before it changed waits for the answer too (docs/decisions/0214).
+        .map(|asking| asking.new.union(&asking.before).cloned().collect())
         .unwrap_or_default();
     // The same words as the question of the permissions (docs/decisions/0078).
     let lines = crate::permissions::lines(&requested, &new);
@@ -611,8 +612,10 @@ mod tests {
             granted: None,
             name: None,
             requested: None,
+            says: Default::default(),
             programs: Vec::new(),
             place: None,
+            code: None,
             asking: None,
             account: Account {
                 busiest_code_time: Duration::from_millis(busiest),

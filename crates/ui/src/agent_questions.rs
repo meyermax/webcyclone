@@ -2,21 +2,12 @@
 //! docs/decisions/0212, section 10). Each call of the control API that does such a thing is one question in the window of
 //! its project; nothing is remembered, so the next call asks again.
 //!
-//! The question is a card of its own and no notification. The buttons of a notification run commands that do not say which
-//! question they answer, and an old one stays in the window Notifications: a press there could agree to something that was
-//! asked since. Here every button knows the number of its question ([`Questions::answer`]).
-
-use std::{
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
-};
+//! How a question waits and is answered is [`crate::questions`]; this is what it says.
 
 use webcyclone_core::shown_line;
 
-use crate::bell::Bell;
+pub use crate::questions::TOO_EARLY;
 
-/// A question that has just come to the front is not agreed to: the press was meant for what stood there before.
-pub const TOO_EARLY: Duration = Duration::from_millis(500);
 /// So many lines of a question are drawn; the last one says how many more there are.
 pub const LINES: usize = 200;
 /// The longest name of an agent, and the longest sentence, in characters.
@@ -87,120 +78,21 @@ impl Question {
     }
 }
 
-struct Asked {
-    number: u64,
-    question: Arc<Question>,
-    told: async_channel::Sender<bool>,
-}
-
-/// The questions of a project, the oldest first: the person answers them one after another. A clone is the same list.
-#[derive(Clone, Default)]
-pub struct Questions(Arc<Mutex<(u64, Vec<Asked>)>>);
-
-impl Questions {
-    fn lock(&self) -> MutexGuard<'_, (u64, Vec<Asked>)> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The question is there until what comes back is dropped; `bell` wakes the window.
-    pub fn ask(&self, question: Question, bell: Bell) -> Waiting {
-        let (told, answer) = async_channel::bounded(1);
-        let number = {
-            let mut asked = self.lock();
-            asked.0 += 1;
-            let number = asked.0;
-            asked.1.push(Asked {
-                number,
-                question: Arc::new(question),
-                told,
-            });
-            number
-        };
-        bell.ring();
-        Waiting {
-            number,
-            answer,
-            questions: self.clone(),
-            bell,
-        }
-    }
-
-    /// The one that the person sees, with its number.
-    pub fn front(&self) -> Option<(u64, Arc<Question>)> {
-        let asked = self.lock();
-        let first = asked.1.first()?;
-        Some((first.number, first.question.clone()))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.lock().1.is_empty()
-    }
-
-    /// Answers one question; the one that is not there any more has no answer.
-    pub fn answer(&self, number: u64, is_allowed: bool) {
-        let mut asked = self.lock();
-        if let Some(at) = asked.1.iter().position(|asked| asked.number == number) {
-            let _ = asked.1.remove(at).told.try_send(is_allowed);
-        }
-    }
-}
-
+/// The questions of a project, the oldest first: the person answers them one after another with yes or no.
+pub type Questions = crate::questions::Questions<Question, bool>;
 /// Whoever waits for an answer.
-pub struct Waiting {
-    number: u64,
-    answer: async_channel::Receiver<bool>,
-    questions: Questions,
-    bell: Bell,
-}
-
-impl Waiting {
-    /// `None`: the project is closed.
-    pub async fn answer(&self) -> Option<bool> {
-        self.answer.recv().await.ok()
-    }
-}
-
-impl Drop for Waiting {
-    /// Nobody waits: the agent gave up, or the time is over.
-    fn drop(&mut self) {
-        self.questions
-            .lock()
-            .1
-            .retain(|asked| asked.number != self.number);
-        self.bell.ring();
-    }
-}
-
+pub type Waiting = crate::questions::Waiting<Question, bool>;
 /// The question that the window shows, and since when.
-#[derive(Clone, Debug)]
-pub struct Front {
-    pub number: u64,
-    pub question: Arc<Question>,
-    pub since: Instant,
-}
-
-impl Front {
-    /// The question that is in front now; the one that was there already keeps its time.
-    pub fn next(before: Option<&Self>, questions: &Questions, now: Instant) -> Option<Self> {
-        let (number, question) = questions.front()?;
-        let since = before.filter(|before| before.number == number);
-        Some(Self {
-            number,
-            question,
-            since: since.map_or(now, |before| before.since),
-        })
-    }
-
-    pub fn is_too_early(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.since) < TOO_EARLY
-    }
-}
+pub type Front = crate::questions::Front<Question>;
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use futures_lite::future::{block_on, poll_once};
 
     use super::*;
+    use crate::bell::Bell;
 
     fn question(what: &str) -> Question {
         Question::new("claude", what, Vec::new()).unwrap()
@@ -218,15 +110,15 @@ mod tests {
         let ask = |what: &str| questions.ask(question(what), Bell::default());
         let (first, second, third) = (ask("first"), ask("second"), ask("third"));
         assert_eq!(front(&questions).as_deref(), Some("first"));
-        questions.answer(second.number, true);
+        questions.answer(second.number(), true);
         assert_eq!(block_on(poll_once(first.answer())), None, "it still waits");
         assert_eq!(block_on(second.answer()), Some(true));
-        questions.answer(first.number, false);
+        questions.answer(first.number(), false);
         assert_eq!(block_on(first.answer()), Some(false));
         assert_eq!(front(&questions).as_deref(), Some("third"));
         // An old button answers nothing.
-        questions.answer(first.number, true);
-        questions.answer(second.number, true);
+        questions.answer(first.number(), true);
+        questions.answer(second.number(), true);
         assert_eq!(block_on(poll_once(third.answer())), None);
         drop(third);
         assert!(questions.is_empty());
@@ -244,7 +136,7 @@ mod tests {
         let later = now + TOO_EARLY;
         let shown = Front::next(Some(&shown), &questions, later).unwrap();
         assert!(!shown.is_too_early(later), "it is the same one");
-        questions.answer(first.number, true);
+        questions.answer(first.number(), true);
         let shown = Front::next(Some(&shown), &questions, later).unwrap();
         assert_eq!(shown.question.what(), "second");
         assert!(shown.is_too_early(later) && !shown.is_too_early(later + TOO_EARLY));

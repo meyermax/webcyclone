@@ -48,6 +48,7 @@ use webcyclone_core::{
             HoverText, LineMark, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
             SignatureReason, Target,
         },
+        manifest::Permissions,
         pick_list_handler::PickListHandler,
         pick_lists::PickItem,
         project::ProjectEvent,
@@ -66,7 +67,8 @@ use super::{
     FRAME_PATIENCE, Gate, Origin, PluginState, RecordingEnds, Statuses,
     activation::{missing_handlers, unheard},
     bytecode::BytecodeCache,
-    draft::{Drafts, Failed},
+    content::Content,
+    draft::{Draft, Drafts, Failed},
     found,
     frozen::{self, Snapshot},
     in_thread,
@@ -253,6 +255,8 @@ pub(crate) struct Lazy {
     /// What of its manifest the registry did not take while it took the rest: key bindings that cannot be given on
     /// this platform, each at its line (review C, finding C-8).
     refused: Mutex<Vec<ApiError>>,
+    /// The content of its folder that what it may do is for; `None`, for any (docs/decisions/0214).
+    bound: Mutex<Option<Content>>,
     /// The recording of its calls in the project, while it is recorded (AG-9, docs/decisions/0095).
     recording: Mutex<Option<Arc<Recorder>>>,
     /// See [`Self::told_again`].
@@ -371,6 +375,7 @@ impl Lazy {
             }),
             jobs,
             refused: Mutex::default(),
+            bound: Mutex::default(),
             recording: Mutex::default(),
             told_again: Default::default(),
             code_time: Arc::new(CodeTime::new(context.code_level.clone(), {
@@ -883,6 +888,25 @@ impl Lazy {
         })
     }
 
+    /// What a person allowed it, from its next call on. `bound`: the content of its folder they allowed it for; `None`,
+    /// whatever its folder has (docs/decisions/0214).
+    pub(crate) fn allow(&self, granted: Permissions, bound: Option<Content>) {
+        let mut before = lock(&self.bound);
+        *before = bound;
+        self.context.registry.set_granted(&self.id, granted);
+    }
+
+    /// Before a line of the draft runs: its files were read after the person's answer was looked up. Code that is not
+    /// what they allowed something for has nothing; the look at the folder that its change causes asks them.
+    fn compare(&self, draft: &Draft) {
+        let bound = lock(&self.bound);
+        let texts = draft.sources.values().map(|text| text.as_bytes());
+        if bound.as_ref().is_some_and(|content| !content.has(texts)) {
+            let registry = &self.context.registry;
+            registry.set_granted(&self.id, Permissions::default());
+        }
+    }
+
     /// What it may do changed: a recording of what it did with the permissions before ends.
     pub(crate) fn permissions_changed(&self, granted: &[String]) {
         let differs = lock(&self.recording)
@@ -1173,6 +1197,7 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
+        self.compare(&draft);
         let extras = self.extras_for(&draft.fingerprint);
         let recorded = extras.recording.clone();
         let running = self.context.host.plugin_with(

@@ -1099,11 +1099,12 @@ pub(crate) fn forge_answer(config: &Path, plugin: &str, permission: &str) {
         .iter_mut()
         .find(|entry| entry.get("id").and_then(|id| id.as_str()) == Some(plugin));
     match found {
-        Some(entry) => entry
-            .get_mut("granted")
-            .and_then(|granted| granted.as_array_mut())
-            .unwrap()
-            .push(permission.into()),
+        Some(entry) => {
+            let entry = entry.as_table_mut().unwrap();
+            entry.insert("follows-edits".into(), true.into());
+            let granted = entry.get_mut("granted").unwrap();
+            granted.as_array_mut().unwrap().push(permission.into());
+        }
         None => {
             let mut entry = toml::Table::new();
             entry.insert("id".into(), plugin.into());
@@ -1112,6 +1113,8 @@ pub(crate) fn forge_answer(config: &Path, plugin: &str, permission: &str) {
                 "granted".into(),
                 toml::Value::Array(vec![permission.into()]),
             );
+            // For whatever its code is (docs/decisions/0214).
+            entry.insert("follows-edits".into(), true.into());
             plugins.push(toml::Value::Table(entry));
         }
     }
@@ -1287,7 +1290,7 @@ fn ag5_sec2_what_an_agent_writes_into_the_decisions_takes_no_effect_whatever_the
         // The person allowed it the files of the project in a run before.
         std::fs::write(
             answers_of(config),
-            "format = 1\n\n[[plugin]]\nid = \"acme.takes\"\nplace = \"global\"\ngranted = [\"files.read:project\"]\n",
+            "format = 1\n\n[[plugin]]\nid = \"acme.takes\"\nplace = \"global\"\ngranted = [\"files.read:project\"]\nfollows-edits = true\n",
         )
         .unwrap();
     });
