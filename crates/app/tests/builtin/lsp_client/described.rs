@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use webcyclone_app::language_servers::{self, FolderOf};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    SettingsFiles, SettingsStore, TrustLevel,
+    Registry, SettingsFiles, SettingsStore, TrustLevel,
     api::{
         Handlers, Plugin,
         documents::{Document, Documents as _},
