@@ -19,6 +19,7 @@ use super::lists;
 use crate::{
     editor::menu::view::{List, open_list},
     menus::{Item, Line},
+    whose,
     window::State,
 };
 
@@ -56,7 +57,13 @@ fn servers(s: &State) -> Vec<(String, String)> {
     let all = registry.all::<LanguageServer>().into_iter();
     let own = all.filter(|entry| is_for_typescript(&entry.value));
     let named = own.map(|entry| {
-        let title = registry.text(entry.plugin.as_str(), &entry.value.title_key, "en");
+        let plugin = entry.plugin.as_str();
+        let title = registry.text(plugin, &entry.value.title_key, "en");
+        // A plugin may call its server as the one of the program is called.
+        let title = match whose::beside(registry, plugin, &title) {
+            Some(whose) => format!("{title} ({whose})"),
+            None => title,
+        };
         (entry.value.id.clone(), title)
     });
     named.collect()

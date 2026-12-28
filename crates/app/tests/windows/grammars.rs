@@ -22,7 +22,7 @@ use webcyclone_plugin_host::lifecycle::{Decision, GrantAsked, LoadDecision, Plug
 use webcyclone_ui::{
     editor::{grammars::Syntax, menu::view::item_key},
     projects::desk::{Desk, Directory, Making, Person, cards},
-    testing::{click, press_keys, select, type_text},
+    testing::{click, press_keys, select, type_text, words_under_pointer},
 };
 
 const JSON: &str = r#"
@@ -593,10 +593,12 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
     assert_eq!(says(), 0, "nothing of the plugin stays");
     assert_eq!((of_project(), of_plugin()), (3, 2));
     let client = webcyclone_core::client_of_server("acme.lines.server");
-    click(
-        &mut desk.front().rt,
-        &format!("status-item-{client}.status"),
-    );
+    let item = format!("status-item-{client}.status");
+    // The program made the client, and the server is of the plugin all the same.
+    let words = words_under_pointer(&mut desk.front().rt, &item);
+    let whose = words.iter().any(|words| words.contains("acme.lines"));
+    assert!(whose, "{words:?}");
+    click(&mut desk.front().rt, &item);
     desk.settle(3);
     click(&mut desk.front().rt, &item_key("both"));
     desk.wait("both answer again", |_| {

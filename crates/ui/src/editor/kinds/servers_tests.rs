@@ -91,6 +91,11 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
     settle(&mut rt, 2);
     let words = rows(&mut rt);
     assert!(words.iter().all(Option::is_some), "{words:?}");
+    // Whose they are, or a plugin could pass for the program.
+    assert!(
+        words[2].as_ref().unwrap().contains("(acme.tools)"),
+        "{words:?}"
+    );
     let of_css = element_text(&rt, &item_key("only:acme.tools.css"));
     assert_eq!(of_css, None);
     for server in ["acme.tools.fast", "acme.tools.strict"] {
