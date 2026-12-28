@@ -943,6 +943,12 @@ pub async fn read_times(path: String) -> Result<Vec<EntryTime>, ApiError>;
 When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry.
 
 ```rust
+pub fn absolute_path(path: &str) -> Result<String, ApiError>;
+```
+
+The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the command `editor.open-file`, and for a program, whose arguments nobody expands.
+
+```rust
 pub fn is_trusted() -> bool;
 ```
 
@@ -973,6 +979,22 @@ pub struct EntryTime {
     pub modified: u64,
 }
 
+#[derive(Clone, Copy)]
+pub enum EndedProgram {
+    /// The number that `processes.start` gave.
+    Process(u32),
+    /// The number that `terminals.run` gave.
+    Run(u32),
+}
+
+/// A program that is gone.
+#[derive(Clone, Copy)]
+pub struct ProgramEnd {
+    pub program: EndedProgram,
+    /// The exit code; absent when it was killed.
+    pub code: Option<i32>,
+}
+
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ChangeKind {
     /// For a directory its contents are new too.
@@ -1000,6 +1022,12 @@ pub enum ProjectEvent {
     /// that is woken was being loaded: look again at these files and directories, at the directories with
     /// everything in them. Empty means the whole project, and `is-trusted` too.
     Rescan(Vec<String>),
+    /// A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+    /// back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+    /// `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+    /// a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+    /// before the call that started it has given the number. Added in 0.4.3.
+    ProgramEnded(ProgramEnd),
 }
 ```
 

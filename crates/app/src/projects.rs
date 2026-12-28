@@ -11,7 +11,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    ProjectTrust, Registry, Runtime,
+    LocalProject, ProjectTrust, Registry, Runtime,
     api::{Host, Plugin, errors::ApiError, plugins::Plugins},
     rust_toolchain::RustToolchain,
 };
@@ -221,13 +221,20 @@ impl Joining for NewProject {
         let telling = project.messages.clone();
         let withdrawing = project.messages.clone();
         let decision = self.program.startup.decision.clone();
+        let mut services = self.host.unwrap_or_else(|| project.host.clone());
+        // Every path that a third-party plugin names is checked against what a person allowed it, so its directories may be
+        // outside of the project; the ones of the built-in plugins may not (docs/decisions/0216).
+        if let Ok(local) = LocalProject::new(&project.root, project.runtime.clone()) {
+            let local = local.with_trust(self.trust.clone());
+            services.project = Arc::new(local.with_what_is_outside());
+        }
         // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
         // manifests; their code runs after the first frame, when something needs it.
         let plugins = ProjectPlugins::start(
             &self.of_process,
             ProjectParts {
                 calls: project.calls.clone(),
-                services: self.host.unwrap_or_else(|| project.host.clone()),
+                services,
                 runtime: project.runtime.clone(),
                 root: project.root.clone(),
                 trust: self.trust,

@@ -262,7 +262,7 @@ pub fn is_for_a_person(command: &str) -> bool {
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 74] = [
+pub const RULES: [(&str, Need); 75] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -272,6 +272,7 @@ pub const RULES: [(&str, Need); 74] = [
     ("project.root", Need::Nothing),
     ("project.read-directory", Need::ReadFiles),
     ("project.read-times", Need::ReadFiles),
+    ("project.absolute-path", Need::ReadFiles),
     ("project.is-trusted", Need::Nothing),
     // The list and the events are about the files that the plugin may read.
     ("documents.open-documents", Need::ReadFiles),

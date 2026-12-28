@@ -202,6 +202,11 @@ impl Child {
         self.shared().outputs[which].kept.len()
     }
 
+    /// The exit code of a process that has ended; none when it was killed.
+    pub(super) fn exit_code(&self) -> Option<i32> {
+        self.shared().exit.flatten()
+    }
+
     pub(super) fn has_ended(&self) -> bool {
         self.ended.0.is_closed()
     }
@@ -844,10 +849,11 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         let message = format!("no thread for it: {error}");
         slot.deliver(inner, Err(cannot_start(&plan.place, message)));
         inner.forget(child.number);
-    } else {
-        slot.deliver(inner, Ok(child.number));
+        return child.wait_for_end(&mut process);
     }
+    slot.deliver(inner, Ok(child.number));
     child.wait_for_end(&mut process);
+    inner.tell_end(&child);
 }
 
 /// A program in a pseudoterminal: one output, the input is typing, the end is a hang-up.
@@ -893,10 +899,11 @@ fn run_in_terminal(
         let message = format!("no thread for it: {error}");
         slot.deliver(inner, Err(cannot_start(&plan.place, message)));
         inner.forget(child.number);
-    } else {
-        slot.deliver(inner, Ok(child.number));
+        return child.wait_for_end(&mut process);
     }
+    slot.deliver(inner, Ok(child.number));
     child.wait_for_end(&mut process);
+    inner.tell_end(&child);
 }
 
 /// Windows: the pseudoterminal of the system (ConPTY) is not there yet (docs/decisions/0050).

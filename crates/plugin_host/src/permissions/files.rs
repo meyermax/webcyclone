@@ -386,10 +386,13 @@ impl ProjectFiles {
         }
     }
 
-    /// Whether a path is in a place of `scopes` and not closed, by its name alone, without the disk: for what only
-    /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
-    /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
-    /// real path once it is known.
+    /// The path that `project.absolute-path` is asked for, with the home directory in place of `~/`: the check is of the file
+    /// that the answer names. `None`: there is no home directory.
+    pub(crate) fn at_home(&self, path: &str) -> Option<String> {
+        let absolute = self.paths.at_home(path, self.home.as_deref()).ok()?;
+        Some(absolute.to_string_lossy().into_owned())
+    }
+
     /// Why no permission lets the plugin name the file `path`, by its name only: it is in a closed place.
     pub(crate) fn closed_by_name(&self, path: &str, plugin: &str) -> Option<&'static str> {
         let name = self.name(path).ok()?;
@@ -397,6 +400,10 @@ impl ProjectFiles {
         self.closed(&absolute, false, plugin)
     }
 
+    /// Whether a path is in a place of `scopes` and not closed, by its name alone, without the disk: for what only
+    /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
+    /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
+    /// real path once it is known.
     pub(crate) fn covers_by_name(&self, scopes: &[&FileScope], path: &str, plugin: &str) -> bool {
         let Ok(name) = self.name(path) else {
             return false;
