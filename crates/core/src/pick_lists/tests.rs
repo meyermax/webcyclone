@@ -177,6 +177,11 @@ fn s7_pl16_a_question_of_a_plugin_is_short_and_there_is_no_queue() {
     let pending = described(&requests);
     assert_eq!(pending.len(), MOST_PENDING);
     assert!(pending.last().unwrap().contains("999"), "{pending:?}");
+    let oldest = (1000 - MOST_PENDING).to_string();
+    assert!(
+        pending[0].contains(&oldest),
+        "the last ones are kept: {pending:?}"
+    );
 
     let file = "x".repeat(MOST_TO_BEGIN_WITH + 1);
     let refused = service.ask_text("acme.ask.prompt".into(), file, None, Vec::new());
