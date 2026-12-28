@@ -663,13 +663,13 @@ fn ed6_the_server_formats_the_whole_document_with_its_indentation() {
         [TextEdit::new(range((1, 0), (1, 0)), "\t".to_owned())]
     );
 
-    // A range is not formatted at this stage.
-    let asked = client
-        .host
-        .calls
-        .format(&document, Some(range((0, 0), (1, 0))))
-        .unwrap();
-    assert!(client.result(asked, runtime).unwrap().is_none());
+    // A part of it (N21).
+    let part = Some(range((0, 0), (1, 0)));
+    let asked = client.spawn(client.host.calls.format(&document, part).unwrap(), runtime);
+    let question = server.take_request("textDocument/rangeFormatting");
+    assert_eq!(question["params"]["range"], lsp_range((0, 0), (1, 0)));
+    server.answer(&question["id"], json!([]));
+    assert_eq!(asked.take(runtime).unwrap().unwrap().value, []);
     assert_eq!(server.methods(), Vec::<String>::new());
 }
 

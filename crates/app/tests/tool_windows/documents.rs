@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use rune::Runtime;
 use serde_json::{Value, json};
-use webcyclone_core::api::{commands::Argument, documents::DocumentEvent};
+use webcyclone_core::api::{
+    commands::Argument, documents::DocumentEvent, positions::offset, text::Position,
+};
 use webcyclone_ui::{
     State,
     editor::files::MOVE_FILE,
@@ -27,19 +29,24 @@ const LONGEST: Duration = Duration::from_secs(20);
 /// So long nothing is waited for.
 const WHILE: Duration = Duration::from_millis(200);
 
-/// What the server was told about the documents and the settings, in order.
-fn told(project: &TestProject) -> Vec<Value> {
+/// What the server was told, in order.
+fn everything(project: &TestProject) -> Vec<Value> {
     let told = std::fs::read_to_string(place(project).join("asked.told")).unwrap_or_default();
     // The last line may be half written.
     let whole = told
         .split_inclusive('\n')
         .filter(|line| line.ends_with('\n'));
-    let told = whole.map(|line| serde_json::from_str::<Value>(line).expect("JSON"));
-    let is_about = |method: &str| {
-        method.starts_with("textDocument/did") || method == "workspace/didChangeConfiguration"
-    };
-    told.filter(|message| message["method"].as_str().is_some_and(is_about))
+    whole
+        .map(|line| serde_json::from_str(line).expect("JSON"))
         .collect()
+}
+
+/// What it was told about the documents; the settings come when they are others, between them.
+fn told(project: &TestProject) -> Vec<Value> {
+    let mut told = everything(project);
+    let is_about = |method: &str| method.starts_with("textDocument/did");
+    told.retain(|message| message["method"].as_str().is_some_and(is_about));
+    told
 }
 
 fn method(message: &Value) -> &str {
@@ -166,7 +173,7 @@ fn nav1_a_renamed_file_is_closed_and_opened_with_its_name() {
 /// NAV-1: the indentation that `.editorconfig` says for the file reaches the server before the next question about it.
 #[test]
 fn nav1_the_indentation_of_editorconfig_reaches_the_server() {
-    let (project, mut rt, known) = started("{}");
+    let (project, mut rt, _) = started("{}");
     let is_of_tabs = |s: &State| s.editor.front().is_some_and(|tab| tab.indentation.tabs);
     assert!(!is_of_tabs(&rt.state));
     let config = "root = true\n[*.ts]\nindent_style = tab\nindent_size = 2\n";
@@ -177,14 +184,15 @@ fn nav1_the_indentation_of_editorconfig_reaches_the_server() {
     let began = Instant::now();
     let settings = loop {
         settle(&mut rt, 1);
-        let mut news = told(&project).split_off(known).into_iter();
-        if let Some(said) = news.rfind(|it| method(it) == "didChangeConfiguration") {
-            break said["params"]["settings"]["editor"].clone();
+        // A question of the editor itself may have told it before the letter did.
+        let editor = |message: Value| message["params"]["settings"]["editor"].clone();
+        let mut settings = everything(&project).into_iter().map(editor);
+        if let Some(settings) = settings.rfind(|it| it["insertSpaces"] == false) {
+            break settings;
         }
         assert!(began.elapsed() < LONGEST, "the server is not told");
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(settings["insertSpaces"], false);
     assert_eq!(settings["tabSize"], 2);
 }
 
@@ -221,10 +229,17 @@ fn nav2_an_item_accepted_in_the_editor_reaches_the_server() {
     assert_eq!(changes.len(), 1, "{news:?}");
     let change = &changes[0]["params"];
     assert_eq!(change["textDocument"]["version"], version(&rt));
-    let texts = change["contentChanges"].as_array().unwrap().iter();
-    let texts: Vec<&Value> = texts.map(|edit| &edit["text"]).collect();
-    // From the end, so that the first one does not move the second.
-    assert_eq!(texts, ["имя", "// 👋\n"], "{change}");
+    // However many edits it is, the server comes to the text of the editor.
+    let mut heard = TEXT.to_owned();
+    for edit in change["contentChanges"].as_array().unwrap() {
+        let at = |end: &str| {
+            let number = |name: &str| edit["range"][end][name].as_u64().unwrap() as u32;
+            offset(&heard, Position::new(number("line"), number("character")))
+        };
+        let range = at("start")..at("end");
+        heard.replace_range(range, edit["text"].as_str().unwrap());
+    }
+    assert_eq!(heard, expected);
 }
 
 /// NAV-1: when events of the plugin were lost, it takes the documents again from the editor. What the server has is the same,
