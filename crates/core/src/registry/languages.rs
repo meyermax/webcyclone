@@ -2,9 +2,9 @@
 //! docs/decisions/0207, 0215). A plugin is code of somebody else: it takes no file from the program by being there. Until the
 //! person gives it the files of its language, they are in the one of the program, and so is the name when both have one.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
-use super::{Registry, State, check::is_of_the_program, tables::Stored as _};
+use super::{Entry, Registry, State, check::is_of_the_program, tables::Stored as _};
 use crate::{api::languages::Language, lock};
 
 /// A plugin and the id of its language.
@@ -75,11 +75,11 @@ impl Registry {
 
     /// The languages of plugins, the ones whose names count first: the ones the person gave their files, the ones of the
     /// program, the others.
-    pub(super) fn languages_by_rank(&self) -> Vec<Language> {
+    pub(super) fn languages_by_rank(&self) -> Vec<Arc<Entry<Language>>> {
         let state = lock(&self.state);
         let mut all = Language::table(&state.tables).all();
         all.sort_by_key(|entry| state.rank_of(entry.plugin.as_str(), &entry.value.id));
-        all.into_iter().map(|entry| entry.value.clone()).collect()
+        all
     }
 }
 
