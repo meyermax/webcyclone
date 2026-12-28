@@ -27,12 +27,14 @@ const LINES: usize = 100_000;
 /// One change every twenty lines, as in the file of the benchmark (`scripts/benchmark/repository.sh`).
 const CHANGES: usize = LINES / 20;
 
-/// The most a tab holds, in bytes, with every line shown, dressed and scrolled through.
-const OPEN: usize = 130_000_000;
-/// The most the window keeps when the first of them is closed: what it drew the lines with, which the next one uses.
+/// The most a tab holds, in bytes, with every line shown, dressed and scrolled through: 98.8 MB on 2026-12-28, the same
+/// to a tenth of a thousandth in two runs side by side.
+const OPEN: usize = 110_000_000;
+/// The most the window keeps when the first of them is closed: what it drew the lines with, 31.8 MB. The next one takes
+/// its place.
 const KEPT: usize = 45_000_000;
-/// The most that one more of them leaves behind.
-const LEFT: usize = 4_000_000;
+/// The most that one more of them leaves behind: less than the text of a side. It was nothing.
+const LEFT: usize = 2_000_000;
 
 /// How long the test waits for a thread of the program: a machine that builds beside it takes its time. The lines and their
 /// colors come in two seconds; before the place of a line was counted on the way (`webcyclone_ui::editor::code::tokens`),
@@ -119,16 +121,10 @@ fn show(rt: &mut Runtime<State>, path: &str, differences: &str) {
     });
 }
 
-fn close(rt: &mut Runtime<State>) {
-    execute(rt, "editor.close-tab", Vec::new());
-    assert!(rt.state.editor.views.is_empty(), "no tab of a difference");
-}
-
-/// Opens the difference of the big file, goes through its lines and closes it: what the process holds with the tab, and
-/// without it.
-fn open_and_close(rt: &mut Runtime<State>) -> (usize, usize) {
+/// Opens the difference of the big file and goes through its lines, a page after a page, then to the end: a row that is
+/// kept after it was drawn is in the count.
+fn open(rt: &mut Runtime<State>) {
     show(rt, BIG_FILE, &format!("{CHANGES} differences"));
-    // A page after a page, then the end: a row that is kept after it was drawn is in the count.
     let [x, y, width, height] = rect(rt, BODY);
     let mut wheel = |points: f32| {
         rt.wheel(x + width / 4., y + height / 2., -points);
@@ -142,17 +138,18 @@ fn open_and_close(rt: &mut Runtime<State>) -> (usize, usize) {
     let last = format!("Step {}:", LINES / 7 * 7);
     let shown = lines(rt, "diff-code-new");
     assert!(shown.iter().any(|it| it.contains(&last)), "{shown:?}");
-    let open = held();
-    close(rt);
-    // The threads of the tab end a little after it.
-    settle(rt, 2);
+}
+
+/// Closes the tab. The threads of it end a little after it.
+fn close(rt: &mut Runtime<State>) {
+    execute(rt, "editor.close-tab", Vec::new());
+    wait_for(rt, "no tab", |rt| rt.state.editor.views.is_empty());
     thread::sleep(Duration::from_millis(500));
     settle(rt, 2);
-    (open, held())
 }
 
 /// QA-1, GIT-3: a tab with 100 thousand lines and 5000 changes holds no more than [`OPEN`]; the window keeps no more than
-/// [`KEPT`] of the first one, and no more than [`LEFT`] of each one after it.
+/// [`KEPT`] of the first one, and no more than [`LEFT`] of the one after it.
 #[test]
 fn qa1_git3_the_difference_of_100_thousand_lines_keeps_the_memory_down() {
     let project = repository();
@@ -169,23 +166,31 @@ fn qa1_git3_the_difference_of_100_thousand_lines_keeps_the_memory_down() {
     execute(&mut rt, "git.diff-collapse-unchanged", Vec::new());
     close(&mut rt);
     let before = held();
-    let (first, kept) = open_and_close(&mut rt);
-    let (second, after) = open_and_close(&mut rt);
-    let counted = format!("{before} before, {first}, {kept} closed, {second}, {after} closed");
-    println!("{counted}");
-    let open = second.saturating_sub(kept);
-    assert!(
-        open <= OPEN,
-        "the tab holds {open}, at most {OPEN}: {counted}"
-    );
+    open(&mut rt);
+    close(&mut rt);
+    let kept = held();
+    open(&mut rt);
+    let with_the_tab = held();
+    close(&mut rt);
+    let after = held();
+
+    let holds = with_the_tab.saturating_sub(kept);
     let keeps = kept.saturating_sub(before);
+    let leaves = after.saturating_sub(kept);
+    let counted = format!(
+        "{before} before, {kept} after the first one, {with_the_tab} with the second one, {after} after it"
+    );
+    println!("{counted}");
+    assert!(
+        holds <= OPEN,
+        "the tab holds {holds}, at most {OPEN}: {counted}"
+    );
     assert!(
         keeps <= KEPT,
         "the window keeps {keeps}, at most {KEPT}: {counted}"
     );
-    let left = after.saturating_sub(kept);
     assert!(
-        left <= LEFT,
-        "one more leaves {left}, at most {LEFT}: {counted}"
+        leaves <= LEFT,
+        "one more leaves {leaves}, at most {LEFT}: {counted}"
     );
 }
