@@ -484,6 +484,14 @@ impl ProjectPlugins {
         })
     }
 
+    /// Reads the folder of the plugin again: it was installed or removed just now.
+    pub fn look_again(&self, id: &str) {
+        for origin in [Origin::Global, Origin::Project] {
+            let job = Job::Refresh(id.to_owned(), origin);
+            let _ = self.0.jobs.try_send(job.now());
+        }
+    }
+
     /// Turns the plugin off (`false`) or on (`true`) where it is from: a global plugin in every project of the
     /// process, a plugin of the project in this one; remembered with the answers of a person
     /// (`Answers::set_enabled`, docs/decisions/0081). A plugin that is turned off goes from the registry and none
@@ -2066,6 +2074,21 @@ fn programs_of(manifest: &Manifest) -> Vec<(String, Vec<String>)> {
             _ => None,
         });
     servers.collect()
+}
+
+/// What a question about a plugin says of its manifest.
+pub(crate) struct Described {
+    /// Its name in English.
+    pub(crate) name: Option<String>,
+    /// The programs that come with it, with their arguments.
+    pub(crate) programs: Vec<(String, Vec<String>)>,
+}
+
+pub(crate) fn describe(manifest: &Manifest) -> Described {
+    Described {
+        name: name_of(manifest),
+        programs: programs_of(manifest),
+    }
 }
 
 /// The texts of a plugin in English.

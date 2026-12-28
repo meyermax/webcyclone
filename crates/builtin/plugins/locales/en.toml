@@ -39,6 +39,8 @@ show-folder = "Show Plugin Folder"
 show-log = "Show Plugin Log"
 record = "Record Plugin Calls"
 stop-recording = "Stop Recording Plugin Calls"
+remove = "Remove Plugin…"
+remove-confirmed = "Remove the Plugin Now"
 
 # The lists of Find Action: the plugins an action fits.
 [choose]
@@ -55,6 +57,7 @@ show-folder = "Show Plugin Folder"
 show-log = "Show Plugin Log"
 record = "Record Plugin Calls"
 stop-recording = "Stop Recording Plugin Calls"
+remove = "Remove Plugin"
 placeholder = "The plugin"
 
 [settings]
@@ -67,6 +70,9 @@ unfreeze-button = "Unfreeze"
 revoke-title = "Revoke Plugin Permissions"
 revoke-question = "Take back everything %{name} may do? From its next call on it does only what needs no permission, and it is not asked again for the same permissions until you review them."
 revoke-button = "Revoke"
+remove-title = "Remove Plugin"
+remove-question = "Remove %{name}? Its folder goes to the Trash, whence you can put it back: %{folder}. What you allowed it is forgotten: put back or installed again, it asks anew. What it kept in its storage and in the keychain stays."
+remove-button = "Move to Trash"
 
 [notifications]
 nothing = "%{action}: no third-party plugin of the project fits."

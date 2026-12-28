@@ -71,6 +71,8 @@ pub struct Consent {
     pub keeps: Option<(String, bool)>,
     pub allow: String,
     pub refuse: String,
+    /// It cannot be agreed to now: a line says why.
+    pub is_impossible: bool,
 }
 
 impl Consent {
@@ -173,7 +175,8 @@ impl Shown {
 
     /// Whether there is something to agree to.
     pub fn has_something(&self) -> bool {
-        self.ticked.is_empty() || self.ticked.contains(&true)
+        let is_ticked = self.ticked.is_empty() || self.ticked.contains(&true);
+        is_ticked && !self.front.question.is_impossible
     }
 
     /// A press on the check box of a choice. Not in the first moment: the press was meant for something else.
@@ -255,6 +258,11 @@ mod tests {
         let shown = Shown::next(Some(&shown), &consents, later).unwrap();
         assert!(shown.has_something() && shown.agreed(later).is_none());
         assert!(shown.agreed(later + TOO_EARLY).is_some());
+        let mut impossible = consent(Vec::new());
+        impossible.is_impossible = true;
+        let _third = consents.ask(impossible, Bell::default());
+        let shown = Shown::next(Some(&shown), &consents, later).unwrap();
+        assert!(!shown.has_something() && shown.agreed(later + TOO_EARLY).is_none());
     }
 
     /// SEC-1: the words of a plugin are cut and show what is not seen.

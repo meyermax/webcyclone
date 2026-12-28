@@ -550,7 +550,7 @@ pub(crate) fn revoke(
     Ok(())
 }
 
-fn unknown_plugin(command: &str, args: &[Argument]) -> ApiError {
+pub(crate) fn unknown_plugin(command: &str, args: &[Argument]) -> ApiError {
     let named = args.iter().find(|arg| arg.name == PLUGIN_ARGUMENT);
     let named = named.map_or_else(String::new, |arg| format!("{:?}", arg.value));
     webcyclone_core::ErrorCode::PluginUnknown.error(

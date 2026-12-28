@@ -275,3 +275,203 @@ fn pl15_rel1_an_answer_refused_for_a_moment_is_written_again_whole() {
         "nobody hears of it: {messages:?}"
     );
 }
+
+/// The person agrees to the question in the corner, a moment after it came.
+fn agree(running: &Running) {
+    std::thread::sleep(TOO_EARLY);
+    running.settle();
+    running.click(ALLOW_KEY);
+}
+
+fn words(running: &Running) -> String {
+    let words = testing::element_text(&running.rt.borrow(), CONSENT_KEY);
+    words.expect("a question")
+}
+
+fn told(running: &Running, notification: &str) -> bool {
+    let notifications = running.notifications();
+    notifications
+        .iter()
+        .any(|shown| shown.starts_with(notification))
+}
+
+/// PL-20, PL-18, U17 (docs/decisions/0214): a plugin is installed from a folder after the person read what comes; it runs
+/// nothing and asks for its permissions as any other. Installed again, it takes the place of the version before, whose
+/// answer does not hold for it. Removed, its folder is in the Trash and the answer is forgotten.
+#[cfg(target_os = "macos")]
+#[test]
+fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
+    let (profile, running) = start(|_| {});
+    first_frame(&running);
+    let trash = tempfile::tempdir().unwrap();
+    let _trash = webcyclone_core::writes::trash_into(trash.path());
+    let downloads = tempfile::tempdir().unwrap();
+    write_asker(downloads.path());
+    std::fs::write(profile.project().join("notes.txt"), "a note\n").unwrap();
+    let folder = downloads.path().join(ASKER);
+    let install = |running: &Running| {
+        running.update(|s| {
+            let program = webcyclone_app::program::of(s).unwrap();
+            let bell = s.bell.clone();
+            webcyclone_app::plugin_folders::install(&running.app, &program, bell, folder.clone());
+        });
+        running.until("the question", |running| question(running).is_some());
+        running.settle();
+    };
+    install(&running);
+    assert_eq!(question(&running).as_deref(), Some("Install Asker?"));
+    let said = words(&running);
+    for part in [
+        "Asker (acme.asker) 1.2.0",
+        "From ",
+        "3 files, 0.0 MB",
+        "It will ask for:",
+        "– Read the files of the project",
+        "– Keep its secrets in the keychain",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    let installed = profile.plugins().join(ASKER);
+    std::thread::sleep(TOO_EARLY);
+    running.settle();
+    running.click(REFUSE_KEY);
+    running.settle();
+    assert!(!installed.exists(), "cancelled");
+
+    install(&running);
+    agree(&running);
+    running.until("it is found", |running| {
+        told(running, "app.plugin-installed") && asks(running)
+    });
+    assert!(installed.join("src/main.ts").is_file());
+    assert_eq!(status(&running).state, PluginState::WaitsForPermissions);
+    review(&running);
+    running.click(&choice_key(0));
+    running.click(ALLOW_KEY);
+    running.until("allowed", |running| !granted(running).is_empty());
+
+    // Another version over it.
+    std::fs::write(folder.join("src/main.ts"), format!("{MAIN}// two\n")).unwrap();
+    install(&running);
+    assert!(words(&running).contains("It takes the place of version 1.2.0"));
+    agree(&running);
+    running.until("it asks again", asks);
+    assert_eq!(granted(&running), [""; 0]);
+    assert_eq!(std::fs::read_dir(trash.path()).unwrap().count(), 1);
+
+    // The window Plugins asks, then its command does it.
+    let answers = profile.paths().plugin_permissions();
+    let kept = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+    assert!(kept(&answers).contains("files.read:project"));
+    running.execute_by_person("plugins.remove", vec![Argument::new("plugin", ASKER)]);
+    assert!(installed.exists(), "not before the answer");
+    let removal = vec![
+        Argument::new("plugin", ASKER),
+        Argument::new("origin", "global"),
+    ];
+    running.execute_by_person("plugins.remove-confirmed", removal);
+    running.until("it is gone", |running| {
+        told(running, "app.plugin-removed") && running.app.plugins.statuses().is_empty()
+    });
+    assert!(!installed.exists() && !asks(&running));
+    assert!(!kept(&answers).contains("files.read:project"));
+    assert_eq!(std::fs::read_dir(trash.path()).unwrap().count(), 2);
+}
+
+/// PL-20: a folder without a plugin is refused with what is wrong; nobody is asked.
+#[test]
+fn s7_pl20_a_folder_without_a_plugin_is_refused() {
+    let (_profile, running) = start(|_| {});
+    let empty = tempfile::tempdir().unwrap();
+    running.update(|s| {
+        let program = webcyclone_app::program::of(s).unwrap();
+        let folder = empty.path().to_owned();
+        webcyclone_app::plugin_folders::install(&running.app, &program, s.bell.clone(), folder);
+    });
+    let message = running.the_message();
+    assert!(message.contains("plugin.toml"), "{message}");
+    assert_eq!(question(&running), None);
+}
+
+/// Counts the downloads it is asked for and gives none: the tests do not use the network.
+#[derive(Default)]
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl webcyclone_core::Fetch for Counting {
+    fn fetch(&self, url: &str, _: &Path, _: &dyn Fn() -> bool) -> Result<(), String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(format!("the tests do not download {url}"))
+    }
+}
+
+/// AG-13, AG-5 (docs/decisions/0127, 0214): only a person allows the download of the compiler of Rust, in the window. The
+/// question says what, from where, how much and how much room there is; closed it asks on, refused nothing is downloaded,
+/// agreed to it is remembered and begins, and a failure is told.
+#[test]
+fn ag13_ag5_only_a_person_allows_the_download_of_the_rust_compiler() {
+    use std::sync::{Arc, atomic::Ordering};
+    use webcyclone_core::rust_toolchain::{CONSENT_FILE, ToolchainState};
+    const NEEDED: &str = "app.rust-compiler-needed";
+    const COMMAND: &str = "app.download-rust-compiler";
+    let profile = crate::agents::support::Profile::new();
+    let counting = Arc::new(Counting::default());
+    let mut startup = profile.startup();
+    startup.window.fetch = counting.clone();
+    let running = profile.start_with(startup);
+    first_frame(&running);
+    let faces = Faces::start(&profile, &running);
+    let toolchain = running.app.rust_toolchain.clone();
+    let downloads = || counting.0.load(Ordering::SeqCst);
+    assert!(!told(&running, NEEDED), "nobody needs it yet");
+    let error = toolchain.require().unwrap_err();
+    assert_eq!(error.code, "port.toolchain-missing", "{error:?}");
+    running.until("the notification", |running| told(running, NEEDED));
+    assert_eq!(question(&running), None, "it does not come up by itself");
+    let refused = faces.refused("commands.execute", json!({"command": COMMAND}));
+    assert_eq!(refused.code, "control.person-only", "{refused:?}");
+
+    let ask = |running: &Running| {
+        running.execute_by_person(COMMAND, Vec::new());
+        running.until("the question", |running| question(running).is_some());
+        std::thread::sleep(TOO_EARLY);
+        running.settle();
+    };
+    ask(&running);
+    let version = toolchain.pinned().version.clone();
+    let title = format!("Download the Rust compiler {version}?");
+    assert_eq!(question(&running), Some(title));
+    let said = words(&running);
+    for part in [
+        "138 MB from static.rust-lang.org",
+        "rustc-",
+        "cargo-",
+        "wasm32-wasip2.tar.gz",
+        "It takes 432 MB in ",
+        "MB free",
+        "compared with the checksum",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    running.click(&close_key(CONSENT_KEY));
+    assert!(told(&running, NEEDED), "closed, it still asks");
+    ask(&running);
+    running.click(REFUSE_KEY);
+    running.until("an answer", |running| !told(running, NEEDED));
+    assert_eq!(downloads(), 0);
+    let consent = profile.paths().data_dir().join(CONSENT_FILE);
+    assert!(!consent.exists(), "an answer was written");
+
+    assert!(toolchain.require().is_err());
+    running.until("asked again", |running| told(running, NEEDED));
+    ask(&running);
+    running.click(ALLOW_KEY);
+    running.until("the download began and ended", |_| {
+        downloads() > 0 && toolchain.known_state() == ToolchainState::Missing
+    });
+    running.until("the answer is written", |_| {
+        std::fs::read_to_string(&consent).is_ok_and(|text| text.contains(&version))
+    });
+    assert!(!told(&running, NEEDED));
+    let message = running.the_message();
+    assert!(message.contains("the tests do not download"), "{message}");
+}

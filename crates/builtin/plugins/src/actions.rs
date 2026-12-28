@@ -3,7 +3,7 @@
 //! from Find Action — the list of the plugins the action fits, or a notification that none does.
 //!
 //! The ones that cannot be undone ask first with a confirmation of the core: Unfreeze (the frozen version is
-//! removed) and Revoke Permissions. Review and Revoke Permissions are the commands of the application that only a
+//! removed), Revoke Permissions and Remove (its folder goes to the Trash). Review and Revoke Permissions are the commands of the application that only a
 //! person runs (docs/decisions/0078): this plugin is the part of the application where the person runs them.
 
 use webcyclone_plugin_api::{
@@ -17,13 +17,15 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    ASK_PERMISSIONS, DETAILS, LIST, PLUGIN, PORT, PORT_ACTIVATE, Plugins, details, is_out_of_reach,
+    ASK_PERMISSIONS, DETAILS, LIST, ORIGIN, PLUGIN, PORT, PORT_ACTIVATE, Plugins, details,
+    is_out_of_reach,
     table::{Shown, plugin_of, state_text},
     texts::text,
 };
 
 pub(crate) const CONFIRM_UNFREEZE: &str = "plugins.confirm-unfreeze";
 pub(crate) const CONFIRM_REVOKE: &str = "plugins.confirm-revoke";
+pub(crate) const CONFIRM_REMOVE: &str = "plugins.confirm-remove";
 
 const RELOADED: &str = "plugins.reloaded";
 const DISABLED: &str = "plugins.disabled";
@@ -61,11 +63,13 @@ pub enum Action {
     /// Records the calls of the plugin in the project as its test (AG-9, docs/decisions/0095).
     Record,
     StopRecording,
+    /// Moves its folder to the Trash (docs/decisions/0214): the command of the application that does it.
+    Remove,
 }
 
 impl Action {
     /// In the order of the buttons of the window.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Reload,
         Self::Disable,
         Self::Enable,
@@ -79,6 +83,7 @@ impl Action {
         Self::ShowFolder,
         Self::Record,
         Self::StopRecording,
+        Self::Remove,
     ];
 
     /// The name of the action in its ids.
@@ -97,6 +102,7 @@ impl Action {
             Self::ShowLog => "show-log",
             Self::Record => "record",
             Self::StopRecording => "stop-recording",
+            Self::Remove => "remove",
         }
     }
 
@@ -116,6 +122,7 @@ impl Action {
             Self::ShowLog => "plugins.show-log",
             Self::Record => "plugins.record",
             Self::StopRecording => "plugins.stop-recording",
+            Self::Remove => "plugins.remove",
         }
     }
 
@@ -135,6 +142,7 @@ impl Action {
             Self::ShowLog => "plugins.choose-show-log",
             Self::Record => "plugins.choose-record",
             Self::StopRecording => "plugins.choose-stop-recording",
+            Self::Remove => "plugins.choose-remove",
         }
     }
 
@@ -153,6 +161,7 @@ impl Action {
             Self::ShowLog => "commands.show-log",
             Self::Record => "commands.record",
             Self::StopRecording => "commands.stop-recording",
+            Self::Remove => "commands.remove",
         }
     }
 
@@ -171,6 +180,7 @@ impl Action {
             Self::ShowLog => "choose.show-log",
             Self::Record => "choose.record",
             Self::StopRecording => "choose.stop-recording",
+            Self::Remove => "choose.remove",
         }
     }
 
@@ -197,6 +207,7 @@ impl Action {
             Self::ShowLog => ActionIcon::Script,
             Self::Record => ActionIcon::History,
             Self::StopRecording => ActionIcon::Stop,
+            Self::Remove => ActionIcon::Close,
         })
     }
 
@@ -261,6 +272,8 @@ impl Action {
                     )
             }
             Self::StopRecording => summary.recording.is_some(),
+            // Also one that is not read: its folder is what goes.
+            Self::Remove => summary.folder.is_some(),
         }
     }
 }
@@ -294,8 +307,8 @@ impl Plugins {
     ) -> Result<(), ApiError> {
         let rows = self.rows()?;
         let id = named.or_else(|| {
-            let element = element?;
-            let id = plugin_of(&element);
+            let element = element.as_deref()?;
+            let id = plugin_of(element);
             let known = rows.iter().any(|row| row.summary.id == id);
             known.then(|| id.to_owned())
         });
@@ -348,6 +361,15 @@ impl Plugins {
                 .commands
                 .execute(ASK_PERMISSIONS.into(), vec![Argument::new(PLUGIN, id)]),
             Action::RevokePermissions => self.confirm(CONFIRM_REVOKE, &id, &name),
+            Action::Remove => {
+                // A plugin of the project with the id of a global one is the row that was selected, not the other.
+                let mut rows = rows.iter().filter(|row| row.summary.id == id);
+                let selected = rows.clone().find(|row| Some(&row.row) == element.as_ref());
+                match selected.or_else(|| rows.next()) {
+                    Some(row) => self.confirm_removal(&row.summary),
+                    None => Ok(()),
+                }
+            }
             Action::ShowFolder => plugins.show_folder(id).await,
             // The window of the project tells the person that the plugin is recorded, and where the recording is
             // kept when it ends, also for a recording an agent started (docs/decisions/0095).
@@ -397,6 +419,26 @@ impl Plugins {
         self.host
             .dialogs
             .confirm(confirmation.into(), texts, arguments)
+    }
+
+    /// The folder is named: another plugin may have the same name, and the same id in the project.
+    fn confirm_removal(&self, summary: &PluginSummary) -> Result<(), ApiError> {
+        let text = |name: &str, value: &str| MessageArgument {
+            name: name.into(),
+            value: value.to_owned(),
+        };
+        let folder = summary.folder.as_deref().unwrap_or_default();
+        let texts = vec![text("name", &summary.name), text("folder", folder)];
+        let origin = match summary.origin {
+            PluginOrigin::Project => "project",
+            PluginOrigin::Global | PluginOrigin::BuiltIn => "global",
+        };
+        let arguments = vec![
+            Argument::new(PLUGIN, summary.id.clone()),
+            Argument::new(ORIGIN, origin),
+        ];
+        let dialogs = &self.host.dialogs;
+        dialogs.confirm(CONFIRM_REMOVE.into(), texts, arguments)
     }
 
     fn tell(&self, notification: &str, name: &str) -> Result<(), ApiError> {

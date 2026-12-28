@@ -47,6 +47,7 @@ pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{AgentWrites, Changed, PAUSE};
 pub use lazy::FellBackOf;
+pub(crate) use project::describe;
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use replays::{MOST_BYTES, MOST_RECORDINGS, ModuleTested, Tested};
 pub use status::{Account, Origin, PluginState, PluginStatus, Says, TOLD_HISTORY, Told};
