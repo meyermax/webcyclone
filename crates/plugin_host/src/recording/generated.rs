@@ -2860,6 +2860,63 @@ impl super::json::Zero for api::project::EntryTime {
     }
 }
 
+impl ToJson for api::project::EndedProgram {
+    fn to_json(&self) -> Json {
+        match self {
+            Self::Process(value) => tagged("process", Some(value.to_json())),
+            Self::Run(value) => tagged("run", Some(value.to_json())),
+        }
+    }
+}
+
+impl FromJson for api::project::EndedProgram {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let (tag, val) = variant(value, at)?;
+        match tag {
+            "process" => Ok(Self::Process(FromJson::from_json(
+                val,
+                &format!("{at}.val"),
+            )?)),
+            "run" => Ok(Self::Run(FromJson::from_json(val, &format!("{at}.val"))?)),
+            other => Err(format!("{at}.tag: ended-program has no case `{other}`")),
+        }
+    }
+}
+
+impl super::json::Zero for api::project::EndedProgram {
+    fn zero() -> Self {
+        Self::Process(super::json::Zero::zero())
+    }
+}
+
+impl ToJson for api::project::ProgramEnd {
+    fn to_json(&self) -> Json {
+        let mut map = Map::new();
+        put(&mut map, "program", self.program.to_json());
+        put(&mut map, "code", self.code.to_json());
+        Json::Object(map)
+    }
+}
+
+impl FromJson for api::project::ProgramEnd {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let map = object(value, at)?;
+        Ok(Self {
+            program: field(map, "program", at)?,
+            code: field(map, "code", at)?,
+        })
+    }
+}
+
+impl super::json::Zero for api::project::ProgramEnd {
+    fn zero() -> Self {
+        Self {
+            program: super::json::Zero::zero(),
+            code: super::json::Zero::zero(),
+        }
+    }
+}
+
 impl ToJson for api::project::ChangeKind {
     fn to_json(&self) -> Json {
         Json::String(
@@ -2924,6 +2981,7 @@ impl ToJson for api::project::ProjectEvent {
             Self::TrustChanged(value) => tagged("trust-changed", Some(value.to_json())),
             Self::FilesChanged(value) => tagged("files-changed", Some(value.to_json())),
             Self::Rescan(value) => tagged("rescan", Some(value.to_json())),
+            Self::ProgramEnded(value) => tagged("program-ended", Some(value.to_json())),
         }
     }
 }
@@ -2941,6 +2999,10 @@ impl FromJson for api::project::ProjectEvent {
                 &format!("{at}.val"),
             )?)),
             "rescan" => Ok(Self::Rescan(FromJson::from_json(
+                val,
+                &format!("{at}.val"),
+            )?)),
+            "program-ended" => Ok(Self::ProgramEnded(FromJson::from_json(
                 val,
                 &format!("{at}.val"),
             )?)),
@@ -5110,6 +5172,15 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "project.absolute-path",
+        handler: false,
+        is_async: false,
+        params: &["path"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "project.is-trusted",
         handler: false,
         is_async: false,
@@ -6036,6 +6107,14 @@ pub(crate) fn read_back(
                 FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
+        "project.absolute-path" => {
+            let mut args = Map::new();
+            let value: String = field(map, "path", "args")?;
+            put(&mut args, "path", value.to_json());
+            let answer: Result<String, api::errors::ApiError> =
+                FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
         "project.is-trusted" => {
             let args = Map::new();
             let answer: bool = FromJson::from_json(answer, "answer")?;
@@ -6959,6 +7038,14 @@ pub(crate) fn check_values(
             let _: String = field(map, "path", "args")?;
             if let Some(answer) = answer {
                 let _: Result<Vec<api::project::EntryTime>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.absolute-path" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
                     FromJson::from_json(answer, "answer")?;
             }
             Ok(())
@@ -8166,6 +8253,7 @@ const calls = [
   () => project.root(),
   () => project.readDirectory(""),
   () => project.readTimes(""),
+  () => project.absolutePath(""),
   () => project.isTrusted(),
   () => search.add(0, []),
   () => statusBar.update("", undefined),

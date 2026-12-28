@@ -138,3 +138,75 @@ export default {{ commandHandler: {{ async run(command: string): Promise<void> {
     linger(&running, std::time::Duration::from_millis(300));
     assert!(!mark.exists(), "the shell ran nothing after the revocation");
 }
+
+/// PL-12, PL-16 (docs/decisions/0216, section 5): a plugin hears that its program is gone, though nothing of it waits for
+/// longer than a command may: the one that ended, with its code, and the one that ended with the trust of the project,
+/// without one. Another plugin that listens to the project hears nothing of it.
+#[test]
+fn s7_pl12_a_plugin_hears_that_its_program_is_gone() {
+    let profile = Profile::new();
+    let manifest = |id: &str| {
+        format!(
+            "{}\n[permissions]\nprocesses = [\"/bin/sh\"]\n\n[[process]]\nid = \"{id}.p\"\n\n\
+             [[project-listener]]\nfile-changes = false\n",
+            common(id)
+        )
+    };
+    let main = |id: &str, scripts: &str| {
+        format!(
+            r#"import {{ dialogs, notifications, processes, type Plugin, type ProjectEvent }} from "webcyclone:plugin";
+{}
+const names = new Map<number, string>();
+export default {{
+  commandHandler: {{ async run(): Promise<void> {{
+    for (const script of {scripts}) {{
+      const number = await processes.start("{id}.p", {{ program: "/bin/sh", arguments: ["-c", script], environment: [] }});
+      names.set(number, script);
+    }}
+    say("awake");
+  }} }},
+  projectHandler: {{ event(event: ProjectEvent): void {{
+    if (event.tag !== "program-ended") {{ return; }}
+    const {{ program, code }} = event.val;
+    say(`${{program.tag}} ${{names.get(program.val)}} ${{code}}`);
+  }} }},
+}} satisfies Plugin;
+"#,
+            say_and_ask(id)
+        )
+    };
+    let (own, other) = ("acme.runs", "acme.hears");
+    let scripts = r#"["sleep 0.3; exit 3", "sleep 60"]"#;
+    let mut strings = STRINGS.to_owned();
+    write_plugin(
+        &profile.plugins(),
+        own,
+        &manifest(own),
+        &strings,
+        &main(own, scripts),
+    );
+    strings = strings.replace("said: %{what}", "other: %{what}");
+    write_plugin(
+        &profile.plugins(),
+        other,
+        &manifest(other),
+        &strings,
+        &main(other, "[]"),
+    );
+    let running = start(&profile);
+    running.app.trust.set(true);
+    registered(&running, &[own, other]);
+    for id in [other, own] {
+        running.execute(&format!("{id}.wake"), Vec::new());
+    }
+    until_said(&running, "other: awake");
+    until_said(&running, "said: process sleep 0.3; exit 3 3");
+    assert!(!said(&running, "sleep 60"), "{:?}", history(&running));
+    running.app.trust.set(false);
+    until_said(&running, "said: process sleep 60 undefined");
+    let of_the_other = history(&running);
+    let of_the_other = of_the_other
+        .iter()
+        .filter(|text| text.starts_with("other:"));
+    assert_eq!(of_the_other.collect::<Vec<_>>(), ["other: awake"]);
+}

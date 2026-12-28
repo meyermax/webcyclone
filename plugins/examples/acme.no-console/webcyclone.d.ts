@@ -19,6 +19,25 @@ declare var console: {
   error(...values: unknown[]): void;
 };
 
+/** A text as bytes in UTF-8, such as for `processes.write`. */
+declare class TextEncoder {
+  readonly encoding: "utf-8";
+  encode(text?: string): Uint8Array;
+}
+
+/**
+ * Bytes in UTF-8 as a text, such as of `processes.read`. A letter may be cut between two parts: with `stream: true` its
+ * beginning waits for the next part; the last call goes without it. Bytes that are no text become U+FFFD, with `fatal` a
+ * `TypeError`. No other encoding is here (`RangeError`).
+ */
+declare class TextDecoder {
+  constructor(label?: "utf-8" | "utf8", options?: { fatal?: boolean; ignoreBOM?: boolean });
+  readonly encoding: "utf-8";
+  readonly fatal: boolean;
+  readonly ignoreBOM: boolean;
+  decode(input?: Uint8Array | ArrayBuffer, options?: { stream?: boolean }): string;
+}
+
 declare module "webcyclone:plugin" {
   /** Version of the API these declarations describe. */
   export const apiVersion: "0.4.3";
@@ -687,6 +706,19 @@ declare module "webcyclone:plugin" {
     modified: number;
   }
 
+  export type EndedProgram =
+    /** The number that `processes.start` gave. */
+    | { tag: "process"; val: number }
+    /** The number that `terminals.run` gave. */
+    | { tag: "run"; val: number };
+
+  /** A program that is gone. */
+  export interface ProgramEnd {
+    program: EndedProgram;
+    /** The exit code; absent when it was killed. */
+    code?: number;
+  }
+
   export type ChangeKind = "created" | "changed" | "deleted";
 
   export interface FileChange {
@@ -708,7 +740,15 @@ declare module "webcyclone:plugin" {
      * that is woken was being loaded: look again at these files and directories, at the directories with
      * everything in them. Empty means the whole project, and `is-trusted` too.
      */
-    | { tag: "rescan"; val: string[] };
+    | { tag: "rescan"; val: string[] }
+    /**
+     * A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+     * back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+     * `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+     * a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+     * before the call that started it has given the number. Added in 0.4.3.
+     */
+    | { tag: "program-ended"; val: ProgramEnd };
 
   /** The open project. */
   export const project: {
@@ -723,7 +763,8 @@ declare module "webcyclone:plugin" {
      * order. The root is the empty path. Entries whose names are not Unicode are left out.
      *
      * A third-party plugin needs the permission to read the directory (`permissions.files`), by its
-     * real path.
+     * real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when
+     * a person allowed it that place; built-in plugins read the project only.
      *
      * @throws {ApiError}
      */
@@ -736,6 +777,19 @@ declare module "webcyclone:plugin" {
      * @throws {ApiError}
      */
     readTimes(path: string): Promise<EntryTime[]>;
+    /**
+     * The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the
+     * command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home
+     * directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~`
+     * for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not
+     * be there, and symbolic links stay as they are.
+     *
+     * A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is
+     * written: a path in the home directory has the name of the person. Added in 0.4.3.
+     *
+     * @throws {ApiError}
+     */
+    absolutePath(path: string): string;
     /**
      * Whether the user said that the project is trusted. A plugin runs nothing that the project
      * brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
@@ -982,9 +1036,9 @@ declare module "webcyclone:plugin" {
    * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
    * `start`), then the changes of the command. The contribution owns the process, the call names the program.
    *
-   * What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
-   * `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
-   * c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+   * What a process reads and writes is bytes, `Uint8Array` in TypeScript: `new TextEncoder().encode(text)` gives the bytes
+   * of a text in UTF-8, and one `TextDecoder` for an output gives the text of its parts, `decode(part, { stream: true })`
+   * — a letter may be cut between two of them.
    *
    * A process belongs to a contribution. When that is removed and when the application quits, the core
    * closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -1217,7 +1271,8 @@ declare module "webcyclone:plugin" {
    * The operating system, and what the sandbox of a third-party plugin has of it.
    *
    * The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
-   * `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+   * `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8
+   * only.
    * `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
    * `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
    * plugin, or show UTC and say so.

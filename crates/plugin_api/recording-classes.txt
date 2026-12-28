@@ -38,6 +38,7 @@ tool-windows.select                   whole
 project.root                          whole
 project.read-directory                whole
 project.read-times                    whole
+project.absolute-path                 whole
 project.is-trusted                    whole
 search.add                            whole
 status-bar.update                     whole

@@ -892,7 +892,7 @@ impl ProjectHandler for ProjectTree {
                     .iter()
                     .flat_map(|place| [Some(place.clone()), Some(parent(place))])
                     .collect(),
-                ProjectEvent::TrustChanged(_) => BTreeSet::new(),
+                ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => BTreeSet::new(),
             };
             if directories.contains(&None) {
                 return self.host.tool_windows.refresh(WINDOW.into(), None);

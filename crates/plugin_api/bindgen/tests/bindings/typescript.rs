@@ -117,7 +117,8 @@ fn names_comment() -> String {
     lines.iter().map(|line| format!("// {line}\n")).collect()
 }
 
-/// What the engine gives a plugin besides the module: `console`, whose lines go to the log of the plugin.
+/// What the engine gives a plugin besides the module: `console`, whose lines go to the log of the plugin, and the texts of
+/// bytes, as a program reads and writes them.
 const CONSOLE: &str = "
 /** Lines in the log of the plugin. A value that is not a string is written as JSON. */
 declare var console: {
@@ -127,6 +128,25 @@ declare var console: {
   warn(...values: unknown[]): void;
   error(...values: unknown[]): void;
 };
+
+/** A text as bytes in UTF-8, such as for `processes.write`. */
+declare class TextEncoder {
+  readonly encoding: \"utf-8\";
+  encode(text?: string): Uint8Array;
+}
+
+/**
+ * Bytes in UTF-8 as a text, such as of `processes.read`. A letter may be cut between two parts: with `stream: true` its
+ * beginning waits for the next part; the last call goes without it. Bytes that are no text become U+FFFD, with `fatal` a
+ * `TypeError`. No other encoding is here (`RangeError`).
+ */
+declare class TextDecoder {
+  constructor(label?: \"utf-8\" | \"utf8\", options?: { fatal?: boolean; ignoreBOM?: boolean });
+  readonly encoding: \"utf-8\";
+  readonly fatal: boolean;
+  readonly ignoreBOM: boolean;
+  decode(input?: Uint8Array | ArrayBuffer, options?: { stream?: boolean }): string;
+}
 ";
 
 /// What of the world the SDK declares: the open interfaces, the record `api-error` and the names of the types.

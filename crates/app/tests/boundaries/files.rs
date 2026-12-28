@@ -86,6 +86,86 @@ export default {{ commandHandler: {{ async run(): Promise<void> {{
     assert_eq!(token, "secret\n");
 }
 
+/// PL-14, SEC-1 (docs/decisions/0216): a plugin that a person allowed one directory outside of the project lists it, by
+/// the path that `project.absolutePath` makes of the `~/` of its `plugin.toml`; not the one above it, not what a link in it
+/// leads to, not the project. Where the home directory is, it learns for a place it may read only.
+#[test]
+fn s7_pl14_a_directory_outside_that_a_person_allowed_is_listed_and_no_other() {
+    let profile = Profile::new();
+    let outside = tempfile::tempdir().unwrap();
+    let closed = tempfile::tempdir().unwrap();
+    let configs = outside.path().join("configs");
+    write(&configs.join("home"), "Host home\n");
+    write(&configs.join("work"), "Host work\n");
+    write(&closed.path().join("token"), "secret\n");
+    std::os::unix::fs::symlink(closed.path(), configs.join("escape")).unwrap();
+    let id = "acme.remote-files";
+    // Nothing of this name is at home: only its path is asked for.
+    let nowhere = "webcyclone-test-that-is-not-there";
+    let manifest = format!(
+        "{}\n[permissions]\nfiles = {{ read = [{{ path = \"{}\" }}, {{ path = \"~/{nowhere}\" }}] }}\n",
+        common(id),
+        configs.display(),
+    );
+    let main = format!(
+        r##"import {{ dialogs, notifications, project, type Plugin }} from "webcyclone:plugin";
+{}
+async function list(path: string): Promise<string> {{
+  try {{ return (await project.readDirectory(path)).map((entry) => entry.name).sort().join(","); }}
+  catch (error) {{ return code(error); }}
+}}
+function path(written: string): string {{
+  try {{ return project.absolutePath(written); }} catch (error) {{
+    const said = error as {{ code: string, place: string, message: string, fix: string }};
+    return `${{said.code}} [${{said.place}} ${{said.message}} ${{said.fix}}]`;
+  }}
+}}
+export default {{ commandHandler: {{ async run(): Promise<void> {{
+  const configs = path("{configs}");
+  say(`listed ${{await list(configs)}}; times ${{(await project.readTimes(configs)).length}}`);
+  const refused = ["{outside}", "{configs}/escape", "{configs}/..", "", "src", "~/{nowhere}"];
+  say(`refused ${{(await Promise.all(refused.map(list))).join(" ")}}`);
+  say(`home ${{path("~/{nowhere}/a")}}`);
+  say(`closed ${{path("~/.ssh/config")}}`);
+  say(`climbs ${{path("~/{nowhere}/../.ssh")}}`);
+  say("all");
+}} }} }} satisfies Plugin;
+"##,
+        say_and_ask(id),
+        configs = configs.display(),
+        outside = outside.path().display(),
+    );
+    write_plugin(&profile.plugins(), id, &manifest, STRINGS, &main);
+    let running = start(&profile);
+    registered(&running, &[id]);
+    running.execute(&format!("{id}.wake"), Vec::new());
+    until_said(&running, "said: all");
+    let shown = history(&running);
+    let home = std::env::home_dir().unwrap();
+    let not_granted = "permissions.not-granted";
+    let unknown = "permissions.unknown-file";
+    for expected in [
+        "said: listed escape,home,work; times 3".to_owned(),
+        format!(
+            "said: refused {not_granted} {not_granted} {unknown} {not_granted} {not_granted} {unknown}"
+        ),
+        format!("said: home {}", home.join(nowhere).join("a").display()),
+    ] {
+        assert!(said(&running, &expected), "{expected}: {shown:#?}");
+    }
+    for refused in [
+        format!("said: closed {not_granted}"),
+        format!("said: climbs {not_granted}"),
+    ] {
+        let line = shown.iter().find(|line| line.contains(&refused));
+        let line = line.unwrap_or_else(|| panic!("{refused}: {shown:#?}"));
+        assert!(
+            !line.contains(&*home.to_string_lossy()),
+            "it says where the home directory is: {line}"
+        );
+    }
+}
+
 /// SEC-1, PL-14 (docs/decisions/0216): a plugin reads the settings of the program that say how it draws and works — the
 /// theme, the size of the text, the tabs — and not the ones that say something of the person: their directories, the
 /// words they taught the spelling, their picture. A setting of another plugin is refused as before.

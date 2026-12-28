@@ -591,7 +591,7 @@ impl ProjectHandler for Styles {
             }
             // The next one who asks reads all of it.
             ProjectEvent::Rescan(_) => self.lock().names = None,
-            ProjectEvent::TrustChanged(_) => {}
+            ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }
