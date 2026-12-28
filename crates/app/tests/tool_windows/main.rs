@@ -9,6 +9,9 @@
 // The window Project and the window Git are of two built-in plugins: a build without one of them has neither test.
 #![cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 
+// The server of the test is a script of the shell.
+#[cfg(all(unix, feature = "builtin-lsp"))]
+mod documents;
 mod files;
 #[cfg(feature = "builtin-terminal")]
 use crate::terminal::played;

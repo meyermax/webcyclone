@@ -31,7 +31,7 @@ const MANIFEST: &str = "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\
 
 /// The permissions the person gave `acme.todo` before (docs/decisions/0078).
 pub(crate) const GRANTED: &str = "format = 1\n\n[[plugin]]\nid = \"acme.todo\"\nplace = \"global\"\n\
-                       granted = [\"files.read:project\"]\n";
+                       granted = [\"files.read:project\"]\nfollows-edits = true\n";
 
 /// A global plugin of TypeScript with one command; with `rust`, its port: `rust/src/lib.rs`.
 fn plugin(profile: &Profile, id: &str, rust: bool) -> PathBuf {

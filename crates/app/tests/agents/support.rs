@@ -418,7 +418,7 @@ impl Running {
         )
     }
 
-    /// The person allows a plugin what it asks for. The answer is written on another thread, and the plugin asks until then.
+    /// The person allows a plugin what it asks for, and its later code too. The answer is written on another thread, and the plugin asks until then.
     pub fn allow(&self, plugin: &str) {
         let asks = |running: &Self| {
             let statuses = running.app.plugins.statuses().into_iter();
@@ -428,7 +428,14 @@ impl Running {
                 .collect::<String>()
         };
         let before = asks(self);
-        self.update(|s| webcyclone_app::permissions::answer(s, plugin, true));
+        // Whatever its code will be: what an agent does to it later is what the tests are about.
+        let all = |requested: &webcyclone_core::api::manifest::Permissions| {
+            webcyclone_app::permissions::Said::Allowed {
+                what: webcyclone_core::Permission::all(requested),
+                follows_edits: true,
+            }
+        };
+        self.update(|s| webcyclone_app::permissions::answer(s, plugin, all));
         if before.contains("Some") {
             self.until("the answer of the person", |running| {
                 asks(running) != before

@@ -141,6 +141,8 @@ fn n58_a_silent_cleanup_does_what_was_chosen_last() {
     std::fs::write(desk.project.root().join("lib/d.ts"), BEFORE).unwrap();
     run(&desk.rt, SILENT, Vec::new());
     until_on_disk(&mut desk, "lib/d.ts", CLEANED);
+    // The file is there a moment before the card that says how far it is goes.
+    until_done(&mut desk, "Code Cleanup changed 1 of 1 file");
     assert!(desk.rt.find(CARD).is_none());
 
     // The file is the one that is in front now.

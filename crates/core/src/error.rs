@@ -138,6 +138,8 @@ pub enum ErrorCode {
     PluginNotFrozen,
     PluginNotFound,
     PluginFreezeFailed,
+    PluginNotInstalled,
+    PluginNotRemoved,
     // The window Plugins (docs/decisions/0081).
     PluginNotNow,
     PluginBuiltIn,
@@ -299,7 +301,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 272] = [
+    pub const ALL: [Self; 274] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -431,6 +433,8 @@ impl ErrorCode {
         Self::PluginNotFrozen,
         Self::PluginNotFound,
         Self::PluginFreezeFailed,
+        Self::PluginNotInstalled,
+        Self::PluginNotRemoved,
         Self::PluginNotNow,
         Self::PluginBuiltIn,
         Self::PluginLoading,
@@ -709,6 +713,8 @@ impl ErrorCode {
             Self::PluginNotFrozen => "plugin.not-frozen",
             Self::PluginNotFound => "plugin.not-found",
             Self::PluginFreezeFailed => "plugin.freeze-failed",
+            Self::PluginNotInstalled => "plugin.not-installed",
+            Self::PluginNotRemoved => "plugin.not-removed",
             Self::PluginNotNow => "plugin.not-now",
             Self::PluginBuiltIn => "plugin.built-in",
             Self::PluginLoading => "plugin.loading",
