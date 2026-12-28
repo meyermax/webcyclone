@@ -42,6 +42,10 @@ use crate::{
     status::{Shown, argument, shorten},
 };
 
+/// Where the folder of a plugin is now: asked at every start of a program from it, since a plugin may come before its folder is
+/// known, or be frozen meanwhile.
+pub type Folder = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// What the application says about a server that a plugin describes.
 #[derive(Clone)]
 pub struct Described {
@@ -53,7 +57,7 @@ pub struct Described {
     pub server: LanguageServer,
     /// The folder of the plugin that describes the server, absolute, for a program of the place `plugin`;
     /// absent when the application does not know it.
-    pub folder: Option<String>,
+    pub folder: Folder,
     /// Asked before a program starts and before a download.
     pub permit: Permit,
     /// The plugin that describes the server: the person is asked about its rights.
@@ -165,7 +169,7 @@ pub(crate) fn client(host: Host, client: Client) -> Plugin {
         left_out: Vec::new(),
         owner: String::new(),
         source: Source::Package(client.own),
-        folder: None,
+        folder: Arc::new(|| None),
         initialization: None,
         settings: client.own.settings(),
         // It is asked about its trust before it is looked for.
@@ -465,7 +469,7 @@ pub(crate) struct Server {
     /// The plugin that describes it; empty for the one of a package.
     owner: String,
     source: Source,
-    folder: Option<String>,
+    folder: Folder,
     /// `initializationOptions`.
     initialization: Option<Value>,
     /// What `workspace/configuration` and `workspace/didChangeConfiguration` give, by section.
@@ -596,7 +600,7 @@ impl Lsp {
                         )
                     }
                     ProgramPlace::Plugin => {
-                        let Some(folder) = &server.folder else {
+                        let Some(folder) = (server.folder)() else {
                             self.tell_cannot_start(&ApiError {
                                 code: "lsp.unknown-folder".into(),
                                 place: format!("plugin {}", self.ids.plugin),
@@ -849,7 +853,7 @@ mod tests {
                     arguments: Vec::new(),
                 },
             )),
-            folder: None,
+            folder: Arc::new(|| None),
             initialization: None,
             settings,
             permit: Arc::new(|_| Ok(())),

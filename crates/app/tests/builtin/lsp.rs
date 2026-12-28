@@ -89,7 +89,7 @@ fn of_a_plugin(languages: &[&str], left_out: &[&str]) -> lsp::Described {
         plugin: lsp::plugin_id(&server.id),
         title: "Shapes".into(),
         server,
-        folder: None,
+        folder: Arc::new(|| None),
         permit: Arc::new(|_| Ok(())),
         environment: Vec::new(),
         owner: "acme.shapes".into(),

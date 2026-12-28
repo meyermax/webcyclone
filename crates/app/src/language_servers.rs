@@ -278,7 +278,7 @@ mod clients {
                 .is_some_and(|info| info.trust == TrustLevel::ThirdParty);
             let plugin = plugin_id(&server.id);
             let title = self.registry.text(owner.as_str(), &server.title_key, "en");
-            let folder = (self.folder_of)(owner.as_str());
+            let (folder_of, of) = (self.folder_of.clone(), owner.clone());
             let registry = self.registry.clone();
             let permit_owner = owner.clone();
             let project = self.host.project.clone();
@@ -289,7 +289,10 @@ mod clients {
                 plugin: plugin.clone(),
                 title,
                 server,
-                folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
+                folder: Arc::new(move || {
+                    let folder = folder_of(of.as_str())?;
+                    Some(folder.to_string_lossy().into_owned())
+                }),
                 permit: Arc::new(move |asked| {
                     let answer = permitted(&registry, &permit_owner, project.is_trusted(), asked);
                     is_refused.store(answer.is_err(), Ordering::SeqCst);

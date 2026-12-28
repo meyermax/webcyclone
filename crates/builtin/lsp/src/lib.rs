@@ -80,7 +80,7 @@ mod tsserver;
 mod uri;
 mod versions;
 
-pub use described::{Asked, Described, Permit, described, plugin_id};
+pub use described::{Asked, Described, Folder, Permit, described, plugin_id};
 use glob::Glob;
 pub use package_servers::{BIOME, OXLINT, biome, oxlint};
 use versions::{Answering, Place};

@@ -874,7 +874,7 @@ fn pl14_the_place_of_the_permission_of_the_program_refuses_before_the_start() {
         plugin: lsp::plugin_id("acme.toml.taplo"),
         title: "Taplo".into(),
         server: taplo(command("taplo", ProgramPlace::System)),
-        folder: None,
+        folder: Arc::new(|| None),
         environment: Vec::new(),
         owner: "acme.toml".into(),
         left_out: Vec::new(),
