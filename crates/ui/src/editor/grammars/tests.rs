@@ -325,8 +325,9 @@ fn goes(rt: &Runtime<State>) {
 fn colors(s: &State) -> Vec<(String, Syntax)> {
     let tab = s.editor.front().expect("a text");
     let runs = tab.parts.grammars.runs().iter();
-    runs.map(|run| (tab.snapshot[run.start..run.end].to_owned(), run.kind))
-        .collect()
+    // A lexer of Rune gives a word with the blanks after it.
+    let word = |run: &Run| tab.snapshot[run.start..run.end].trim_end().to_owned();
+    runs.map(|run| (word(run), run.kind)).collect()
 }
 
 /// Waits for the grammar to have read the text as it is.
