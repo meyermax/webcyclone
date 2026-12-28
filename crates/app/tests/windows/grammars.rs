@@ -376,7 +376,7 @@ impl Answer {
 struct AnswerOf(Arc<Answer>);
 
 impl LoadDecision for AnswerOf {
-    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace, _: &str) -> Decision {
         let asked = manifest.permissions.clone().unwrap_or_default();
         Decision::Load(match self.0.allows.load(Ordering::SeqCst) {
             true => asked,
