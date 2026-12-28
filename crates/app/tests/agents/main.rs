@@ -59,4 +59,5 @@ mod window_events;
 mod window_gate;
 
 // The tests of the plugins start the program again too.
+#[cfg(feature = "builtin-plugins")]
 pub use together::Together;
