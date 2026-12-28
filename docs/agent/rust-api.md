@@ -2,7 +2,7 @@
 
 Every service a third-party plugin calls and every type it gives and takes, in Rust, as the crate of a port names them: `webcyclone_plugin_sdk::api::<interface>::<function>`. The texts are the ones of the contract, the first sentence of each; the whole text of a service, with its permissions, is the page of its point in TypeScript, linked from its heading.
 
-<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.2); do not edit. -->
+<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.3); do not edit. -->
 
 ## How the names and the values are in Rust
 
@@ -654,6 +654,12 @@ pub enum Icon {
     Symbol(SymbolKind),
     Severity(Severity),
     Action(ActionIcon),
+    /// A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+    /// reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+    /// shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+    /// second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+    /// Added in 0.4.3.
+    Picture(String),
 }
 ```
 

@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Version of the API (PL-4).
-pub const API_VERSION: &str = "0.4.2";
+pub const API_VERSION: &str = "0.4.3";
 
 impl<'js> IntoJs<'js> for wit::text::Position {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
@@ -246,6 +246,18 @@ impl<'js> IntoJs<'js> for wit::languages::Grammar {
         if let value @ Some(_) = self.folds {
             object.set(
                 "folds",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        if let value @ Some(_) = self.structure {
+            object.set(
+                "structure",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        if let value @ Some(_) = self.injections {
+            object.set(
+                "injections",
                 cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
             )?;
         }
@@ -773,6 +785,7 @@ impl<'js> IntoJs<'js> for wit::icons::Icon {
             Self::Symbol(value) => cv::case(ctx, "symbol", Some(value.into_js(ctx)?)),
             Self::Severity(value) => cv::case(ctx, "severity", Some(value.into_js(ctx)?)),
             Self::Action(value) => cv::case(ctx, "action", Some(value.into_js(ctx)?)),
+            Self::Picture(value) => cv::case(ctx, "picture", Some(value.into_js(ctx)?)),
         }
     }
 }
@@ -2106,6 +2119,12 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginSummary {
         let object = Object::new(ctx.clone())?;
         object.set("id", self.id.into_js(ctx)?)?;
         object.set("name", self.name.into_js(ctx)?)?;
+        if let value @ Some(_) = self.author {
+            object.set(
+                "author",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
         if let value @ Some(_) = self.version {
             object.set(
                 "version",
@@ -2569,6 +2588,12 @@ pub mod from_js {
                 cv::to_string(ctx, value)
             })?,
             folds: cv::field(ctx, &object, "folds", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            structure: cv::field(ctx, &object, "structure", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            injections: cv::field(ctx, &object, "injections", |ctx, value| {
                 cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
             })?,
         })
@@ -3328,10 +3353,22 @@ pub mod from_js {
                 value,
                 |ctx, value| from_js::icons_action_icon(ctx, value),
             )?)),
+            "picture" => Ok(wit::icons::Icon::Picture(cv::payload(
+                ctx,
+                value,
+                |ctx, value| cv::to_string(ctx, value),
+            )?)),
             other => Err(cv::unknown_case(
                 "tag",
                 other,
-                &["file", "directory", "symbol", "severity", "action"],
+                &[
+                    "file",
+                    "directory",
+                    "symbol",
+                    "severity",
+                    "action",
+                    "picture",
+                ],
             )),
         }
     }
@@ -5242,6 +5279,9 @@ pub mod from_js {
         Ok(wit::plugins::PluginSummary {
             id: cv::field(ctx, &object, "id", |ctx, value| cv::to_string(ctx, value))?,
             name: cv::field(ctx, &object, "name", |ctx, value| cv::to_string(ctx, value))?,
+            author: cv::field(ctx, &object, "author", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
             version: cv::field(ctx, &object, "version", |ctx, value| {
                 cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
             })?,

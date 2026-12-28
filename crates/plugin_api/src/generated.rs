@@ -75,7 +75,7 @@
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.4.2";
+pub const VERSION: &str = "0.4.3";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -981,6 +981,12 @@ pub mod icons {
         Symbol(super::languages::SymbolKind),
         Severity(super::diagnostics::Severity),
         Action(ActionIcon),
+        /// A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+        /// reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+        /// shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+        /// second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+        /// Added in 0.4.3.
+        Picture(String),
     }
 }
 
@@ -1269,6 +1275,13 @@ pub mod languages {
         pub highlights: String,
         /// The query of what folds, `.scm`; absent: nothing folds.
         pub folds: Option<String>,
+        /// The query of what the window Structure shows, `.scm`, as the file `tags.scm` of a published grammar:
+        /// `@definition.function` over a declaration and `@name` over its name; absent: nothing is shown. Added in 0.4.3.
+        pub structure: Option<String>,
+        /// The query of the pieces that are written in another language, `.scm`, as the file `injections.scm` of a published
+        /// grammar: `@injection.content`, with `@injection.language` or `#set! injection.language`; absent: there are none.
+        /// Added in 0.4.3.
+        pub injections: Option<String>,
     }
 
     /// A language of documents that the core does not have, such as TOML. A file gets it by its name,
@@ -1757,6 +1770,10 @@ pub mod manifest {
         pub id: String,
         /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
         pub name_key: String,
+        /// Who made a third-party plugin, as the window Plugins says it: one line of at most 64 printable characters that does
+        /// not say the name of the product (`plugin.invalid-name`). The plugin says it itself: nobody checks who it is. A
+        /// built-in plugin has none. Added in 0.4.3.
+        pub author: Option<String>,
         /// Version of the plugin, semver.
         pub version: String,
         /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
@@ -2104,6 +2121,8 @@ pub mod plugins {
         pub id: String,
         /// Its name in the language of the interface; its id while its manifest is not read.
         pub name: String,
+        /// Who made it, as its manifest says; absent when it does not say or is not read. Added in 0.4.3.
+        pub author: Option<String>,
         /// Absent while its manifest is not read.
         pub version: Option<String>,
         pub origin: PluginOrigin,
