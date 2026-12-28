@@ -142,6 +142,7 @@ impl Model {
         let mut rows = registry
             .all::<Setting>()
             .into_iter()
+            .filter(|entry| !pages::is_of_the_page(&entry.value.key))
             .filter_map(|entry| {
                 let plugin = entry.plugin.to_string();
                 let setting = &entry.value;

@@ -49,6 +49,7 @@ fn way(of: &[Page], project: &Project) -> String {
 /// Every setting there is.
 pub(crate) fn settings(project: &Project) -> Vec<Listed> {
     let entries = project.registry.all::<Setting>().into_iter();
+    let entries = entries.filter(|entry| !pages::is_of_the_page(&entry.value.key));
     let listed = entries.map(|entry| {
         let (plugin, setting) = (entry.plugin.as_str(), &entry.value);
         let says = project
