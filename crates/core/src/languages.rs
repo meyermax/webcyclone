@@ -215,6 +215,8 @@ mod tests {
                 module: module.into(),
                 highlights: highlights.into(),
                 folds: folds.map(str::to_owned),
+                structure: None,
+                injections: None,
             }),
             ..crate::testing::language("toml")
         };
