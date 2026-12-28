@@ -56,7 +56,7 @@ impl Versions {
 
     /// A document that is open wants a version. A server that no open document wants any more gives its place to it: which one
     /// did, its process is of another version.
-    fn add(&mut self, path: &str, version: Version) -> Option<Place> {
+    fn opened(&mut self, path: &str, version: Version) -> Option<Place> {
         self.of.remove(path);
         let is_wanted = |of: &HashMap<String, Version>, place: &Option<Version>| {
             place
@@ -78,7 +78,7 @@ impl Versions {
         given
     }
 
-    fn remove(&mut self, path: &str) {
+    fn closed(&mut self, path: &str) {
         self.of.remove(path);
     }
 
@@ -174,7 +174,7 @@ impl Lsp {
         let Some(version) = self.version_for(path).await else {
             return Ok(());
         };
-        let given = self.versions().add(path, version);
+        let given = self.versions().opened(path, version);
         match (given, &self.second) {
             (Some(Place::First), _) => self.restart(),
             (Some(Place::Second), Some(second)) => second.restart(),
@@ -183,7 +183,7 @@ impl Lsp {
     }
 
     pub(crate) fn forget_the_place(&self, path: &str) {
-        self.versions().remove(path);
+        self.versions().closed(path);
     }
 
     /// The trust or the choice of the person changed: each open document goes to the server that it wants now.
@@ -221,27 +221,27 @@ mod tests {
     #[test]
     fn l2_lg008_the_places_of_the_versions() {
         let mut versions = Versions::default();
-        assert_eq!(versions.add("a.ts", old("5.9.3")), None);
-        versions.add("b.ts", Version::Seven);
-        versions.add("c.ts", old("6.0.3"));
-        versions.add("d.ts", Version::Seven);
+        assert_eq!(versions.opened("a.ts", old("5.9.3")), None);
+        versions.opened("b.ts", Version::Seven);
+        versions.opened("c.ts", old("6.0.3"));
+        versions.opened("d.ts", Version::Seven);
         let places =
             ["a.ts", "b.ts", "c.ts", "d.ts", "unknown.ts"].map(|path| versions.place(path));
         let (first, second) = (Place::First, Place::Second);
         assert_eq!(places, [first, second, first, second, first]);
 
-        versions.remove("b.ts");
-        versions.add("c.ts", old("6.0.3"));
+        versions.closed("b.ts");
+        versions.opened("c.ts", old("6.0.3"));
         assert_eq!(
             versions.place("c.ts"),
             first,
             "`d.ts` wants the second still"
         );
-        versions.remove("d.ts");
-        assert_eq!(versions.add("c.ts", old("6.0.3")), Some(second));
+        versions.closed("d.ts");
+        assert_eq!(versions.opened("c.ts", old("6.0.3")), Some(second));
         assert_eq!(versions.place("c.ts"), second);
-        versions.remove("a.ts");
-        assert_eq!(versions.add("e.ts", Version::Seven), Some(first));
+        versions.closed("a.ts");
+        assert_eq!(versions.opened("e.ts", Version::Seven), Some(first));
         assert_eq!(versions.place("e.ts"), first);
         assert_eq!(versions.place("c.ts"), second, "it stays where it is");
     }
