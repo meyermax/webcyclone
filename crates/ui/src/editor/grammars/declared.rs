@@ -144,7 +144,7 @@ struct OfGrammars {
 
 impl Rules for OfGrammars {
     fn text_of(&self, path: &str) -> Option<String> {
-        self.host.documents.text(path.to_owned()).ok()
+        Some(self.host.documents.text(path.to_owned())?.text)
     }
 
     fn symbols(&self, _: &str, _: &str) -> Vec<DocumentSymbol> {
