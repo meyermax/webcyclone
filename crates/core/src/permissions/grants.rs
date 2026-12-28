@@ -116,10 +116,18 @@ impl Grant {
     /// A person answered about a request of the plugin whose folder has the content `code`: of what it asks for,
     /// `allowed` is allowed and the rest is not, whatever was allowed before. What was refused is not asked again until
     /// the request changes.
+    ///
+    /// What was allowed before and the plugin does not ask for now stays only for code the answer before was for, and only
+    /// if it does not give what is refused now: writing a place gives reading it. The question did not show it.
     pub fn answer(&mut self, requested: &Permissions, allowed: &BTreeSet<Permission>, code: &str) {
         let asked = Permission::all(requested);
         let before = self.granted.clone();
-        self.granted.retain(|known| !asked.contains(known));
+        let is_known = self.is_for(code);
+        let refused: Vec<&Permission> = asked.iter().filter(|it| !it.is_in(allowed)).collect();
+        self.granted.retain(|known| {
+            let alone = BTreeSet::from([known.clone()]);
+            is_known && !asked.contains(known) && !refused.iter().any(|no| no.is_in(&alone))
+        });
         self.granted.extend(asked.intersection(allowed).cloned());
         let is_whole = asked
             .iter()

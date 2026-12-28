@@ -25,6 +25,9 @@ mod hosting;
 mod kit;
 mod log;
 mod marks;
+// The program that counts the memory is of macOS.
+#[cfg(target_os = "macos")]
+mod memory;
 mod push;
 mod review_page;
 mod reviews;

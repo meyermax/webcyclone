@@ -177,6 +177,11 @@ impl Dress {
         }
     }
 
+    /// Whether it was made: a difference without groups has no lines to dress.
+    pub(super) fn is_made(&self) -> bool {
+        !self.words.is_empty()
+    }
+
     /// The kinds of the tokens of a line, by the bytes of the line.
     pub fn kinds(&self, old: bool, line: Range<usize>) -> impl Iterator<Item = (Range<usize>, u8)> {
         kinds_of(if old { &self.old } else { &self.new }, line)

@@ -37,6 +37,7 @@ mod port;
 mod progress;
 mod reload;
 mod sandbox;
+mod shifty;
 mod window;
 mod withdrawn;
 

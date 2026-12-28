@@ -387,6 +387,38 @@ fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
     assert_eq!(std::fs::read_dir(trash.path()).unwrap().count(), 2);
 }
 
+/// SEC-1, PL-20 (docs/decisions/0214): "Also for its later code" is about the plugin that was there. One that a person
+/// installs in its place gives itself no rights by its name: it asks, as the question of the installation said.
+#[cfg(target_os = "macos")]
+#[test]
+fn s7_sec1_a_plugin_installed_over_another_has_nothing_of_it() {
+    let (_profile, running) = with_the_asker();
+    let trash = tempfile::tempdir().unwrap();
+    let _trash = webcyclone_core::writes::trash_into(trash.path());
+    review(&running);
+    running.click(&choice_key(0));
+    running.click(KEEPS_KEY);
+    running.click(ALLOW_KEY);
+    running.until("allowed", |running| !granted(running).is_empty());
+    assert_eq!(reads(&running), READ);
+
+    let downloads = tempfile::tempdir().unwrap();
+    write_asker(downloads.path());
+    let folder = downloads.path().join(ASKER);
+    std::fs::write(folder.join("src/main.ts"), format!("{MAIN}// theirs\n")).unwrap();
+    running.update(|s| {
+        webcyclone_app::plugin_folders::install(s, &running.app, folder.clone());
+    });
+    running.until("the question", |running| question(running).is_some());
+    assert!(words(&running).contains("It will ask for:"));
+    agree(&running);
+    running.until("it is installed and looked at", |running| {
+        told(running, "app.plugin-installed") && asks(running)
+    });
+    assert_eq!(granted(&running), [""; 0]);
+    assert_eq!(reads(&running), REFUSED);
+}
+
 /// PL-20: a folder without a plugin is refused with what is wrong; nobody is asked.
 #[test]
 fn s7_pl20_a_folder_without_a_plugin_is_refused() {
@@ -608,4 +640,75 @@ fn s7_pl15_sec1_programs_and_places_are_asked_about_apart() {
     let granted: Vec<_> = granted.iter().map(ToString::to_string).collect();
     assert_eq!(granted, ["files.read:/usr/bin", "processes:mkdir"]);
     assert_eq!(status.asking, None);
+}
+
+/// PL-14, PL-15, SEC-1: the right to run a program is for its name. The question about a program of the folder of the plugin
+/// has the arguments of every server that runs it, and says that a file of the project of that name is meant too.
+#[test]
+fn s7_pl15_a_program_of_the_plugin_is_asked_about_with_all_it_does() {
+    let program = "bin/acme-serve";
+    let requested = Permissions {
+        processes: vec![program.to_owned()],
+        ..Permissions::default()
+    };
+    let server = |arguments: &[&str]| {
+        let arguments = arguments.iter().map(|&it| it.to_owned()).collect();
+        (program.to_owned(), arguments)
+    };
+    let servers = [server(&["serve"]), server(&["write", "--all"]), server(&[])];
+    let words = |servers: &[(String, Vec<String>)]| {
+        let new = Default::default();
+        let mut lines = webcyclone_app::permissions::lines_with_programs(&requested, &new, servers);
+        lines.remove(0).text
+    };
+    let said = words(&servers);
+    assert!(said.contains("\"serve\", \"write --all\""), "{said}");
+    assert!(
+        said.contains("of the plugin itself or of the project"),
+        "{said}"
+    );
+    let said = words(&servers[2..]);
+    assert!(!said.contains("arguments"), "it has none: {said}");
+}
+
+/// PL-15, SEC-1: a place that is a link is asked about with where it leads: that is what the plugin may read then.
+#[cfg(unix)]
+#[test]
+fn s7_pl15_a_place_that_is_a_link_says_where_it_leads() {
+    const LINKED: &str = "acme.linked";
+    let places = tempfile::tempdir().unwrap();
+    let places = places.path().canonicalize().unwrap();
+    std::fs::create_dir(places.join("private")).unwrap();
+    std::fs::create_dir(places.join("plain")).unwrap();
+    std::os::unix::fs::symlink(places.join("private"), places.join("notes")).unwrap();
+    let place = |name: &str| format!("{{ path = \"{}\" }}", places.join(name).display());
+    let manifest = format!(
+        "id = \"{LINKED}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\n\n[permissions]\nfiles = {{ read = [{}, {}] }}\n",
+        place("notes"),
+        place("plain"),
+    );
+    let (_profile, running) = start(|config| {
+        let folder = config.join("plugins").join(LINKED);
+        for (path, text) in [
+            ("plugin.toml", manifest.as_str()),
+            ("strings/en.toml", "name = \"Linked\"\n"),
+            ("src/main.ts", "export default {};\n"),
+        ] {
+            let file = folder.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+    });
+    first_frame(&running);
+    running.until("it asks", asks);
+    running.execute_by_person(PLUGIN_PERMISSIONS, Vec::new());
+    running.until("the question", |running| question(running).is_some());
+    let marks = running.update(|s| {
+        let shown = s.shell.cards.consent.as_ref().unwrap();
+        let choices = shown.front.question.choices.iter();
+        choices.map(|it| it.marks.join(", ")).collect::<Vec<_>>()
+    });
+    let leads = format!("A link to {}, Caution", places.join("private").display());
+    assert_eq!(marks, [leads, "Caution".to_owned()]);
 }
