@@ -778,7 +778,7 @@ impl Checks for Caller {
             return self.names_readable_file(FUNCTION, path);
         }
         // Without a home directory, or with `..`, it is no file: refused as one that the plugin may not read.
-        let at = self.files().and_then(|files| files.from_home(path));
+        let at = self.files().and_then(|files| files.at_home(path));
         self.names_readable(FUNCTION, path, at.as_deref().unwrap_or("/.."))
     }
 

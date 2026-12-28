@@ -510,7 +510,7 @@ impl Project for MemoryProject {
     }
 
     fn absolute_path(&self, path: String) -> Result<String, ApiError> {
-        let absolute = self.paths.from_home(&path, Some(Path::new("/home/ada")))?;
+        let absolute = self.paths.at_home(&path, Some(Path::new("/home/ada")))?;
         Ok(absolute.to_string_lossy().into_owned())
     }
 

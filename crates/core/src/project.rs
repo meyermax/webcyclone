@@ -130,7 +130,7 @@ impl Project for LocalProject {
 
     fn absolute_path(&self, path: String) -> Result<String, ApiError> {
         let home = std::env::home_dir();
-        let absolute = self.paths.from_home(&path, home.as_deref())?;
+        let absolute = self.paths.at_home(&path, home.as_deref())?;
         Ok(absolute.to_string_lossy().into_owned())
     }
 

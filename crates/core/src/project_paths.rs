@@ -123,7 +123,7 @@ impl ProjectPaths {
 
     /// The absolute path of a file that a plugin asks for (`project.absolute-path`): `~/` at the beginning is `home`, as in
     /// the permissions of `plugin.toml`; the other paths are the ones of [`Self::absolute`].
-    pub fn from_home(&self, path: &str, home: Option<&Path>) -> Result<PathBuf, ApiError> {
+    pub fn at_home(&self, path: &str, home: Option<&Path>) -> Result<PathBuf, ApiError> {
         let Some(rest) = path.strip_prefix("~/") else {
             return self.absolute(path);
         };
@@ -248,7 +248,7 @@ mod tests {
         let paths = paths();
         let home = Some(Path::new("/Users/ada"));
         let found = |path: &str| {
-            let found = paths.from_home(path, home);
+            let found = paths.at_home(path, home);
             found.map(|path| path.to_string_lossy().into_owned())
         };
         assert_eq!(found("~/.ssh/config").unwrap(), "/Users/ada/.ssh/config");
@@ -260,7 +260,7 @@ mod tests {
             assert!(found(path).is_err(), "{path}");
         }
         assert_eq!(
-            paths.from_home("~/a", None).unwrap_err().code,
+            paths.at_home("~/a", None).unwrap_err().code,
             "project.invalid-path"
         );
         // Everywhere else it is a name in the project.

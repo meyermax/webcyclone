@@ -387,8 +387,8 @@ impl ProjectFiles {
 
     /// The path that `project.absolute-path` is asked for, with the home directory in place of `~/`: the check is of the file
     /// that the answer names. `None`: there is no home directory.
-    pub(crate) fn from_home(&self, path: &str) -> Option<String> {
-        let absolute = self.paths.from_home(path, self.home.as_deref()).ok()?;
+    pub(crate) fn at_home(&self, path: &str) -> Option<String> {
+        let absolute = self.paths.at_home(path, self.home.as_deref()).ok()?;
         Some(absolute.to_string_lossy().into_owned())
     }
 
