@@ -264,11 +264,21 @@ impl Running {
 
     /// Turns of the window until `done`; fails the test with `what` after 20 s.
     pub fn until(&self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + WAIT;
+        self.until_within(WAIT, what, done);
+    }
+
+    /// The same after what builds a module of Rust and compares it with the recordings: that alone takes 15 s.
+    pub fn until_built(&self, what: &str, done: impl Fn(&Self) -> bool) {
+        self.until_within(3 * WAIT, what, done);
+        self.settle();
+    }
+
+    fn until_within(&self, limit: Duration, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + limit;
         while !done(self) {
             assert!(
                 Instant::now() < deadline,
-                "waited {WAIT:?} in vain: {what}; notifications {:?}; plugins {:?}",
+                "waited {limit:?} in vain: {what}; notifications {:?}; plugins {:?}",
                 self.notifications(),
                 self.app.plugins.statuses()
             );
