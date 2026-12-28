@@ -510,3 +510,38 @@ fn s7_pl15_pl21_a_frozen_plugin_keeps_what_its_code_was_allowed() {
     eventually(|| asking(&world, id, Origin::Global).is_some());
     assert_eq!(reads(&world, id), REFUSED);
 }
+
+/// SEC-1 (docs/decisions/0214): an answer for the later code of a plugin ends with its folder. The same code that comes
+/// back has what it had; other code under the same name has nothing.
+#[test]
+fn s7_sec1_a_plugin_that_comes_under_the_name_of_another_has_nothing() {
+    let id = "acme.replaced";
+    let (world, requested) = allowed(id, true, true);
+    let answers = world.process.answers();
+    let all = Permission::all(&requested);
+    let code = world.code(id);
+    answers
+        .answer(id, &GrantPlace::Global, &requested, &all, &code, true)
+        .unwrap();
+    let main = world.global().join(id).join("src/main.ts");
+    let edited = format!("{}\n// an edit", reading(id));
+    write(&main, &edited);
+    eventually(|| world.code(id) != code);
+    assert_eq!(asking(&world, id, Origin::Global), None);
+
+    let (folder, away) = (world.global().join(id), world.config.path().join("away"));
+    std::fs::rename(&folder, &away).unwrap();
+    eventually(|| world.status(id, Origin::Global).is_none());
+    std::fs::rename(&away, &folder).unwrap();
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    assert_eq!(asking(&world, id, Origin::Global), None, "it is the same");
+
+    std::fs::rename(&folder, &away).unwrap();
+    eventually(|| world.status(id, Origin::Global).is_none());
+    std::fs::write(away.join("src/main.ts"), format!("{edited}\n// another")).unwrap();
+    std::fs::rename(&away, &folder).unwrap();
+    eventually(|| asking(&world, id, Origin::Global).is_some());
+    assert_eq!(reads(&world, id), REFUSED);
+}

@@ -377,6 +377,24 @@ impl Answers {
         )
     }
 
+    /// The folder of the plugin is gone, not by the button of the window. The answer stays for the code it had last, which
+    /// may come back with a branch; that it holds for every later code ends: what comes under the name next is another
+    /// plugin, as far as anybody knows.
+    pub(crate) fn went(&self, id: &str, place: &GrantPlace, code: Option<String>) {
+        let follows = self.grant(id, place).is_some_and(|it| it.follows_edits);
+        if !follows {
+            return;
+        }
+        let change = move |grant: &mut Grant| {
+            grant.follows_edits = false;
+            if let Some(code) = &code {
+                grant.is_also_for(code);
+            }
+        };
+        // An answer that is not written holds in this run.
+        let _ = self.write(id, place, change, Kept::Answered);
+    }
+
     /// The plugin is removed: what a person answered about it goes with it. One that comes with its id is another one.
     pub fn forget(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
         let written = self.write(id, place, Grant::forget, Kept::Answered);
