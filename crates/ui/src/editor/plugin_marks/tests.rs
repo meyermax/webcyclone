@@ -215,8 +215,27 @@ fn s7_pl8_an_icon_on_the_margin_says_whose_it_is_and_runs_its_command() {
     });
     assert_eq!(*ran.lock().unwrap(), [format!("run {FIX}")]);
 
+    // A text that the plugin does not hear about has no lane.
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
+    let only = |language: &str| {
+        let listener = DocumentListener {
+            languages: vec![language.into()],
+            selections: false,
+        };
+        let source = decoration_source("acme.other.source");
+        plugin("acme.other", vec![source.into(), listener.into()])
+    };
     registry.unregister(PLUGIN).unwrap();
+    until_marks(&mut rt, 0);
+    for (language, has_it) in [("markdown", false), ("typescript", true)] {
+        let mut other = only(language);
+        other.handlers = handlers(|_| std::future::ready(Ok(())));
+        registry.register(other, TrustLevel::ThirdParty).unwrap();
+        settle(&mut rt, 20);
+        assert_eq!(text_starts_at(&rt) == with_a_lane, has_it, "{language}");
+        registry.unregister("acme.other").unwrap();
+        settle(&mut rt, 20);
+    }
     until_marks(&mut rt, 0);
     settle(&mut rt, 2);
     assert!(rt.find(&icon_key(1)).is_none());

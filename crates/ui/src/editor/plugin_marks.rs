@@ -4,7 +4,8 @@
 //! - The underlines, the struck out, the faded and the colored words and the grounds behind them are painted with the
 //!   text; a ground is its color at [`FILL`], so that the words stay readable in every theme.
 //! - An icon stands in a lane of its own after the numbers, one of a line; a press runs its command. The lane is there
-//!   while a decoration source is registered, so the text does not move when the first icon comes.
+//!   while a plugin with a decoration source listens to documents of the language, so the text does not move when the first
+//!   icon comes, and a text that no plugin marks has no empty place.
 //! - A mark of the ruler is on the stripe at the right edge (`code_view::stripe`).
 //!
 //! The marks move with the edits until the plugin sets others. Where several meet, the ones of the source registered later
@@ -15,10 +16,11 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 use rune::{Color, Cursor, El, TextDecoration, TextHighlight, Tx, el};
 use webcyclone_core::{
-    DecorationsStore, ExtensionPoint, Registry, SourceDecorations,
+    DecorationsStore, Entry, ExtensionPoint, Registry, SourceDecorations,
     api::{
         decorations::{DecorationKind, DecorationSource},
         icons::Icon,
+        listeners::DocumentListener,
         search::CommandTarget,
         themes::ColorRole,
     },
@@ -86,8 +88,39 @@ type Answer = (u32, Vec<Mark>);
 pub struct InWindow {
     news: Option<Inbox<std::collections::BTreeSet<String>>>,
     sources: Option<Inbox<webcyclone_core::Change>>,
-    /// A decoration source is registered.
-    has_sources: bool,
+    /// Which documents the plugins with a decoration source hear about.
+    marked: Vec<Marked>,
+}
+
+/// The documents that a plugin with a decoration source may mark.
+#[derive(Clone, Debug, PartialEq)]
+enum Marked {
+    Every,
+    Of(Vec<String>),
+}
+
+impl Marked {
+    /// One that listens to no documents may still mark any.
+    fn by(registry: &Registry) -> Vec<Self> {
+        let listeners = registry.all::<DocumentListener>();
+        let sources = registry.all::<DecorationSource>().into_iter();
+        let of_a_source = |source: Arc<Entry<DecorationSource>>| {
+            let own = listeners.iter().filter(|it| it.plugin == source.plugin);
+            let languages: Vec<&Vec<String>> = own.map(|it| &it.value.languages).collect();
+            match languages.is_empty() || languages.iter().any(|it| it.is_empty()) {
+                true => Self::Every,
+                false => Self::Of(languages.into_iter().flatten().cloned().collect()),
+            }
+        };
+        sources.map(of_a_source).collect()
+    }
+
+    fn has(&self, language: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Of(languages) => languages.iter().any(|own| own == language),
+        }
+    }
 }
 
 /// What the part keeps for a tab.
@@ -155,9 +188,9 @@ pub fn poll(s: &mut State) -> bool {
         )
     });
     if is_first || came_or_went {
-        own.has_sources = !project.registry.all::<DecorationSource>().is_empty();
+        own.marked = Marked::by(&project.registry);
     }
-    let has_sources = own.has_sources;
+    let marked = std::mem::take(&mut own.marked);
     for tab in &mut s.editor.tabs {
         if came_or_went || changed_files.iter().any(|files| files.contains(&tab.name)) {
             tab.parts.plugin_marks.is_known = false;
@@ -168,10 +201,12 @@ pub fn poll(s: &mut State) -> bool {
         let Some(tab) = s.editor.tabs.iter_mut().find(|tab| tab.id == id) else {
             continue;
         };
-        changed |=
-            std::mem::replace(&mut tab.parts.plugin_marks.has_a_lane, has_sources) != has_sources;
+        let has_a_lane = marked.iter().any(|it| it.has(&tab.language));
+        let had_it = std::mem::replace(&mut tab.parts.plugin_marks.has_a_lane, has_a_lane);
+        changed |= had_it != has_a_lane;
         changed |= follow(tab, project, &s.bell);
     }
+    s.editor.parts.plugin_marks.marked = marked;
     changed
 }
 
