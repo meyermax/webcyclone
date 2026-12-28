@@ -37,8 +37,8 @@ use webcyclone_plugin_api::{
     text::Position,
 };
 
-pub use protocol::GrammarEdit;
-use protocol::{Answer, Coloured};
+use protocol::{Answer, Coloured, Queries};
+pub use protocol::{GrammarEdit, Look, Piece, Symbol};
 use sandbox::{Exchange, Limiter, NotAGrammar, State, Stopped, Ticker};
 
 use crate::lock;
@@ -232,8 +232,7 @@ struct GrammarShared {
 struct Loaded {
     _module: Arc<Module>,
     pre: InstancePre<State>,
-    highlights: String,
-    folds: Option<String>,
+    queries: Queries,
 }
 
 impl Grammar {
@@ -253,6 +252,7 @@ impl Grammar {
             jobs,
             ended: ended.clone(),
             limits: self.0.host.settings.limits,
+            looks: self.0.spec.files.structure.is_some() || self.0.spec.files.injections.is_some(),
         };
         let grammar = self.0.clone();
         let started = thread::Builder::new()
@@ -380,10 +380,15 @@ impl GrammarShared {
         let limits = &self.host.settings.limits;
         let files = &self.spec.files;
         let bytes = self.read(&files.module, limits.module_bytes)?;
-        let highlights = self.text(&files.highlights, limits.query_bytes)?;
-        let folds = match &files.folds {
-            Some(folds) => Some(self.text(folds, limits.query_bytes)?),
-            None => None,
+        let optional = |file: &Option<String>| match file {
+            Some(file) => self.text(file, limits.query_bytes).map(Some),
+            None => Ok(None),
+        };
+        let queries = Queries {
+            highlights: self.text(&files.highlights, limits.query_bytes)?,
+            folds: optional(&files.folds)?,
+            structure: optional(&files.structure)?,
+            injections: optional(&files.injections)?,
         };
         let (engine, _) = self
             .host
@@ -424,8 +429,7 @@ impl GrammarShared {
         Ok(Arc::new(Loaded {
             _module: module,
             pre,
-            highlights,
-            folds,
+            queries,
         }))
     }
 
@@ -491,7 +495,7 @@ impl GrammarShared {
             *lock(&ended) = Some(error.clone());
             jobs.close();
             while let Ok(job) = jobs.try_recv() {
-                let _ = job.reply.try_send(Err(error.clone()));
+                job.refuse(error.clone());
             }
         }
     }
@@ -518,8 +522,10 @@ impl GrammarShared {
             let jobs = jobs.clone();
             let files = self.spec.files.clone();
             let place = self.place();
-            let queries = (loaded.highlights.clone(), loaded.folds.clone());
+            let queries = loaded.queries.clone();
             let mut captures: Arc<[String]> = Arc::from(Vec::new());
+            // The bytes of the last text: what a look speaks of.
+            let mut length = 0;
             Box::new(move |exchange: &mut Exchange| {
                 match lock(&running).take() {
                     Some(Running::Start) => match protocol::answer(&exchange.answer, 0, 0)? {
@@ -527,10 +533,12 @@ impl GrammarShared {
                             protocol,
                             captures: names,
                         } => {
-                            if protocol != protocol::PROTOCOL {
+                            // A module of the version 1 colours and folds as before.
+                            let least = if queries.look() { 2 } else { 1 };
+                            if !(least..=protocol::PROTOCOL).contains(&protocol) {
                                 return Err(format!(
-                                    "the module speaks the version {protocol} of the grammars, the host {}: build \
-                                     it again with the SDK of this version",
+                                    "the module speaks the version {protocol} of the grammars, the host {} and at \
+                                     least {least} for these queries: build it again with the SDK of this version",
                                     protocol::PROTOCOL
                                 ));
                             }
@@ -542,13 +550,14 @@ impl GrammarShared {
                             column,
                             message,
                         } => {
+                            let of_the_colours = (&files.highlights, &queries.highlights);
                             let (file, text) = match query {
-                                0 => (&files.highlights, &queries.0),
-                                _ => (
-                                    files.folds.as_ref().unwrap_or(&files.highlights),
-                                    queries.1.as_ref().unwrap_or(&queries.0),
-                                ),
-                            };
+                                1 => files.folds.as_ref().zip(queries.folds.as_ref()),
+                                2 => files.structure.as_ref().zip(queries.structure.as_ref()),
+                                3 => files.injections.as_ref().zip(queries.injections.as_ref()),
+                                _ => None,
+                            }
+                            .unwrap_or(of_the_colours);
                             let error = ApiError {
                                 code: Code::InvalidQuery.as_str().to_owned(),
                                 place: format!("{place}, {file}"),
@@ -591,20 +600,34 @@ impl GrammarShared {
                         };
                         let _ = reply.try_send(answer);
                     }
+                    Some(Running::Look { reply }) => {
+                        let look = match protocol::answer(&exchange.answer, captures.len(), length)?
+                        {
+                            Answer::Looked(look) => look,
+                            other => {
+                                return Err(format!("the module answered a look with {other:?}"));
+                            }
+                        };
+                        let _ = reply.try_send(Ok(look));
+                    }
                     None => {}
                 }
                 let Ok(job) = jobs.recv_blocking() else {
                     return Ok(None);
                 };
-                let request = protocol::parse(&job.edits, job.text.as_bytes());
-                *lock(&running) = Some(Running::Colour {
-                    reply: job.reply,
-                    length: job.text.len(),
-                });
+                let (request, now) = match job {
+                    Job::Colour { edits, text, reply } => {
+                        length = text.len();
+                        let request = protocol::parse(&edits, text.as_bytes());
+                        (request, Running::Colour { reply, length })
+                    }
+                    Job::Look { reply } => (protocol::look(), Running::Look { reply }),
+                };
+                *lock(&running) = Some(now);
                 Ok(Some((request, limits.call)))
             })
         };
-        let start = protocol::start(&loaded.highlights, loaded.folds.as_deref());
+        let start = protocol::start(&loaded.queries);
         let mut store = Store::new(
             engine,
             State {
@@ -648,20 +671,22 @@ impl GrammarShared {
             },
         };
         let running = lock(&running).take();
-        let (error, reply) = match (error, running) {
+        let error = match (error, &running) {
             (None, None | Some(Running::Start)) => return Ok(()),
-            (None, Some(Running::Colour { reply, .. })) => {
-                let error = self.error(Code::Failed, "the grammar ended before it answered");
-                (error, Some(reply))
-            }
-            (Some(error), Some(Running::Colour { reply, .. })) => (error, Some(reply)),
-            (Some(error), _) => (error, None),
+            (None, Some(_)) => self.error(Code::Failed, "the grammar ended before it answered"),
+            (Some(error), _) => error,
         };
         // Written down before the answer: whoever gets it may ask at once what became of the grammar.
         self.failed(error.clone(), false);
         *lock(ended) = Some(error.clone());
-        if let Some(reply) = reply {
-            let _ = reply.try_send(Err(error.clone()));
+        match running {
+            Some(Running::Colour { reply, .. }) => {
+                let _ = reply.try_send(Err(error.clone()));
+            }
+            Some(Running::Look { reply }) => {
+                let _ = reply.try_send(Err(error.clone()));
+            }
+            Some(Running::Start) | None => {}
         }
         Err(error)
     }
@@ -752,6 +777,10 @@ enum Running {
         reply: async_channel::Sender<Result<Colours, ApiError>>,
         length: usize,
     },
+    /// What the last text declares.
+    Look {
+        reply: async_channel::Sender<Result<Look, ApiError>>,
+    },
 }
 
 impl State {
@@ -795,11 +824,28 @@ pub struct Colours {
     pub folds: Option<Vec<(usize, usize)>>,
 }
 
-/// A text to colour and where its colours go.
-struct Job {
-    edits: Vec<GrammarEdit>,
-    text: String,
-    reply: async_channel::Sender<Result<Colours, ApiError>>,
+/// What an instance is asked, and where the answer goes.
+enum Job {
+    /// A text to colour.
+    Colour {
+        edits: Vec<GrammarEdit>,
+        text: String,
+        reply: async_channel::Sender<Result<Colours, ApiError>>,
+    },
+    /// The declarations and the pieces in other languages of the text before.
+    Look {
+        reply: async_channel::Sender<Result<Look, ApiError>>,
+    },
+}
+
+impl Job {
+    fn refuse(self, error: ApiError) {
+        // Nobody may wait for the answer any more.
+        let _ = match self {
+            Self::Colour { reply, .. } => reply.try_send(Err(error)).is_ok(),
+            Self::Look { reply } => reply.try_send(Err(error)).is_ok(),
+        };
+    }
 }
 
 /// The instance of a grammar for one document. Dropped, it ends with its thread.
@@ -808,6 +854,8 @@ pub struct GrammarSession {
     /// Why the instance ended, when it ended with an error.
     ended: Arc<Mutex<Option<ApiError>>>,
     limits: GrammarLimits,
+    /// The grammar has a query of the structure or of the pieces in other languages.
+    looks: bool,
 }
 
 impl GrammarSession {
@@ -834,19 +882,36 @@ impl GrammarSession {
             }));
             return answer;
         }
-        if let Err(error) = self.jobs.try_send(Job { edits, text, reply }) {
-            let job = error.into_inner();
-            let ended = lock(&self.ended).clone();
-            let _ = job.reply.try_send(Err(ended.unwrap_or_else(|| ApiError {
-                code: Code::Failed.as_str().to_owned(),
-                place: "grammar".to_owned(),
-                message: "the instance of the grammar has ended".to_owned(),
-                expected: Code::Failed.expected().to_owned(),
-                fix: Code::Failed.fix().to_owned(),
-                source: None,
-            })));
+        self.ask(Job::Colour { edits, text, reply });
+        answer
+    }
+
+    /// What the text of the last [`GrammarSession::colour`] declares and which pieces of it are in other languages: the
+    /// queries `structure` and `injections` go over the whole tree, so it is asked once the text rests. Nothing of what the
+    /// grammar has no query for.
+    pub fn look(&self) -> async_channel::Receiver<Result<Look, ApiError>> {
+        let (reply, answer) = async_channel::bounded(1);
+        if self.looks {
+            self.ask(Job::Look { reply });
+        } else {
+            let _ = reply.try_send(Ok(Look::default()));
         }
         answer
+    }
+
+    fn ask(&self, job: Job) {
+        let Err(error) = self.jobs.try_send(job) else {
+            return;
+        };
+        let ended = lock(&self.ended).clone();
+        error.into_inner().refuse(ended.unwrap_or_else(|| ApiError {
+            code: Code::Failed.as_str().to_owned(),
+            place: "grammar".to_owned(),
+            message: "the instance of the grammar has ended".to_owned(),
+            expected: Code::Failed.expected().to_owned(),
+            fix: Code::Failed.fix().to_owned(),
+            source: None,
+        }));
     }
 
     /// Why the instance ended, if it failed.

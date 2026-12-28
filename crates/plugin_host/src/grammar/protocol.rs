@@ -5,16 +5,19 @@
 
 use std::ops::Range;
 
-/// The version of the messages this host speaks.
-pub(crate) const PROTOCOL: u32 = 1;
+/// The version of the messages this host speaks. It takes the modules of the version 1 too: they colour and fold, and have
+/// no queries of the structure and of the pieces in other languages.
+pub(crate) const PROTOCOL: u32 = 2;
 
 const START: u32 = 1;
 const PARSE: u32 = 2;
+const LOOK: u32 = 3;
 
 const STARTED: u32 = 1;
 const INVALID_QUERY: u32 = 2;
 const COLOURED: u32 = 3;
 const FAILED: u32 = 4;
+const LOOKED: u32 = 5;
 
 /// An edit of a text, as tree-sitter takes it: byte offsets, rows from zero and columns in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,18 +30,44 @@ pub struct GrammarEdit {
     pub new_end: (usize, usize),
 }
 
-pub(crate) fn start(highlights: &str, folds: Option<&str>) -> Vec<u8> {
-    let mut payload = Vec::with_capacity(highlights.len() + folds.map_or(0, str::len) + 16);
-    put(&mut payload, PROTOCOL);
-    put_bytes(&mut payload, highlights.as_bytes());
-    match folds {
-        None => put(&mut payload, 0),
-        Some(folds) => {
-            put(&mut payload, 1);
-            put_bytes(&mut payload, folds.as_bytes());
+/// The queries of a grammar: the files its contribution names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Queries {
+    pub highlights: String,
+    pub folds: Option<String>,
+    pub structure: Option<String>,
+    pub injections: Option<String>,
+}
+
+impl Queries {
+    /// Whether the module is asked to look at a text: one of the version 1 cannot.
+    pub(crate) fn look(&self) -> bool {
+        self.structure.is_some() || self.injections.is_some()
+    }
+}
+
+pub(crate) fn start(queries: &Queries) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(queries.highlights.len() + 16);
+    let mut option = |payload: &mut Vec<u8>, query: &Option<String>| match query {
+        None => put(payload, 0),
+        Some(query) => {
+            put(payload, 1);
+            put_bytes(payload, query.as_bytes());
         }
+    };
+    // A module of the version 1 reads the message as it knows it when there is nothing new in it.
+    put(&mut payload, if queries.look() { PROTOCOL } else { 1 });
+    put_bytes(&mut payload, queries.highlights.as_bytes());
+    option(&mut payload, &queries.folds);
+    if queries.look() {
+        option(&mut payload, &queries.structure);
+        option(&mut payload, &queries.injections);
     }
     message(START, payload)
+}
+
+pub(crate) fn look() -> Vec<u8> {
+    message(LOOK, Vec::new())
 }
 
 pub(crate) fn parse(edits: &[GrammarEdit], text: &[u8]) -> Vec<u8> {
@@ -93,7 +122,7 @@ pub(crate) enum Answer {
         captures: Vec<String>,
     },
     InvalidQuery {
-        /// 0: the highlights, 1: the folds.
+        /// 0: the highlights, 1: the folds, 2: the structure, 3: the pieces in other languages.
         query: u32,
         row: usize,
         column: usize,
@@ -101,6 +130,31 @@ pub(crate) enum Answer {
     },
     Coloured(Coloured),
     Failed(String),
+    Looked(Look),
+}
+
+/// What a text declares and what of it is written in other languages. `None`: the grammar has no query for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// In the order of the text, the wider first.
+    pub symbols: Option<Vec<Symbol>>,
+    /// In the order of the text and apart.
+    pub pieces: Option<Vec<Piece>>,
+}
+
+/// A declaration: the capture that says what it is (`definition.function`), all of it, its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub kind: String,
+    pub range: Range<usize>,
+    pub name: Range<usize>,
+}
+
+/// A piece of a text in another language, by the name the grammar gives it: `sql`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub range: Range<usize>,
+    pub language: String,
 }
 
 /// The colours of a text as the module gives them, checked: regions in order and apart inside the text, runs
@@ -152,6 +206,7 @@ pub(crate) fn answer(bytes: &[u8], captures: usize, text: usize) -> Result<Answe
         },
         COLOURED => Answer::Coloured(coloured(&mut reader, captures, text)?),
         FAILED => Answer::Failed(String::from_utf8_lossy(reader.bytes()?).into_owned()),
+        LOOKED => Answer::Looked(looked(&mut reader, text)?),
         other => return Err(format!("an answer of an unknown kind {other}")),
     };
     if !reader.0.is_empty() {
@@ -227,9 +282,65 @@ fn coloured(reader: &mut Reader<'_>, captures: usize, text: usize) -> Result<Col
     Ok(coloured)
 }
 
+fn looked(reader: &mut Reader<'_>, text: usize) -> Result<Look, String> {
+    let inside =
+        |range: Range<usize>, what: &str| match range.start <= range.end && range.end <= text {
+            true => Ok(range),
+            false => Err(format!("{what} {range:?} outside the text")),
+        };
+    let mut look = Look::default();
+    if reader.is_there()? {
+        let count = reader.count(20)?;
+        let mut symbols: Vec<Symbol> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let kind = String::from_utf8_lossy(reader.bytes()?).into_owned();
+            let range = inside(reader.range()?, "a declaration")?;
+            let name = inside(reader.range()?, "the name of a declaration")?;
+            if symbols
+                .last()
+                .is_some_and(|last| range.start < last.range.start)
+            {
+                return Err(format!("a declaration {range:?} out of order"));
+            }
+            symbols.push(Symbol { kind, range, name });
+        }
+        look.symbols = Some(symbols);
+    }
+    if reader.is_there()? {
+        let count = reader.count(12)?;
+        let mut pieces: Vec<Piece> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let range = inside(reader.range()?, "a piece")?;
+            let language = String::from_utf8_lossy(reader.bytes()?).into_owned();
+            if pieces
+                .last()
+                .is_some_and(|last| range.start < last.range.end)
+            {
+                return Err(format!("a piece {range:?} out of order"));
+            }
+            pieces.push(Piece { range, language });
+        }
+        look.pieces = Some(pieces);
+    }
+    Ok(look)
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl Reader<'_> {
+    /// Whether an optional part follows.
+    fn is_there(&mut self) -> Result<bool, String> {
+        match self.u32()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(format!("an optional part marked {other}")),
+        }
+    }
+
+    fn range(&mut self) -> Result<Range<usize>, String> {
+        Ok(self.u32()? as usize..self.u32()? as usize)
+    }
+
     fn u32(&mut self) -> Result<u32, String> {
         let Some((head, rest)) = self.0.split_first_chunk::<4>() else {
             return Err("an answer cut short".to_owned());
