@@ -18,7 +18,7 @@ use webcyclone_core::{
     testing::ManualRuntime,
 };
 
-use super::support::{Client, MAIN, MAIN_TEXT, OTHER, Server, describe, uri};
+use super::support::{Client, MAIN, OTHER, Server, describe, uri};
 
 fn range(start: (u32, u32), end: (u32, u32)) -> Range {
     Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1))
