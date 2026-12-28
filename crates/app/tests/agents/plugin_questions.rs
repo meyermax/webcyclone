@@ -374,7 +374,8 @@ fn s7_pl20_a_plugin_is_installed_from_a_folder_and_removed() {
     running.execute_by_person("plugins.remove", vec![Argument::new("plugin", ASKER)]);
     assert!(installed.exists(), "not before the answer");
     running.until("the question of the window", Running::is_palette_open);
-    running.click(webcyclone_ui::palettes::CONFIRM_ID);
+    // Cancel is the first button.
+    running.click("palette-row-1");
     running.until("it is gone", |running| {
         told(running, "app.plugin-removed") && running.app.plugins.statuses().is_empty()
     });
