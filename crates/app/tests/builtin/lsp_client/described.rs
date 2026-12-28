@@ -7,7 +7,10 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -978,6 +981,50 @@ fn pl14_a_server_of_a_plugin_runs_only_what_a_person_allowed() {
     assert!(other.processes().is_empty(), "not downloaded, not started");
     let told = format!("{refused:?} {:?}", other.notifications());
     assert!(told.contains("registry.npmjs.org"), "{told}");
+}
+
+/// SEC-1, PL-14 (docs/decisions/0214): the host takes the right back while the server starts, when it gives the folder: the
+/// program there is not the one a person allowed. Nothing runs, the client that is made anew then says so once, and the
+/// server runs when the person allowed it.
+#[test]
+fn s7_sec1_a_right_taken_back_while_the_server_starts_is_said_once() {
+    let runtime = &ManualRuntime::new();
+    let registry: Arc<OnceLock<Registry>> = Arc::default();
+    let is_swapped = Arc::new(AtomicBool::new(true));
+    let (known, swapped) = (registry.clone(), is_swapped.clone());
+    let folder: FolderOf = Arc::new(move |plugin| {
+        if swapped.swap(false, Ordering::SeqCst) {
+            let registry = known.get().expect("the registry of the project");
+            assert!(registry.set_granted(plugin, Permissions::default()));
+        }
+        Some(PathBuf::from("/plugins").join(plugin))
+    });
+    let plugged = Plugged::with_folders(folder, runtime);
+    let _ = registry.set(plugged.host.registry.clone());
+    let program = "/plugins/acme.toml/bin/acme-taplo";
+    plugged.host.processes.add_program(program);
+    let plugin = toml_plugin(command("bin/acme-taplo", ProgramPlace::Plugin));
+    let asked = plugin.manifest.permissions.clone().unwrap();
+    plugged.register(plugin, runtime);
+    plugged.host.documents.open(CARGO);
+    runtime.run();
+    assert!(
+        !is_swapped.load(Ordering::SeqCst),
+        "it asked for the folder"
+    );
+    assert!(plugged.processes().is_empty(), "nothing runs");
+    let refused = Some(("Taplo: not allowed to run".into(), StatusLevel::Warning));
+    assert_eq!(plugged.status(TAPLO), refused);
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.refused"));
+
+    assert!(plugged.host.registry.set_granted("acme.toml", asked));
+    runtime.run();
+    let [process] = &plugged.processes()[..] else {
+        panic!("a process");
+    };
+    assert_eq!(process.command.program, program);
 }
 
 /// Review A, finding A-7 (SEC-2): in a project that is not trusted the server of a third-party plugin does not start,
