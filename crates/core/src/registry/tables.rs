@@ -53,6 +53,7 @@ pub trait Contributed: Stored {
 /// Where a type is stored. Public only as a bound: the set of points is closed.
 pub trait Stored: Sized + Send + Sync + 'static {
     fn table(tables: &Tables) -> &Table<Self>;
+    fn table_mut(tables: &mut Tables) -> &mut Table<Self>;
 }
 
 pub struct Table<T> {
@@ -87,12 +88,27 @@ impl<T: Contributed> Table<T> {
         if self.by_key.get(key) != Some(&id) {
             return;
         }
-        // A language of the program that gave way to this one has its name again (`check::gives_way`).
+        // Another one that is called the same has the name again (`check::gives_way`).
         let mut others = self.entries.iter();
         match others.find(|(_, other)| other.value.key() == Some(key)) {
             Some((other, _)) => self.by_key.insert(key.to_owned(), *other),
             None => self.by_key.remove(key),
         };
+    }
+
+    /// Of several contributions with one name the one with the smallest rank has it, the first of equal ones: a language of
+    /// the program and the one of a plugin of the person that is called the same.
+    pub(super) fn rank_by(&mut self, rank: impl Fn(&Entry<T>) -> u8) {
+        let mut best: HashMap<&str, (u8, ContributionId)> = HashMap::new();
+        for (id, entry) in &self.entries {
+            if let Some(key) = entry.value.key() {
+                let own = (rank(entry), *id);
+                let known = best.entry(key).or_insert(own);
+                *known = own.min(*known);
+            }
+        }
+        let best = best.into_iter().map(|(key, (_, id))| (key.to_owned(), id));
+        self.by_key = best.collect();
     }
 
     pub(super) fn find(&self, key: &str) -> Option<Arc<Entry<T>>> {
@@ -162,6 +178,10 @@ macro_rules! points {
             impl Stored for $value {
                 fn table(tables: &Tables) -> &Table<Self> {
                     &tables.$table
+                }
+
+                fn table_mut(tables: &mut Tables) -> &mut Table<Self> {
+                    &mut tables.$table
                 }
             }
 

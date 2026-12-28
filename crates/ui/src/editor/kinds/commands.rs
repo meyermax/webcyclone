@@ -12,7 +12,7 @@ use webcyclone_core::api::{
     native_views::EditorView,
 };
 
-use super::{level, lists, lock, own_types, picture, settings, types, viewer};
+use super::{level, lists, lock, of_plugins, own_types, picture, settings, types, viewer};
 use crate::{
     editor::{Editor, menu::items::OPENING, no_editor, requests::Where},
     tool_windows::Native,
@@ -111,7 +111,12 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         group: OPENING,
         order: 20,
     };
-    let others = [view.into(), item.into(), types::contribution().into()];
+    let others = [
+        view.into(),
+        item.into(),
+        types::contribution().into(),
+        of_plugins::contribution().into(),
+    ];
     let settings = settings::contributions().map(Contribution::from);
     commands.chain(others).chain(settings).collect()
 }

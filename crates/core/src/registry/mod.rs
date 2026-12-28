@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod check;
+mod languages;
 mod plugin;
 mod subscription;
 mod tables;
@@ -32,6 +33,7 @@ mod tables;
 mod tests;
 
 pub use check::{third_party_plugin_id, third_party_plugin_name};
+pub use languages::{Contested, OfAPlugin};
 use plugin::CallsEnded;
 pub(crate) use plugin::PluginRecord;
 pub use plugin::{PluginCode, PluginInfo, PluginStats, REQUESTED_DEPTH_HOLDS};
@@ -99,6 +101,8 @@ struct State {
     contributions: BTreeMap<ContributionId, (ExtensionPoint, PluginId)>,
     last_contribution: u64,
     subscribers: Subscribers,
+    /// The languages of plugins that the person gave files of the program ([`Registry::give_the_files_to`]).
+    given: BTreeSet<OfAPlugin>,
 }
 
 impl Default for Registry {
@@ -708,11 +712,8 @@ impl Registry {
         if built_in != crate::languages::PLAIN_TEXT {
             return built_in.to_owned();
         }
-        let mut languages = self.all::<Language>();
-        // The ones of the program give way to the ones of the person.
-        languages.sort_by_key(|entry| !entry.plugin.as_str().contains('.'));
-        let of_plugins = languages.iter().map(|entry| &entry.value);
-        let found = crate::languages::language_of_plugins(path, of_plugins);
+        let languages = self.languages_by_rank();
+        let found = crate::languages::language_of_plugins(path, languages.iter());
         let usual = || crate::file_types::usual(path).filter(|usual| self.has_language(usual));
         found.or_else(usual).unwrap_or(built_in).to_owned()
     }
@@ -806,6 +807,9 @@ impl State {
         let id = ContributionId(self.last_contribution);
         let point = ExtensionPoint::of(&contribution);
         self.tables.insert(id, plugin, contribution);
+        if point == ExtensionPoint::Languages {
+            self.rank_the_languages();
+        }
         self.contributions.insert(id, (point, plugin.clone()));
         self.subscribers.notify(Change::Added {
             point,
@@ -820,6 +824,9 @@ impl State {
             return false;
         };
         self.tables.remove(point, id);
+        if point == ExtensionPoint::Languages {
+            self.rank_the_languages();
+        }
         self.subscribers
             .notify(Change::Removed { point, id, plugin });
         true

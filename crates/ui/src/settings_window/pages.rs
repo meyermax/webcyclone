@@ -658,7 +658,14 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     (
         "file-types",
-        &[("", &["editor.file-types", "project-tree.ignored"])],
+        &[(
+            "",
+            &[
+                "editor.file-types",
+                "project-tree.ignored",
+                "editor.files-of-plugins",
+            ],
+        )],
     ),
     (
         "inlay-hints",
@@ -1058,6 +1065,7 @@ const ONLY_YOURS: &[&str] = &[
     "app.projects-directory",
     "app.control-api",
     "data-files.schemas-from-the-network",
+    "editor.files-of-plugins",
     "ui.quiet-notifications",
 ];
 

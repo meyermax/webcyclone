@@ -5,7 +5,7 @@
 use std::{collections::HashMap, path::Path};
 
 use webcyclone_core::{
-    LANGUAGES, Registry, SettingsLayer,
+    Associations, LANGUAGES, Registry, SettingsLayer,
     api::{
         languages::Language,
         settings::{Setting, Settings as _},
@@ -87,6 +87,17 @@ pub fn setting(editor: &Editor) -> String {
         Some(Ok(Value::Text(text))) => text,
         _ => String::new(),
     }
+}
+
+/// Whether the person gave the files of this name a language: in the setting, or with a type of their own.
+pub(super) fn is_associated(editor: &Editor, name: &str) -> bool {
+    let setting = setting(editor);
+    let of_the_setting = pairs(&setting).map(|(pattern, _)| pattern);
+    let own = editor.parts.kinds.own_types.types().iter();
+    let of_the_file = own.flat_map(|own| own.files.iter().map(String::as_str));
+    let patterns = of_the_setting.chain(of_the_file);
+    let patterns = patterns.map(|pattern| (pattern.to_owned(), String::new()));
+    Associations::new(patterns).language_of(name).is_some()
 }
 
 /// The language of a document: what the person chose, else what its name says.
@@ -179,11 +190,13 @@ pub fn all(registry: &Registry) -> Vec<(String, String)> {
         .into();
     for entry in registry.all::<Language>() {
         let id = &entry.value.id;
-        // One of a plugin of the person in the place of ours has one line.
-        if languages.iter().all(|(known, _)| known != id) {
-            let name = registry.text(entry.plugin.as_str(), &entry.value.name_key, "en");
-            languages.push((id.clone(), name));
+        // A language that a plugin of the person has too is one line, by the name of the one that counts.
+        if languages.iter().any(|(known, _)| known == id) {
+            continue;
         }
+        let entry = registry.find::<Language>(id).unwrap_or(entry);
+        let name = registry.text(entry.plugin.as_str(), &entry.value.name_key, "en");
+        languages.push((entry.value.id.clone(), name));
     }
     languages.sort_by_key(|(_, title)| title.to_lowercase());
     languages
