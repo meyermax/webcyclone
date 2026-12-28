@@ -612,6 +612,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
     if language::link::run(s, command, tx)
         || language::documentation::window::run(s, command)
+        || packages::registry::run(s, command)
         || s.editor.front().is_some() && language::run(&mut s.editor, command)
     {
         return Done::Did(Ok(()));

@@ -22,6 +22,10 @@ impl Version {
         })
     }
 
+    pub fn is_before_a_release(&self) -> bool {
+        !self.before.is_empty()
+    }
+
     fn new(numbers: [u64; 3]) -> Self {
         Self {
             numbers,

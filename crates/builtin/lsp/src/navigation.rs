@@ -205,7 +205,7 @@ impl Lsp {
             .documents
             .open_documents()
             .iter()
-            .all(|document| !self.serves(&document.language));
+            .all(|document| !self.serves_document(document));
         if projects.configs.is_empty() && !is_open {
             return Ok(None);
         }
