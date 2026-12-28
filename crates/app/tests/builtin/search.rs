@@ -578,6 +578,10 @@ impl Project for HeldProject {
         self.inner.read_times(path)
     }
 
+    fn absolute_path(&self, path: String) -> Result<String, ApiError> {
+        self.inner.absolute_path(path)
+    }
+
     fn is_trusted(&self) -> bool {
         self.inner.is_trusted()
     }
