@@ -602,7 +602,7 @@ pub fn run_command(
     };
     // The program behind the windows: the changes of agents, the tests and the ports of plugins.
     let program = s.program.clone();
-    let done = program.and_then(|program| program.run(s, command, &args));
+    let done = program.and_then(|program| program.run(s, command, &args, tx));
     done.unwrap_or_else(|| Err(not_yet(command)))
 }
 

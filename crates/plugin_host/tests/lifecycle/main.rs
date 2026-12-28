@@ -85,6 +85,8 @@ struct Options {
     core_limits: Option<webcyclone_core::Limits>,
     /// Whether the system tells about the files of the project; without it only the test does.
     watches_the_project: bool,
+    /// The same of the folder of the global plugins.
+    watches_the_folder: bool,
 }
 
 impl Default for Options {
@@ -101,6 +103,7 @@ impl Default for Options {
             cache: None,
             core_limits: None,
             watches_the_project: true,
+            watches_the_folder: true,
         }
     }
 }
@@ -118,7 +121,7 @@ impl World {
             global: Some(config.path().join("plugins")),
             cache: Some(options.cache.clone().unwrap_or_else(cache)),
             safe_mode: options.safe_mode,
-            watch_the_disk: true,
+            watch_the_disk: options.watches_the_folder,
             host: Settings {
                 cache: None,
                 threads: 2,
@@ -198,6 +201,12 @@ impl World {
     fn status(&self, id: &str, origin: Origin) -> Option<PluginStatus> {
         let mut statuses = self.plugins.statuses().into_iter();
         statuses.rfind(|status| status.id == id && status.origin == origin)
+    }
+
+    /// The content of the folder of a global plugin, which an answer of a person is for.
+    fn code(&self, id: &str) -> String {
+        let status = self.status(id, Origin::Global).unwrap();
+        status.code.unwrap()
     }
 
     /// Waits until the plugin has this state.

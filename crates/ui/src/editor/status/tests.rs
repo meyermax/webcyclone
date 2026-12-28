@@ -390,6 +390,48 @@ fn u39_ui84_the_indentation_says_where_it_comes_from() {
     until(&mut rt, "8 spaces", From::Person);
 }
 
+/// ED-4, U39: another `.editorconfig` on the disk holds for the open files at once, and the plugins hear of it: one that
+/// comes, one that says something else, one that goes. What the person chose for a file stays.
+#[test]
+fn u39_ed4_the_open_files_follow_editorconfig_on_the_disk() {
+    let project = project()
+        .file("src/a.ts", "one\n")
+        .file("src/b.ts", "two\n");
+    let mut rt = window(&project);
+    open(&mut rt, "src/b.ts");
+    runs(&mut rt, CHOOSE_INDENTATION, Vec::new());
+    chooses(&mut rt, "spaces-8");
+    until(&mut rt, "8 spaces", From::Person);
+    open(&mut rt, "src/a.ts");
+    until(&mut rt, "4 spaces", From::Settings);
+
+    let config = project.root().join(".editorconfig");
+    fs::write(&config, "[*.ts]\nindent_size = 3\n").unwrap();
+    until(&mut rt, "3 spaces", From::EditorConfig);
+    let told = documents(&rt).open_documents();
+    let told = told.iter().find(|document| document.path == "src/a.ts");
+    assert_eq!(told.unwrap().indentation.size, 3, "the plugins hear of it");
+    fs::write(&config, "[*.ts]\nindent_style = tab\n").unwrap();
+    wait_until(&mut rt, "the tabs", |s| {
+        s.editor.front().is_some_and(|tab| tab.indentation.tabs)
+    });
+    // A nearer one says more.
+    let nearer = project.root().join("src/.editorconfig");
+    fs::write(&nearer, "[*.ts]\nindent_style = space\nindent_size = 5\n").unwrap();
+    wait_until(&mut rt, "the nearer one", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.indentation.size == 5)
+    });
+    open(&mut rt, "src/b.ts");
+    until(&mut rt, "8 spaces", From::Person);
+
+    open(&mut rt, "src/a.ts");
+    fs::remove_file(&nearer).unwrap();
+    fs::remove_file(&config).unwrap();
+    until(&mut rt, "4 spaces", From::Settings);
+}
+
 /// NV-186: the file `.editorconfig` that says the indentation opens, not a nearer one that says something else; so does
 /// the page of the settings.
 #[test]

@@ -230,6 +230,8 @@ pub struct Project {
     pub local_history: LocalHistory,
     /// What the agents ask before they change the code or run a program (L13).
     pub agent_questions: Questions,
+    /// What WebCyclone asks before a plugin gets something, comes or goes, and before a large download (PL-15).
+    pub consents: crate::consents::Consents,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -753,6 +755,7 @@ pub fn open(
         packages,
         local_history,
         agent_questions: Questions::default(),
+        consents: Default::default(),
         watcher,
         paths: project_paths,
         messages,
