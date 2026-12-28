@@ -658,7 +658,14 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     (
         "file-types",
-        &[("", &["editor.file-types", "project-tree.ignored"])],
+        &[(
+            "",
+            &[
+                "editor.file-types",
+                "project-tree.ignored",
+                "editor.files-of-plugins",
+            ],
+        )],
     ),
     (
         "inlay-hints",
@@ -1058,8 +1065,16 @@ const ONLY_YOURS: &[&str] = &[
     "app.projects-directory",
     "app.control-api",
     "data-files.schemas-from-the-network",
+    "editor.files-of-plugins",
     "ui.quiet-notifications",
 ];
+
+/// The settings that their page shows in its own way, not as a row: a switch for each plugin on Editor | File Types.
+const OF_THE_PAGE: &[&str] = &["editor.files-of-plugins"];
+
+pub fn is_of_the_page(key: &str) -> bool {
+    OF_THE_PAGE.contains(&key)
+}
 
 pub fn is_only_yours(key: &str) -> bool {
     ONLY_YOURS.contains(&key)

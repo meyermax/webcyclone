@@ -142,6 +142,8 @@ pub struct Folding {
     read: Option<u32>,
     /// The version a thread reads now.
     asked: Option<u32>,
+    /// What was read holds no more though the text is the same: the grammar that said what folds is gone.
+    is_stale: bool,
     folds: Folds,
     /// The field has one list for the placeholders and the rooms.
     rooms: Rooms,
@@ -162,7 +164,7 @@ pub enum Command {
 impl Folding {
     /// Whether the text of the version has to be read, and no thread does.
     pub fn is_behind(&self, version: u32) -> bool {
-        self.read != Some(version) && self.asked != Some(version)
+        (self.is_stale || self.read != Some(version)) && self.asked != Some(version)
     }
 
     /// Whether the text was never read.
@@ -259,8 +261,9 @@ impl Folding {
     fn found(&mut self, regions: Vec<Region>, version: u32, text: &str, at_first: AtFirst) -> bool {
         let is_the_first = self.read.replace(version).is_none();
         self.asked = None;
-        self.regions = regions;
+        self.is_stale = false;
         if is_the_first {
+            self.regions = regions;
             let wanted = self.regions.iter();
             let wanted: Vec<_> = wanted
                 .filter(|of| at_first.folds(of, text))
@@ -271,6 +274,13 @@ impl Folding {
             }
             return !wanted.is_empty();
         }
+        self.take(regions, text)
+    }
+
+    /// Other regions of the same text or of a newer one: what is folded and is there still stays folded. Whether the field
+    /// shows something else.
+    fn take(&mut self, regions: Vec<Region>, text: &str) -> bool {
+        self.regions = regions;
         let mut differs = false;
         for folded in self.folds.all() {
             let from = self
@@ -448,6 +458,33 @@ impl Folding {
             self.show(field);
         }
         !beside.is_empty()
+    }
+}
+
+/// The grammar of the language of a tab says something else of what folds, or there is none any more: then the text is read
+/// once more on a thread. Before a text was read the first time there is nothing to do: that asks the grammar too.
+pub(in crate::editor) fn read_again(tab: &mut Tab) {
+    let regions = tab.parts.grammars.regions();
+    let (folding, field, now) = of(tab);
+    if folding.is_new() {
+        return;
+    }
+    match regions {
+        Some(regions) => {
+            if folding.take(regions, now.text) {
+                folding.show(field);
+            }
+        }
+        None => folding.is_stale = true,
+    }
+}
+
+/// The grammar has read the text that a thread read without it: the thread reads it once more, with its strings and its
+/// comments.
+pub(in crate::editor) fn read_with_the_grammar(tab: &mut Tab) {
+    let is_read = tab.structure().map(|structure| structure.is_by_a_grammar);
+    if is_read == Some(false) {
+        tab.parts.code_view.folding.is_stale = true;
     }
 }
 

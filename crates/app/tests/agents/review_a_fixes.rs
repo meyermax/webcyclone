@@ -944,6 +944,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "editor.file-types",
         "the languages of the files with these names (E52)",
     ),
+    (
+        "editor.files-of-plugins",
+        "which plugins have the files of the program (PL-11)",
+    ),
     ("editor.font-family", "the font of the editor (UI-15)"),
     (
         "git.issue-links",
