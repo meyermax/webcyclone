@@ -5,7 +5,7 @@
 id = "acme.remote"
 name-key = "name"
 version = "0.3.0"
-api-version = "0.4.0"
+api-version = "0.4.3"
 implementation = "ts"
 main = "src/main.ts"
 
@@ -86,7 +86,7 @@ title-key = "commands.terminal"
 id = "acme.remote.files"
 title-key = "windows.files"
 location = "right"
-icon = { action = "project" }
+icon = { picture = "icons/remote.svg" }
 toggle-command = "acme.remote.toggle"
 content = "tree"
 open-at-start = false
