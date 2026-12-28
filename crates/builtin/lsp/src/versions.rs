@@ -92,9 +92,9 @@ impl Versions {
         self.of.remove(path);
     }
 
+    /// The documents are placed anew. The servers keep their versions: a person sees each at its place in the status bar.
     fn clear(&mut self) {
         self.of.clear();
-        (self.first, self.second) = (None, None);
     }
 }
 
@@ -280,5 +280,15 @@ mod tests {
         assert_eq!(versions.opened("e.ts", Version::Seven), Some(first));
         assert_eq!(versions.place("e.ts"), first);
         assert_eq!(versions.place("c.ts"), second, "it stays where it is");
+
+        // Placed anew, whichever document comes first; until then the first server has all of them.
+        versions.clear();
+        assert_eq!(versions.place("c.ts"), first);
+        assert_eq!(versions.opened("c.ts", old("6.0.3")), None);
+        assert_eq!(versions.opened("e.ts", Version::Seven), None);
+        assert_eq!(
+            (versions.place("c.ts"), versions.place("e.ts")),
+            (second, first)
+        );
     }
 }
