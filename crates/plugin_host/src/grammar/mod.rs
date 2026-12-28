@@ -533,22 +533,7 @@ impl GrammarShared {
                             protocol,
                             captures: names,
                         } => {
-                            // A module of the version 1 colours and folds as before.
-                            let least = if queries.look() { 2 } else { 1 };
-                            if !(least..=protocol::PROTOCOL).contains(&protocol) {
-                                return Err(match protocol < least {
-                                    true => format!(
-                                        "the module was built with an older SDK (version {protocol} of the protocol): the \
-                                         queries `structure` and `injections` need version {least}. Build the module \
-                                         again with the SDK of this WebCyclone"
-                                    ),
-                                    false => format!(
-                                        "the module speaks version {protocol} of the protocol of the grammars, this \
-                                         WebCyclone version {}. Build the module again with its SDK",
-                                        protocol::PROTOCOL
-                                    ),
-                                });
-                            }
+                            protocol::speaks(protocol, queries.look())?;
                             captures = Arc::from(names);
                         }
                         Answer::InvalidQuery {

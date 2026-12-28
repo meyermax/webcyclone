@@ -46,6 +46,25 @@ impl Queries {
     }
 }
 
+/// Whether the host understands a module by the version it says. One of the version 1 colours and folds as before, and cannot
+/// look.
+pub(crate) fn speaks(version: u32, looks: bool) -> Result<(), String> {
+    let least = if looks { 2 } else { 1 };
+    if (least..=PROTOCOL).contains(&version) {
+        return Ok(());
+    }
+    Err(match version < least {
+        true => format!(
+            "the module was built with an older SDK (version {version} of the protocol): the queries `structure` and \
+             `injections` need version {least}. Build the module again with the SDK of this WebCyclone"
+        ),
+        false => format!(
+            "the module speaks version {version} of the protocol of the grammars, this WebCyclone version {PROTOCOL}. \
+             Build the module again with its SDK"
+        ),
+    })
+}
+
 pub(crate) fn start(queries: &Queries) -> Vec<u8> {
     let mut payload = Vec::with_capacity(queries.highlights.len() + 16);
     let option = |payload: &mut Vec<u8>, query: &Option<String>| match query {
@@ -381,6 +400,29 @@ mod tests {
             put(&mut bytes, value);
         }
         bytes
+    }
+
+    /// PL-11: a module that an older SDK built colours and folds as before: it is spoken to in its own version, and only the
+    /// new queries ask for another one.
+    #[test]
+    fn pl11_a_module_of_the_version_1_works_without_the_new_queries() {
+        let mut queries = Queries {
+            highlights: "(a) @b".into(),
+            folds: Some("(a) @fold".into()),
+            structure: None,
+            injections: None,
+        };
+        // After the kind and the length of the message.
+        let version = |queries: &Queries| start(queries)[8..12].to_vec();
+        assert_eq!(version(&queries), 1_u32.to_le_bytes());
+        assert!(speaks(1, queries.look()).is_ok());
+        assert!(speaks(PROTOCOL, queries.look()).is_ok());
+        assert!(speaks(PROTOCOL + 1, queries.look()).is_err());
+        queries.structure = Some("(a) @definition".into());
+        assert_eq!(version(&queries), PROTOCOL.to_le_bytes());
+        let refused = speaks(1, queries.look()).expect_err("it cannot look");
+        assert!(refused.contains("Build the module again"), "{refused}");
+        assert!(speaks(PROTOCOL, queries.look()).is_ok());
     }
 
     /// REL-1: what a module of a grammar answers is checked; a broken answer is an error, never a panic.
