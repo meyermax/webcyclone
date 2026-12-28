@@ -50,7 +50,8 @@ fn is_open(run: &Together, project: &Directory, window: &str) -> bool {
 fn registered(run: &Together, project: &Directory, id: &str) {
     run.until("the plugin is registered", |run| {
         let is_it = |(own, _, state): &(String, _, PluginState)| {
-            own == id && *state == PluginState::Registered
+            // An open window wakes it at once.
+            own == id && matches!(state, PluginState::Registered | PluginState::Running)
         };
         states(run, project).iter().any(is_it)
     });

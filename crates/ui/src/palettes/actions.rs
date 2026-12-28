@@ -182,7 +182,7 @@ fn settings(query: &str, project: &Project) -> Vec<Row> {
         group: None,
         target,
         decor: Decor {
-            icon: icon(),
+            icon: icon().map(Into::into),
             is_on,
             ..Decor::default()
         },

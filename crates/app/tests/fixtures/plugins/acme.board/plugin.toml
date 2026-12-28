@@ -1,10 +1,10 @@
 # A plugin of the tests with every contribution a third-party plugin has in the window: a tool window of each kind,
 # buttons and menus of a window, an item of the status bar, settings, notifications, a source of Search Everywhere, marks
-# in the text and a diagnostic with its fix. Its commands `break`, `loop` and `quit` make it a plugin that fails.
+# in the text and a diagnostic with its fix, and pictures of its own wherever an icon may be. Its commands `break`, `loop` and `quit` make it a plugin that fails.
 id = "acme.board"
 name-key = "name"
 version = "1.2.0"
-api-version = "0.4.0"
+api-version = "0.4.3"
 implementation = "ts"
 main = "src/main.ts"
 
@@ -79,13 +79,13 @@ keys = "ctrl-alt-b"
 id = "acme.board.tasks"
 title-key = "windows.tasks"
 location = "left"
-icon = { action = "tag" }
+icon = { picture = "icons/board.svg" }
 toggle-command = "acme.board.toggle-tasks"
 content = "tree"
 open-at-start = false
 actions = [
   { command = "acme.board.refresh", icon = { action = "refresh" } },
-  { command = "acme.board.finish", icon = { action = "stop" } },
+  { command = "acme.board.finish", icon = { picture = "icons/done.svg" } },
 ]
 
 [[tool-window]]
@@ -162,7 +162,7 @@ order = 1
 id = "acme.board.left"
 side = "right"
 order = 57
-initial = { text = { key = "status.idle" }, level = "normal", command = "acme.board.toggle-tasks", icon = { action = "tag" } }
+initial = { text = { key = "status.idle" }, level = "normal", command = "acme.board.toggle-tasks", icon = { picture = "icons/board.svg" } }
 
 [[notification]]
 id = "acme.board.finished-one"

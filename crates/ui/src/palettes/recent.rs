@@ -75,7 +75,7 @@ fn row(file: &File, query: &str) -> Row {
         group: None,
         target: Target::Recent(file.clone()),
         decor: Decor {
-            icon: Some(Icon::File(name.to_owned())),
+            icon: Some(Icon::File(name.to_owned()).into()),
             struck: file.is_deleted,
             ..Decor::default()
         },

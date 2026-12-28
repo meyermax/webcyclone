@@ -38,8 +38,27 @@ pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequ
 pub struct Presses(Arc<Service>);
 
 impl Presses {
-    /// The person runs `command`: when it is the one of a window of a third-party plugin, the window opens or closes.
-    pub(crate) fn press(&self, command: &str) -> Option<Press> {
+    /// The person runs `command`, which `start` begins: when it is the one of a window of a third-party plugin, the window
+    /// opens or closes. The window hears of it first: a plugin may be so quick that its `toggle` would come before the
+    /// press, and the window would move twice.
+    pub(crate) fn press<T>(
+        &self,
+        command: &str,
+        start: impl FnOnce() -> Result<T, ApiError>,
+    ) -> Result<(T, Option<Press>), ApiError> {
+        let press = self.of(command);
+        match start() {
+            Ok(started) => Ok((started, press)),
+            Err(error) => {
+                if let Some(press) = press {
+                    press.refused();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn of(&self, command: &str) -> Option<Press> {
         let windows = self.0.registry.all::<ToolWindow>().into_iter();
         let mut windows = windows.filter(|entry| entry.value.toggle_command == command);
         let entry = windows.find(|entry| self.0.is_third_party(entry))?;
@@ -67,6 +86,27 @@ impl Press {
         let window = self.window;
         let ended = Move::Ended { window, error };
         self.service.request(|pending| pending.moves.push(ended));
+    }
+
+    /// The command cannot run: the window stays as it is, or goes back when it has moved meanwhile.
+    fn refused(self) {
+        let window = self.window;
+        self.service.request(|pending| {
+            let is_it = |it: &Move| matches!(it, Move::Pressed { window: of } if *of == window);
+            if let Some(at) = pending.moves.iter().rposition(is_it) {
+                pending.moves.remove(at);
+                return;
+            }
+            let ended = Move::Ended {
+                window: window.clone(),
+                error: None,
+            };
+            let back = Move::Toggle {
+                window: window.clone(),
+                focus: true,
+            };
+            pending.moves.extend([ended, back]);
+        });
     }
 }
 
@@ -305,6 +345,53 @@ mod tests {
         drop(signals);
         toggle();
         assert_eq!(lock(&pending).moves.len(), 1);
+    }
+
+    /// UI-19: the window hears of the press before the plugin that is started by it, however quick that is: what the
+    /// plugin asks for is not a second press. A command that cannot run moves nothing, and what has moved goes back.
+    #[test]
+    fn s7_ui19_the_press_comes_before_what_the_plugin_asks_for() {
+        use webcyclone_core::testing::{command, handlers, plugin, tool_window};
+        const WINDOW: &str = "acme.tool.tree";
+        const COMMAND: &str = "acme.tool.command";
+        let registry = Registry::new();
+        let contributions = vec![
+            command(COMMAND).into(),
+            tool_window(WINDOW, ContentKind::Tree).into(),
+        ];
+        let mut acme = plugin("acme.tool", contributions);
+        acme.handlers = handlers(|_| std::future::ready(Ok(())));
+        registry.register(acme, TrustLevel::ThirdParty).unwrap();
+        let (service, requests, presses) = tool_windows(registry);
+        let taken = || std::mem::take(&mut lock(&requests.pending).moves);
+        let window = || WINDOW.to_owned();
+        let pressed = || Move::Pressed { window: window() };
+        let ended = || Move::Ended {
+            window: window(),
+            error: None,
+        };
+        let toggle = |focus| Move::Toggle {
+            window: window(),
+            focus,
+        };
+
+        let ran = presses.press(COMMAND, || service.toggle(window()));
+        let ((), press) = ran.unwrap();
+        press.expect("it is the command of the window").ended(None);
+        assert_eq!(taken(), [pressed(), toggle(false), ended()]);
+
+        let refused = || ErrorCode::ToolWindowsUnknown.error("a", "b", "c", "d");
+        assert!(presses.press::<()>(COMMAND, || Err(refused())).is_err());
+        assert!(taken().is_empty(), "nothing moved yet");
+        let late = presses.press::<()>(COMMAND, || {
+            assert_eq!(taken(), [pressed()]);
+            Err(refused())
+        });
+        assert!(late.is_err());
+        assert_eq!(taken(), [ended(), toggle(true)]);
+
+        let other = presses.press("acme.other", || Ok(())).unwrap();
+        assert!(other.1.is_none() && taken().is_empty());
     }
 
     #[test]
