@@ -1876,8 +1876,8 @@ impl Project {
     /// The folder is gone: the plugin and its status too, and the bytecode of a frozen one.
     fn forget(&self, id: &str, origin: Origin) {
         let known = self.context.statuses.all().into_iter();
-        let known = known.filter(|status| status.id == id && status.origin == origin);
-        let known = known.last();
+        let mut known = known.filter(|status| status.id == id && status.origin == origin);
+        let known = known.next();
         let frozen = known.as_ref().is_some_and(|status| status.frozen);
         if let Some(status) = known {
             let answers = self.process.answers();
