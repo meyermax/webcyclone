@@ -317,7 +317,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     let mut changed = false;
     if s.editor.parts.grammars.is_another(project, &s.bell) {
-        changed |= the_languages_are_others(&mut s.editor, project);
+        the_languages_are_others(&mut s.editor, project);
+        // Also what the window says of the languages: who asks for the files of whom.
+        changed = true;
     }
     let Some(grammars) = s.editor.parts.grammars.of_the_project(project) else {
         return changed;
@@ -434,13 +436,12 @@ pub fn closed(editor: &mut Editor, _: u64) {
         .keep(|name| open.contains(&name));
 }
 
-/// A language came or went, or the person gave one the files of another: the tabs have the ones that count. Whether a text
-/// looks another way.
-pub(in crate::editor) fn the_languages_are_others(editor: &mut Editor, project: &Project) -> bool {
+/// A language came or went, or the person gave one the files of another: the tabs have the ones that count.
+pub(in crate::editor) fn the_languages_are_others(editor: &mut Editor, project: &Project) {
     say_the_rules(project);
     ask_about_the_structure(editor, project);
     types::show_the_languages(editor, |_| true);
-    forget_the_gone(editor, project)
+    forget_the_gone(editor, project);
 }
 
 /// The windows ask about the files of the languages that plugins of the person bring with a grammar.
@@ -489,8 +490,7 @@ fn say_the_rules(project: &Project) {
 }
 
 /// The grammars of the plugins that are gone end now, also behind the tabs nobody sees.
-fn forget_the_gone(editor: &mut Editor, project: &Project) -> bool {
-    let mut changed = false;
+fn forget_the_gone(editor: &mut Editor, project: &Project) {
     let twins = editor.parts.splits.twins_mut();
     for tab in editor.tabs.iter_mut().chain(twins) {
         let own = &mut tab.parts.grammars.0;
@@ -500,10 +500,8 @@ fn forget_the_gone(editor: &mut Editor, project: &Project) -> bool {
         if is_gone {
             *own = None;
             folding::read_again(tab);
-            changed = true;
         }
     }
-    changed
 }
 
 /// The text of a tab in sight has the colors of its grammar. Whether it looks another way.
