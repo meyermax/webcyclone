@@ -55,7 +55,7 @@ fn nav1_the_first_document_starts_the_server_which_gets_what_is_open() {
     assert_eq!(completion["insertReplaceSupport"], true);
     // Some servers complete only for clients that take them (PL-11).
     assert_eq!(completion["snippetSupport"], true);
-    // Only what the client does (steps 6 and 7).
+    // Only what the client does (steps 6 and 7, docs/decisions/0194).
     let mut features: Vec<&String> = capabilities["textDocument"]
         .as_object()
         .unwrap()
@@ -65,19 +65,23 @@ fn nav1_the_first_document_starts_the_server_which_gets_what_is_open() {
     assert_eq!(
         features,
         [
+            "callHierarchy",
             "codeAction",
             "completion",
             "definition",
             "diagnostic",
+            "documentHighlight",
             "documentSymbol",
             "formatting",
             "hover",
             "implementation",
+            "inlayHint",
             "references",
             "rename",
             "signatureHelp",
             "synchronization",
-            "typeDefinition"
+            "typeDefinition",
+            "typeHierarchy"
         ]
     );
     // The diagnostics come with their tags: unused, deprecated (NAV-5).

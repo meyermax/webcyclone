@@ -549,6 +549,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
+        status::indents::look_at_the_disk(&mut s.editor, &changes, &s.bell);
     }
     for (id, said) in s.editor.language.answers() {
         changed |= language::heard(&mut s.editor, id, said);
