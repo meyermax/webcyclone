@@ -66,7 +66,7 @@ pub use service::{Move, Pending, Presses, Refresh, ToolWindowRequests, tool_wind
 pub use speed_search::{SPEED_SEARCH, search_key};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
-pub use trouble::{RESTART_ID, TROUBLE_ID, trouble_key};
+pub use trouble::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
     content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
