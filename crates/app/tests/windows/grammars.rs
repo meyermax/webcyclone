@@ -547,7 +547,10 @@ fn pl11_l2_the_person_chooses_who_answers_for_typescript() {
     let shown = || servers_in_the_status_bar(&app);
     let is_ready =
         |text: Option<String>, version: &str| text.is_some_and(|it| it.contains(version));
-    let says = || app.services.diagnostics.of("a.ts").len();
+    let says = || {
+        let published = app.services.diagnostics.of("a.ts").into_iter();
+        published.map(|own| own.diagnostics.len()).sum::<usize>()
+    };
     desk.open_file("a.ts");
     desk.wait("both answer", |_| {
         let (project, plugin) = shown();
