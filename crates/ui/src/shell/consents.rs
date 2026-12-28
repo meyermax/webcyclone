@@ -1,0 +1,194 @@
+//! The card of a question of WebCyclone itself ([`crate::consents`]): who asks, each thing with its check box, what
+//! follows, and the answers. It looks like the question of an agent and stands under it.
+
+use std::time::Instant;
+
+use rune::{El, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
+use rust_i18n::t;
+use webcyclone_core::api::{diagnostics::Severity, icons::Icon, themes::ColorRole};
+
+use super::cards::{Closing, body_text, close_button, frame};
+use crate::{
+    consents::{Answer, Choice, Shown},
+    icons, scroll_bars,
+    surface::{self, Face},
+    tool_windows::check_box,
+    window::State,
+};
+
+/// The card, its list of choices, and its buttons.
+pub const CONSENT_KEY: &str = "consent";
+const CHOICES_KEY: &str = "consent-choices";
+pub const ALLOW_KEY: &str = "consent-allow";
+pub const REFUSE_KEY: &str = "consent-refuse";
+pub const KEEPS_KEY: &str = "consent-keeps";
+/// The highest list of the choices: it scrolls then.
+const CHOICES: f32 = 220.;
+
+/// The key of the check box of a choice.
+pub fn choice_key(at: usize) -> String {
+    format!("consent-choice-{at}")
+}
+
+pub(super) fn card(s: &State, shown: &Shown) -> El {
+    let look = &s.look;
+    let consent = &shown.front.question;
+    let small = |words: &str| {
+        text(words.to_owned())
+            .wrap_anywhere()
+            .font(TextStyle::new(12., 400.))
+            .color(look.muted())
+            .a11y_hidden()
+    };
+    let mark = icons::element(&Icon::Severity(Severity::Warning), look.dark, 14.);
+    let number = shown.front.number;
+    let close: Closing = Box::new(move |s| {
+        if let Some(project) = &s.project {
+            project.consents.0.close(number);
+        }
+        read_again(s);
+    });
+    let title = row()
+        .w_full()
+        .gap(8.)
+        .child(el().pt(2.).child(mark.a11y_hidden()))
+        .child(body_text(s, &consent.title, 600.).grow(1.).min_w(0.))
+        .child(close_button(s, CONSENT_KEY, close));
+    let who = consent.who.iter().map(|line| small(line));
+    let mut card = frame(s, CONSENT_KEY, "alertdialog", consent.label())
+        .child(title)
+        .child(col().w_full().gap(2.).items_start().children(who));
+    if !consent.choices.is_empty() {
+        let choices = consent.choices.iter().enumerate();
+        let choices = choices.map(|(at, choice)| choice_row(s, shown, at, choice));
+        let choices = col()
+            .key(CHOICES_KEY)
+            .role("group")
+            .w_full()
+            .max_h(CHOICES)
+            .gap(8.)
+            .items_start()
+            .scroll(ScrollSpec::default())
+            .children(choices);
+        card = card.child(scroll_bars::down(choices, look));
+    }
+    for line in &consent.lines {
+        card = card.child(small(line));
+    }
+    if !consent.note.is_empty() {
+        card = card.child(small(&consent.note));
+    }
+    if let Some((words, _)) = &consent.keeps {
+        let turn = |shown: &mut Shown| shown.turn_keeps(Instant::now());
+        let keeps = tick(s, KEEPS_KEY.into(), words, shown.keeps(), false, turn);
+        card = card.child(keeps);
+    }
+    let button = |key: &str, title: &str, face, answer: fn(&Shown) -> Option<Answer>| {
+        let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| said(s, number, answer));
+        surface::small(surface::button(key, title.to_owned(), face, look, pressed))
+            .keyboard_focus_only()
+    };
+    let agree = |shown: &Shown| shown.agreed(Instant::now());
+    let allow = button(ALLOW_KEY, &consent.allow, Face::Main, agree);
+    let refuse = button(REFUSE_KEY, &consent.refuse, Face::Plain, |_| {
+        Some(Answer::Refused)
+    });
+    let buttons = row()
+        .gap(8.)
+        .child(allow.disabled(!shown.has_something()))
+        .child(refuse);
+    card.child(buttons)
+}
+
+/// A choice: its check box, its words, its marks, and under them what the plugin says.
+fn choice_row(s: &State, shown: &Shown, at: usize, choice: &Choice) -> El {
+    let look = &s.look;
+    let mut words = choice.text().to_owned();
+    if !choice.marks.is_empty() {
+        words = format!("{words} ({})", choice.marks.join(", "));
+    }
+    let turn = move |shown: &mut Shown| shown.turn(at, Instant::now());
+    let is_on = shown.is_given(at);
+    let mut choice_row = col().w_full().gap(2.).items_start().child(tick(
+        s,
+        choice_key(at),
+        &words,
+        is_on,
+        choice.is_dangerous,
+        turn,
+    ));
+    if let Some(words) = choice.words() {
+        let words = t!("consents.of_the_plugin", words = words).into_owned();
+        choice_row = choice_row.child(
+            text(words.clone())
+                .role("note")
+                .label(words)
+                .wrap_anywhere()
+                .font(TextStyle::new(12., 400.))
+                .color(look.muted())
+                .pl(22.),
+        );
+    }
+    choice_row.disabled(shown.is_held(at))
+}
+
+/// A check box with its words. The card does not take the keyboard by a press, and Space and Return work on it.
+fn tick(
+    s: &State,
+    key: String,
+    words: &str,
+    is_on: bool,
+    is_dangerous: bool,
+    turn: impl Fn(&mut Shown) + 'static,
+) -> El {
+    let look = &s.look;
+    let color = match is_dangerous {
+        true => look.color(ColorRole::Warning),
+        false => look.popup_text(),
+    };
+    let words = words.to_owned();
+    row()
+        .key(key)
+        .role("checkbox")
+        .label(words.clone())
+        .says_checked(is_on)
+        .w_full()
+        .gap(8.)
+        .focusable(true)
+        .press_on_return()
+        .keyboard_focus_only()
+        .child(el().pt(1.).child(check_box(is_on, look).a11y_hidden()))
+        .child(
+            text(words)
+                .wrap_anywhere()
+                .font(TextStyle::new(12., 400.))
+                .color(color)
+                .grow(1.)
+                .min_w(0.)
+                .a11y_hidden(),
+        )
+        .on_press(move |s: &mut State, _: &mut Tx| {
+            if let Some(shown) = &mut s.shell.cards.consent {
+                turn(shown);
+            }
+        })
+}
+
+/// The answer of a button: only to the question that it stands under.
+fn said(s: &mut State, number: u64, answer: fn(&Shown) -> Option<Answer>) {
+    let shown = s.shell.cards.consent.as_ref();
+    let shown = shown.filter(|shown| shown.front.number == number);
+    let Some(answer) = shown.and_then(answer) else {
+        return;
+    };
+    if let Some(project) = &s.project {
+        project.consents.0.answer(number, answer);
+    }
+    read_again(s);
+}
+
+fn read_again(s: &mut State) {
+    if let Some(project) = &s.project {
+        s.shell.cards.read_consent(project);
+    }
+}

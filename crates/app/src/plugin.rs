@@ -401,12 +401,15 @@ pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Res
         RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
         PORT_PLUGIN => port::run(&here, args, s),
         PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),
-        REVOKE_PLUGIN_PERMISSIONS => {
-            if let Some(project) = projects::project_of(&here, s) {
-                return Some(permissions::revoke(&project, args, &program::of_window(s)));
-            }
+        PLUGIN_PERMISSIONS | REVOKE_PLUGIN_PERMISSIONS => {
+            let project = projects::project_of(&here, s)?;
+            let program = program::of_window(s);
+            return Some(match command {
+                PLUGIN_PERMISSIONS => permissions::ask(&project, args, &program, s.bell.clone()),
+                _ => permissions::revoke(&project, args, &program),
+            });
         }
-        // The questions about permissions and about the compiler wait for their windows (S7).
+        // The question about the compiler waits for its window (S7).
         _ => return None,
     }
     Some(Ok(()))

@@ -611,8 +611,10 @@ mod tests {
             granted: None,
             name: None,
             requested: None,
+            says: Default::default(),
             programs: Vec::new(),
             place: None,
+            code: None,
             asking: None,
             account: Account {
                 busiest_code_time: Duration::from_millis(busiest),

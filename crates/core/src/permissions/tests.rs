@@ -208,7 +208,7 @@ fn ag5_sec1_a_change_of_the_code_by_an_agent_takes_back_the_clipboard_and_the_se
         ..Permissions::default()
     };
     let mut grant = Grant::new("acme.one", GrantPlace::Global);
-    grant.allow(&requested);
+    grant.allow(&requested, "0c");
     grant.forget_for_agent();
     assert_eq!(
         grant.granted,
@@ -216,8 +216,8 @@ fn ag5_sec1_a_change_of_the_code_by_an_agent_takes_back_the_clipboard_and_the_se
             .into_iter()
             .collect()
     );
-    match decide(Some(&grant), &requested) {
-        Answer::Ask { new, meanwhile } => {
+    match decide(Some(&grant), &requested, "0c") {
+        Answer::Ask { new, meanwhile, .. } => {
             assert_eq!(
                 new,
                 [
@@ -232,4 +232,144 @@ fn ag5_sec1_a_change_of_the_code_by_an_agent_takes_back_the_clipboard_and_the_se
         }
         other => panic!("{other:?}"),
     }
+}
+
+fn asks_for(lines: &[&str]) -> (crate::api::manifest::Permissions, BTreeSet<Permission>) {
+    let all: BTreeSet<Permission> = lines
+        .iter()
+        .map(|line| Permission::parse(line).unwrap())
+        .collect();
+    (Permission::permissions(&all), all)
+}
+
+/// PL-15 (docs/decisions/0214): a person answers about each thing apart: what they leave out is not allowed, also when it
+/// was before, and is not asked again until the request changes.
+#[test]
+fn s7_pl15_each_permission_has_its_answer() {
+    let (requested, all) = asks_for(&["files.read:project", "processes:sh", "secrets"]);
+    let (_, some) = asks_for(&["files.read:project", "secrets"]);
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    assert!(
+        matches!(
+            decide(Some(&grant), &requested, "a"),
+            Answer::Ask {
+                meanwhile: None,
+                ..
+            }
+        ),
+        "a line of the file without an answer is none"
+    );
+    grant.answer(&requested, &some, "a");
+    let runs_with = |grant: &Grant, requested| match decide(Some(grant), requested, "a") {
+        Answer::Load(granted) => Permission::all(&granted),
+        asked => panic!("{asked:?}"),
+    };
+    assert_eq!(runs_with(&grant, &requested), some);
+    let (_, less) = asks_for(&["secrets"]);
+    grant.answer(&requested, &less, "a");
+    assert_eq!(runs_with(&grant, &requested), less);
+    // What is not asked for any more stays allowed, and what is asked for more is asked.
+    let (narrow, _) = asks_for(&["processes:sh"]);
+    grant.answer(&narrow, &BTreeSet::new(), "a");
+    let (wide, _) = asks_for(&[
+        "files.read:project",
+        "processes:sh",
+        "secrets",
+        "network:a.b",
+    ]);
+    match decide(Some(&grant), &wide, "a") {
+        Answer::Ask {
+            new,
+            before,
+            meanwhile,
+        } => {
+            assert_eq!(new.len(), 3);
+            assert!(before.is_empty(), "the code is the same");
+            assert_eq!(Permission::all(&meanwhile.unwrap()), less);
+        }
+        loaded => panic!("{loaded:?}"),
+    }
+    grant.answer(&requested, &all, "a");
+    assert_eq!(grant.refused, None);
+}
+
+/// PL-15, SEC-1 (docs/decisions/0214): an answer is for the content it was given for. One that repeats for another content
+/// is for both; one that differs is for the last alone. An answer of an older WebCyclone is for none.
+#[test]
+fn s7_pl15_sec1_an_answer_is_for_the_content_it_was_given_for() {
+    let (requested, all) = asks_for(&["files.read:project", "secrets"]);
+    let (_, less) = asks_for(&["secrets"]);
+    let asks_again = |grant: &Grant, code: &str| match decide(Some(grant), &requested, code) {
+        Answer::Load(_) => false,
+        Answer::Ask {
+            before, meanwhile, ..
+        } => {
+            assert!(!before.is_empty());
+            assert_eq!(meanwhile, Some(Default::default()), "nothing until then");
+            true
+        }
+    };
+    let mut grant = Grant::new("acme.one", GrantPlace::Global);
+    grant.allow(&requested, "a");
+    assert!(!asks_again(&grant, "a") && asks_again(&grant, "b"));
+    grant.allow(&requested, "b");
+    assert!(!asks_again(&grant, "a") && !asks_again(&grant, "b"));
+    grant.answer(&requested, &less, "b");
+    assert!(asks_again(&grant, "a") && !asks_again(&grant, "b"));
+    // To refuse other code takes what the code before it had; the code that has something keeps it.
+    grant.refuse(&requested, "b");
+    assert_eq!(grant.granted, less);
+    grant.refuse(&requested, "c");
+    assert!(grant.granted.is_empty());
+    assert_eq!(
+        decide(Some(&grant), &requested, "d"),
+        Answer::Load(Default::default()),
+        "a refusal is about the request: edits do not ask again"
+    );
+    // Only so many contents are remembered, the last ones.
+    grant.allow(&requested, "a");
+    for number in 0..20 {
+        grant.allow(&requested, &number.to_string());
+    }
+    assert!(asks_again(&grant, "a") && asks_again(&grant, "3"));
+    assert!(!asks_again(&grant, "4") && !asks_again(&grant, "19"));
+
+    grant.follows_edits = true;
+    assert!(!asks_again(&grant, "never seen"));
+    grant.revoke(&requested, "e");
+    assert!(!grant.follows_edits && grant.granted.is_empty());
+
+    let mut old = Grant::new("acme.old", GrantPlace::Global);
+    old.granted = all;
+    assert!(asks_again(&old, "a"));
+}
+
+/// PL-15 (docs/decisions/0214): the file keeps which code an answer is for; a file of an older WebCyclone is read.
+#[test]
+fn s7_pl15_the_file_keeps_what_an_answer_is_for() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = GrantsFile::new(folder.path().join(GRANTS_FILE));
+    let (requested, _) = asks_for(&["secrets"]);
+    let allowing = requested.clone();
+    let changed = file.change(
+        "acme.one",
+        &GrantPlace::Global,
+        std::sync::Arc::new(move |grant: &mut Grant| {
+            grant.allow(&allowing, "0a");
+            grant.follows_edits = true;
+        }),
+    );
+    futures_lite::future::block_on(changed).unwrap().unwrap();
+    let kept = file.find("acme.one", &GrantPlace::Global).unwrap().unwrap();
+    assert_eq!(
+        (kept.code, kept.follows_edits),
+        (vec!["0a".to_owned()], true)
+    );
+    std::fs::write(
+        file.path(),
+        "format = 1\n[[plugin]]\nid = \"acme.one\"\nplace = \"global\"\ngranted = [\"secrets\"]\n",
+    )
+    .unwrap();
+    let old = file.find("acme.one", &GrantPlace::Global).unwrap().unwrap();
+    assert!(old.code.is_empty() && !old.follows_edits);
 }

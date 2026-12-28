@@ -7,6 +7,9 @@ use webcyclone_core::{
 
 use super::*;
 
+/// The content of the folder of the plugins whose code does not change in a test.
+const CODE: &str = "0c";
+
 fn manifest(permissions: Option<Permissions>) -> Manifest {
     Manifest {
         id: "acme.test".into(),
@@ -70,11 +73,11 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
         .expect("the answers tell when they change");
 
     assert_eq!(
-        answers.decide(&manifest(None), &place),
+        answers.decide(&manifest(None), &place, CODE),
         Decision::Load(Permissions::default()),
         "a plugin that asks for nothing is no question"
     );
-    let first = answers.decide(&manifest(Some(reads_project())), &place);
+    let first = answers.decide(&manifest(Some(reads_project())), &place, CODE);
     let Decision::Ask(asking) = &first else {
         panic!("asked first: {first:?}");
     };
@@ -85,16 +88,16 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
     );
 
     answers
-        .allow("acme.test", &place, &reads_project())
+        .allow("acme.test", &place, &reads_project(), CODE)
         .unwrap();
     assert!(changes.try_recv().is_ok(), "the projects decide again");
     assert_eq!(
-        answers.decide(&manifest(Some(reads_project())), &place),
+        answers.decide(&manifest(Some(reads_project())), &place, CODE),
         Decision::Load(reads_project())
     );
 
     // The manifest asks for more: it runs with what it had, and the person is asked about the new ones.
-    let extended = answers.decide(&manifest(Some(reads_and_writes_clipboard())), &place);
+    let extended = answers.decide(&manifest(Some(reads_and_writes_clipboard())), &place, CODE);
     let Decision::Ask(asking) = &extended else {
         panic!("an extension is asked about: {extended:?}");
     };
@@ -106,10 +109,10 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
 
     // A refusal: the same request is not asked again, the plugin runs with what it had.
     answers
-        .refuse("acme.test", &place, &reads_and_writes_clipboard())
+        .refuse("acme.test", &place, &reads_and_writes_clipboard(), CODE)
         .unwrap();
     assert_eq!(
-        answers.decide(&manifest(Some(reads_and_writes_clipboard())), &place),
+        answers.decide(&manifest(Some(reads_and_writes_clipboard())), &place, CODE),
         Decision::Load(reads_project()),
         "a refused request is not asked again"
     );
@@ -118,7 +121,7 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
     more.secrets = true;
     assert!(
         matches!(
-            answers.decide(&manifest(Some(more)), &place),
+            answers.decide(&manifest(Some(more)), &place, CODE),
             Decision::Ask(_)
         ),
         "a changed request is asked again"
@@ -126,15 +129,16 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
 
     // Less than allowed: no question.
     assert_eq!(
-        answers.decide(&manifest(Some(Permissions::default())), &place),
+        answers.decide(&manifest(Some(Permissions::default())), &place, CODE),
         Decision::Load(Permissions::default())
     );
 
     // A place of its own: the plugin of a project is asked about per project.
     let project = GrantPlace::Project("/work/app".into());
     assert!(matches!(
-        answers.decide(&manifest(Some(reads_project())), &project),
+        answers.decide(&manifest(Some(reads_project())), &project, CODE),
         Decision::Ask(Asking {
+            before: BTreeSet::new(),
             meanwhile: None,
             ..
         })
@@ -142,16 +146,17 @@ fn pl15_a_person_answers_once_and_for_each_extension() {
 
     // Taken back: nothing from the next decision on, and the same request is not asked again.
     answers
-        .revoke("acme.test", &place, &reads_project())
+        .revoke("acme.test", &place, &reads_project(), CODE)
         .unwrap();
     assert_eq!(
-        answers.decide(&manifest(Some(reads_project())), &place),
+        answers.decide(&manifest(Some(reads_project())), &place, CODE),
         Decision::Load(Permissions::default())
     );
     answers.ask_again("acme.test", &place).unwrap();
     assert!(matches!(
-        answers.decide(&manifest(Some(reads_project())), &place),
+        answers.decide(&manifest(Some(reads_project())), &place, CODE),
         Decision::Ask(Asking {
+            before: BTreeSet::new(),
             meanwhile: Some(_),
             ..
         })
@@ -172,10 +177,10 @@ fn pl15_writing_a_place_gives_reading_it() {
     let mut writes = Permissions::default();
     writes.files.write.push(FileScope::Project);
     answers
-        .allow("acme.test", &GrantPlace::Global, &writes)
+        .allow("acme.test", &GrantPlace::Global, &writes, CODE)
         .unwrap();
     assert_eq!(
-        answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global),
+        answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global, CODE),
         Decision::Load(reads_project())
     );
 }
@@ -230,11 +235,12 @@ fn pl15_rel1_a_broken_or_foreign_file_grants_nothing_and_is_kept() {
         write(&file);
         let before = fs::read(&file).unwrap();
         let answers = Answers::new(Some(file.clone()));
-        let decided = answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global);
+        let decided = answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global, CODE);
         assert!(
             matches!(
                 decided,
                 Decision::Ask(Asking {
+                    before: BTreeSet::new(),
                     meanwhile: None,
                     ..
                 })
@@ -250,12 +256,12 @@ fn pl15_rel1_a_broken_or_foreign_file_grants_nothing_and_is_kept() {
         assert_eq!(answers.problem(), None, "{case}: told once");
 
         let error = answers
-            .allow("acme.test", &GrantPlace::Global, &reads_project())
+            .allow("acme.test", &GrantPlace::Global, &reads_project(), CODE)
             .expect_err(case);
         assert_eq!(error.code, "permissions.unreadable", "{case}");
         assert_eq!(fs::read(&file).unwrap(), before, "{case}: not written over");
         assert_eq!(
-            answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global),
+            answers.decide(&manifest(Some(reads_project())), &GrantPlace::Global, CODE),
             Decision::Load(reads_project()),
             "{case}: the answer holds in this run"
         );
@@ -276,7 +282,7 @@ fn pl15_writers_of_the_answers_lose_none() {
                 for plugin in 0..5 {
                     let id = format!("acme.p{thread}x{plugin}");
                     answers
-                        .allow(&id, &GrantPlace::Global, &reads_project())
+                        .allow(&id, &GrantPlace::Global, &reads_project(), CODE)
                         .unwrap();
                 }
             })
@@ -350,7 +356,7 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
     let answers = Answers::new(Some(file.clone()));
     let place = GrantPlace::Global;
     answers
-        .allow("acme.grows", &place, &reads_project())
+        .allow("acme.grows", &place, &reads_project(), CODE)
         .unwrap();
 
     // An agent adds the clipboard to it, then the person answers about another plugin.
@@ -361,14 +367,19 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
         "\"files.read:project\", \"clipboard.read\"]",
     );
     answers
-        .allow("acme.other", &place, &reads_project())
+        .allow("acme.other", &place, &reads_project(), CODE)
         .unwrap();
     let wants_clipboard = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
     assert_eq!(
-        answers.decide(&manifest_of("acme.grows", wants_clipboard.clone()), &place),
+        answers.decide(
+            &manifest_of("acme.grows", wants_clipboard.clone()),
+            &place,
+            CODE
+        ),
         Decision::Ask(Asking {
             requested: wants_clipboard.clone(),
             new: BTreeSet::from([Permission::ReadClipboard]),
+            before: BTreeSet::new(),
             meanwhile: Some(reads_project()),
         }),
         "a line of the file written by another program after an answer about another plugin"
@@ -382,7 +393,7 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
     // The same plugin: an agent adds the secrets in the file and a harmless permission to its plugin.toml; the person
     // allows what the question shows — the host it asks for.
     answers
-        .allow("acme.same", &place, &reads_project())
+        .allow("acme.same", &place, &reads_project(), CODE)
         .unwrap();
     forge(
         &file,
@@ -391,22 +402,27 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
         "\"files.read:project\", \"secrets\"]",
     );
     let harmless = asks(|asked| asked.network = vec!["example.com".into()]);
-    let shown = answers.decide(&manifest_of("acme.same", harmless.clone()), &place);
+    let shown = answers.decide(&manifest_of("acme.same", harmless.clone()), &place, CODE);
     assert_eq!(
         new_of(&shown),
         BTreeSet::from([Permission::Network("example.com".into())]),
         "the question shows the host only"
     );
-    answers.allow("acme.same", &place, &harmless).unwrap();
+    answers.allow("acme.same", &place, &harmless, CODE).unwrap();
     let wants_secrets = asks(|asked| {
         asked.network = vec!["example.com".into()];
         asked.secrets = true;
     });
     assert_eq!(
-        answers.decide(&manifest_of("acme.same", wants_secrets.clone()), &place),
+        answers.decide(
+            &manifest_of("acme.same", wants_secrets.clone()),
+            &place,
+            CODE
+        ),
         Decision::Ask(Asking {
             requested: wants_secrets.clone(),
             new: BTreeSet::from([Permission::Secrets]),
+            before: BTreeSet::new(),
             meanwhile: Some(harmless.clone()),
         }),
         "the answer gives what the question showed, not a line put under it"
@@ -415,7 +431,7 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
     // An agent alone: its commit of the code of a plugin that may read the clipboard writes the file too.
     let reads_clipboard = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
     answers
-        .allow("acme.copier", &place, &reads_clipboard)
+        .allow("acme.copier", &place, &reads_clipboard, CODE)
         .unwrap();
     forge(
         &file,
@@ -430,7 +446,8 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
     assert_eq!(
         new_of(&answers.decide(
             &manifest_of("acme.other", other_wants_secrets.clone()),
-            &place
+            &place,
+            CODE
         )),
         BTreeSet::from([Permission::Secrets]),
         "a line written by another program after a write of an agent's change"
@@ -440,7 +457,7 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
     // too, so that the next start does not believe it (docs/decisions/0102, 0108).
     let elsewhere = Answers::new(Some(file.clone()));
     elsewhere
-        .allow("acme.elsewhere", &place, &reads_clipboard)
+        .allow("acme.elsewhere", &place, &reads_clipboard, CODE)
         .unwrap();
     answers
         .code_changed_by_agent("acme.elsewhere", &place)
@@ -475,9 +492,11 @@ fn ag5_pl15_sec1_a_line_this_process_did_not_write_takes_no_effect_when_it_write
         matches!(
             answers.decide(
                 &manifest_of("acme.unanswered", other_wants_secrets.clone()),
-                &place
+                &place,
+                CODE
             ),
             Decision::Ask(Asking {
+                before: BTreeSet::new(),
                 meanwhile: None,
                 ..
             })
@@ -506,16 +525,21 @@ fn ag5_pl15_refusals_and_turned_off_plugins_of_another_program_take_no_effect_an
     let place = GrantPlace::Global;
     let wants = asks(|asked| asked.clipboard = vec![ClipboardAccess::Read]);
     answers
-        .allow("acme.first", &place, &reads_project())
+        .allow("acme.first", &place, &reads_project(), CODE)
         .unwrap();
-    answers.refuse("acme.refused", &place, &wants).unwrap();
+    answers
+        .refuse("acme.refused", &place, &wants, CODE)
+        .unwrap();
     answers.set_enabled("acme.off", &place, false).unwrap();
-    answers.allow("acme.narrowed", &place, &wants).unwrap();
+    answers
+        .allow("acme.narrowed", &place, &wants, CODE)
+        .unwrap();
     assert_eq!(
-        answers.decide(&manifest_of("acme.new", wants.clone()), &place),
+        answers.decide(&manifest_of("acme.new", wants.clone()), &place, CODE),
         Decision::Ask(Asking {
             requested: wants.clone(),
             new: Permission::all(&wants),
+            before: BTreeSet::new(),
             meanwhile: None,
         })
     );
@@ -542,20 +566,21 @@ fn ag5_pl15_refusals_and_turned_off_plugins_of_another_program_take_no_effect_an
     );
     fs::write(&file, forged).unwrap();
     answers
-        .allow("acme.first", &place, &reads_project())
+        .allow("acme.first", &place, &reads_project(), CODE)
         .unwrap();
 
     assert_eq!(
-        answers.decide(&manifest_of("acme.new", wants.clone()), &place),
+        answers.decide(&manifest_of("acme.new", wants.clone()), &place, CODE),
         Decision::Ask(Asking {
             requested: wants.clone(),
             new: Permission::all(&wants),
+            before: BTreeSet::new(),
             meanwhile: None,
         }),
         "a refusal another program put in does not let a plugin never answered run"
     );
     assert_eq!(
-        answers.decide(&manifest_of("acme.refused", wants.clone()), &place),
+        answers.decide(&manifest_of("acme.refused", wants.clone()), &place, CODE),
         Decision::Load(Permissions::default()),
         "the refusal of the person holds: not asked again"
     );
@@ -564,10 +589,11 @@ fn ag5_pl15_refusals_and_turned_off_plugins_of_another_program_take_no_effect_an
         "a plugin the person turned off stays off"
     );
     assert_eq!(
-        answers.decide(&manifest_of("acme.narrowed", wants.clone()), &place),
+        answers.decide(&manifest_of("acme.narrowed", wants.clone()), &place, CODE),
         Decision::Ask(Asking {
             requested: wants.clone(),
             new: BTreeSet::from([Permission::ReadClipboard]),
+            before: BTreeSet::new(),
             meanwhile: Some(reads_project()),
         }),
         "a permission taken out of the file is taken back at the next answer"
@@ -578,10 +604,10 @@ fn ag5_pl15_refusals_and_turned_off_plugins_of_another_program_take_no_effect_an
     let refused_block = block_of(&file, "acme.refused");
     fs::write(&file, written.replace(&refused_block, "")).unwrap();
     answers
-        .allow("acme.first", &place, &reads_project())
+        .allow("acme.first", &place, &reads_project(), CODE)
         .unwrap();
     assert_eq!(
-        answers.decide(&manifest_of("acme.refused", wants.clone()), &place),
+        answers.decide(&manifest_of("acme.refused", wants.clone()), &place, CODE),
         Decision::Load(Permissions::default()),
         "a line taken out does not ask the person again after their \"Don't Allow\""
     );
@@ -602,15 +628,15 @@ fn pl15_the_answers_of_another_process_stay_in_the_file_and_take_effect_after_a_
     assert!(one.grant("acme.b", &place).is_none());
     assert!(other.grant("acme.b", &place).is_none());
 
-    other.allow("acme.b", &place, &wants).unwrap();
-    other.refuse("acme.c", &place, &wants).unwrap();
+    other.allow("acme.b", &place, &wants, CODE).unwrap();
+    other.refuse("acme.c", &place, &wants, CODE).unwrap();
     other.set_enabled("acme.d", &place, false).unwrap();
     let theirs: Vec<String> = ["acme.b", "acme.c", "acme.d"]
         .iter()
         .map(|id| block_of(&file, id))
         .collect();
-    one.allow("acme.a", &place, &reads_project()).unwrap();
-    one.allow("acme.e", &place, &reads_project()).unwrap();
+    one.allow("acme.a", &place, &reads_project(), CODE).unwrap();
+    one.allow("acme.e", &place, &reads_project(), CODE).unwrap();
     let kept: Vec<String> = ["acme.b", "acme.c", "acme.d"]
         .iter()
         .map(|id| block_of(&file, id))
@@ -621,8 +647,9 @@ fn pl15_the_answers_of_another_process_stay_in_the_file_and_take_effect_after_a_
     );
     assert!(
         matches!(
-            one.decide(&manifest_of("acme.b", wants.clone()), &place),
+            one.decide(&manifest_of("acme.b", wants.clone()), &place, CODE),
             Decision::Ask(Asking {
+                before: BTreeSet::new(),
                 meanwhile: None,
                 ..
             })
@@ -632,16 +659,16 @@ fn pl15_the_answers_of_another_process_stay_in_the_file_and_take_effect_after_a_
 
     let restarted = Answers::new(Some(file.clone()));
     assert_eq!(
-        restarted.decide(&manifest_of("acme.b", wants.clone()), &place),
+        restarted.decide(&manifest_of("acme.b", wants.clone()), &place, CODE),
         Decision::Load(wants.clone())
     );
     assert_eq!(
-        restarted.decide(&manifest_of("acme.c", wants.clone()), &place),
+        restarted.decide(&manifest_of("acme.c", wants.clone()), &place, CODE),
         Decision::Load(Permissions::default())
     );
     assert!(restarted.is_disabled("acme.d", &place));
     assert_eq!(
-        restarted.decide(&manifest_of("acme.a", reads_project()), &place),
+        restarted.decide(&manifest_of("acme.a", reads_project()), &place, CODE),
         Decision::Load(reads_project())
     );
 }

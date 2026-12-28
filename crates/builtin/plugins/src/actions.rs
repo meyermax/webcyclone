@@ -247,7 +247,9 @@ impl Action {
                     )
             }
             Self::Unfreeze => summary.frozen,
-            Self::ReviewPermissions => !summary.permissions.is_empty() && !is_out_of_reach(summary),
+            Self::ReviewPermissions => {
+                !disabled && !summary.permissions.is_empty() && !is_out_of_reach(summary)
+            }
             Self::RevokePermissions => summary.permissions.iter().any(|line| line.granted),
             Self::ShowFolder => summary.folder.is_some(),
             Self::ShowLog => !is_out_of_reach(summary),

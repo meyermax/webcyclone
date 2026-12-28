@@ -30,6 +30,7 @@ use std::{
 
 mod activation;
 mod bytecode;
+mod content;
 mod decision;
 mod draft;
 pub mod frozen;
@@ -48,7 +49,7 @@ pub use global::{AgentWrites, Changed, PAUSE};
 pub use lazy::FellBackOf;
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use replays::{MOST_BYTES, MOST_RECORDINGS, ModuleTested, Tested};
-pub use status::{Account, Origin, PluginState, PluginStatus, TOLD_HISTORY, Told};
+pub use status::{Account, Origin, PluginState, PluginStatus, Says, TOLD_HISTORY, Told};
 
 use webcyclone_core::api::errors::ApiError;
 
@@ -58,6 +59,7 @@ use crate::{
     lock,
 };
 use bytecode::BytecodeCache;
+use content::Contents;
 use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
@@ -106,6 +108,8 @@ struct ProcessShared {
     answers: Answers,
     /// The bytecode of frozen plugins: `<cache>/bytecode`.
     bytecode: Arc<BytecodeCache>,
+    /// The folders of the plugins as they were read last (docs/decisions/0214).
+    contents: Contents,
     /// For tests: between the files a freeze writes.
     freeze_seam: Mutex<Option<FreezeSeam>>,
     /// Started by the first project that looks for global plugins.
@@ -144,6 +148,7 @@ impl ProcessPlugins {
             drafts,
             answers,
             bytecode,
+            contents: Contents::default(),
             freeze_seam: Mutex::default(),
             folder: OnceLock::new(),
             falling: Mutex::default(),
@@ -168,6 +173,10 @@ impl ProcessPlugins {
 
     pub(crate) fn bytecode(&self) -> &Arc<BytecodeCache> {
         &self.0.bytecode
+    }
+
+    pub(crate) fn contents(&self) -> &Contents {
+        &self.0.contents
     }
 
     pub fn is_safe_mode(&self) -> bool {
@@ -406,8 +415,10 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         granted: None,
         name: None,
         requested: None,
+        says: Says::default(),
         programs: Vec::new(),
         place: None,
+        code: None,
         asking: None,
         account: Account::default(),
         recording: None,
