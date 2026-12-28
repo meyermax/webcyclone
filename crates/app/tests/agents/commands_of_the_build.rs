@@ -25,7 +25,12 @@ use webcyclone_core::{
     },
 };
 
-use super::control_actions::start;
+use webcyclone_ui::palettes::is_window_command;
+
+use super::{
+    control_actions::{first_frame, start},
+    support::Profile,
+};
 
 /// What a plugin names, as `<plugin> names <command> in <where>`, and is not registered.
 fn missing<'a>(
@@ -190,29 +195,99 @@ fn rs13_the_code_of_the_plugins_names_only_what_the_others_have() {
     assert_eq!(unknown, BTreeSet::new());
 }
 
-/// RS-13: the window does each command that the plugin `ui` registers: none answers `ui.no-window`.
+/// The plugins whose handlers pass a command on to the window: the only ones that hear from it that nobody does it.
+const PASS_ON: [&str; 11] = [
+    "app",
+    "bookmarks",
+    "debugger",
+    "endpoints",
+    "navigation",
+    "runs",
+    "scratches",
+    "service-tree",
+    "tests",
+    "todo",
+    "ui",
+];
+
+/// The commands that end the window or the program: the last ones to be tried.
+const ENDING: [&str; 4] = [
+    "app.close-all-projects",
+    "app.close-other-projects",
+    "app.close-project",
+    "app.quit",
+];
+
+/// RS-13: [`PASS_ON`] has every plugin of the windows whose code passes a command on.
 #[test]
-fn rs13_the_window_does_each_of_its_commands() {
-    let (_profile, running) = start(|_| {});
+fn rs13_the_plugins_that_pass_a_command_on_are_known() {
+    let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src"));
     let mut found = BTreeSet::new();
-    let mut asked = 0;
-    for id in running.app.registry.all::<Command>() {
-        let id = id.value.id.clone();
-        // The choice of a theme is not a command of the window: the plugin `ui` does it on a thread of the core.
-        if !id.starts_with("ui.") || id == webcyclone_ui::plugin::SELECT_THEME {
+    for file in sources {
+        let source = std::fs::read_to_string(&file).unwrap();
+        // What the handler asks the window with, however it is written over the lines.
+        let joined: String = source.split_whitespace().collect();
+        let asks = [":MainThreadCommands,", "(MainThreadCommands)"];
+        if !asks.iter().any(|field| joined.contains(field)) {
             continue;
         }
-        asked += 1;
-        let mut answer = Ok(());
-        running.rt.borrow_mut().update(|s, tx| {
-            answer = webcyclone_ui::window::run_command(s, &id, Vec::new(), tx);
-        });
+        let id = |before: &str| {
+            let (_, after) = joined.split_once(before)?;
+            Some(after.split('"').next()?.to_owned())
+        };
+        let id = id("constPLUGIN:&str=\"").or_else(|| id("id:\""));
+        found.insert(id.unwrap_or_else(|| panic!("{} has no id", file.display())));
+    }
+    let known: BTreeSet<String> = PASS_ON.map(str::to_owned).into();
+    assert_eq!(found, known);
+}
+
+/// RS-13, UI-1: the window does each command that comes to it — from Find Action, the menus, the keys, the buttons and the
+/// notifications alike — : none answers `ui.no-window`. A person met one that did: Answer Plugin Permission Requests of
+/// the plugin `app`, whose commands nobody looked at here.
+#[test]
+fn rs13_the_window_does_each_command_that_comes_to_it() {
+    let home = tempfile::tempdir().unwrap();
+    let profile = Profile::new();
+    let mut startup = profile.startup();
+    startup.plugins.home = Some(home.path().to_owned());
+    let running = profile.start_with(startup);
+    first_frame(&running);
+    let commands = running.app.registry.all::<Command>().into_iter();
+    let mut commands: Vec<_> = commands
+        .map(|command| {
+            let mut parameters = command.value.parameters.iter();
+            let takes = parameters.any(|parameter| parameter.required);
+            (command.value.id.clone(), command.plugin.to_string(), takes)
+        })
+        .collect();
+    commands.sort_by_key(|(id, ..)| (ENDING.contains(&&**id), id.clone()));
+    let mut found = BTreeSet::new();
+    let mut asked: BTreeSet<String> = BTreeSet::new();
+    for (id, plugin, takes_an_argument) in commands {
+        let answer = if is_window_command(&id) {
+            let mut answer = Ok(());
+            running.rt.borrow_mut().update(|s, tx| {
+                answer = webcyclone_ui::window::run_command(s, &id, Vec::new(), tx);
+            });
+            answer
+        } else if PASS_ON.contains(&&*plugin) && !takes_an_argument {
+            let ran = running.app.calls.run_command_by_person(&id, Vec::new());
+            let ran = ran.unwrap_or_else(|error| panic!("{id}: {error:?}"));
+            running.wait(ran)
+        } else {
+            continue;
+        };
+        asked.insert(plugin);
         if answer.is_err_and(|error| error.code == "ui.no-window") {
             found.insert(id);
         }
     }
-    assert!(asked > 0);
     assert_eq!(found, BTreeSet::new());
+    // The test sees what it is about.
+    for plugin in PASS_ON {
+        assert!(asked.contains(plugin), "{plugin}: {asked:?}");
+    }
 }
 
 /// Whether a plugin contributes something with this id.
