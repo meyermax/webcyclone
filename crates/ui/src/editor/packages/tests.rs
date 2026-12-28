@@ -275,6 +275,7 @@ mod registry {
         package::latest::SETTING,
         sample::{Answers, SampleLanguage, item},
         tests::{caret, typed},
+        tools::say,
     };
 
     const FOUND: &str = r#"[{"name": "zod", "version": "4.1.0", "description": "It is there"},
@@ -657,7 +658,8 @@ mod registry {
         }
     }
 
-    /// R26: with an installed package chosen nobody waits for the registry any more: no list opens over what was put.
+    /// R26: with an installed package chosen nobody waits for the registry any more: no list opens over what was put, and
+    /// the word that it is asked goes.
     #[test]
     fn r26_a_chosen_package_ends_the_question() {
         let own = tempfile::tempdir().unwrap();
@@ -674,10 +676,32 @@ mod registry {
         press(&mut rt, Key::Enter);
         settle(&mut rt, 2);
         assert_eq!(text(&rt), file(r#""zoo""#));
+        assert_eq!(note(&rt), None);
         lets(&own);
         answered(&mut rt);
         assert_eq!(labels(&rt), Vec::<String>::new());
         assert_eq!(note(&rt), None);
+    }
+
+    /// R26: what closes the popups at the caret, such as the menu of the text, ends the question, and the word that the registry
+    /// is asked was one of them; what another tool said since is not the registry's to take away.
+    #[test]
+    fn r26_the_word_goes_with_the_question() {
+        let own = tempfile::tempdir().unwrap();
+        let npm = manager("npm", &when_let(&own, &says(FOUND)));
+        let (_project, mut rt) = opened(r#""zo|""#, &npm, |project| project);
+        for (said_since, left) in [(None, None), (Some("Another tool"), Some("Another tool"))] {
+            by_keys(&mut rt);
+            assert_eq!(note(&rt), Some("Looking in the registry…"));
+            rt.update(|s, _| {
+                if let Some(said) = said_since {
+                    say(&mut s.editor, said.to_owned());
+                }
+                assert_eq!(s.editor.language.close(), said_since.is_none());
+                assert!(!s.editor.language.is_asking());
+            });
+            assert_eq!(note(&rt), left);
+        }
     }
 
     /// E41, RN-87: a dot goes on with a version that is typed: it does not take the installed one that is chosen.
