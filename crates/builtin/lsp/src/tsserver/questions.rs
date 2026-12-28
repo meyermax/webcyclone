@@ -39,6 +39,17 @@ const OF_THE_FILE: [(&str, &str, &str); 3] = [
     ),
 ];
 
+/// The refactorings of `tsserver` that the editor has none of its own for, by their kinds (N16): the ones of the editor know
+/// more of the project. Convert parameters is there for the functions that the one of the editor leaves alone.
+const REFACTORINGS: [&str; 6] = [
+    "refactor.extract.typedef",
+    "refactor.rewrite.function.overloadList",
+    "refactor.rewrite.function.returnType",
+    "refactor.rewrite.import.default",
+    "refactor.rewrite.parameters.toDestructured",
+    "refactor.rewrite.property.generateAccessors",
+];
+
 /// What the client is told that the server can.
 pub(super) fn capabilities() -> Value {
     json!({
@@ -200,6 +211,9 @@ impl Bridge {
         if let Some(source) = only.filter(|only| *only == "source" || only.starts_with("source.")) {
             return Some(Step::done(self.of_the_file(&file, source)));
         }
+        if only.is_some_and(|only| only == "refactor" || only.starts_with("refactor.")) {
+            return refactorings(&file, &params["range"]);
+        }
         if only.is_some_and(|only| !only.starts_with("quickfix")) {
             return Some(Step::done(json!([])));
         }
@@ -240,6 +254,9 @@ impl Bridge {
     fn action(&self, params: &Value) -> Option<Step> {
         let mut action = params.clone();
         let data = &params["data"];
+        if data["refactor"].is_string() {
+            return Some(refactored(action));
+        }
         let mut asked =
             json!({"scope": {"type": "file", "args": {"file": data["file"].as_str()?}}});
         if self.is_at_least([4, 9]) {
@@ -250,6 +267,56 @@ impl Bridge {
             action
         }))
     }
+}
+
+/// What `tsserver` can make of a part of a file, or at a place in it. What it changes is asked for when one is chosen.
+fn refactorings(file: &str, range: &Value) -> Option<Step> {
+    let at = convert::part(file, range)?;
+    let mut asked = at.clone();
+    asked["triggerReason"] = "invoked".into();
+    Some(Step::ask(
+        "getApplicableRefactors",
+        asked,
+        move |_, body| {
+            let mut found = Vec::new();
+            for refactoring in body.as_array().into_iter().flatten() {
+                let actions = refactoring["actions"].as_array().into_iter().flatten();
+                for action in actions {
+                    let kind = action["kind"].as_str().unwrap_or_default();
+                    // One that cannot be done here says why.
+                    let is_possible = action["notApplicableReason"].is_null();
+                    if !is_possible || !REFACTORINGS.contains(&kind) {
+                        continue;
+                    }
+                    found.push(json!({
+                    "title": action["description"], "kind": kind,
+                    "data": {"refactor": refactoring["name"], "action": action["name"], "at": at},
+                }));
+                }
+            }
+            found.into()
+        },
+    ))
+}
+
+/// The edits of a refactoring that was chosen.
+fn refactored(mut action: Value) -> Step {
+    let data = &action["data"];
+    let mut asked = data["at"].clone();
+    asked["refactor"] = data["refactor"].clone();
+    asked["action"] = data["action"].clone();
+    let then = move |_: &Bridge, heard: Heard| {
+        Step::Done(heard.and_then(|body| {
+            if let Some(why) = body["notApplicableReason"].as_str() {
+                return Err(Refusal::new(why));
+            }
+            let edits = convert::edits(&body["edits"]);
+            let edits = edits.ok_or_else(|| Refusal::new("The refactoring creates a file"))?;
+            action["edit"] = edits;
+            Ok(action)
+        }))
+    };
+    Step::Ask("getEditsForRefactor", asked, Box::new(then))
 }
 
 /// Asks for the fixes of the problems, one after another: the last one of the list is the next.

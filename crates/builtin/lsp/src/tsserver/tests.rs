@@ -886,13 +886,71 @@ fn l2_the_fixes_of_a_problem() {
     assert_eq!(short, expected);
     let edit = json!({"changes": {A: [{"range": range(0, 0, 0), "newText": "b"}]}});
     assert_eq!(found[0]["edit"], edit);
+}
 
-    // The refactorings are another question.
-    let mut params = params;
-    params["context"]["only"] = json!(["refactor"]);
-    ask(&mut bridge, 3, "textDocument/codeAction", params);
-    assert_eq!(answer(&mut bridge, 3), json!([]));
-    assert!(commands(&mut bridge).is_empty());
+/// N16: the refactorings that the editor has none of its own for; what one changes is asked for when it is chosen.
+#[test]
+fn n16_the_refactorings_of_tsserver() {
+    let selected =
+        json!({"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 4}});
+    let params = json!({
+        "textDocument": {"uri": A}, "range": selected,
+        "context": {"diagnostics": [{"range": range(1, 0, 4), "code": 2304}], "only": ["refactor"]},
+    });
+    let action = |name: &str, title: &str, kind: &str| json!({"name": name, "description": title, "kind": kind});
+    let mut impossible = action("late", "Late", "refactor.rewrite.function.returnType");
+    impossible["notApplicableReason"] = json!("no");
+    let body = json!([
+        {"name": "Extract Symbol", "description": "Extract function", "actions": [
+            action("function_scope_0", "Extract to function in module scope", "refactor.extract.function"),
+        ]},
+        {"name": "Infer function return type", "description": "Infer function return type", "actions": [
+            action("Infer function return type", "Infer function return type", "refactor.rewrite.function.returnType"),
+            impossible,
+        ]},
+        {"name": "Old", "description": "Without a kind", "actions": [{"name": "old", "description": "Old"}]},
+    ]);
+    let part =
+        json!({"file": PATH_A, "startLine": 2, "startOffset": 1, "endLine": 2, "endOffset": 5});
+    let method = "textDocument/codeAction";
+    let (asked, found) = question(method, params, "getApplicableRefactors", body);
+    assert_eq!(
+        asked,
+        with(part.clone(), json!({"triggerReason": "invoked"}))
+    );
+    let name = "Infer function return type";
+    let kind = "refactor.rewrite.function.returnType";
+    let data = json!({"refactor": name, "action": name, "at": part});
+    assert_eq!(found, json!([{"title": name, "kind": kind, "data": data}]));
+
+    let changes = json!([{"fileName": PATH_A, "textChanges": [with(span(2, 5, 5), json!({"newText": ": void"}))]}]);
+    let resolve = "codeAction/resolve";
+    let body = json!({"edits": changes, "renameLocation": {"line": 1, "offset": 1}});
+    let (asked, chosen) = question(resolve, found[0].clone(), "getEditsForRefactor", body);
+    assert_eq!(asked, with(part, json!({"refactor": name, "action": name})));
+    let edit = json!({"changes": {A: [{"range": range(1, 4, 4), "newText": ": void"}]}});
+    assert_eq!((&chosen["edit"], &chosen["title"]), (&edit, &json!(name)));
+
+    let mut bridge = with_a_document();
+    for (id, body, why) in [
+        (
+            2,
+            json!({"edits": [], "notApplicableReason": "Not here"}),
+            "Not here",
+        ),
+        (
+            3,
+            json!({"edits": [{"fileName": "/project/new.ts", "textChanges": [
+                {"start": {"line": 0, "offset": 0}, "end": {"line": 0, "offset": 0}, "newText": "x"},
+            ]}]}),
+            "The refactoring creates a file",
+        ),
+    ] {
+        ask(&mut bridge, id, resolve, found[0].clone());
+        let (seq, _) = only(&mut bridge, "getEditsForRefactor");
+        respond(&mut bridge, seq, body);
+        assert_eq!(bridge.for_the_client()[0]["error"]["message"], why);
+    }
 }
 
 /// The corrections of the whole file are named at once and made when one is chosen.
