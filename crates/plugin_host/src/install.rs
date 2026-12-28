@@ -448,7 +448,8 @@ mod tests {
         let deep = place.from.join("bin/deep");
         std::os::unix::fs::symlink("..", &deep).unwrap();
         std::os::unix::fs::symlink("deep/../../some", &link).unwrap();
-        write(place.from.parent().unwrap().join("some"), "of the person");
+        let outside = place.from.ancestors().nth(2).unwrap();
+        write(outside.join("some"), "of the person");
         assert!(why(look(&place.from, &place.plugins)).contains("leads out"));
         fs::remove_file(&link).unwrap();
         fs::remove_file(&deep).unwrap();

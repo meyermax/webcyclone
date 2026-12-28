@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
-    ErrorCode,
+    ErrorCode, NotificationStore,
     api::{
         commands::Argument, errors::ApiError, notifications::Notifications as _,
         texts::MessageArgument, values::Value,
@@ -18,7 +18,7 @@ use webcyclone_core::{
 };
 use webcyclone_plugin_host::{
     install::{self, Package},
-    lifecycle::{Origin, PluginStatus},
+    lifecycle::{Origin, PluginStatus, ProjectPlugins},
 };
 use webcyclone_ui::{
     State,
@@ -69,7 +69,8 @@ pub(crate) fn ask_for_a_folder(here: PathBuf, tx: &mut Tx) {
 pub fn install(s: &State, project: &Application, folder: PathBuf) {
     let (program, bell) = (program::of_window(s), s.bell.clone());
     let installing = Installing {
-        project: project.clone(),
+        found: project.plugins.clone(),
+        notifications: project.services.notifications.clone(),
         plugins: program.user.as_ref().map(|user| user.plugins()),
         process: program.plugins(),
         saves: program.changes().saves(),
@@ -84,7 +85,9 @@ pub fn install(s: &State, project: &Application, folder: PathBuf) {
 }
 
 struct Installing {
-    project: Application,
+    /// The plugins of the project it is asked in.
+    found: ProjectPlugins,
+    notifications: NotificationStore,
     /// The folder of the global plugins; `None` without the files of the user.
     plugins: Option<PathBuf>,
     process: Option<webcyclone_plugin_host::lifecycle::ProcessPlugins>,
@@ -117,13 +120,13 @@ impl Installing {
 
     /// What is there under the id among the global plugins.
     fn installed(&self, id: &str) -> Option<PluginStatus> {
-        let mut statuses = self.project.plugins.statuses().into_iter();
+        let mut statuses = self.found.statuses().into_iter();
         statuses.find(|status| status.id == id && status.origin == Origin::Global)
     }
 
     /// The watcher of the folder sees it too; nobody waits for it.
     fn look_again(&self, id: &str, folder: &Path) {
-        self.project.plugins.look_again(id);
+        self.found.look_again(id);
         if let Some(process) = &self.process {
             process.saw(folder);
         }
@@ -134,8 +137,7 @@ impl Installing {
             name: "name".into(),
             value: name.to_owned(),
         };
-        let notifications = &self.project.services.notifications;
-        notifications.show(notification.into(), vec![name])
+        self.notifications.show(notification.into(), vec![name])
     }
 
     fn consent(&self, package: &Package, before: Option<&PluginStatus>) -> Consent {
@@ -211,7 +213,8 @@ pub(crate) fn remove(
         return Err(permissions::unknown_plugin(REMOVE_PLUGIN, args));
     };
     let removing = Installing {
-        project: project.clone(),
+        found: project.plugins.clone(),
+        notifications: project.services.notifications.clone(),
         plugins: None,
         process: program.plugins(),
         saves: program.changes().saves(),

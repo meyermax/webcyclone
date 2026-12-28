@@ -457,7 +457,6 @@ impl About {
             title: title.into_owned(),
             who,
             choices: choices.collect(),
-            lines: Vec::new(),
             note: note.into_owned(),
             keeps: Some((
                 t!("permissions.follows_edits").into_owned(),
@@ -465,6 +464,7 @@ impl About {
             )),
             allow: t!("permissions.allow").into_owned(),
             refuse: refuse.into_owned(),
+            ..Consent::default()
         }
     }
 
