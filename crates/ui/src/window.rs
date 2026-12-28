@@ -541,7 +541,7 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// A command of the plugins `ui` and `app` that the window does (`ui.find-action`, `app.open-project`…): the station
-/// whose command it is does it. A command no station does yet is refused, and the plugin that ran it hears why.
+/// whose command it is does it. A command that nobody does is refused, and the plugin that ran it hears why.
 pub fn run_command(
     s: &mut State,
     command: &str,
@@ -602,8 +602,8 @@ pub fn run_command(
     };
     // The program behind the windows: the changes of agents, the tests and the ports of plugins.
     let program = s.program.clone();
-    let done = program.and_then(|program| program.run(s, command, &args));
-    done.unwrap_or_else(|| Err(not_yet(command)))
+    let done = program.and_then(|program| program.run(s, command, &args, tx));
+    done.unwrap_or_else(|| Err(done_by_nobody(command, s.project.is_some())))
 }
 
 /// What a station did with a command of the window.
@@ -613,14 +613,27 @@ pub enum Done {
     NotMine(Vec<Argument>),
 }
 
-/// The error of a command of the window that the window on Rune does not do yet.
-pub fn not_yet(command: &str) -> ApiError {
+/// The error of a command that nobody in the window did: it needs a project, and the window has none; or it is registered
+/// and forgotten here, which `rs13_the_window_does_each_command_that_comes_to_it` finds before a person does.
+pub fn done_by_nobody(command: &str, has_a_project: bool) -> ApiError {
+    let (message, expected, fix) = match has_a_project {
+        true => (
+            "no part of the window does the command",
+            "a command that the window of a project does",
+            "report it as a defect of WebCyclone",
+        ),
+        false => (
+            "the command needs a project, and the window has none",
+            "a window with an open project",
+            "open a project first",
+        ),
+    };
     ApiError {
         code: "ui.no-window".into(),
         place: format!("command {command}"),
-        message: "the window of the project does not do this command yet".into(),
-        expected: "a window that does the command".into(),
-        fix: "use the command in the release on GPUI".into(),
+        message: message.into(),
+        expected: expected.into(),
+        fix: fix.into(),
         source: None,
     }
 }

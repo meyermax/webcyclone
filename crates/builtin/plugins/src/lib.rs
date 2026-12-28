@@ -10,8 +10,8 @@
 //!   service: a task waits for its changes and asks the core to show the rows again, which keeps the selection.
 //! - The window Plugin ([`DETAILS`]): the details of the selected plugin ([`details`]).
 //! - The actions on a plugin ([`actions`]): Reload, Disable, Enable, Freeze, Unfreeze, Review and Revoke
-//!   Permissions, Show Plugin Folder and Show Plugin Log — commands with the id of a plugin, buttons of the
-//!   window, and in Find Action, where without a plugin they show the plugins they fit.
+//!   Permissions, Show Plugin Folder, Show Plugin Log and Remove — commands with the id of a plugin, buttons of the
+//!   window or in the menu of a row, and in Find Action, where without a plugin they show the plugins they fit.
 //! - The setting [`PORT_THRESHOLD`]: from which time of its own code a plugin is said to be faster in Rust (AG-17).
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
@@ -31,6 +31,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem},
     notifications::Notification,
     pick_list_handler::PickListHandler,
     pick_lists::{PickItem, PickList},
@@ -65,6 +66,10 @@ pub const TOGGLE_DETAILS: &str = "plugins.toggle-details";
 pub const UNFREEZE_CONFIRMED: &str = "plugins.unfreeze-confirmed";
 /// The answer of the question of Revoke Plugin Permissions; the argument [`PLUGIN`] is required.
 pub const REVOKE_CONFIRMED: &str = "plugins.revoke-confirmed";
+/// The answer of the question of Remove Plugin; the arguments [`PLUGIN`] and [`ORIGIN`] are required.
+pub const REMOVE_CONFIRMED: &str = "plugins.remove-confirmed";
+/// The argument that says which of two plugins with one id: `global` or `project`.
+pub const ORIGIN: &str = "origin";
 /// The argument with the id of a plugin, as the API of control and other plugins give it.
 pub const PLUGIN: &str = "plugin";
 /// The argument that gets the selected row or node of a window (`menus.wit`).
@@ -92,6 +97,10 @@ const PORT: &str = "app.port-plugin";
 /// The command of the application that turns the version in Rust of a plugin on (docs/decisions/0133): a person runs
 /// it, by the button Turn On the Rust Version.
 const PORT_ACTIVATE: &str = "app.port-activate-plugin";
+/// The commands of the application that ask for a folder and install the plugin in it, and that move the folder of a plugin
+/// to the Trash (docs/decisions/0214).
+const INSTALL: &str = "app.install-plugin";
+const REMOVE: &str = "app.remove-plugin";
 /// Shows the window Plugins on the plugin whose version in Rust fell back (AG-16, docs/decisions/0133): the button of
 /// the notification of the fall-back, which runs it without an argument.
 pub const SHOW_FELL_BACK: &str = "plugins.show-fell-back";
@@ -128,6 +137,7 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: texts::RESOURCES.into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),
@@ -162,7 +172,12 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Table(table::content()),
             open_at_start: false,
-            actions: Action::ALL.map(button).into(),
+            actions: std::iter::once(WindowAction {
+                command: INSTALL.into(),
+                icon: Icon::Action(ActionIcon::Add),
+            })
+            .chain(Action::BUTTONS.map(button))
+            .collect(),
         }
         .into(),
         ToolWindow {
@@ -190,6 +205,11 @@ fn contributions() -> Vec<Contribution> {
             "commands.revoke-confirmed",
             vec![parameter(PLUGIN, true)],
         ),
+        command(
+            REMOVE_CONFIRMED,
+            "commands.remove-confirmed",
+            vec![parameter(PLUGIN, true), parameter(ORIGIN, true)],
+        ),
         // The rows of the table follow the plugins from the start of the project.
         BackgroundTask {
             id: WATCH.into(),
@@ -210,6 +230,14 @@ fn contributions() -> Vec<Contribution> {
             text_key: "confirm.revoke-question".into(),
             confirm_key: "confirm.revoke-button".into(),
             command: REVOKE_CONFIRMED.into(),
+        }
+        .into(),
+        Confirmation {
+            id: actions::CONFIRM_REMOVE.into(),
+            title_key: "confirm.remove-title".into(),
+            text_key: "confirm.remove-question".into(),
+            confirm_key: "confirm.remove-button".into(),
+            command: REMOVE_CONFIRMED.into(),
         }
         .into(),
         Setting {
@@ -238,6 +266,16 @@ fn contributions() -> Vec<Contribution> {
             }
             .into(),
         );
+    }
+    for (group, actions) in (10..).step_by(10).zip(Action::MENU) {
+        contributions.extend(actions.iter().zip(1..).map(|(action, order)| {
+            Contribution::from(MenuItem {
+                command: action.command().into(),
+                menu: Menu::ToolWindow(LIST.into()),
+                group,
+                order,
+            })
+        }));
     }
     let notification = |id: &str, text_key: &str| {
         Contribution::from(Notification {
@@ -466,6 +504,7 @@ impl CommandHandler for Plugins {
                         .commands
                         .execute(REVOKE_PERMISSIONS.into(), arguments)
                 }
+                REMOVE_CONFIRMED => self.host.commands.execute(REMOVE.into(), args),
                 command => match Action::of_command(command) {
                     Some(action) => {
                         let named = text_of(&args, PLUGIN);

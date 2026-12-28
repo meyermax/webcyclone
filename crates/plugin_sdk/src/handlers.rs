@@ -9,7 +9,7 @@ use crate::{Answer, Exports, Plugin, api, call};
 
 /// The version of the contract the SDK is made for. The host loads a module of this version only: one of another
 /// version is refused with `port.other-contract`, and the plugin is ported again.
-pub const API_VERSION: &str = "0.4.2";
+pub const API_VERSION: &str = "0.4.3";
 
 /// The handlers of a plugin, each optional: the Rust form of the methods of `export default { … }` of TypeScript.
 /// [`Plugin::activate`] gives them: `Handlers::new().command_run(run).tool_window_list_items(items)`.
@@ -301,7 +301,7 @@ impl Handlers {
         self
     }
 
-    /// The text of the window. The limit is 5 s.
+    /// The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
     ///
     /// The method `toolWindowHandler.text` of `export default` in TypeScript; without it a call ends with `plugin.missing-handler`.
     pub fn tool_window_text<F, R>(mut self, handler: F) -> Self
@@ -648,7 +648,7 @@ impl Handlers {
         self
     }
 
-    /// The items of a list in the order they are shown. The limit is 5 s.
+    /// The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
     ///
     /// The method `pickListHandler.items` of `export default` in TypeScript; without it a call ends with `plugin.missing-handler`.
     pub fn pick_list_items<F, R>(mut self, handler: F) -> Self

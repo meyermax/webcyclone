@@ -7,7 +7,7 @@ use std::{
     ops::Range,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -18,13 +18,13 @@ use webcyclone_core::{
     api::{
         BoxFuture,
         errors::ApiError,
-        languages::{Delimiters, Grammar, Language},
+        languages::{Delimiters, DocumentSymbol, Grammar, Language},
     },
     testing::{language, plugin},
 };
 
 use super::{
-    Colors, Grammars, Session, TextChange,
+    Colors, Grammars, Look, Session, Symbol, TextChange,
     coloring::{Answer, Coloring, Run, Whole},
     kinds::kind_of,
 };
@@ -160,6 +160,8 @@ struct OfTheTests {
     gate: door::Gate,
     /// What it was asked: the number of the edits and the text.
     asked: Mutex<Vec<(usize, String)>>,
+    /// It knows the declarations and the pieces in other languages.
+    looks: AtomicBool,
     /// It fails on a text with this word.
     fails_on: Mutex<Option<String>>,
     sessions: AtomicUsize,
@@ -235,6 +237,40 @@ impl Session for OfAText {
             answer
         })
     }
+
+    fn looks(&self) -> bool {
+        self.of.looks.load(Ordering::SeqCst)
+    }
+
+    /// A block is a declaration of the word before its `{`; what is between `<sql ` and `>` is written in SQL.
+    fn look(&self) -> BoxFuture<'static, Result<Look, ApiError>> {
+        let text = self.text.lock().unwrap().clone();
+        let mut starts = vec![0];
+        starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
+        let folds = folds_of(&text).into_iter();
+        let symbols = folds.map(|(first, last)| {
+            let start = starts[first];
+            let name = text[start..].find('{').unwrap();
+            let name = start..start + text[start..start + name].trim_end().len();
+            Symbol {
+                kind: "definition.class".to_owned(),
+                range: start..text[starts[last]..].find('}').unwrap() + starts[last] + 1,
+                name,
+            }
+        });
+        let pieces = text.match_indices("<sql ").map(|(at, mark)| {
+            let start = at + mark.len();
+            let end = text[start..]
+                .find('>')
+                .map_or(text.len(), |end| start + end);
+            (start..end, "sql".to_owned())
+        });
+        let look = Look {
+            symbols: symbols.collect(),
+            pieces: pieces.collect(),
+        };
+        Box::pin(std::future::ready(Ok(look)))
+    }
 }
 
 impl Grammars for Arc<OfTheTests> {
@@ -260,6 +296,8 @@ fn data() -> Language {
             module: "grammar.wasm".into(),
             highlights: "highlights.scm".into(),
             folds: Some("folds.scm".into()),
+            structure: None,
+            injections: None,
         }),
         ..language("data")
     }
@@ -289,8 +327,9 @@ fn goes(rt: &Runtime<State>) {
 fn colors(s: &State) -> Vec<(String, Syntax)> {
     let tab = s.editor.front().expect("a text");
     let runs = tab.parts.grammars.runs().iter();
-    runs.map(|run| (tab.snapshot[run.start..run.end].to_owned(), run.kind))
-        .collect()
+    // A lexer of Rune gives a word with the blanks after it.
+    let word = |run: &Run| tab.snapshot[run.start..run.end].trim_end().to_owned();
+    runs.map(|run| (word(run), run.kind)).collect()
 }
 
 /// Waits for the grammar to have read the text as it is.
@@ -506,6 +545,88 @@ fn pl11_ed2_the_brackets_of_a_language_have_their_pairs() {
     done(&mut rt, "editor.match-brace");
     let behind = close + 1;
     assert_eq!(rt.state.editor.front().unwrap().edit.focus, behind);
+}
+
+/// PL-11: what a text declares is what the windows ask for, once the grammar has looked at it: a question right after a key
+/// waits for the answer about that version.
+#[test]
+fn pl11_the_windows_hear_what_a_text_declares() {
+    let project = TestProject::new().file("a.data", "ONE {\ntwo {\n}\n}\nx\nthree {\n}\n");
+    let (mut rt, grammars) = with_a_text(&project, "a.data");
+    grammars.looks.store(true, Ordering::SeqCst);
+    comes(&rt, data());
+    until_read(&mut rt);
+    let asked = |rt: &Runtime<State>| {
+        let calls = rt.state.project.as_ref().unwrap().calls.clone();
+        let record = rt.state.editor.front().unwrap().record();
+        let call = calls.document_symbols(&record).expect("a provider");
+        let runtime = rt.state.project.as_ref().unwrap().runtime.clone();
+        let (say, answer) = async_channel::bounded(1);
+        runtime.spawn(Box::pin(async move {
+            let _ = say.send(call.await).await;
+        }));
+        answer
+    };
+    type Symbols = Result<Option<webcyclone_core::Answer<Vec<DocumentSymbol>>>, ApiError>;
+    let names = |rt: &mut Runtime<State>, answer: async_channel::Receiver<Symbols>| {
+        let mut found: Option<Symbols> = None;
+        for _ in 0..2000 {
+            rt.frame(1. / 60.);
+            if let Ok(symbols) = answer.try_recv() {
+                found = Some(symbols);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let symbols = found.expect("an answer").expect("no error");
+        let symbols = symbols.expect("a provider with symbols").value.into_iter();
+        let symbols = symbols.map(|one| (one.name, one.depth, one.range.end.line));
+        symbols.collect::<Vec<_>>()
+    };
+    let one = |name: &str, depth, last| (name.to_owned(), depth, last);
+    let question = asked(&rt);
+    let expected = [one("ONE", 0, 3), one("two", 1, 2), one("three", 0, 6)];
+    assert_eq!(names(&mut rt, question), expected);
+    select(&mut rt, 0..3);
+    type_text(&mut rt, "NEW");
+    let question = asked(&rt);
+    assert_eq!(names(&mut rt, question)[0], one("NEW", 0, 3));
+}
+
+/// PL-11, L45: a piece that the grammar names a language for has the colors of that language, and they go with the text.
+#[test]
+fn pl11_l45_a_piece_in_another_language_has_its_colors() {
+    let project = TestProject::new().file("a.data", "ONE <sql select A from b> TWO\n");
+    let (mut rt, grammars) = with_a_text(&project, "a.data");
+    grammars.looks.store(true, Ordering::SeqCst);
+    comes(&rt, data());
+    let keyword = |word: &str| (word.to_owned(), Syntax::Keyword);
+    let is =
+        |word: &'static str| move |s: &State| colors(s).contains(&(word.into(), Syntax::Keyword));
+    wait_until(&mut rt, "the colors of SQL", is("select"));
+    let found = colors(&rt.state);
+    assert_eq!(found[0], keyword("ONE"));
+    assert_eq!(found.last(), Some(&keyword("TWO")));
+    assert!(
+        !found.contains(&keyword("A")),
+        "a keyword of the grammar around it"
+    );
+    let structure = rt.state.editor.front().unwrap().parts.grammars.known();
+    assert_eq!(
+        structure,
+        Some(Vec::new()),
+        "the strings are the ones of the grammar"
+    );
+    select(&mut rt, 0..0);
+    type_text(&mut rt, "x ");
+    assert!(
+        colors(&rt.state).contains(&keyword("select")),
+        "it goes with the text"
+    );
+    let at = front_text(&rt).find("select").unwrap();
+    select(&mut rt, at..at + 6);
+    type_text(&mut rt, "delete");
+    wait_until(&mut rt, "the colors of the new words", is("delete"));
 }
 
 /// PL-11: both halves of a text in two groups have the colors.

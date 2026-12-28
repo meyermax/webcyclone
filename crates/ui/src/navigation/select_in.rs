@@ -78,7 +78,7 @@ pub(crate) fn rows(path: Option<&str>, query: &str, project: &Project) -> Vec<Ro
             group: None,
             target: Target::SelectIn(place),
             decor: Decor {
-                icon,
+                icon: icon.map(Into::into),
                 ..Decor::default()
             },
         })

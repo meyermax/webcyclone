@@ -295,6 +295,12 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
     show(s, window, &menu, Spot::At(at.0, at.1), tx);
 }
 
+/// The menu of the right button for the selected row of a table.
+pub(super) fn open_of_table(s: &mut State, window: &str, at: (f32, f32), tx: &mut Tx) {
+    let menu = Menu::ToolWindow(window.to_owned());
+    show(s, window, &menu, Spot::At(at.0, at.1), tx);
+}
+
 /// The menu of the button "⋮" in the title of the window `window`.
 fn of_title(window: &str) -> Menu {
     Menu::ToolWindowTitle(TitleItem {

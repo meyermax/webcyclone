@@ -253,6 +253,7 @@ impl TestHost {
                         locale: "en".into(),
                         toml: "title = \"Title\"".into(),
                     }],
+                    author: None,
                     implementation: None,
                     main: None,
                     activation: Vec::new(),
@@ -506,6 +507,11 @@ impl Project for MemoryProject {
             });
             Ok(entries.collect())
         })
+    }
+
+    fn absolute_path(&self, path: String) -> Result<String, ApiError> {
+        let absolute = self.paths.at_home(&path, Some(Path::new("/home/ada")))?;
+        Ok(absolute.to_string_lossy().into_owned())
     }
 
     /// The files have no times: each entry was changed a second after the one before it, by the names.

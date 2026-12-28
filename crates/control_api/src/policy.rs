@@ -322,6 +322,22 @@ pub const CLOSED: &[Closed] = &[
         "plugins.list gives the folder",
     ),
     person(
+        "app.install-plugin",
+        "asks the person for a folder and installs the plugin in it",
+        "plugins.create makes a new plugin; ask the person to install one that is there",
+    ),
+    person("plugins.remove", "asks the person to remove a plugin", ASK),
+    person(
+        "plugins.remove-confirmed",
+        "is the answer of the question of Remove",
+        ASK,
+    ),
+    person(
+        "app.remove-plugin",
+        "moves the folder of a plugin to the Trash",
+        ASK,
+    ),
+    person(
         "app.roll-back-agent-change",
         "rolls back as the person",
         "call changes.rollback",
@@ -2114,6 +2130,11 @@ pub const CLOSED: &[Closed] = &[
         "lsp.services",
         "opens a list where a person chooses what to do with the language services",
         "lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees",
+    ),
+    asks(
+        "lsp.answering",
+        "says who answers about TypeScript, which a person chooses",
+        ASK,
     ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks("project-tree.reformat-code", CHOOSE, FORMAT_THE_FILES),

@@ -419,7 +419,8 @@ sed "s|{root}|$root|g" "$here/answer"
 exit 1
 "#;
 
-/// The same project with ESLint, which `/bin/sh` runs in the place of `node`.
+/// The same project with ESLint, which `/bin/sh` runs in the place of `node`. The check while a person types is off: its script
+/// is no program of `/bin/sh`, and its failure would take the place of what the inspection finds.
 fn with_eslint(answer: &str) -> TestProject {
     let project = with_compiler("");
     let package = r#"{"version": "9.1.0", "bin": {"eslint": "./bin/eslint.js"}}"#;
@@ -427,7 +428,7 @@ fn with_eslint(answer: &str) -> TestProject {
         .file("node_modules/eslint/package.json", package)
         .file("node_modules/eslint/bin/eslint.js", ESLINT)
         .file("node_modules/eslint/bin/answer", answer)
-        .settings("lsp.node = \"/bin/sh\"\n")
+        .settings("lsp.node = \"/bin/sh\"\nlsp.eslint = \"off\"\n")
 }
 
 /// What ESLint was asked about, a line for each time.

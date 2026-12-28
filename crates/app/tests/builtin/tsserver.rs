@@ -17,6 +17,7 @@ use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     TrustLevel,
     api::{
+        commands::Argument,
         diagnostics::Severity,
         documents::Document,
         languages::Target,
@@ -560,4 +561,126 @@ fn l2_lg008_the_place_of_a_closed_package_goes_to_the_next_one() {
     assert_eq!(played.second(), "", "there is one server still");
     let wrong = [(Severity::Error, "It is a number.".to_owned())];
     eventually(|| played.problems(paths[1]) == wrong);
+}
+
+/// The person gives the files to the language server of a plugin: ours ends with what it found and answers nothing, so that the
+/// other one is asked; taken back, it starts and says it again.
+#[test]
+fn l2_pl11_the_files_go_to_the_server_of_a_plugin_and_come_back() {
+    let played = Played::trusted(&FIVE);
+    let document = played.host.documents.open(A);
+    let calls = &played.host.calls;
+    eventually(|| played.problems(A).len() == 1);
+    let answering = |instead: &str| {
+        let args = vec![
+            Argument::new(lsp::INSTEAD, instead),
+            Argument::new(lsp::BESIDE, true),
+        ];
+        wait(calls.run_command(lsp::ANSWERING, args).unwrap()).unwrap();
+    };
+    // A server beside ours changes nothing, nor does the same word twice.
+    answering("");
+    assert_eq!(played.started().len(), 1);
+    answering("Vue");
+    answering("Vue");
+    eventually(|| played.status().is_empty());
+    eventually(|| played.host.processes.started()[0].has_exited());
+    assert!(played.problems(A).is_empty());
+    // Nothing to say is no failure: a failure would be shown where the other server has nothing to say either.
+    let at = Position::new(1, 6);
+    assert!(wait(calls.hover(&document, at).unwrap()).unwrap().is_none());
+    let found = calls.locate(&document, at, Target::Declaration).unwrap();
+    assert!(wait(found).unwrap().is_none());
+    assert!(
+        wait(calls.format(&document, None).unwrap())
+            .unwrap()
+            .is_none()
+    );
+    assert!(wait(calls.members(&document).unwrap()).unwrap().is_none());
+    // Neither another file nor Restart starts it.
+    played.host.documents.add_file("src/b.ts", TEXT);
+    played.host.documents.open("src/b.ts");
+    wait(calls.run_command("lsp.restart", Vec::new()).unwrap()).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(played.started().len(), 1);
+    assert_eq!(played.status(), "");
+
+    answering("");
+    eventually(|| played.status() == "TypeScript 5.9.3");
+    eventually(|| played.problems(A).len() == 1 && played.problems("src/b.ts").len() == 1);
+    assert_eq!(played.started().len(), 2);
+}
+
+/// Turned off, it does not stand in the way of another formatter, and takes back what it found.
+#[test]
+fn l2_a_server_that_is_off_leaves_the_format_to_others() {
+    let played = Played::trusted(&FIVE);
+    let document = played.host.documents.open(A);
+    eventually(|| played.problems(A).len() == 1);
+    played.host.settings.set(lsp::SWITCH, false);
+    let restarted = played
+        .host
+        .calls
+        .run_command("lsp.restart", Vec::new())
+        .unwrap();
+    wait(restarted).unwrap();
+    eventually(|| played.status() == "TypeScript: off");
+    assert!(played.problems(A).is_empty());
+    let formatted = played.host.calls.format(&document, None).unwrap();
+    assert!(wait(formatted).unwrap().is_none());
+}
+
+/// Both versions of a project give way together, and each comes back with its own documents, also when the trust went and came
+/// meanwhile.
+#[test]
+fn l2_pl11_two_versions_give_way_and_come_back() {
+    let old = "packages/old/node_modules/typescript";
+    let played = Played::trusted(&[(old, "5.9.3")]);
+    let seven = has_typescript(&played.host, "node_modules/typescript", "7.0.2");
+    let path = "packages/old/src/b.ts";
+    played.host.documents.add_file(path, TEXT);
+    let calls = &played.host.calls;
+    let answering = |instead: &str| {
+        let args = vec![
+            Argument::new(lsp::INSTEAD, instead),
+            Argument::new(lsp::BESIDE, true),
+        ];
+        wait(calls.run_command(lsp::ANSWERING, args).unwrap()).unwrap();
+    };
+    let run = || {
+        let processes = played.host.processes.started().into_iter();
+        let run = processes.filter(|process| !process.has_exited());
+        let mut run: Vec<String> = run.map(|process| process.command.program).collect();
+        run.sort();
+        run
+    };
+    let both = {
+        let mut both = vec![seven, "node".to_owned()];
+        both.sort();
+        both
+    };
+    played.host.documents.open(A);
+    eventually(|| played.status() == "TypeScript 7.0.2");
+    played.host.documents.open(path);
+    eventually(|| played.second() == "TypeScript 5.9.3" && played.problems(path).len() == 1);
+    assert_eq!(run(), both);
+
+    answering("Vue");
+    eventually(|| run().is_empty());
+    eventually(|| played.status().is_empty() && played.second().is_empty());
+    assert!(played.problems(path).is_empty());
+    // Neither the trust that goes and comes nor a file of the package starts anything.
+    played.host.trust.set(false);
+    played.host.trust.set(true);
+    let other = "packages/old/src/c.ts";
+    played.host.documents.add_file(other, TEXT);
+    played.host.documents.open(other);
+    thread::sleep(Duration::from_millis(300));
+    assert!(run().is_empty());
+
+    answering("");
+    eventually(|| run() == both);
+    eventually(|| played.status() == "TypeScript 7.0.2" && played.second() == "TypeScript 5.9.3");
+    eventually(|| played.problems(path).len() == 1 && played.problems(other).len() == 1);
+    assert!(played.problems(A).is_empty());
 }

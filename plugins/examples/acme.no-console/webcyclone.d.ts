@@ -19,9 +19,28 @@ declare var console: {
   error(...values: unknown[]): void;
 };
 
+/** A text as bytes in UTF-8, such as for `processes.write`. */
+declare class TextEncoder {
+  readonly encoding: "utf-8";
+  encode(text?: string): Uint8Array;
+}
+
+/**
+ * Bytes in UTF-8 as a text, such as of `processes.read`. A letter may be cut between two parts: with `stream: true` its
+ * beginning waits for the next part; the last call goes without it. Bytes that are no text become U+FFFD, with `fatal` a
+ * `TypeError`. No other encoding is here (`RangeError`).
+ */
+declare class TextDecoder {
+  constructor(label?: "utf-8" | "utf8", options?: { fatal?: boolean; ignoreBOM?: boolean });
+  readonly encoding: "utf-8";
+  readonly fatal: boolean;
+  readonly ignoreBOM: boolean;
+  decode(input?: Uint8Array | ArrayBuffer, options?: { stream?: boolean }): string;
+}
+
 declare module "webcyclone:plugin" {
   /** Version of the API these declarations describe. */
-  export const apiVersion: "0.4.2";
+  export const apiVersion: "0.4.3";
 
   /**
    * An error that a person or an agent can act on. A service throws it; a handler throws it to end
@@ -373,7 +392,15 @@ declare module "webcyclone:plugin" {
     | { tag: "directory" }
     | { tag: "symbol"; val: SymbolKind }
     | { tag: "severity"; val: Severity }
-    | { tag: "action"; val: ActionIcon };
+    | { tag: "action"; val: ActionIcon }
+    /**
+     * A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+     * reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+     * shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+     * second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+     * Added in 0.4.3.
+     */
+    | { tag: "picture"; val: string };
 
   // commands
 
@@ -427,8 +454,9 @@ declare module "webcyclone:plugin" {
     /**
      * The current value of a setting of any plugin or of the core.
      *
-     * A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
-     * is refused (`permissions.foreign-setting`).
+     * A third-party plugin reads its own settings and the ones of the core that say how the program looks and works; a
+     * setting of another plugin is refused, and so is one of the core that says something of the person: their
+     * directories, the words they taught the spelling (`permissions.foreign-setting`).
      *
      * @throws {ApiError}
      */
@@ -452,7 +480,10 @@ declare module "webcyclone:plugin" {
     icon?: Icon;
     /** The node may have children. The core asks for them when the user expands the node. */
     expandable: boolean;
-    /** The node is shown expanded until the user collapses it. */
+    /**
+     * The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+     * by themselves; the others the user expands.
+     */
     expanded: boolean;
     /** Something is going on, such as a script that runs: the core shows that it is. */
     busy: boolean;
@@ -584,7 +615,7 @@ declare module "webcyclone:plugin" {
    * for the button.
    */
   export interface FormContent {
-    /** The ids unique in the form (`tool-windows.invalid-form`). */
+    /** The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each. */
     fields: FormField[];
     submit: FormSubmit;
   }
@@ -675,6 +706,19 @@ declare module "webcyclone:plugin" {
     modified: number;
   }
 
+  export type EndedProgram =
+    /** The number that `processes.start` gave. */
+    | { tag: "process"; val: number }
+    /** The number that `terminals.run` gave. */
+    | { tag: "run"; val: number };
+
+  /** A program that is gone. */
+  export interface ProgramEnd {
+    program: EndedProgram;
+    /** The exit code; absent when it was killed. */
+    code?: number;
+  }
+
   export type ChangeKind = "created" | "changed" | "deleted";
 
   export interface FileChange {
@@ -696,7 +740,15 @@ declare module "webcyclone:plugin" {
      * that is woken was being loaded: look again at these files and directories, at the directories with
      * everything in them. Empty means the whole project, and `is-trusted` too.
      */
-    | { tag: "rescan"; val: string[] };
+    | { tag: "rescan"; val: string[] }
+    /**
+     * A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+     * back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+     * `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+     * a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+     * before the call that started it has given the number. Added in 0.4.3.
+     */
+    | { tag: "program-ended"; val: ProgramEnd };
 
   /** The open project. */
   export const project: {
@@ -711,7 +763,8 @@ declare module "webcyclone:plugin" {
      * order. The root is the empty path. Entries whose names are not Unicode are left out.
      *
      * A third-party plugin needs the permission to read the directory (`permissions.files`), by its
-     * real path.
+     * real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when
+     * a person allowed it that place; built-in plugins read the project only.
      *
      * @throws {ApiError}
      */
@@ -724,6 +777,19 @@ declare module "webcyclone:plugin" {
      * @throws {ApiError}
      */
     readTimes(path: string): Promise<EntryTime[]>;
+    /**
+     * The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the
+     * command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home
+     * directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~`
+     * for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not
+     * be there, and symbolic links stay as they are.
+     *
+     * A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is
+     * written: a path in the home directory has the name of the person. Added in 0.4.3.
+     *
+     * @throws {ApiError}
+     */
+    absolutePath(path: string): string;
     /**
      * Whether the user said that the project is trusted. A plugin runs nothing that the project
      * brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
@@ -815,6 +881,7 @@ declare module "webcyclone:plugin" {
   export type StatusLevel = "normal" | "busy" | "warning" | "error";
 
   export interface Status {
+    /** A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest. */
     text: Message;
     /** Shown when the pointer is over the item. */
     tooltip?: Message;
@@ -885,6 +952,9 @@ declare module "webcyclone:plugin" {
      * severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
      * pointer is not over it; every notification stays in the history of the window. If it is shown already,
      * with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+     *
+     * Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000
+     * characters a part is shown.
      *
      * @throws {ApiError}
      */
@@ -966,9 +1036,9 @@ declare module "webcyclone:plugin" {
    * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
    * `start`), then the changes of the command. The contribution owns the process, the call names the program.
    *
-   * What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
-   * `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
-   * c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+   * What a process reads and writes is bytes, `Uint8Array` in TypeScript: `new TextEncoder().encode(text)` gives the bytes
+   * of a text in UTF-8, and one `TextDecoder` for an output gives the text of its parts, `decode(part, { stream: true })`
+   * — a letter may be cut between two of them.
    *
    * A process belongs to a contribution. When that is removed and when the application quits, the core
    * closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -1000,7 +1070,7 @@ declare module "webcyclone:plugin" {
      * real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
      * `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
      * environment of the application, prints it once a process, when a program of a third-party plugin starts for the
-     * first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+     * first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
      * `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
      *
      * @throws {ApiError}
@@ -1133,7 +1203,8 @@ declare module "webcyclone:plugin" {
      * closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
      * the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
      * or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
-     * quick fixes, is not such a command. Otherwise it shows a notification with a button.
+     * quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most
+     * 10 000 bytes (`call.too-big`).
      *
      * @throws {ApiError}
      */
@@ -1173,7 +1244,8 @@ declare module "webcyclone:plugin" {
      * rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
      * user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
      * with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
-     * variables of the plugin.
+     * variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20
+     * within a minute (`processes.too-many`): each has a tab that stays.
      *
      * @throws {ApiError}
      */
@@ -1199,7 +1271,8 @@ declare module "webcyclone:plugin" {
    * The operating system, and what the sandbox of a third-party plugin has of it.
    *
    * The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
-   * `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+   * `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8
+   * only.
    * `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
    * `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
    * plugin, or show UTC and say so.
@@ -1212,7 +1285,8 @@ declare module "webcyclone:plugin" {
      * (`system.cannot-open`).
      *
      * A third-party plugin needs the permission `network` with the host of the link, since what is in
-     * the link goes out with it; `mailto` is not for third-party plugins.
+     * the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so
+     * a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
      *
      * @throws {ApiError}
      */
@@ -1445,7 +1519,7 @@ declare module "webcyclone:plugin" {
      */
     listItems?(window: string): Promise<ListItem[]> | ListItem[];
     /**
-     * The text of the window. The limit is 5 s.
+     * The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
      *
      * Throw `ApiError` to end with an error.
      */
@@ -1535,7 +1609,7 @@ declare module "webcyclone:plugin" {
   /** What a plugin with a `pick-list` implements. */
   export interface PickListHandler {
     /**
-     * The items of a list in the order they are shown. The limit is 5 s.
+     * The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
      *
      * Throw `ApiError` to end with an error.
      */

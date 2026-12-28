@@ -29,6 +29,9 @@ interface notifications {
   /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
   /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
   /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+  ///
+  /// Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000
+  /// characters a part is shown.
   show: func(notification: string, arguments: list<message-argument>) -> result<_, api-error>;
 
   /// Hides the notification if it is shown. Returns at once.

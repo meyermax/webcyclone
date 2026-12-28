@@ -128,6 +128,42 @@ fn every_icon() -> Vec<Icon> {
     icons
 }
 
+/// PL-9, UI-18 (docs/decisions/0216): what the core takes for a picture of shapes and Rune does not draw is said with words
+/// when the plugin is registered; the pictures of the examples are drawn.
+#[test]
+fn s7_pl9_a_picture_that_cannot_be_drawn_says_why() {
+    let svg = |attributes: &str, inside: &str| format!("<svg {attributes}>{inside}</svg>");
+    let shape = "<path d=\"M1 1H9V9Z\"/>";
+    let size = "viewBox=\"0 0 16 16\"";
+    let deep = format!("{}{shape}{}", "<g>".repeat(20), "</g>".repeat(20));
+    let fine = [
+        svg(size, shape),
+        include_str!("../../../../plugins/examples/acme.headings/icons/headings.svg").to_owned(),
+    ];
+    let bad = [
+        "<svg/>".to_owned(),
+        svg("viewBox=\"0 0 100000 100000\"", shape),
+        svg("viewBox=\"0 0 0.5 0.5\"", shape),
+        svg(size, &shape.repeat(65)),
+        svg(size, &deep),
+        svg(
+            size,
+            "<path d=\"M1 1H9\" stroke=\"#fff\" stroke-width=\"300\"/>",
+        ),
+        svg(size, "<path d=\"M1 1H9\" d=\"M1 1H9\"/>"),
+    ];
+    for text in &fine {
+        assert_eq!(webcyclone_core::pictures::check_picture(text), Ok(()));
+        assert_eq!(can_be_drawn(text), Ok(()), "{text}");
+    }
+    for text in &bad {
+        let of_shapes = webcyclone_core::pictures::check_picture(text);
+        assert_eq!(of_shapes, Ok(()), "the core lets it in: {text}");
+        let why = can_be_drawn(text).expect_err(text);
+        assert!(!why.is_empty() && why.len() < 200, "{why}");
+    }
+}
+
 /// UI-5, UI-18, RU-3: whatever a plugin names, the interface has a picture for it, among the ones it carries, and Rune
 /// reads its square: every picture the product carries is drawn for some icon, and keeps the first line of its file —
 /// its owner and its license — the reference has.
@@ -340,4 +376,40 @@ fn r27_r31_requests_and_images_have_pictures_of_their_own() {
         assert!([light, dark].iter().all(|path| loaded(path).is_some()));
     }
     assert_eq!(file_picture("dockerfiles.md"), file_picture("a.md"));
+}
+
+/// UI-18, PL-9: a picture of a plugin is found by the plugin and its path, is made for Rune once, and is another one when
+/// the plugin was loaded again with another file.
+#[test]
+fn s7_ui18_a_picture_belongs_to_its_plugin_and_is_made_once() {
+    let registry = Registry::new();
+    let bring = |plugin: &str, shape: &str| {
+        let text = format!("<svg viewBox=\"0 0 16 16\"><path d=\"{shape}\"/></svg>");
+        let files = [("icons/a.svg".to_owned(), text.into_bytes().into())];
+        registry.set_pictures(plugin, files.into());
+    };
+    bring("acme.one", "M1 1H9V9Z");
+    bring("acme.other", "M2 2H8V8Z");
+    let icon = Icon::Picture("icons/a.svg".into());
+    let drawn = |plugin: &str| match of_plugin(&registry, plugin, &icon) {
+        Shown::Picture(drawn) => drawn,
+        Shown::Icon(icon) => panic!("{plugin}: {icon:?}"),
+    };
+    let (one, other) = (drawn("acme.one"), drawn("acme.other"));
+    assert!(one.body().contains("M1") && other.body().contains("M2"));
+    // Rune keeps what it has drawn by this id: a new one in each frame would draw it each time.
+    assert_eq!(drawn("acme.one").id(), one.id());
+
+    bring("acme.one", "M3 3H7V7Z");
+    assert!(drawn("acme.one").body().contains("M3"));
+    assert_eq!(drawn("acme.other").id(), other.id());
+
+    // Nobody else has it: neither a plugin without pictures nor the program.
+    assert_eq!(
+        of_plugin(&registry, "acme.none", &icon),
+        Shown::Icon(icon.clone())
+    );
+    assert_eq!(picture(&icon), action_picture(ActionIcon::Plugin));
+    let folder = of_plugin(&registry, "acme.one", &Icon::Directory);
+    assert_eq!(folder, Shown::Icon(Icon::Directory));
 }

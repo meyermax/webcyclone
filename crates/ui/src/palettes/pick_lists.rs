@@ -18,7 +18,7 @@ use webcyclone_core::{
 };
 
 use super::{Decor, Palette, Row, Target, matched};
-use crate::{project::Project, window::State};
+use crate::{icons, project::Project, remedy, window::State};
 
 /// The items of a list as its plugin answered: `None` until it did.
 pub type Items = Option<Result<Vec<PickItem>, ApiError>>;
@@ -79,13 +79,35 @@ pub fn ask(palette: &mut Palette, project: &Project, bell: &crate::bell::Bell) {
     }
 }
 
+/// The one row of a list that cannot be shown: what helps with that, when something does.
+fn helps(error: &ApiError, plugin: &str, project: &Project) -> Vec<Row> {
+    let helps = remedy::of(error, plugin, &project.registry).into_iter();
+    helps
+        .map(|helps| Row {
+            label: helps.title,
+            matches: Vec::new(),
+            detail: None,
+            keys: None,
+            available: true,
+            group: None,
+            target: Target::Found(SearchTarget::Command(CommandTarget {
+                command: helps.command.into(),
+                arguments: helps.arguments,
+            })),
+            decor: Decor::default(),
+        })
+        .collect()
+}
+
 /// The rows of a list for the query: the pinned items whatever is typed, then the items that match, by groups in the
 /// order of the plugin, the best match first in a group.
 pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
     match &palette.request {
         Some(PickRequest::Show { plugin, .. }) => {
-            let Some(Ok(items)) = &palette.items else {
-                return Vec::new();
+            let items = match &palette.items {
+                Some(Ok(items)) => items,
+                Some(Err(error)) => return helps(error, plugin.as_str(), project),
+                None => return Vec::new(),
             };
             let text = |label: &Label| match label {
                 Label::Data(data) => data.clone(),
@@ -96,6 +118,9 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
             let mut groups: Vec<Group> = Vec::new();
             for item in items {
                 let label = text(&item.label);
+                let icon = item.icon.as_ref();
+                let icon =
+                    icon.map(|icon| icons::of_plugin(&project.registry, plugin.as_str(), icon));
                 let row = Row {
                     matches: matched(query, &label),
                     label,
@@ -105,7 +130,7 @@ pub fn rows(palette: &Palette, project: &Project, query: &str) -> Vec<Row> {
                     group: None,
                     target: Target::Found(SearchTarget::Command(item.command.clone())),
                     decor: Decor {
-                        icon: item.icon.clone(),
+                        icon,
                         ..Decor::default()
                     },
                 };

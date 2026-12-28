@@ -2,7 +2,7 @@
 
 Every service a third-party plugin calls and every type it gives and takes, in Rust, as the crate of a port names them: `webcyclone_plugin_sdk::api::<interface>::<function>`. The texts are the ones of the contract, the first sentence of each; the whole text of a service, with its permissions, is the page of its point in TypeScript, linked from its heading.
 
-<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.2); do not edit. -->
+<!-- Made from the SDK of this WebCyclone (the contract of plugins 0.4.3); do not edit. -->
 
 ## How the names and the values are in Rust
 
@@ -654,6 +654,12 @@ pub enum Icon {
     Symbol(SymbolKind),
     Severity(Severity),
     Action(ActionIcon),
+    /// A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+    /// reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+    /// shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+    /// second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+    /// Added in 0.4.3.
+    Picture(String),
 }
 ```
 
@@ -736,7 +742,8 @@ pub struct TreeNode {
     pub icon: Option<Icon>,
     /// The node may have children. The core asks for them when the user expands the node.
     pub expandable: bool,
-    /// The node is shown expanded until the user collapses it.
+    /// The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+    /// by themselves; the others the user expands.
     pub expanded: bool,
     /// Something is going on, such as a script that runs: the core shows that it is.
     pub busy: bool,
@@ -884,7 +891,7 @@ pub struct FormSubmit {
 /// Fields that the user fills and a button that runs a command of the plugin with them.
 #[derive(Clone)]
 pub struct FormContent {
-    /// The ids unique in the form (`tool-windows.invalid-form`).
+    /// The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each.
     pub fields: Vec<FormField>,
     pub submit: FormSubmit,
 }
@@ -936,6 +943,12 @@ pub async fn read_times(path: String) -> Result<Vec<EntryTime>, ApiError>;
 When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry.
 
 ```rust
+pub fn absolute_path(path: &str) -> Result<String, ApiError>;
+```
+
+The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the command `editor.open-file`, and for a program, whose arguments nobody expands.
+
+```rust
 pub fn is_trusted() -> bool;
 ```
 
@@ -966,6 +979,22 @@ pub struct EntryTime {
     pub modified: u64,
 }
 
+#[derive(Clone, Copy)]
+pub enum EndedProgram {
+    /// The number that `processes.start` gave.
+    Process(u32),
+    /// The number that `terminals.run` gave.
+    Run(u32),
+}
+
+/// A program that is gone.
+#[derive(Clone, Copy)]
+pub struct ProgramEnd {
+    pub program: EndedProgram,
+    /// The exit code; absent when it was killed.
+    pub code: Option<i32>,
+}
+
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ChangeKind {
     /// For a directory its contents are new too.
@@ -993,6 +1022,12 @@ pub enum ProjectEvent {
     /// that is woken was being loaded: look again at these files and directories, at the directories with
     /// everything in them. Empty means the whole project, and `is-trusted` too.
     Rescan(Vec<String>),
+    /// A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+    /// back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+    /// `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+    /// a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+    /// before the call that started it has given the number. Added in 0.4.3.
+    ProgramEnded(ProgramEnd),
 }
 ```
 
@@ -1110,6 +1145,7 @@ pub enum StatusLevel {
 
 #[derive(Clone)]
 pub struct Status {
+    /// A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
     pub text: Message,
     /// Shown when the pointer is over the item.
     pub tooltip: Option<Message>,

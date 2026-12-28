@@ -8,7 +8,7 @@ use webcyclone_core::{
 
 use crate::{
     palettes::{is_window_command, place_keys},
-    window::{State, not_yet, run_command},
+    window::{State, done_by_nobody, run_command},
 };
 
 /// How a command an agent of the control API started goes ([`run_for_agent`]).
@@ -31,7 +31,7 @@ pub fn run_for_agent(
 ) -> Result<AgentRun, ApiError> {
     let context = place_keys(s, tx);
     let Some(project) = &s.project else {
-        return Err(not_yet(id));
+        return Err(done_by_nobody(id, false));
     };
     let runner = project.runner.clone();
     let catalog = runner.catalog();

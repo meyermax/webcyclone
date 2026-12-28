@@ -40,6 +40,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.revoke-permissions` | takes back what a person allowed a plugin | ask the person to do it in WebCyclone |
 | `plugins.revoke-confirmed` | is the answer of the question of Revoke | ask the person to do it in WebCyclone |
 | `plugins.show-folder` | opens the folder of a plugin in the system | plugins.list gives the folder |
+| `app.install-plugin` | asks the person for a folder and installs the plugin in it | plugins.create makes a new plugin; ask the person to install one that is there |
+| `plugins.remove` | asks the person to remove a plugin | ask the person to do it in WebCyclone |
+| `plugins.remove-confirmed` | is the answer of the question of Remove | ask the person to do it in WebCyclone |
+| `app.remove-plugin` | moves the folder of a plugin to the Trash | ask the person to do it in WebCyclone |
 | `app.roll-back-agent-change` | rolls back as the person | call changes.rollback |
 | `app.undo-agent-changes` | rolls back as the person | call changes.rollback with `since` |
 | `app.redo-agent-changes` | rolls back a rollback of the person | call changes.rollback with the change of a rollback of an agent |
@@ -682,6 +686,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `lsp.inspect-code` | runs the linters of the project in the window of the person | call code.check with the files: the person is asked first |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees |
+| `lsp.answering` | says who answers about TypeScript, which a person chooses | ask the person to do it in WebCyclone |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | call code.format with the files: the person is asked first |
 | `project-tree.optimize-imports` | opens a list where a person chooses | edit the files yourself |

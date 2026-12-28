@@ -1,6 +1,6 @@
 # `project-handler`: handler
 
-A handler: the code of the plugin implements it as `projectHandler` of its default export, and the core calls it. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A handler: the code of the plugin implements it as `projectHandler` of its default export, and the core calls it. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -39,6 +39,12 @@ From `webcyclone.d.ts` of the SDK, in the module `webcyclone:plugin`: import a t
 ```ts
 export type ChangeKind = "created" | "changed" | "deleted";
 
+export type EndedProgram =
+  /** The number that `processes.start` gave. */
+  | { tag: "process"; val: number }
+  /** The number that `terminals.run` gave. */
+  | { tag: "run"; val: number };
+
 export interface FileChange {
   path: string;
   kind: ChangeKind;
@@ -48,6 +54,13 @@ export interface Position {
   line: number;
   /** UTF-16 code units from the start of the line. */
   character: number;
+}
+
+/** A program that is gone. */
+export interface ProgramEnd {
+  program: EndedProgram;
+  /** The exit code; absent when it was killed. */
+  code?: number;
 }
 
 /** Something that happened to the project, see `project-handler.event`. */
@@ -64,7 +77,15 @@ export type ProjectEvent =
    * that is woken was being loaded: look again at these files and directories, at the directories with
    * everything in them. Empty means the whole project, and `is-trusted` too.
    */
-  | { tag: "rescan"; val: string[] };
+  | { tag: "rescan"; val: string[] }
+  /**
+   * A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+   * back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+   * `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+   * a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+   * before the call that started it has given the number. Added in 0.4.3.
+   */
+  | { tag: "program-ended"; val: ProgramEnd };
 
 /** A place in a file of a plugin. */
 export interface SourcePlace {

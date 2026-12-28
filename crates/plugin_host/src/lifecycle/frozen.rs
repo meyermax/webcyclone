@@ -78,6 +78,13 @@ pub(crate) struct Material {
 }
 
 impl Material {
+    /// The texts and the files of the snapshot.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &[u8]> {
+        let texts = self.modules.values().chain(self.manifest_files.values());
+        let grammars = self.grammars.values().map(Vec::as_slice);
+        texts.map(String::as_bytes).chain(grammars)
+    }
+
     /// The fingerprint `frozen.toml` gets (docs/decisions/0072, section 8).
     pub(crate) fn fingerprint(&self) -> String {
         snapshot_fingerprint(&self.modules, &self.manifest_files, &self.grammars)
@@ -121,6 +128,8 @@ pub(crate) fn grammar_files(
             Some(&grammar.module),
             Some(&grammar.highlights),
             grammar.folds.as_ref(),
+            grammar.structure.as_ref(),
+            grammar.injections.as_ref(),
         ]
         .into_iter()
         .flatten()

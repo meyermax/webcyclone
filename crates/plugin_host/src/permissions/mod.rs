@@ -258,11 +258,17 @@ impl Caller {
     /// disk: for what only adds to what the editor shows about a file, such as diagnostics and decorations
     /// (docs/decisions/0084).
     fn names_readable_file(&self, function: &str, path: &str) -> Result<(), ApiError> {
+        self.names_readable(function, path, path)
+    }
+
+    /// The same for a `path` that means the file `at`. The error says what the plugin wrote: where the home directory is,
+    /// it learns with the permission only.
+    fn names_readable(&self, function: &str, path: &str, at: &str) -> Result<(), ApiError> {
         let Granted { granted, asked } = self.granted();
         let files = self.files();
         let covers = |permissions: &Permissions| {
             files.is_some_and(|files| {
-                files.covers_by_name(&scopes(permissions, false), path, self.plugin())
+                files.covers_by_name(&scopes(permissions, false), at, self.plugin())
             })
         };
         if covers(&granted) {
@@ -270,7 +276,7 @@ impl Caller {
         }
         let named = format!("file {path}");
         // What no permission opens says so; otherwise the error names the permission that would (review C, C-11).
-        let closed = files.and_then(|files| files.closed_by_name(path, self.plugin()));
+        let closed = files.and_then(|files| files.closed_by_name(at, self.plugin()));
         if let Some(closed) = closed {
             let doing = format!("name the file {path}: it {closed}");
             return Err(not_granted(
@@ -282,7 +288,8 @@ impl Caller {
                 false,
             ));
         }
-        let needed = match std::path::Path::new(path).is_absolute() {
+        let is_outside = std::path::Path::new(path).is_absolute() || path != at;
+        let needed = match is_outside {
             true => Permission::ReadFiles(Scope::Path(path.to_owned())),
             false => Permission::ReadFiles(Scope::Project),
         };
@@ -479,7 +486,11 @@ impl Caller {
                     format!("plugin {}, {function}, {named}", self.0.plugin),
                     format!("the real path of the file cannot be found: {why}"),
                     "a file, or a new file in a directory that exists, named without `..`",
-                    "check the path",
+                    match found.name.starts_with("~/") {
+                        // The most likely mistake of someone who has just written it in `plugin.toml`.
+                        true => "`~/` is a name in the project here: pass what `project.absolute-path` gives for it",
+                        false => "check the path",
+                    },
                 );
             }
         };
@@ -706,6 +717,13 @@ impl Checks for Caller {
         };
         let owner = entry.plugin.as_str();
         let is_of_the_core = matches!(owner, "ui" | "navigation" | "editor" | "app");
+        if is_of_the_core && webcyclone_core::PERSONAL_SETTINGS.contains(&key) {
+            return Err(foreign_setting(
+                &self.0.plugin,
+                key,
+                "the person: it says what they have on their computer or what they write",
+            ));
+        }
         match owner == self.0.plugin || is_of_the_core {
             true => Ok(()),
             false => Err(foreign_setting(
@@ -751,6 +769,17 @@ impl Checks for Caller {
 
     fn project_read_times(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
         self.files_of("project.read-times", vec![path.to_owned()])
+    }
+
+    fn project_absolute_path(&self, path: &str) -> Result<(), ApiError> {
+        const FUNCTION: &str = "project.absolute-path";
+        self.rule(FUNCTION, &[Need::ReadFiles])?;
+        if !path.starts_with("~/") {
+            return self.names_readable_file(FUNCTION, path);
+        }
+        // Without a home directory, or with `..`, it is no file: refused as one that the plugin may not read.
+        let at = self.files().and_then(|files| files.at_home(path));
+        self.names_readable(FUNCTION, path, at.as_deref().unwrap_or("/.."))
     }
 
     fn project_is_trusted(&self, answer: bool) -> bool {
@@ -982,7 +1011,13 @@ impl Checks for Caller {
             )?;
             let host = host_of(url);
             match host.as_deref() {
-                Some(host) if allows_host(&self.granted().granted, host) => Ok(()),
+                // It brings another application to the front, as a dialog is shown (docs/decisions/0216).
+                Some(host) if allows_host(&self.granted().granted, host) => {
+                    match self.person_waits() {
+                        true => Ok(()),
+                        false => Err(not_waited_for(&self.0.plugin, FUNCTION)),
+                    }
+                }
                 Some(host) => Err(self.refuse(
                     FUNCTION,
                     &format!("link {url}"),
@@ -1162,6 +1197,20 @@ impl Checks for Caller {
     ) -> BoxFuture<'static, Result<(), ApiError>> {
         self.built_in_later("plugins.agent-session")
     }
+}
+
+/// `dialogs.not-asked` of a link: the browser would come over what the person does.
+fn not_waited_for(plugin: &str, function: &str) -> ApiError {
+    ErrorCode::DialogsNotAsked.error(
+        format!("plugin {plugin}, {function}"),
+        format!(
+            "a link opens another application in front of the person: no person started a command of the plugin or did \
+             something in its window in the last {} s",
+            ASKED_BY_PERSON_WITHIN.as_secs()
+        ),
+        "a link opened while a person waits for it: in a command they started",
+        "show a notification with a button that runs a command of the plugin, and open the link in that command",
+    )
 }
 
 fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {

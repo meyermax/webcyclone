@@ -831,6 +831,7 @@ fn u57_a_linter_waits_for_a_save_in_power_save_mode() {
                 locale: "en".into(),
                 toml: "name = \"The window\"\n".into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

@@ -290,9 +290,10 @@ impl World {
                 self.point
             );
             let requested = status.requested.clone().unwrap_or_default();
+            let code = status.code.clone().unwrap();
             self.process
                 .answers()
-                .allow(&self.id, &GrantPlace::Global, &requested)
+                .allow(&self.id, &GrantPlace::Global, &requested, &code)
                 .unwrap();
             self.wait_until("registered once a person allowed it", |status| {
                 status.state == PluginState::Registered

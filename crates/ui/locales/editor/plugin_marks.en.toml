@@ -1,0 +1,3 @@
+# The texts of the part `plugin_marks` of the editors (docs/decisions/0175, 0213): none so far, the plugins say what their
+# marks are. Only the table below and the ones in it.
+[editor.plugin_marks]

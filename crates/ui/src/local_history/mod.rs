@@ -187,6 +187,7 @@ pub fn plugin(parts: Parts) -> (Plugin, LocalHistory) {
                 locale: "en".into(),
                 toml: include_str!("../../locales/local_history.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

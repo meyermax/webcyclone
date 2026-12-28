@@ -638,7 +638,7 @@ fn walk(folder: &Path) -> Vec<PathBuf> {
 struct Asked(Mutex<Vec<(String, Option<Permissions>)>>);
 
 impl LoadDecision for Asked {
-    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace, _: &str) -> Decision {
         let asked = manifest.permissions.clone();
         self.0
             .lock()
@@ -757,4 +757,49 @@ fn pl21_unfrozen_with_an_error_in_its_draft_the_plugin_fails_and_the_frozen_vers
         "the frozen version does not answer: {error}"
     );
     world.hears_of("typescript.syntax");
+}
+
+/// PL-21, PL-9 (docs/decisions/0216, section 5): the pictures of a plugin are in its snapshot: an edit of one makes the
+/// draft differ and does not reach the frozen plugin, and one that is changed in the snapshot is a snapshot that is not
+/// what was frozen.
+#[test]
+fn s7_pl21_the_pictures_of_a_frozen_plugin_are_the_ones_of_its_snapshot() {
+    let picture = |at: u32| format!("<svg><path d=\"M{at} 1\"/></svg>\n");
+    let first = picture(1);
+    let world = World::with(Options {
+        before: Box::new({
+            let first = first.clone();
+            move |global, _| {
+                let plugin = write_two_files(global, "acme.pictured", "one");
+                fs::create_dir(plugin.join("icons")).unwrap();
+                write(&plugin.join("icons/a.svg"), &first);
+            }
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.pictured", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let shown = || {
+        let picture = world.test.registry.picture("acme.pictured", "icons/a.svg");
+        picture.map(|bytes| String::from_utf8(bytes.to_vec()).unwrap())
+    };
+    assert_eq!(shown(), Some(first.clone()));
+    freeze(&world, "acme.pictured").unwrap();
+    wait_frozen(&world, "acme.pictured", Origin::Global);
+    let folder = world.global().join("acme.pictured");
+    let kept = fs::read_to_string(folder.join("frozen/icons/a.svg")).unwrap();
+    assert_eq!(kept, first);
+    write(&folder.join("icons/a.svg"), &picture(2));
+    wait_differs(&world, "acme.pictured");
+    assert_eq!(shown(), Some(first), "the frozen plugin has its own");
+    write(&folder.join("frozen/icons/a.svg"), &picture(3));
+    wait_until(
+        &world,
+        "acme.pictured",
+        Origin::Global,
+        "not what was frozen",
+        |status| matches!(&status.state, PluginState::Failed(error) if error.code == "plugin.frozen-mismatch"),
+    );
 }

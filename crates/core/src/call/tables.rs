@@ -77,6 +77,11 @@ impl Calls {
     }
 }
 
+/// The biggest form: its fields, the choices of one, the bytes of the text in one (docs/decisions/0216).
+const MAX_FIELDS: usize = 100;
+const MAX_CHOICES: usize = 1_000;
+const MAX_VALUE: usize = 100_000;
+
 /// What a tool window shows, without its data: the content of a call is compared by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -187,6 +192,13 @@ fn check_form(
             "correct the answer of `form` or the parameters of the command",
         ))
     };
+    // Every field is drawn and looked at with each key: not a table without end (docs/decisions/0216).
+    if form.fields.len() > MAX_FIELDS {
+        return invalid(format!(
+            "the form has {} fields, at most {MAX_FIELDS}",
+            form.fields.len()
+        ));
+    }
     let command = form.submit.command.as_str();
     let Some(command) = registry
         .find::<Command>(command)
@@ -299,6 +311,12 @@ fn problem_of(field: &FormField) -> Option<String> {
             if choice.choices.is_empty() {
                 return Some(format!("the choice `{id}` has no choices"));
             }
+            if choice.choices.len() > MAX_CHOICES {
+                return Some(format!(
+                    "the field `{id}` has {} choices, at most {MAX_CHOICES}",
+                    choice.choices.len()
+                ));
+            }
             let mut values = BTreeSet::new();
             if let Some(twice) = choice
                 .choices
@@ -314,6 +332,10 @@ fn problem_of(field: &FormField) -> Option<String> {
             (!values.contains(value))
                 .then(|| format!("`{value}` is not one of the choices of the field `{id}`"))
         }
+        FieldKind::Text(text) if text.value.len() > MAX_VALUE => Some(format!(
+            "the text of the field `{id}` has {} bytes, at most {MAX_VALUE}",
+            text.value.len()
+        )),
         FieldKind::Text(_) | FieldKind::Check(_) => None,
     }
 }

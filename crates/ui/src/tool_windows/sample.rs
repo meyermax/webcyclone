@@ -349,6 +349,7 @@ busy = \"Running\"
             locale: "en".into(),
             toml: strings.into(),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

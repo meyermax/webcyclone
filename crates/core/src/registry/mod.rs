@@ -8,10 +8,10 @@ use std::{
 use crate::{
     api::{
         Host, Plugin,
-        errors::ApiError,
+        errors::{ApiError, SourcePlace},
         languages::Language,
         manifest::{ClipboardAccess, Contribution, Manifest, Permissions},
-        texts::Message,
+        texts::{Message, MessageArgument},
     },
     error::ErrorCode,
     file_types::Associations,
@@ -73,6 +73,8 @@ pub struct Registry {
     granted_more: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
     /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
+    /// Who draws the pictures of the plugins ([`Registry::set_who_draws`]).
+    draws: Arc<OnceLock<DrawsPicture>>,
     /// Where the operations of the plugins of this registry go, once the application says (UI-10).
     operations: Arc<OnceLock<crate::operations::Operations>>,
     /// The languages the person gives files by their names ([`Registry::set_associations`]).
@@ -82,6 +84,10 @@ pub struct Registry {
 /// Whether an agent of the control API may run a command, and why not (AG-5, docs/decisions/0097): the rule of the
 /// control API, which the core does not know (AR-1).
 pub type AgentRule = Arc<dyn Fn(&str) -> Result<(), ApiError> + Send + Sync>;
+
+/// Whether the window can draw the text of a picture, and why not: it has rules of its own — how large, how many shapes —
+/// that the core does not know (AR-1) and would have to repeat.
+pub type DrawsPicture = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// What a plugin may do beyond its contributions (PL-14).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,9 +109,14 @@ struct State {
     contributions: BTreeMap<ContributionId, (ExtensionPoint, PluginId)>,
     last_contribution: u64,
     subscribers: Subscribers,
+    /// The pictures of the third-party plugins, by the plugin and the path of the file.
+    pictures: BTreeMap<String, Pictures>,
     /// The languages of plugins that the person gave files of the program ([`Registry::give_the_files_to`]).
     given: BTreeSet<OfAPlugin>,
 }
+
+/// The pictures of a plugin by their paths in its folder, checked: `icons/words.svg` (docs/decisions/0216, section 5).
+pub type Pictures = BTreeMap<String, Arc<[u8]>>;
 
 impl Default for Registry {
     fn default() -> Self {
@@ -130,6 +141,7 @@ impl Registry {
             granted_changed: Arc::default(),
             granted_more: Arc::default(),
             agent_rule: Arc::default(),
+            draws: Arc::default(),
             operations: Arc::default(),
             associations: Arc::default(),
         }
@@ -186,7 +198,8 @@ impl Registry {
 
     /// The same, with what of the plugin is not registered while the rest of it is: the key bindings of a
     /// third-party plugin that cannot be given on this platform (`keymap.taken`, `keymap.too-many`,
-    /// docs/decisions/0087), each a problem at its contribution. The host of plugins shows them in the window Plugins.
+    /// docs/decisions/0087), each a problem at its contribution, and the pictures the window cannot draw
+    /// (`icons.invalid-picture`, docs/decisions/0216). The host of plugins shows them in the window Plugins.
     pub fn register_with_problems(
         &self,
         plugin: Plugin,
@@ -203,6 +216,11 @@ impl Registry {
             trust,
         )?;
         check::third_party_id(&info)?;
+        check::author(&manifest.id, manifest.author.as_deref(), trust)?;
+        info.author = manifest.author.clone();
+        if trust == TrustLevel::ThirdParty {
+            check::too_many(&info.id, &manifest.contributions)?;
+        }
         (info.code, info.permissions) = check::code(&manifest, trust)?;
         let Manifest {
             id,
@@ -217,7 +235,10 @@ impl Registry {
             self.calls.clone(),
         ));
         let plugin = record.info.id.clone();
-        let problems = self.refuse_bindings(&record, &mut contributions);
+        let mut problems = self.refuse_bindings(&record, &mut contributions);
+        if trust == TrustLevel::ThirdParty {
+            problems.extend(self.not_drawn(&plugin));
+        }
 
         let mut state = lock(&self.state);
         if state.plugins.contains_key(&plugin) {
@@ -249,6 +270,37 @@ impl Registry {
             state.add(&plugin, contribution);
         }
         Ok((plugin, problems))
+    }
+
+    /// The pictures of a plugin that the window cannot draw, though they are pictures of shapes, as one problem: the icon of
+    /// plugins stands in their place, and without this nobody would tell the author why (docs/decisions/0216, section 5).
+    /// They are read outside of the lock of the registry, which the thread that draws takes (AR-4).
+    fn not_drawn(&self, plugin: &PluginId) -> Option<ApiError> {
+        let draws = self.draws.get()?;
+        let pictures = lock(&self.state).pictures.get(plugin.as_str()).cloned()?;
+        let mut bad = pictures.iter().filter_map(|(path, text)| {
+            let why = match std::str::from_utf8(text) {
+                Ok(text) => draws(text).err()?,
+                Err(error) => error.to_string(),
+            };
+            Some((path, why))
+        });
+        let (path, why) = bad.next()?;
+        let more = match bad.count() {
+            0 => String::new(),
+            more => format!("; and {more} more of the pictures of the plugin"),
+        };
+        let error = ErrorCode::IconsInvalidPicture.error(
+            format!("plugin {plugin}, {path}"),
+            format!("the window cannot draw it: {why}{more}"),
+            "an SVG with a `viewBox` of 1 to 4096 a side, of at most 64 shapes",
+            "correct the picture; until then the icon of plugins is in its place",
+        );
+        let start = crate::api::text::Position {
+            line: 0,
+            character: 0,
+        };
+        Some(error.at(SourcePlace::new(path.clone(), start)))
     }
 
     /// Takes the key bindings of a third-party plugin that cannot be given out of `contributions`: their problems.
@@ -666,7 +718,34 @@ impl Registry {
             .as_ref()
             .ok()
             .and_then(|record| record.strings.text(key, locale));
-        text.unwrap_or(key).to_owned()
+        let text = text.unwrap_or(key);
+        // A text of a third-party plugin may be megabytes, and so may be a key it has no text for.
+        match is_of_the_program(&record) || text.len() <= crate::shown::SHOWN_TEXT {
+            true => text.to_owned(),
+            false => crate::strings::substitute_at_most(text, &[], crate::shown::SHOWN_TEXT),
+        }
+    }
+
+    /// The window says which pictures it can draw. Given once, before the plugins are registered; a second call changes
+    /// nothing. Without it nobody draws them, and every picture of shapes is fine.
+    pub fn set_who_draws(&self, draws: DrawsPicture) {
+        let _ = self.draws.set(draws);
+    }
+
+    /// The pictures of a third-party plugin from now on: the host has read and checked them, before it registers the
+    /// plugin.
+    pub fn set_pictures(&self, plugin: &str, pictures: Pictures) {
+        let mut state = lock(&self.state);
+        match pictures.is_empty() {
+            true => state.pictures.remove(plugin),
+            false => state.pictures.insert(plugin.to_owned(), pictures),
+        };
+    }
+
+    /// The text of a picture that a third-party plugin names with `icons.icon.picture`, checked to be a picture of shapes;
+    /// `None`: the plugin has no such picture.
+    pub fn picture(&self, plugin: &str, path: &str) -> Option<Arc<[u8]>> {
+        lock(&self.state).pictures.get(plugin)?.get(path).cloned()
     }
 
     /// The name of a plugin in a language.
@@ -677,7 +756,25 @@ impl Registry {
 
     /// The text of a message of a plugin in a language, with its arguments.
     pub fn message(&self, plugin: &str, message: &Message, locale: &str) -> String {
-        strings::substitute(&self.text(plugin, &message.key, locale), &message.arguments)
+        let text = self.text(plugin, &message.key, locale);
+        match is_of_the_program(&self.record(plugin)) {
+            true => strings::substitute(&text, &message.arguments),
+            false => {
+                strings::substitute_at_most(&text, &message.arguments, crate::shown::SHOWN_TEXT)
+            }
+        }
+    }
+
+    /// The arguments of a message of a third-party plugin that the core keeps, as long as what is shown of them.
+    pub(crate) fn bound_arguments(&self, plugin: &str, arguments: &mut Vec<MessageArgument>) {
+        if is_of_the_program(&self.record(plugin)) {
+            return;
+        }
+        arguments.truncate(crate::shown::SHOWN_ARGUMENTS);
+        for argument in arguments {
+            crate::shown::cut(&mut argument.value, crate::shown::SHOWN_TEXT);
+            crate::shown::cut(&mut argument.name, crate::shown::SHOWN_TITLE);
+        }
     }
 
     /// Whether the plugin has the text of a message (QA-4).
@@ -797,6 +894,13 @@ pub fn contribution_place(plugin: &str, contribution: &Contribution) -> String {
 pub(crate) struct Found<T> {
     pub(crate) entry: Arc<Entry<T>>,
     pub(crate) record: Arc<PluginRecord>,
+}
+
+/// Whether the texts are the ones of a built-in plugin, which are as long as they are. What nobody knows is not.
+fn is_of_the_program(record: &Result<Arc<PluginRecord>, ApiError>) -> bool {
+    record
+        .as_ref()
+        .is_ok_and(|record| record.info.trust == TrustLevel::BuiltIn)
 }
 
 impl State {

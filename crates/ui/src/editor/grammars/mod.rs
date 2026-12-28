@@ -11,26 +11,35 @@
 //! The languages come and go with their plugins, while the files are open: a tab has the language its file has now.
 
 mod coloring;
+mod declared;
 pub mod kinds;
 #[cfg(test)]
 mod tests;
 
 use std::{ops::Range, sync::Arc};
 
-use rune::{Color, TextHighlight};
+use rune::{Color, TextHighlight, Tx};
 use webcyclone_core::{
-    Change as OfTheRegistry, ContributionId, ExtensionPoint,
-    api::{BoxFuture, errors::ApiError, languages::Language},
+    Change as OfTheRegistry, ContributionId, Entry, ExtensionPoint,
+    api::{
+        BoxFuture,
+        errors::ApiError,
+        languages::{DocumentSymbol, Language},
+    },
 };
 
 pub use self::coloring::Run;
-use self::coloring::{Answer, Coloring, Whole};
+use self::{
+    coloring::{Answer, Coloring, Pieces, Whole},
+    declared::Declared,
+};
 use super::{
     Editor, Tab, code,
     code_view::folding::{
         self,
         regions::{Region, of_the_grammar},
     },
+    injected::languages::Embedded,
     kinds::{level, own_types, types},
     structure::{
         Kind,
@@ -69,6 +78,33 @@ pub trait Session: Send + Sync {
         edits: Vec<TextChange>,
         text: String,
     ) -> BoxFuture<'static, Result<Colors, ApiError>>;
+
+    /// Whether the grammar knows what a text declares, or which pieces of it are in other languages.
+    fn looks(&self) -> bool {
+        false
+    }
+
+    /// What the text of the last [`Session::color`] declares and its pieces in other languages. It goes over the whole
+    /// text, so it is asked once that rests.
+    fn look(&self) -> BoxFuture<'static, Result<Look, ApiError>> {
+        Box::pin(std::future::ready(Ok(Look::default())))
+    }
+}
+
+/// What a text declares and what of it is written in other languages, in the order of the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub symbols: Vec<Symbol>,
+    /// The pieces, apart, each with the name that the grammar gives its language: `sql`.
+    pub pieces: Vec<(Range<usize>, String)>,
+}
+
+/// A declaration: the capture that says what it is (`definition.function`), all of it, its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub kind: String,
+    pub range: Range<usize>,
+    pub name: Range<usize>,
 }
 
 /// An edit of a text as a grammar takes it: bytes, lines from zero and columns in bytes.
@@ -149,6 +185,10 @@ pub struct Colors {
 pub struct InWindow {
     /// The plugins of the project come and go.
     changes: Option<Inbox<OfTheRegistry>>,
+    /// What the texts declare, for the windows that ask.
+    declared: Declared,
+    /// The languages that are asked about.
+    with_a_structure: Vec<String>,
     /// The grammars of the project in the place of the ones of the program.
     #[cfg(test)]
     given: Option<Arc<dyn Grammars>>,
@@ -205,12 +245,32 @@ struct Text {
     coloring: Coloring,
     /// The closing brackets of the language: a fold ends before the one its last line begins with.
     closing: Vec<String>,
+    looking: Looking,
 }
+
+/// The look of a grammar at the whole text.
+#[derive(Default)]
+struct Looking {
+    /// The version it looked at last, or looks at now.
+    of: Option<u32>,
+    /// When the text has rested long enough.
+    at: Option<f64>,
+    asking: Option<Inbox<Result<Looked, ApiError>>>,
+}
+
+/// A look as the part uses it.
+struct Looked {
+    symbols: Vec<DocumentSymbol>,
+    pieces: Pieces,
+}
+
+/// How long a text rests before its grammar looks at all of it, in seconds.
+const REST: f64 = 0.3;
 
 impl InTab {
     /// The words of the text with a color, in its order; empty without a grammar.
     pub fn runs(&self) -> &[Run] {
-        self.0.as_ref().map_or(&[], |text| text.coloring.runs())
+        self.0.as_ref().map_or(&[], |text| text.coloring.painted())
     }
 
     /// The strings and the comments of the text, each whole; `None`: no grammar has read it as it is now.
@@ -251,7 +311,7 @@ impl InTab {
 
 /// The start of a frame: the tabs have the languages that are there, and the texts in sight are colored. Whether something
 /// changed.
-pub fn poll(s: &mut State) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = &s.project else {
         return false;
     };
@@ -264,30 +324,167 @@ pub fn poll(s: &mut State) -> bool {
     let Some(grammars) = s.editor.parts.grammars.of_the_project(project) else {
         return changed;
     };
+    let declared = s.editor.parts.grammars.declared.clone();
     for id in s.editor.texts_in_sight() {
         if let Some(tab) = s.editor.tab_mut(id) {
             changed |= follow(tab, &*grammars, project, &s.bell);
+            changed |= look(tab, project, &s.bell, &declared, (now, &mut *tx));
         }
     }
     changed
 }
 
+/// The grammar looks at a text that rests: what it declares goes to the windows that ask, its pieces in other languages have
+/// the colors of those. Whether the text looks another way.
+fn look(
+    tab: &mut Tab,
+    project: &Project,
+    bell: &Bell,
+    declared: &Declared,
+    (now, tx): (f64, &mut Tx),
+) -> bool {
+    let Some(text) = &mut tab.parts.grammars.0 else {
+        return false;
+    };
+    let Some(session) = text.session.as_ref().filter(|session| session.looks()) else {
+        // It failed, or has nothing to say: nobody waits for it.
+        if text.looking.of.replace(tab.version) != Some(tab.version) {
+            declared.say(&tab.name, tab.version, Vec::new());
+        }
+        return false;
+    };
+    let looking = &mut text.looking;
+    let mut changed = false;
+    let answer = looking
+        .asking
+        .as_ref()
+        .and_then(|asking| asking.drain().pop());
+    if let Some(answer) = answer {
+        looking.asking = None;
+        // One of a text that was edited meanwhile is at other places: it is looked at again.
+        match answer {
+            Ok(looked) if looking.of == Some(tab.version) => {
+                declared.say(&tab.name, tab.version, looked.symbols);
+                text.coloring.has_pieces(looked.pieces);
+                changed = true;
+            }
+            Ok(_) => looking.of = None,
+            // The host told the person why.
+            Err(_) => {
+                text.session = None;
+                looking.of = Some(tab.version);
+                declared.say(&tab.name, tab.version, Vec::new());
+                if text.coloring.failed() {
+                    folding::read_again(tab);
+                }
+                return true;
+            }
+        }
+    }
+    let is_behind = looking.of != Some(tab.version) && looking.asking.is_none();
+    if !is_behind || !text.coloring.is_of_now() {
+        // The rest begins with the answer to the last edit.
+        looking.at = None;
+        return changed;
+    }
+    let at = *looking.at.get_or_insert(now + REST);
+    if now < at {
+        tx.wake_at(at);
+        return changed;
+    }
+    looking.at = None;
+    looking.of = Some(tab.version);
+    let (session, whole) = (session.clone(), text.coloring.text().clone());
+    looking.asking = Some(answer_of(project, bell, async move {
+        let look = session.look().await?;
+        Ok(Looked {
+            symbols: declared::symbols_of(&whole, &look.symbols),
+            pieces: colored_pieces(&whole, look.pieces),
+        })
+    }));
+    changed
+}
+
+/// The words of the pieces in the languages that the program has colors for; the others stay as the grammar has them.
+fn colored_pieces(text: &str, pieces: Vec<(Range<usize>, String)>) -> Pieces {
+    let mut colored = Pieces::default();
+    for (range, language) in pieces {
+        let known = Embedded::of(&language).map(|known| known.lexer);
+        let lexer = known.or_else(|| code::lexer_of(&language.to_ascii_lowercase()));
+        let (Some(lexer), Some(piece)) = (lexer, text.get(range.clone())) else {
+            continue;
+        };
+        let words = code::tokens(lexer, piece).into_iter();
+        colored.runs.extend(words.map(|(at, kind)| Run {
+            start: range.start + at.start,
+            end: range.start + at.end,
+            kind,
+            of: None,
+        }));
+        colored.ranges.push(range);
+    }
+    colored
+}
+
+/// The tab of a document is gone: nobody looks at its text any more.
+pub fn closed(editor: &mut Editor, _: u64) {
+    let open: Vec<&str> = editor.tabs.iter().map(|tab| tab.name.as_str()).collect();
+    editor
+        .parts
+        .grammars
+        .declared
+        .keep(|name| open.contains(&name));
+}
+
 /// A language came or went, or the person gave one the files of another: the tabs have the ones that count.
 pub(in crate::editor) fn the_languages_are_others(editor: &mut Editor, project: &Project) {
     say_the_rules(project);
+    ask_about_the_structure(editor, project);
     types::show_the_languages(editor, |_| true);
     forget_the_gone(editor, project);
+}
+
+/// The windows ask about the files of the languages that plugins of the person bring with a grammar.
+fn ask_about_the_structure(editor: &mut Editor, project: &Project) {
+    let all = that_count(project).into_iter();
+    let with_one = all.filter(|entry| entry.value.grammar.is_some());
+    let mut languages: Vec<String> = with_one.map(|entry| entry.value.id.clone()).collect();
+    languages.sort();
+    let own = &mut editor.parts.grammars;
+    if own.with_a_structure == languages {
+        return;
+    }
+    own.with_a_structure.clone_from(&languages);
+    let answers = declared::answers_for(
+        &project.registry,
+        &project.host,
+        &project.runtime,
+        &own.declared,
+        languages,
+    );
+    if let Err(error) = answers {
+        project.messages.not_used(vec![error]);
+    }
+}
+
+/// The languages that their files are in: one that a plugin shares with the program is the plugin's once the person gave it
+/// the files.
+fn that_count(project: &Project) -> Vec<Arc<Entry<Language>>> {
+    let registry = &project.registry;
+    let mut all = registry.all::<Language>();
+    all.retain(|entry| {
+        let counts = registry.find::<Language>(&entry.value.id);
+        counts.is_some_and(|counts| counts.id == entry.id)
+    });
+    all
 }
 
 /// The brackets, the quotes and the comments of the languages that are not of the program: of the plugins of the person and
 /// the types of files the person described.
 fn say_the_rules(project: &Project) {
-    let all = project.registry.all::<Language>().into_iter();
-    let own = all.filter(|entry| {
+    let own = that_count(project).into_iter().filter(|entry| {
         let plugin = entry.plugin.as_str();
-        let counts = project.registry.find::<Language>(&entry.value.id);
-        let counts = counts.is_some_and(|counts| counts.id == entry.id);
-        counts && (plugin.contains('.') || plugin == own_types::PLUGIN)
+        plugin.contains('.') || plugin == own_types::PLUGIN
     });
     rules::say(own.map(|entry| (entry.value.id.clone(), Rules::of(&entry.value))));
 }
@@ -328,6 +525,7 @@ fn follow(tab: &mut Tab, grammars: &dyn Grammars, project: &Project, bell: &Bell
             session: grammars.open(entry.plugin.as_str(), entry.id, &entry.value),
             asking: None,
             coloring: Coloring::new(tab.snapshot.clone()),
+            looking: Looking::default(),
             closing: entry
                 .value
                 .brackets

@@ -180,3 +180,30 @@ fn rel1_there_is_a_limit_for_the_diagnostics_of_a_file() {
     published.publish("a.ts", "a.ts", None, &many);
     assert_eq!(published.messages("a.ts").len(), MAX_OF_A_FILE);
 }
+
+/// PL-16, AR-4, docs/decisions/0216: a popup shows a message whole, so a message is not megabytes, nor are the places
+/// that explain it thousands.
+#[test]
+fn s7_pl16_a_message_of_a_diagnostic_is_cut() {
+    use crate::api::{diagnostics::RelatedPlace, languages::Location};
+    let f = Published::new();
+    let long = "x".repeat(1 << 20);
+    let place = RelatedPlace {
+        location: Location {
+            path: "a.ts".into(),
+            range: Range::at(Position::new(0, 0)),
+        },
+        message: long.clone(),
+    };
+    let found = Diagnostic {
+        related: vec![place; 200],
+        ..diagnostic(&long)
+    };
+    f.store
+        .publish("a.ts".into(), "a.ts".into(), None, vec![found])
+        .unwrap();
+    let kept = f.store.of("a.ts").remove(0).diagnostics[0].clone();
+    assert_eq!(kept.message.chars().count(), MAX_MESSAGE + 1);
+    assert_eq!(kept.related.len(), MAX_RELATED);
+    assert_eq!(kept.related[0].message.chars().count(), MAX_MESSAGE + 1);
+}

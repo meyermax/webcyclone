@@ -37,6 +37,12 @@ pub const HIDES_AFTER: Duration = Duration::from_secs(10);
 /// How many notifications the history keeps, the oldest go first.
 pub const HISTORY: usize = 100;
 
+/// How many of them a third-party plugin has at most, and how many of its notifications are on the screen at once
+/// (PL-16, docs/decisions/0216): one that never stops takes neither the history of the others nor the window. Its older
+/// ones go first; one that leaves the screen stays in the history.
+pub const HISTORY_OF_A_PLUGIN: usize = 20;
+pub const SHOWN_OF_A_PLUGIN: usize = 3;
+
 /// Is asked with the arguments of a notification before it is shown, on the thread that shows it; `false`: it is neither
 /// shown nor kept.
 pub type AskedFirst = dyn Fn(&[MessageArgument]) -> bool + Send + Sync;
@@ -327,6 +333,47 @@ impl NotificationStore {
         lock(&self.state).subscribers.add()
     }
 
+    fn is_third_party(&self, entry: &Entry<Notification>) -> bool {
+        let info = self.registry.plugin(entry.plugin.as_str());
+        info.is_some_and(|info| info.trust == crate::point::TrustLevel::ThirdParty)
+    }
+
+    /// Puts what was shown into the history, the oldest out when it is full: the oldest of the plugin when a third-party
+    /// one has its share.
+    fn remember(
+        &self,
+        state: &mut State,
+        entry: &Entry<Notification>,
+        arguments: Vec<MessageArgument>,
+        show: u64,
+    ) {
+        let history = &mut state.history;
+        if self.is_third_party(entry) {
+            let is_of_it = |past: &Past| {
+                let owner = self.registry.get::<Notification>(past.id);
+                owner.is_some_and(|owner| owner.plugin == entry.plugin)
+            };
+            let of_it: Vec<usize> = (0..history.len())
+                .filter(|at| is_of_it(&history[*at]))
+                .collect();
+            if of_it.len() >= HISTORY_OF_A_PLUGIN {
+                history.remove(of_it[0]);
+            }
+        }
+        if history.len() == HISTORY {
+            history.pop_front();
+        }
+        history.push_back(Past {
+            id: entry.id,
+            arguments,
+            show,
+            at: SystemTime::now(),
+            is_read: false,
+            is_answered: false,
+            is_over: false,
+        });
+    }
+
     fn entry(&self, notification: &str) -> Result<Arc<Entry<Notification>>, ApiError> {
         let found = self.registry.find::<Notification>(notification);
         found.ok_or_else(|| {
@@ -342,8 +389,15 @@ impl NotificationStore {
 
 /// The service of the host.
 impl Notifications for NotificationStore {
-    fn show(&self, notification: String, arguments: Vec<MessageArgument>) -> Result<(), ApiError> {
+    fn show(
+        &self,
+        notification: String,
+        mut arguments: Vec<MessageArgument>,
+    ) -> Result<(), ApiError> {
         let entry = self.entry(&notification)?;
+        // The history keeps the arguments: not megabytes of each.
+        self.registry
+            .bound_arguments(entry.plugin.as_str(), &mut arguments);
         // With nothing locked: who is asked may look at the store.
         let asked = lock(&self.state).asked.get(&notification).cloned();
         if let Some(asked) = asked.and_then(|asked| asked.upgrade())
@@ -366,7 +420,7 @@ impl Notifications for NotificationStore {
                     return Ok(());
                 }
                 shown.show = show;
-                remember(&mut state.history, entry.id, arguments, show);
+                self.remember(&mut state, &entry, arguments, show);
                 state.subscribers.notify([notification]);
                 return Ok(());
             }
@@ -377,14 +431,27 @@ impl Notifications for NotificationStore {
                 state.last
             }
         };
-        remember(&mut state.history, entry.id, arguments.clone(), show);
+        self.remember(&mut state, &entry, arguments.clone(), show);
         let shown = Shown {
             number,
             arguments,
             show,
         };
         state.shown.insert(entry.id, shown);
-        state.subscribers.notify([notification]);
+        let mut changed = vec![notification];
+        if self.is_third_party(&entry) {
+            let of_it = entries.iter().filter(|it| it.plugin == entry.plugin);
+            let mut of_it: Vec<_> = of_it
+                .filter_map(|it| Some((state.shown.get(&it.id)?.number, it)))
+                .collect();
+            of_it.sort_by_key(|(number, _)| *number);
+            let more = of_it.len().saturating_sub(SHOWN_OF_A_PLUGIN);
+            for (_, oldest) in &of_it[..more] {
+                state.shown.remove(&oldest.id);
+                changed.push(oldest.value.id.clone());
+            }
+        }
+        state.subscribers.notify(changed);
         Ok(())
     }
 
@@ -405,27 +472,6 @@ impl Notifications for NotificationStore {
         }
         Ok(())
     }
-}
-
-/// Puts what was shown into the history, the oldest out when it is full.
-fn remember(
-    history: &mut VecDeque<Past>,
-    id: ContributionId,
-    arguments: Vec<MessageArgument>,
-    show: u64,
-) {
-    if history.len() == HISTORY {
-        history.pop_front();
-    }
-    history.push_back(Past {
-        id,
-        arguments,
-        show,
-        at: SystemTime::now(),
-        is_read: false,
-        is_answered: false,
-        is_over: false,
-    });
 }
 
 /// The rule of the core: what only informs hides by itself.

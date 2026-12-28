@@ -7,6 +7,7 @@
 //! tests; the panel (`panel`) asks the plugin on the tasks of the project and takes the answers in [`poll`]; the views
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
+mod allowed;
 pub mod dropped;
 mod elements;
 pub(crate) mod errors;
@@ -26,6 +27,7 @@ mod statuses;
 mod table;
 mod table_view;
 mod text;
+mod trouble;
 mod view;
 
 use std::collections::BTreeMap;
@@ -35,6 +37,7 @@ use webcyclone_core::{
     ContextKeys,
     api::{
         commands::Argument,
+        errors::ApiError,
         notifications::Notifications as _,
         texts::MessageArgument,
         tool_windows::{ContentKind, NativeContent, ToolWindow},
@@ -43,6 +46,7 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::NativeViews;
 
+pub use allowed::{REFUSED_ID, REVIEW_ID};
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
@@ -59,13 +63,16 @@ pub use native::check as check_native_views;
 pub(crate) use native::{ViewMaker, closes};
 pub(crate) use panel::Native;
 pub use panel::{KEPT_NODES, TabsOfTree, reading};
-pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub(crate) use service::Press;
+pub use service::{Move, Pending, Presses, Refresh, ToolWindowRequests, tool_windows};
 pub use speed_search::{SPEED_SEARCH, search_key};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
+pub use trouble::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
-    content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
+    content_key, content_tab_key, failed_key, minimize_key, options_key, row_key, rows_key,
+    title_key, whose_key,
 };
 pub(crate) use view::{check_box, expand};
 
@@ -81,7 +88,7 @@ use crate::{
     shell::{Focus, away},
     window::{Done, Scene, State},
 };
-use panel::{Answer, Panel, Requester};
+use panel::{Answer, Has, Panel, Requester};
 
 #[cfg(test)]
 mod tests;
@@ -115,6 +122,12 @@ pub struct ToolWindows {
     diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
+    /// The plugins that may do less now, and the ones that may do more: a bar in their windows says what they may not.
+    allowed: Vec<Inbox<webcyclone_core::PluginId>>,
+    /// The commands of windows that ended with an error, until it is known whether the window itself shows it.
+    failed: Vec<(String, ApiError)>,
+    /// Whether the project was trusted when the window looked last.
+    was_trusted: bool,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
     statuses: Option<Inbox<std::collections::BTreeSet<webcyclone_core::VcsUpdate>>>,
 }
@@ -138,6 +151,16 @@ impl ToolWindows {
                 project.services.diagnostics.subscribe(),
                 |paths| Box::pin(paths.next()),
             )),
+            allowed: [
+                project.registry.subscribe_narrowed(),
+                project.registry.subscribe_widened(),
+            ]
+            .map(|plugins| {
+                forward(&*project.runtime, bell, plugins, |plugins| {
+                    Box::pin(async move { plugins.recv().await.ok() })
+                })
+            })
+            .into(),
             errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
             bell: bell.clone(),
@@ -445,6 +468,43 @@ pub fn make_behind(s: &mut State, id: &str) {
     }
 }
 
+/// The command that shows and hides the window ended with an error. The window opened without waiting for it: when the
+/// code of the plugin is only being loaded there is nothing to say, and when the window itself says what is wrong, the
+/// person does not read it twice (docs/decisions/0213).
+pub(crate) fn command_failed(s: &mut State, window: &str, error: ApiError) {
+    if !panel::is_loading(&error) {
+        s.tool_windows.failed.push((window.to_owned(), error));
+    }
+}
+
+/// Says the errors of the commands of the windows that do not show them themselves.
+fn say_what_failed(tool_windows: &mut ToolWindows, project: &Project, shown: &[String]) {
+    for (window, error) in std::mem::take(&mut tool_windows.failed) {
+        let panel = tool_windows.panels.get(&window);
+        let has = panel.filter(|_| shown.contains(&window)).map(Panel::has);
+        match has {
+            Some(Has::NothingYet) => tool_windows.failed.push((window, error)),
+            Some(Has::Trouble) => {}
+            Some(Has::Content) | None => project.messages.command_failed(error),
+        }
+    }
+}
+
+/// The person has trusted the project: the windows whose plugins wanted that are asked for their content again.
+fn ask_after_the_trust(tool_windows: &mut ToolWindows, project: &Project) {
+    let is_trusted = project.trust.is_trusted();
+    if !std::mem::replace(&mut tool_windows.was_trusted, is_trusted) && is_trusted {
+        let waited = tool_windows.panels.values().filter(|panel| {
+            let trouble = panel.trouble();
+            trouble.is_some_and(crate::remedy::waits_for_trust)
+        });
+        for panel in waited {
+            let windows = &project.host.tool_windows;
+            let _ = windows.refresh(panel.id().to_owned(), None);
+        }
+    }
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = s.project.clone() else {
         return false;
@@ -484,6 +544,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    say_what_failed(tool_windows, &project, &shown);
+    for plugins in &tool_windows.allowed {
+        changed |= !plugins.drain().is_empty();
+    }
+    ask_after_the_trust(tool_windows, &project);
     // New statuses of version control: the rows of the trees are built again with their colors.
     let news = tool_windows
         .statuses

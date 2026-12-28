@@ -16,7 +16,7 @@ use super::{
     pick_lists, side, text_options,
 };
 use crate::{
-    icons, scroll_bars,
+    scroll_bars,
     shell::title_branch,
     surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
@@ -231,11 +231,28 @@ fn said(note: &str, look: &Look) -> El {
         .color(look.muted())
 }
 
+/// The box of a long question that scrolls, its height, and the longest title of a button, in characters.
+const QUESTION_TEXT: &str = "palette-question-text";
+const LONGEST_QUESTION: f32 = 240.;
+const LONGEST_BUTTON: usize = 60;
+
 /// A question of a plugin in its card: its title, its text, who asks, and Cancel before the button that does it, which
 /// cannot be undone.
 fn question(card: El, palette: &Palette, title: String, asked_by: Option<El>, look: &Look) -> El {
     let style = TextStyle::new(16., 600.);
-    let words = said(palette.note.as_deref().unwrap_or_default(), look).color(look.text());
+    let note = palette.note.as_deref().unwrap_or_default();
+    let mut words = said(note, look).color(look.text());
+    // A long question scrolls: who asks and the buttons stay in the window (docs/decisions/0216).
+    if note.len() > 600 || note.lines().count() > 12 {
+        let lines = col()
+            .key(QUESTION_TEXT)
+            .w_full()
+            .max_h(LONGEST_QUESTION)
+            .items_start()
+            .scroll(rune::ScrollSpec::default())
+            .child(words);
+        words = crate::scroll_bars::down(lines, look);
+    }
     let mut buttons = row()
         .key(ROWS_ID)
         .role("group")
@@ -249,7 +266,8 @@ fn question(card: El, palette: &Palette, title: String, asked_by: Option<El>, lo
             _ => Face::Danger,
         };
         let pressed = move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx);
-        let label = found.label.clone();
+        let mut label = found.label.clone();
+        webcyclone_core::cut(&mut label, LONGEST_BUTTON);
         let mut button =
             surface::button(&row_key(index), label, face, look, TxHandler::new(pressed))
                 // The keys of the question are in its card (`list_key`).
@@ -485,7 +503,7 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         .on_pointer_move(move |s: &mut State, _: PointerPress| super::pointed_at(s, index))
         .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx));
     if let Some(icon) = &decor.icon {
-        line = line.child(icons::element(icon, look.dark, ICON).a11y_hidden());
+        line = line.child(icon.element(look.dark, ICON, None).a11y_hidden());
     } else if palette.kind == Kind::Everywhere(Tab::All) {
         // The names of the actions are under the ones of the files.
         line = line.child(el().w(ICON));

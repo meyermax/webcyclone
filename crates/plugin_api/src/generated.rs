@@ -75,7 +75,7 @@
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.4.2";
+pub const VERSION: &str = "0.4.3";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -663,7 +663,8 @@ pub mod dialogs {
         /// closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
         /// the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
         /// or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
-        /// quick fixes, is not such a command. Otherwise it shows a notification with a button.
+        /// quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most
+        /// 10 000 bytes (`call.too-big`).
         fn ask_text(
             &self,
             prompt: String,
@@ -980,6 +981,12 @@ pub mod icons {
         Symbol(super::languages::SymbolKind),
         Severity(super::diagnostics::Severity),
         Action(ActionIcon),
+        /// A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+        /// reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+        /// shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+        /// second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+        /// Added in 0.4.3.
+        Picture(String),
     }
 }
 
@@ -1268,6 +1275,13 @@ pub mod languages {
         pub highlights: String,
         /// The query of what folds, `.scm`; absent: nothing folds.
         pub folds: Option<String>,
+        /// The query of what the window Structure shows, `.scm`, as the file `tags.scm` of a published grammar:
+        /// `@definition.function` over a declaration and `@name` over its name; absent: nothing is shown. Added in 0.4.3.
+        pub structure: Option<String>,
+        /// The query of the pieces that are written in another language, `.scm`, as the file `injections.scm` of a published
+        /// grammar: `@injection.content`, with `@injection.language` or `#set! injection.language`; absent: there are none.
+        /// Added in 0.4.3.
+        pub injections: Option<String>,
     }
 
     /// A language of documents that the core does not have, such as TOML. A file gets it by its name,
@@ -1624,7 +1638,7 @@ pub mod listeners {
     /// that `activation` names — and reads the state then.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ProjectListener {
-        /// Whether the plugin is told about changes of files. It is told about the rest anyway.
+        /// Whether the plugin is told about changes of files. It is told about the rest anyway, the end of its programs too.
         pub file_changes: bool,
     }
 }
@@ -1637,6 +1651,10 @@ pub mod manifest {
     /// by the core (`ExtensionPoint::required_trust`, `contribution_trust`). For built-in plugins only are, in
     /// 0.4: background tasks, downloads, editor views, tool windows with `native` content, version control,
     /// terminal providers, and language providers with a feature other than `code-actions`.
+    ///
+    /// A third-party plugin has at most 5 status items, 10 tool windows and search sources, 30 menu items in one menu, 200
+    /// notifications with 4 buttons each, 500 settings and 1000 commands (`contribution.too-many`). Its titles are one line
+    /// of at most 200 characters (`strings.invalid-title`).
     #[derive(Clone, Debug, PartialEq)]
     pub enum Contribution {
         Command(super::commands::Command),
@@ -1752,6 +1770,10 @@ pub mod manifest {
         pub id: String,
         /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
         pub name_key: String,
+        /// Who made a third-party plugin, as the window Plugins says it: one line of at most 64 printable characters that does
+        /// not say the name of the product (`plugin.invalid-name`). The plugin says it itself: nobody checks who it is. A
+        /// built-in plugin has none. Added in 0.4.3.
+        pub author: Option<String>,
         /// Version of the plugin, semver.
         pub version: String,
         /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
@@ -1895,6 +1917,9 @@ pub mod notifications {
         /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
         /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
         /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+        ///
+        /// Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000
+        /// characters a part is shown.
         fn show(
             &self,
             notification: String,
@@ -1908,7 +1933,7 @@ pub mod notifications {
 /// What a plugin with a `pick-list` implements.
 pub mod pick_list_handler {
     pub trait PickListHandler: Send + Sync + 'static {
-        /// The items of a list in the order they are shown. The limit is 5 s.
+        /// The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
         fn items(
             &self,
             list: String,
@@ -2096,6 +2121,8 @@ pub mod plugins {
         pub id: String,
         /// Its name in the language of the interface; its id while its manifest is not read.
         pub name: String,
+        /// Who made it, as its manifest says; absent when it does not say or is not read. Added in 0.4.3.
+        pub author: Option<String>,
         /// Absent while its manifest is not read.
         pub version: Option<String>,
         pub origin: PluginOrigin,
@@ -2238,9 +2265,9 @@ pub mod plugins {
 /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
 /// `start`), then the changes of the command. The contribution owns the process, the call names the program.
 ///
-/// What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
-/// `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
-/// c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+/// What a process reads and writes is bytes, `Uint8Array` in TypeScript: `new TextEncoder().encode(text)` gives the bytes
+/// of a text in UTF-8, and one `TextDecoder` for an output gives the text of its parts, `decode(part, { stream: true })`
+/// — a letter may be cut between two of them.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -2335,7 +2362,7 @@ pub mod processes {
         /// real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
         /// `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
         /// environment of the application, prints it once a process, when a program of a third-party plugin starts for the
-        /// first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+        /// first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
         /// `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
         fn start(
             &self,
@@ -2408,6 +2435,22 @@ pub mod project {
         pub modified: u64,
     }
 
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum EndedProgram {
+        /// The number that `processes.start` gave.
+        Process(u32),
+        /// The number that `terminals.run` gave.
+        Run(u32),
+    }
+
+    /// A program that is gone.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ProgramEnd {
+        pub program: EndedProgram,
+        /// The exit code; absent when it was killed.
+        pub code: Option<i32>,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum ChangeKind {
         /// For a directory its contents are new too.
@@ -2435,6 +2478,12 @@ pub mod project {
         /// that is woken was being loaded: look again at these files and directories, at the directories with
         /// everything in them. Empty means the whole project, and `is-trusted` too.
         Rescan(Vec<String>),
+        /// A program that this third-party plugin started is gone, for whatever reason: it ended, it was killed, a person took
+        /// back its permission or the trust of the project. Only the plugin that started it hears it, whatever
+        /// `project-listener.file-changes` says, so nobody has to wait in `processes.read` or `terminals.wait` for longer than
+        /// a command may. What a process wrote last may still be there to read. Of a program that ends at once it may come
+        /// before the call that started it has given the number. Added in 0.4.3.
+        ProgramEnded(ProgramEnd),
     }
 
     pub trait Project: Send + Sync + 'static {
@@ -2446,7 +2495,8 @@ pub mod project {
         /// order. The root is the empty path. Entries whose names are not Unicode are left out.
         ///
         /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
-        /// real path.
+        /// real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when
+        /// a person allowed it that place; built-in plugins read the project only.
         fn read_directory(
             &self,
             path: String,
@@ -2458,6 +2508,15 @@ pub mod project {
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<Vec<EntryTime>, super::errors::ApiError>>;
+        /// The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the
+        /// command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home
+        /// directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~`
+        /// for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not
+        /// be there, and symbolic links stay as they are.
+        ///
+        /// A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is
+        /// written: a path in the home directory has the name of the person. Added in 0.4.3.
+        fn absolute_path(&self, path: String) -> Result<String, super::errors::ApiError>;
         /// Whether the user said that the project is trusted. A plugin runs nothing that the project
         /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
         /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
@@ -2636,8 +2695,9 @@ pub mod settings {
     pub trait Settings: Send + Sync + 'static {
         /// The current value of a setting of any plugin or of the core.
         ///
-        /// A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
-        /// is refused (`permissions.foreign-setting`).
+        /// A third-party plugin reads its own settings and the ones of the core that say how the program looks and works; a
+        /// setting of another plugin is refused, and so is one of the core that says something of the person: their
+        /// directories, the words they taught the spelling (`permissions.foreign-setting`).
         fn get(&self, key: String) -> Result<super::values::Value, super::errors::ApiError>;
     }
 }
@@ -2675,6 +2735,7 @@ pub mod status_bar {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Status {
+        /// A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
         pub text: super::texts::Message,
         /// Shown when the pointer is over the item.
         pub tooltip: Option<super::texts::Message>,
@@ -2781,7 +2842,8 @@ pub mod storage {
 /// The operating system, and what the sandbox of a third-party plugin has of it.
 ///
 /// The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
-/// `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+/// `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8
+/// only.
 /// `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
 /// `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
 /// plugin, or show UTC and say so.
@@ -2793,7 +2855,8 @@ pub mod system {
         /// (`system.cannot-open`).
         ///
         /// A third-party plugin needs the permission `network` with the host of the link, since what is in
-        /// the link goes out with it; `mailto` is not for third-party plugins.
+        /// the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so
+        /// a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
         fn open_url(
             &self,
             url: String,
@@ -2851,7 +2914,8 @@ pub mod terminals {
         /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
         /// user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
         /// with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
-        /// variables of the plugin.
+        /// variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20
+        /// within a minute (`processes.too-many`): each has a tab that stays.
         fn run(
             &self,
             title: String,
@@ -3095,7 +3159,7 @@ pub mod tool_window_handler {
             &self,
             window: String,
         ) -> crate::BoxFuture<'_, Result<Vec<super::tool_windows::ListItem>, super::errors::ApiError>>;
-        /// The text of the window. The limit is 5 s.
+        /// The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
         fn text(
             &self,
             window: String,
@@ -3177,7 +3241,8 @@ pub mod tool_windows {
         pub icon: Option<super::icons::Icon>,
         /// The node may have children. The core asks for them when the user expands the node.
         pub expandable: bool,
-        /// The node is shown expanded until the user collapses it.
+        /// The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+        /// by themselves; the others the user expands.
         pub expanded: bool,
         /// Something is going on, such as a script that runs: the core shows that it is.
         pub busy: bool,
@@ -3395,7 +3460,7 @@ pub mod tool_windows {
     /// for the button.
     #[derive(Clone, Debug, PartialEq)]
     pub struct FormContent {
-        /// The ids unique in the form (`tool-windows.invalid-form`).
+        /// The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each.
         pub fields: Vec<FormField>,
         pub submit: FormSubmit,
     }

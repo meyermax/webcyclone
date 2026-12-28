@@ -737,10 +737,9 @@ fn replaces(dialog: &FindInFiles, key: &str, command: &'static str, look: &Look)
         find::REPLACE_MATCH => replace::line(s),
         _ => replace::all(s),
     });
-    let button = surface::button(key, says(command), Face::Plain, look, pressed);
-    surface::small(button)
-        .preserve_focus_on_press(true)
-        .disabled(!dialog.can_replace())
+    let (is_ready, says) = (dialog.can_replace(), says(command));
+    let button = surface::button_while(is_ready, key, says, Face::Plain, look, pressed);
+    surface::small(button).preserve_focus_on_press(true)
 }
 
 fn says(command: &str) -> String {

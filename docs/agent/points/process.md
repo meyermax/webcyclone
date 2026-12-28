@@ -1,12 +1,12 @@
 # `process`: contribution
 
-A contribution: an array of tables `[[process]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[process]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
 Extension point "processes": other programs, such as a linter or a script that a task runs. Open to third-party plugins since 0.4, with two rules: the program of `start` is one that the permission `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see `start`), then the changes of the command. The contribution owns the process, the call names the program.
 
-What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) => c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+What a process reads and writes is bytes, `Uint8Array` in TypeScript: `new TextEncoder().encode(text)` gives the bytes of a text in UTF-8, and one `TextDecoder` for an output gives the text of its parts, `decode(part, { stream: true })` — a letter may be cut between two of them.
 
 A process belongs to a contribution. When that is removed and when the application quits, the core closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the end of its input, which would end a shell that does not pass its hang-up on to its jobs.
 

@@ -1,12 +1,12 @@
 # `system`: service
 
-A service: the code of the plugin calls it as `system` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `system` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
 The operating system, and what the sandbox of a third-party plugin has of it.
 
-The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`. `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the plugin, or show UTC and say so.
+The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no `fetch`, no `Intl`, no `require` or `process`; bytes are `Uint8Array`, and `TextEncoder` and `TextDecoder` are for UTF-8 only. `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the plugin, or show UTC and say so.
 
 ## In the code
 
@@ -26,11 +26,11 @@ openUrl(url: string): Promise<void>;
 
 Opens a link with the application the system has for it: the browser, the mail program. Only the schemes `http`, `https` and `mailto`, without spaces and control characters (`system.unsupported-url`); a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link (`system.cannot-open`).
 
-A third-party plugin needs the permission `network` with the host of the link, since what is in the link goes out with it; `mailto` is not for third-party plugins.
+A third-party plugin needs the permission `network` with the host of the link, since what is in the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
 
 - Permission: `network = ["<the host of the link>"]` in `[permissions]` of `plugin.toml`.
 - Throws `ApiError` when it fails.
-- Errors: `permissions.not-granted`, `system.cannot-open`, `system.unsupported-url`.
+- Errors: `dialogs.not-asked`, `permissions.not-granted`, `system.cannot-open`, `system.unsupported-url`.
 
 A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 

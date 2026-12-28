@@ -190,6 +190,23 @@ pub struct Question {
     pub installed_bytes: u64,
     /// The directory it is installed into; `None` without a directory for the data of the application.
     pub place: Option<PathBuf>,
+    /// The room there is on that disk; `None`: the system did not say.
+    pub free_bytes: Option<u64>,
+}
+
+impl Question {
+    /// Whether what is downloaded and what it is unpacked into have room together: the archives go when it is installed.
+    pub fn has_room(&self) -> bool {
+        let needed = self.download_bytes + self.installed_bytes;
+        self.free_bytes.is_none_or(|free| free >= needed)
+    }
+}
+
+/// The room for the user on the disk of `place`, or of the nearest directory above it that is there.
+fn free_bytes(place: &Path) -> Option<u64> {
+    let there = place.ancestors().find(|above| above.is_dir())?;
+    let disk = rustix::fs::statvfs(there).ok()?;
+    disk.f_bavail.checked_mul(disk.f_frsize)
 }
 
 /// The toolchain of the process: one for every project, a clone is the same.
@@ -309,7 +326,7 @@ impl RustToolchain {
         lock(&self.inner.state).failed.clone()
     }
 
-    /// What the question to the person says.
+    /// What the question to the person says. Asks the disk for the room: not on the thread that draws.
     pub fn question(&self) -> Question {
         let pinned = &self.inner.pinned;
         let server = pinned.archives.first().map(|archive| archive.url.as_str());
@@ -327,6 +344,7 @@ impl RustToolchain {
             server: server.to_owned(),
             download_bytes: pinned.download_bytes(),
             installed_bytes: pinned.installed_bytes(),
+            free_bytes: self.root().as_deref().and_then(free_bytes),
             place: self.root(),
         }
     }

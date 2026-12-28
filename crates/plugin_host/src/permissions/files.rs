@@ -23,6 +23,7 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{FileScope, Permissions},
     },
+    is_named,
 };
 
 use crate::lock;
@@ -213,9 +214,10 @@ impl ProjectFiles {
             .collect();
         let (has_root, unknown): (bool, Vec<String>) = {
             let known = lock(&self.known);
+            // A place that was not there is looked for again: the plugin may have made it since, or the person.
             let unknown = places
                 .into_iter()
-                .filter(|place| !known.places.contains_key(place));
+                .filter(|place| known.places.get(place).is_none_or(Option::is_none));
             (known.real_root.is_some(), unknown.collect())
         };
         let root = (!has_root)
@@ -362,13 +364,14 @@ impl ProjectFiles {
                 _ => None,
             })
             .collect();
-        if names.iter().any(|name| *name == GIT) {
+        // As the disk compares names, not as they are written: `.GIT` is the same directory on a Mac.
+        if names.iter().any(|name| is_named(name, GIT)) {
             return Some(
                 "is in a directory of git, whose configuration and hooks are programs that git runs, which no \
                  plugin reaches",
             );
         }
-        let in_settings = names.iter().position(|name| *name == SETTINGS)?;
+        let in_settings = names.iter().position(|name| is_named(name, SETTINGS))?;
         if write {
             return Some(
                 "is in `.webcyclone`, the settings and the plugins of a project, which no plugin changes",
@@ -376,17 +379,20 @@ impl ProjectFiles {
         }
         let rest = &names[in_settings + 1..];
         match rest {
-            [folder, owner, ..] if *folder == PLUGINS && *owner != plugin => {
+            [folder, owner, ..] if is_named(folder, PLUGINS) && *owner != plugin => {
                 Some("is in the folder of another plugin, which no plugin reads")
             }
             _ => None,
         }
     }
 
-    /// Whether a path is in a place of `scopes` and not closed, by its name alone, without the disk: for what only
-    /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
-    /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
-    /// real path once it is known.
+    /// The path that `project.absolute-path` is asked for, with the home directory in place of `~/`: the check is of the file
+    /// that the answer names. `None`: there is no home directory.
+    pub(crate) fn at_home(&self, path: &str) -> Option<String> {
+        let absolute = self.paths.at_home(path, self.home.as_deref()).ok()?;
+        Some(absolute.to_string_lossy().into_owned())
+    }
+
     /// Why no permission lets the plugin name the file `path`, by its name only: it is in a closed place.
     pub(crate) fn closed_by_name(&self, path: &str, plugin: &str) -> Option<&'static str> {
         let name = self.name(path).ok()?;
@@ -394,6 +400,10 @@ impl ProjectFiles {
         self.closed(&absolute, false, plugin)
     }
 
+    /// Whether a path is in a place of `scopes` and not closed, by its name alone, without the disk: for what only
+    /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
+    /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
+    /// real path once it is known.
     pub(crate) fn covers_by_name(&self, scopes: &[&FileScope], path: &str, plugin: &str) -> bool {
         let Ok(name) = self.name(path) else {
             return false;

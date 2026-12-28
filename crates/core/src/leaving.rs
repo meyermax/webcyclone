@@ -150,6 +150,7 @@ mod tests {
                     locale: "en".into(),
                     toml: format!("name = \"The {id}\"\n{texts}"),
                 }],
+                author: None,
                 implementation: None,
                 main: None,
                 activation: Vec::new(),

@@ -47,10 +47,14 @@ pub(crate) fn run(here: &Path, cx: &State) {
     let Some(project) = projects::project_of(here, cx) else {
         return;
     };
-    let given = program::of_window(cx).startup.user_path.clone();
+    let program = program::of_window(cx);
+    let (given, home) = (
+        program.startup.user_path.clone(),
+        program.startup.home.clone(),
+    );
     program::spawn(cx, async move {
         let path = given.unwrap_or_else(UserPath::of_the_user).get().await;
-        let home = std::env::home_dir();
+        let home = home.or_else(std::env::home_dir);
         let made = std::env::current_exe()
             .and_then(|binary| binary.canonicalize())
             .map_err(|error| error.to_string())

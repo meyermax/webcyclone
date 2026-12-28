@@ -294,6 +294,11 @@ static MARKED: Mutex<Vec<(u64, Weak<Scheme>)>> = Mutex::new(Vec::new());
 /// What stands between the id of a theme and the mark of the scheme.
 const MARK: char = '#';
 
+/// The id of the theme in the id of a look, with a scheme on it or without.
+pub(crate) fn theme_of(look: &str) -> &str {
+    look.split(MARK).next().unwrap_or_default()
+}
+
 fn marked() -> MutexGuard<'static, Vec<(u64, Weak<Scheme>)>> {
     MARKED.lock().unwrap_or_else(PoisonError::into_inner)
 }
