@@ -147,7 +147,7 @@ pub(super) fn associate(editor: &mut Editor, language: Option<String>) {
 
 /// The open documents that `is_about` names have the languages that are theirs now. For the plugins a document of
 /// another language is another one: it closes and opens.
-pub(super) fn show_the_languages(editor: &mut Editor, is_about: impl Fn(&str) -> bool) {
+pub(in crate::editor) fn show_the_languages(editor: &mut Editor, is_about: impl Fn(&str) -> bool) {
     let about = editor.tabs.iter().filter(|tab| is_about(&tab.name));
     let changed: Vec<(u64, String)> = about
         .map(|tab| (tab.id, language_of_text(editor, &tab.name, &tab.snapshot)))

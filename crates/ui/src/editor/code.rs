@@ -127,16 +127,27 @@ pub const AS_TEXT: [Syntax; 6] = [
 pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
     let mut theme = theme_of(look);
     if has_tags(language) {
-        let color = match look.dark {
-            true => Color::srgb(DARK_TAG),
-            // Of `main` in the light appearance.
-            false => theme.color(Syntax::Keyword),
-        };
-        theme = theme.with(TAG, color);
+        theme = with_tags(theme, look.dark);
     }
     if language == PATCH {
         theme = theme.with(TAG, look.color(ColorRole::Error));
     }
+    color_schemes::paint(look, language, theme)
+}
+
+/// The colors of a language that has tags.
+fn with_tags(theme: SyntaxTheme, is_dark: bool) -> SyntaxTheme {
+    let color = match is_dark {
+        true => Color::srgb(DARK_TAG),
+        // Of `main` in the light appearance.
+        false => theme.color(Syntax::Keyword),
+    };
+    theme.with(TAG, color)
+}
+
+/// The colors of a language of a plugin with a grammar (PL-11), whose query may name tags.
+pub fn theme_of_a_grammar(look: &Look, language: &str) -> SyntaxTheme {
+    let theme = with_tags(theme_of(look), look.dark);
     color_schemes::paint(look, language, theme)
 }
 

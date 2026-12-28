@@ -18,12 +18,14 @@ use webcyclone_core::{
 use webcyclone_plugin_host::lifecycle::{ProcessPlugins, ProjectParts, ProjectPlugins};
 use webcyclone_ui::{
     State,
+    editor::grammars::Grammars,
     program::{Joined, Joining, Open, Parts},
 };
 
 use crate::{
     agent_changes::SavedFile,
     agent_session::AgentSessions,
+    grammars::PluginGrammars,
     language_servers::{LateFolders, Owners},
     permissions::PluginPermissions,
     plugins_service::PluginsService,
@@ -122,6 +124,7 @@ pub(crate) struct Project {
     rust_toolchain: RustToolchain,
     turns: Option<webcyclone_core::ProjectTurns>,
     saves: SavedFile,
+    grammars: Arc<PluginGrammars>,
 }
 
 impl Project {
@@ -270,7 +273,15 @@ impl Joining for NewProject {
             &project.runtime,
         );
         crate::control::listen(&self.program, project);
+        // The person hears once of each thing that is wrong with a grammar (PL-11, docs/decisions/0080).
+        let messages = project.messages.clone();
+        let grammars = PluginGrammars::new(
+            &plugins,
+            &project.registry,
+            Arc::new(move |error| messages.not_used(vec![error])),
+        );
         Arc::new(Project {
+            grammars: Arc::new(grammars),
             plugins,
             service: self.service,
             rust_toolchain: self.program.rust_toolchain.clone(),
@@ -298,5 +309,9 @@ impl Joined for Project {
 
     fn close(&self) {
         self.plugins.close();
+    }
+
+    fn grammars(&self) -> Option<Arc<dyn Grammars>> {
+        Some(self.grammars.clone())
     }
 }

@@ -116,6 +116,8 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
         patterns,
         structure,
     } = found;
+    // The grammar of a language of a plugin knows better what folds (PL-11).
+    let regions = tab.parts.grammars.regions().unwrap_or(regions);
     let (folding, field, now) = folding::of(tab);
     let is_of_now = folding.heard(version, regions, now, at_first, field);
     if is_of_now {
