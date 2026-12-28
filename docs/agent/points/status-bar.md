@@ -132,6 +132,7 @@ export interface SourcePlace {
 }
 
 export interface Status {
+  /** A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest. */
   text: Message;
   /** Shown when the pointer is over the item. */
   tooltip?: Message;

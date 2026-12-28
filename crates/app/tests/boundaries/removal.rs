@@ -1,6 +1,9 @@
 //! Nothing of a plugin outlives its removal (PL-5, PL-15, SEC-1).
 
-use webcyclone_core::api::{commands::Command, status_bar::StatusItem};
+use webcyclone_core::api::{
+    commands::{Command, Commands as _},
+    status_bar::StatusItem,
+};
 
 use super::kit::*;
 

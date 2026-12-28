@@ -24,7 +24,7 @@ get(key: string): Value;
 
 The current value of a setting of any plugin or of the core.
 
-A third-party plugin reads its own settings and the ones of the core; a setting of another plugin is refused (`permissions.foreign-setting`).
+A third-party plugin reads its own settings and the ones of the core that say how the program looks and works; a setting of another plugin is refused, and so is one of the core that says something of the person: their directories, the words they taught the spelling (`permissions.foreign-setting`).
 
 - Permission: none.
 - Rule: its own settings and the ones of the core; a setting of another plugin is refused.

@@ -98,6 +98,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `contribution.foreign-id`: the id of a contribution does not start with the id of its plugin, or a pick list is shown over a status item of another plugin. Fix: name every contribution `<plugin id>.<name>`, and show a pick list over a status item of the same plugin or in the middle.
 - `contribution.invalid-id`: the id of a contribution in plugin.toml is not an id: segments of lowercase letters, digits and single dashes joined with dots. Fix: correct the id; the id of a contribution starts with the id of the plugin, such as `acme.hello.greet`.
 - `contribution.only-one`: the extension point takes one contribution in the whole application, such as the terminal or version control, and another plugin has it. Fix: report it: it is a mistake of WebCyclone.
+- `contribution.too-many`: plugin.toml contributes more of a kind than a person can use, or a contribution has a longer list than that: 5 status items, 10 windows, 30 items in one menu, 200 notifications, 1000 commands, 4 buttons of a notification; the plugin is not registered. Fix: keep the ones people use; what depends on data is an item of a list or a row of a window, not a contribution.
 - `contribution.trust`: the plugin contributes to an extension point closed to its trust level, such as background tasks, downloads, editor views, native windows or version control for a third-party plugin. Fix: remove the contribution from plugin.toml: the point is not open to third-party plugins.
 - `contribution.unknown`: the call names a pick list, text prompt, confirmation, decoration source or other contribution that is not registered. Fix: correct the id, or add the contribution (`[[pick-list]]`, `[[text-prompt]]`, `[[confirmation]]`, `[[decoration-source]]`) to plugin.toml.
 
@@ -413,6 +414,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `processes.not-running`: the process has ended, or the number is not one `processes.start` gave. Fix: pass the number `processes.start` returned; start the process again when it has ended.
 - `processes.outside-project`: the directory of `processes.start` or `terminals.run` is not in the project by its real path, or has `..`. Fix: run the program in the root of the project or a directory in it, without `..` and links that lead out.
 - `processes.queue-full`: more than 16 MiB wait to be written to the process: it does not read its input. Fix: kill the process with `processes.kill` and start it again, or write less.
+- `processes.too-many`: the plugin runs 16 programs with `processes.start` already, or 8 in the terminal, or started 20 in the terminal within a minute. Fix: wait for the end of one — read it to `exited` or end it with `processes.kill` — before the next is started.
 - `processes.unknown`: `processes.start` names a process that is not a registered `[[process]]`. Fix: add the `[[process]]` with this id to plugin.toml, or correct the id.
 - `processes.untrusted`: the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project. Fix: ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted.
 
@@ -516,6 +518,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `strings` — Texts of plugins
 
 - `strings.invalid-resource`: a file `strings/<language>.toml` of the plugin is not valid: not TOML, a value that is not a string, a text given twice, or a language given twice. Fix: keep only tables and strings in the file, one text per key; a quoted key with dots is the same as a table.
+- `strings.invalid-title`: the text of a `title-key`, a `name-key` or another title of plugin.toml has a line break, a control character or a mark of direction, or is longer than 200 characters. Fix: write a short title of one line in every language; what needs more words is a description or the text of a notification.
 - `strings.missing-text`: a `*-key` in plugin.toml names a text that `strings/en.toml` lacks, or one that is empty in a language. Fix: add the text under that key to `strings/en.toml` and the other languages, or correct the key in plugin.toml.
 
 ## `styles` — Style sheets
