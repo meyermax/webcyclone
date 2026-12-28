@@ -99,8 +99,9 @@ fn s7_pl16_megabytes_in_a_text_do_not_hold_the_window() {
         .collect();
     let manifest = format!(
         "{}{windows}\n[[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n\n\
+         [[command]]\nid = \"{id}.do\"\ntitle-key = \"go\"\n\n\
          [[status-item]]\nid = \"{id}.item\"\nside = \"left\"\norder = 1\n\n\
-         [[confirmation]]\nid = \"{id}.sure\"\ntitle-key = \"list\"\ntext-key = \"said\"\nconfirm-key = \"go\"\ncommand = \"{id}.go\"\n\n\
+         [[confirmation]]\nid = \"{id}.sure\"\ntitle-key = \"list\"\ntext-key = \"said\"\nconfirm-key = \"go\"\ncommand = \"{id}.do\"\n\n\
          [[notification]]\nid = \"{id}.big\"\nseverity = \"error\"\ntext-key = \"said\"\n\
          actions = [{{ title-key = \"go\", command = \"{id}.go\" }}]\n",
         common(id)
