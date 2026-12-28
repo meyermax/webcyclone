@@ -301,5 +301,11 @@ mod tests {
             (versions.place("c.ts"), versions.place("e.ts")),
             (second, first)
         );
+
+        // The package has another version now: what its document wanted before keeps no place.
+        let mut versions = Versions::default();
+        versions.opened("a.ts", old("5.9.3"));
+        assert_eq!(versions.opened("a.ts", old("6.0.3")), Some(first));
+        assert_eq!(versions.place("a.ts"), first);
     }
 }

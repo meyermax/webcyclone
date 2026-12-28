@@ -398,16 +398,21 @@ fn l2_without_node_typescript_7_answers() {
     assert!(played.is_told("lsp.no-node"));
     assert_eq!(played.started().len(), 1);
 
-    // Bun is no Node.js for `tsserver`.
+    // Bun is no Node.js for `tsserver`: started anew, TypeScript 7 answers still.
     played.host.processes.add_program("/opt/bun");
     played.host.settings.set("runs.node", "/opt/bun");
+    let restarted = played.host.calls.run_command("lsp.restart", Vec::new());
+    wait(restarted.unwrap()).unwrap();
+    eventually(|| played.started().len() == 2);
+    assert_eq!(played.started()[1], played.started()[0]);
+    eventually(|| played.status() == "TypeScript 7.0.2 (project: 5.9.3)");
     played.host.processes.add_program("/opt/node-24/bin/node");
     played
         .host
         .settings
         .set("runs.node", "/opt/node-24/bin/node");
     eventually(|| played.status() == "TypeScript 5.9.3");
-    assert_eq!(played.started()[1][0], "/opt/node-24/bin/node");
+    assert_eq!(played.started()[2][0], "/opt/node-24/bin/node");
     eventually(|| !played.is_told("lsp.no-node"));
     let items = played.host.services.status_items.items("en");
     let item = items.iter().find(|item| item.id == "lsp.status").unwrap();
