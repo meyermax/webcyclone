@@ -122,8 +122,8 @@ pub struct ToolWindows {
     diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
-    /// The news of what plugins may do: a bar in their windows says what they may not.
-    allowed: Option<Inbox<webcyclone_core::PluginId>>,
+    /// The plugins that may do less now, and the ones that may do more: a bar in their windows says what they may not.
+    allowed: Vec<Inbox<webcyclone_core::PluginId>>,
     /// The commands of windows that ended with an error, until it is known whether the window itself shows it.
     failed: Vec<(String, ApiError)>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -149,12 +149,16 @@ impl ToolWindows {
                 project.services.diagnostics.subscribe(),
                 |paths| Box::pin(paths.next()),
             )),
-            allowed: Some(forward(
-                &*project.runtime,
-                bell,
-                project.registry.subscribe_allowed(),
-                |plugins| Box::pin(async move { plugins.recv().await.ok() }),
-            )),
+            allowed: [
+                project.registry.subscribe_narrowed(),
+                project.registry.subscribe_widened(),
+            ]
+            .map(|plugins| {
+                forward(&*project.runtime, bell, plugins, |plugins| {
+                    Box::pin(async move { plugins.recv().await.ok() })
+                })
+            })
+            .into(),
             errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
             bell: bell.clone(),
@@ -524,8 +528,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     say_what_failed(tool_windows, &project, &shown);
-    let allowed = tool_windows.allowed.as_ref().map(Inbox::drain);
-    changed |= allowed.is_some_and(|plugins| !plugins.is_empty());
+    for plugins in &tool_windows.allowed {
+        changed |= !plugins.drain().is_empty();
+    }
     // New statuses of version control: the rows of the trees are built again with their colors.
     let news = tool_windows
         .statuses

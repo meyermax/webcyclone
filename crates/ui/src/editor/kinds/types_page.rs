@@ -12,7 +12,7 @@ use webcyclone_core::{
 use webcyclone_view_api::Look;
 
 use super::{
-    own_types,
+    of_plugins, own_types,
     types::{self, FILE_TYPES},
 };
 use crate::{
@@ -167,6 +167,7 @@ pub fn view(s: &State, kit: &Kit, lists: &mut Vec<El>) -> El {
         .gap(12.)
         .child(field(s, &lines, kit, lists))
         .child(row().child(edit))
+        .children(of_plugins::on_the_page(s))
         .child(
             col()
                 .key("file-types-list")

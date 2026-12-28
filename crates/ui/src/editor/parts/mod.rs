@@ -18,6 +18,7 @@ pub mod debugger;
 pub mod docker;
 pub mod endpoints;
 pub mod find;
+pub mod grammars;
 pub mod grey;
 pub mod http;
 pub mod injected;
@@ -152,7 +153,8 @@ pub const PARTS: &[Part] = &[
     carets::PART,
     typing::PART,
     code_view::PART,
-    // The other parts paint over it.
+    // The other parts paint over them.
+    grammars::PART,
     meaning::PART,
     plugin_marks::PART,
     kinds::PART,
@@ -198,6 +200,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub docker: docker::InWindow,
     pub http: http::InWindow,
+    pub grammars: grammars::InWindow,
     pub grey: grey::InWindow,
     pub injected: injected::InWindow,
     pub kinds: kinds::InWindow,
@@ -234,6 +237,7 @@ pub struct OfTab {
     pub completion: completion::InTab,
     pub debugger: debugger::InTab,
     pub find: find::InTab,
+    pub grammars: grammars::InTab,
     pub docker: docker::InTab,
     pub http: http::InTab,
     pub kinds: kinds::InTab,
