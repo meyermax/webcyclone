@@ -1,6 +1,6 @@
 # `language`: contribution
 
-A contribution: an array of tables `[[language]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[language]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -32,6 +32,8 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
   - `module` (string, required): The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`). Neither WebCyclone nor its control API builds one: it is made from the grammar outside of WebCyclone, with the tools of tree-sitter and a compiler for WASI. Without a grammar the language works, without colors.
   - `highlights` (string, required): The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
   - `folds` (string): The query of what folds, `.scm`; absent: nothing folds.
+  - `structure` (string): The query of what the window Structure shows, `.scm`, as the file `tags.scm` of a published grammar: `@definition.function` over a declaration and `@name` over its name; absent: nothing is shown. Added in 0.4.3.
+  - `injections` (string): The query of the pieces that are written in another language, `.scm`, as the file `injections.scm` of a published grammar: `@injection.content`, with `@injection.language` or `#set! injection.language`; absent: there are none. Added in 0.4.3.
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
@@ -264,6 +266,14 @@ ini = "INI"
         },
         "folds": {
           "description": "The query of what folds, `.scm`; absent: nothing folds.",
+          "type": "string"
+        },
+        "structure": {
+          "description": "The query of what the window Structure shows, `.scm`, as the file `tags.scm` of a published grammar: `@definition.function` over a declaration and `@name` over its name; absent: nothing is shown. Added in 0.4.3.",
+          "type": "string"
+        },
+        "injections": {
+          "description": "The query of the pieces that are written in another language, `.scm`, as the file `injections.scm` of a published grammar: `@injection.content`, with `@injection.language` or `#set! injection.language`; absent: there are none. Added in 0.4.3.",
           "type": "string"
         }
       },

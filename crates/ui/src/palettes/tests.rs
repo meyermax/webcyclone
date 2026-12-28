@@ -108,6 +108,7 @@ fn register_as(rt: &mut Runtime<State>, id: &str, contributions: Vec<Contributio
                 locale: "en".into(),
                 toml: format!("name = \"Test\"\n{strings}"),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

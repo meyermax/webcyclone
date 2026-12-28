@@ -123,16 +123,35 @@ fn ag14_pl17_a_module_in_rust_loads_and_answers_as_a_plugin_of_the_host() {
     assert_eq!(plugin.instances(), 1);
 }
 
-/// PL-4 (docs/decisions/0194): what only built-in plugins got is no part of the world of a module, so one that was built
-/// before is loaded and answers, without the new questions: the host does not give their handler for it at all.
+/// PL-4 (docs/decisions/0194, 0216): a module that was built for the contract before is refused with both versions before
+/// it is linked: the types it was built with are others since 0.4.3. Its plugin works on in TypeScript
+/// (`port.other-contract`).
 #[test]
-fn api_pl4_a_module_built_before_the_world_of_built_in_plugins_answers() {
+fn api_pl4_a_module_built_for_the_contract_before_is_refused() {
     let host = host();
     let test = core();
     let plugin = running(&host, &test, "acme.faults", module(FAULTS_BEFORE));
-    block_on(plugin.activate()).expect("it is linked and its top level ran");
-    command(&plugin, "acme.faults.count").expect("a command");
-    assert_eq!(log(&plugin), ["Info: count 1"]);
+    let error = block_on(plugin.activate()).expect_err("it is of another contract");
+    assert_eq!(error.code, "port.other-contract", "{error:?}");
+    let host_has = format!(
+        "the host has webcyclone:plugin@{}",
+        webcyclone_core::api::VERSION
+    );
+    assert!(
+        error.message.contains("webcyclone:plugin@0.4.2") && error.message.contains(&host_has),
+        "{error:?}"
+    );
+    assert_eq!(log(&plugin), Vec::<String>::new(), "nothing of it ran");
+}
+
+/// PL-4 (docs/decisions/0194): what only built-in plugins got is no part of the world of a module: the host does not give
+/// their handler for it at all.
+#[test]
+fn api_pl4_a_module_has_no_handler_of_the_built_in_plugins() {
+    let host = host();
+    let test = core();
+    let plugin = running(&host, &test, "acme.faults", module(FAULTS));
+    block_on(plugin.activate()).expect("its top level ran");
     let handlers = plugin.handlers();
     assert!(handlers.language_handler.is_some(), "what it had");
     assert!(handlers.code_insight_handler.is_none(), "nothing new");

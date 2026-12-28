@@ -34,11 +34,15 @@ impl Manager {
     /// The one of a project: its `package.json` names it, or its lock file does; npm when nobody says. `has`: whether a file
     /// is in the root of the project. `None`: one that says nothing a program can read.
     pub fn of(package_json: &str, has: impl Fn(&str) -> bool) -> Option<Self> {
+        let read: Value = serde_json::from_str(package_json).ok()?;
+        Self::named(read.get("packageManager").and_then(Value::as_str), has)
+    }
+
+    /// The same with what the field `packageManager` says, for a file that may be half typed.
+    pub fn named(named: Option<&str>, has: impl Fn(&str) -> bool) -> Option<Self> {
         let pnpm = || Self::Pnpm {
             whole: has(WORKSPACE_OF_PNPM),
         };
-        let read: Value = serde_json::from_str(package_json).ok()?;
-        let named = read.get("packageManager").and_then(Value::as_str);
         match named.and_then(|named| named.split_once('@')) {
             Some(("npm", _)) => return Some(Self::Npm),
             Some(("pnpm", _)) => return Some(pnpm()),
@@ -119,7 +123,7 @@ pub fn names(package_json: &str) -> BTreeSet<String> {
 }
 
 /// A version as the registries have them: it stands in a text for the person.
-fn version(value: &Value) -> Option<String> {
+pub(crate) fn version(value: &Value) -> Option<String> {
     let version = value.as_str()?;
     let is_plain =
         |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '-' | '+');

@@ -97,6 +97,11 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "plugins.revoke-permissions",
     "plugins.revoke-confirmed",
     "plugins.show-folder",
+    // Bring a plugin from a folder of the computer, and take one away (docs/decisions/0214).
+    "app.install-plugin",
+    "plugins.remove",
+    "plugins.remove-confirmed",
+    "app.remove-plugin",
     // A rollback of the person in the repository of the configuration: an agent may roll back the changes of agents
     // as itself, never as the person (docs/decisions/0094).
     "app.roll-back-agent-change",
@@ -227,6 +232,19 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // Runs the package manager of the project, and with it the scripts of the packages (R26, docs/decisions/0202).
     "packages.install",
     "packages.install-types",
+];
+
+/// The settings of the core that say something of the person and not how the program looks and works: their directories,
+/// the words they taught the spelling, what they called their own. A third-party plugin reads the other settings of the
+/// core and not these (SEC-1, docs/decisions/0216): with the right to one host it would tell them to it.
+pub const PERSONAL_SETTINGS: &[&str] = &[
+    "app.projects-directory",
+    "editor.spelling-dictionaries",
+    "editor.spelling-project-words",
+    "editor.spelling-words",
+    "ui.abbreviations",
+    "ui.background-picture",
+    "ui.quick-lists",
 ];
 
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person

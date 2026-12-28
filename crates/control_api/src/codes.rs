@@ -1324,6 +1324,16 @@ pub const CORE: &[CoreCode] = &[
         fix: "fix what the message and the state in plugins.list say, then call plugins.freeze again",
     },
     CoreCode {
+        code: ErrorCode::PluginNotInstalled,
+        meaning: "a folder a person chose is not installed as a plugin: it has no plugin.toml, more than a plugin, a link out of it, or changed while it was copied",
+        fix: "ask the person to choose the folder of the plugin alone; plugins.create makes a new plugin",
+    },
+    CoreCode {
+        code: ErrorCode::PluginNotRemoved,
+        meaning: "the folder of a plugin that a person removes did not go to the Trash: it is where it was",
+        fix: "ask the person to turn the plugin off, or to delete its folder in the Finder",
+    },
+    CoreCode {
         code: ErrorCode::PluginNotNow,
         meaning: "the plugin cannot be reloaded, frozen, tested or recorded now, or its command run: safe mode, an untrusted project or it is off; to be frozen, tested, recorded or run, also when it waits for permissions, failed to load or has no code. `plugins.reload` of a plugin that waits for permissions or failed is not refused: it answers that state",
         fix: "do what the `fix` of the error says for the state it names: a person answers the question about the permissions, turns the plugin on, trusts the project or starts WebCyclone without --safe-mode — an agent asks them to; a failed plugin is fixed in its files",
@@ -1562,6 +1572,26 @@ pub const CORE: &[CoreCode] = &[
         code: ErrorCode::KeymapTooMany,
         meaning: "the plugin has more than 200 key bindings; the ones past the limit are not used",
         fix: "keep the bindings of the commands people use most; a person binds the others in their keymap",
+    },
+    CoreCode {
+        code: ErrorCode::ContributionTooMany,
+        meaning: "plugin.toml contributes more of a kind than a person can use, or a contribution has a longer list than that: 5 status items, 10 windows, 30 items in one menu, 200 notifications, 1000 commands, 4 buttons of a notification; the plugin is not registered",
+        fix: "keep the ones people use; what depends on data is an item of a list or a row of a window, not a contribution",
+    },
+    CoreCode {
+        code: ErrorCode::StringsInvalidTitle,
+        meaning: "the text of a `title-key`, a `name-key` or another title of plugin.toml has a line break, a control character or a mark of direction, or is longer than 200 characters",
+        fix: "write a short title of one line in every language; what needs more words is a description or the text of a notification",
+    },
+    CoreCode {
+        code: ErrorCode::IconsInvalidPicture,
+        meaning: "a `picture` of plugin.toml is not a file `.svg` in the folder `icons` of the plugin, or a file there is not a picture of shapes: it has a script, a link, a style or a text, or is larger than 16 KiB",
+        fix: "put the file into `icons/` and name it `icons/<name>.svg`; keep only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon` in it",
+    },
+    CoreCode {
+        code: ErrorCode::ProcessesTooMany,
+        meaning: "the plugin runs 16 programs with `processes.start` already, or 8 in the terminal, or started 20 in the terminal within a minute",
+        fix: "wait for the end of one — read it to `exited` or end it with `processes.kill` — before the next is started",
     },
     CoreCode {
         code: ErrorCode::KeymapUnwritableFile,

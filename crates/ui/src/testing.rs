@@ -443,6 +443,7 @@ pub fn sample_plugin(host: webcyclone_core::api::Host) -> webcyclone_core::api::
             locale: "en".into(),
             toml: format!("name = \"Sample\"\ntitle = \"{SAMPLE_TITLE}\""),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

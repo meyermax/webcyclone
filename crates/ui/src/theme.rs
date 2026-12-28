@@ -4,7 +4,7 @@
 
 use webcyclone_core::{
     Change, Changes, ExtensionPoint, Registry, Runtime, SettingChange, SettingChanges,
-    SettingsStore,
+    SettingsStore, TrustLevel,
     api::{settings::Settings as _, themes::Theme, values::Value},
 };
 pub use webcyclone_view_api::Look;
@@ -69,6 +69,31 @@ pub(crate) fn without_scheme(s: &State) -> Look {
     }
 }
 
+/// The look of the questions of the program itself — whether the project is trusted, what a plugin may do, whether the
+/// agent may change a file: the one of the window, but never the colors of a third-party plugin. Its theme could hide the
+/// line that warns, or the button that refuses, in the color of what is behind it (AG-5, PL-15,
+/// docs/decisions/0216): the question has the theme of the program of the same appearance.
+pub fn of_questions(s: &State) -> Look {
+    match &s.project {
+        Some(project) => of_a_question(&project.registry, &s.look),
+        None => s.look.clone(),
+    }
+}
+
+fn of_a_question(registry: &Registry, look: &Look) -> Look {
+    let theme = registry.find::<Theme>(color_schemes::theme_of(&look.id));
+    let owner = theme.and_then(|theme| registry.plugin(theme.plugin.as_str()));
+    if !owner.is_some_and(|owner| owner.trust == TrustLevel::ThirdParty) {
+        return look.clone();
+    }
+    let mut own = named(registry, "", look.dark);
+    own.is_compact = look.is_compact;
+    own.code_family.clone_from(&look.code_family);
+    own.code_size = look.code_size;
+    own.code_line = look.code_line;
+    own
+}
+
 /// Hears of the changes that may change the look: the setting and the themes of the registry.
 pub struct ThemeChanges {
     settings: Inbox<SettingChange>,
@@ -111,5 +136,65 @@ impl ThemeChanges {
             )
         });
         setting || themes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::{
+        api::{
+            manifest::StringResource,
+            themes::{Appearance, Color, ColorRole, ThemeColor},
+        },
+        testing::{plugin, theme},
+    };
+
+    use super::*;
+
+    /// AG-5, PL-15 (docs/decisions/0216): a question of the program is not drawn in the colors of a third-party plugin,
+    /// with a scheme of the person on it or without; the theme of the program and everything else of the look stay.
+    #[test]
+    fn s7_ag5_a_question_of_the_program_has_no_colors_of_a_plugin() {
+        let registry = Registry::new();
+        let same = Color {
+            red: 30,
+            green: 30,
+            blue: 30,
+            alpha: 255,
+        };
+        let hiding = |id: &str| Theme {
+            appearance: Appearance::Dark,
+            colors: [ColorRole::PopupBackground, ColorRole::Warning]
+                .map(|role| ThemeColor { role, color: same })
+                .to_vec(),
+            ..theme(id)
+        };
+        for (owner, trust) in [
+            ("acme.hide", TrustLevel::ThirdParty),
+            ("own", TrustLevel::BuiltIn),
+        ] {
+            let mut plugin = plugin(owner, vec![hiding(&format!("{owner}.dark")).into()]);
+            plugin.manifest.strings = vec![StringResource {
+                locale: "en".into(),
+                toml: "title = \"Dark\"".into(),
+            }];
+            registry.register(plugin, trust).unwrap();
+        }
+        let hides = |look: &Look| look.color(ColorRole::Warning) == look.popup();
+        for id in ["acme.hide.dark", "acme.hide.dark#00000000000000ff"] {
+            let mut look = Look::of(&hiding("acme.hide.dark"));
+            look.id = id.into();
+            look.is_compact = true;
+            look.code_size = 17.;
+            assert!(hides(&look), "the theme hides what warns");
+            let question = of_a_question(&registry, &look);
+            assert!(!hides(&question), "{id}");
+            assert!(question.dark && question.is_compact);
+            assert_eq!(question.code_size, 17.);
+        }
+        let own = Look::of(&hiding("own.dark"));
+        assert_eq!(of_a_question(&registry, &own), own, "of the program");
+        let standard = Look::standard(false);
+        assert_eq!(of_a_question(&registry, &standard), standard);
     }
 }

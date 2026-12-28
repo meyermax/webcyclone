@@ -1,6 +1,6 @@
 # `search`: service
 
-A service: the code of the plugin calls it as `search` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `search` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -57,7 +57,15 @@ export type Icon =
   | { tag: "directory" }
   | { tag: "symbol"; val: SymbolKind }
   | { tag: "severity"; val: Severity }
-  | { tag: "action"; val: ActionIcon };
+  | { tag: "action"; val: ActionIcon }
+  /**
+   * A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+   * reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+   * shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+   * second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+   * Added in 0.4.3.
+   */
+  | { tag: "picture"; val: string };
 
 export interface Location {
   path: string;

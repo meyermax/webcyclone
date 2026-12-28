@@ -41,6 +41,7 @@ pub(super) fn manifest(value: &Value<'_>) -> Result<(api::manifest::Manifest, Ve
     let mut manifest = api::manifest::Manifest {
         id: fields.required("id", read::string)?,
         name_key: fields.required("name-key", read::string)?,
+        author: fields.optional("author", read::string)?,
         version: fields.required("version", read::string)?,
         api_version: fields.required("api-version", read::string)?,
         contributions: Vec::new(),
@@ -315,6 +316,7 @@ pub(super) fn icons_icon(value: &Value<'_>) -> Result<api::icons::Icon, Wrong> {
             ("symbol", true),
             ("severity", true),
             ("action", true),
+            ("picture", true),
         ],
     )?;
     match case {
@@ -338,6 +340,11 @@ pub(super) fn icons_icon(value: &Value<'_>) -> Result<api::icons::Icon, Wrong> {
             read::payload(value, payload)?,
             "action",
             icons_action_icon,
+        )?)),
+        5 => Ok(api::icons::Icon::Picture(read::within(
+            read::payload(value, payload)?,
+            "picture",
+            read::string,
         )?)),
         _ => Err(read::no_case(value)),
     }
@@ -513,6 +520,8 @@ pub(super) fn languages_grammar(value: &Value<'_>) -> Result<api::languages::Gra
         module: fields.required("module", read::string)?,
         highlights: fields.required("highlights", read::string)?,
         folds: fields.optional("folds", read::string)?,
+        structure: fields.optional("structure", read::string)?,
+        injections: fields.optional("injections", read::string)?,
     };
     fields.end()?;
     Ok(made)

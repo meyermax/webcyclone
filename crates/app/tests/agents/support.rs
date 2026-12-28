@@ -264,11 +264,21 @@ impl Running {
 
     /// Turns of the window until `done`; fails the test with `what` after 20 s.
     pub fn until(&self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + WAIT;
+        self.until_within(WAIT, what, done);
+    }
+
+    /// The same after what builds a module of Rust and compares it with the recordings: that alone takes 15 s.
+    pub fn until_built(&self, what: &str, done: impl Fn(&Self) -> bool) {
+        self.until_within(3 * WAIT, what, done);
+        self.settle();
+    }
+
+    fn until_within(&self, limit: Duration, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + limit;
         while !done(self) {
             assert!(
                 Instant::now() < deadline,
-                "waited {WAIT:?} in vain: {what}; notifications {:?}; plugins {:?}",
+                "waited {limit:?} in vain: {what}; notifications {:?}; plugins {:?}",
                 self.notifications(),
                 self.app.plugins.statuses()
             );
@@ -408,7 +418,7 @@ impl Running {
         )
     }
 
-    /// The person allows a plugin what it asks for. The answer is written on another thread, and the plugin asks until then.
+    /// The person allows a plugin what it asks for, and its later code too. The answer is written on another thread, and the plugin asks until then.
     pub fn allow(&self, plugin: &str) {
         let asks = |running: &Self| {
             let statuses = running.app.plugins.statuses().into_iter();
@@ -418,7 +428,14 @@ impl Running {
                 .collect::<String>()
         };
         let before = asks(self);
-        self.update(|s| webcyclone_app::permissions::answer(s, plugin, true));
+        // Whatever its code will be: what an agent does to it later is what the tests are about.
+        let all = |requested: &webcyclone_core::api::manifest::Permissions| {
+            webcyclone_app::permissions::Said::Allowed {
+                what: webcyclone_core::Permission::all(requested),
+                follows_edits: true,
+            }
+        };
+        self.update(|s| webcyclone_app::permissions::answer(s, plugin, all));
         if before.contains("Some") {
             self.until("the answer of the person", |running| {
                 asks(running) != before

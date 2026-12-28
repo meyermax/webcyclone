@@ -15,8 +15,9 @@ use webcyclone_core::{
     },
 };
 
-/// The service and the requests it collects, for the window of the project (`crate::window`).
-pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequests) {
+/// The service, the requests it collects, for the window of the project (`crate::window`), and what tells the window that
+/// a person pressed the button of a window of a third-party plugin.
+pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequests, Presses) {
     // One signal is enough: whoever takes it takes everything that is pending.
     let (signal, signals) = async_channel::bounded(1);
     let pending = Arc::<Mutex<Pending>>::default();
@@ -25,7 +26,48 @@ pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequ
         pending: pending.clone(),
         signal,
     };
-    (Arc::new(service), ToolWindowRequests { pending, signals })
+    let service = Arc::new(service);
+    let presses = Presses(service.clone());
+    (service, ToolWindowRequests { pending, signals }, presses)
+}
+
+/// The person runs the command that shows and hides a window of a third-party plugin: by its button, its keys, from
+/// Find Action. The window does so at once and does not wait for the code of the plugin, which may have to be loaded
+/// first, may hang or may have fallen (docs/decisions/0213). A clone tells the same window.
+#[derive(Clone)]
+pub struct Presses(Arc<Service>);
+
+impl Presses {
+    /// The person runs `command`: when it is the one of a window of a third-party plugin, the window opens or closes.
+    pub(crate) fn press(&self, command: &str) -> Option<Press> {
+        let windows = self.0.registry.all::<ToolWindow>().into_iter();
+        let mut windows = windows.filter(|entry| entry.value.toggle_command == command);
+        let entry = windows.find(|entry| self.0.is_third_party(entry))?;
+        let window = entry.value.id.clone();
+        let pressed = Move::Pressed {
+            window: window.clone(),
+        };
+        self.0.request(|pending| pending.moves.push(pressed));
+        Some(Press {
+            service: self.0.clone(),
+            window,
+        })
+    }
+}
+
+/// A command of a window that runs since the person pressed its button.
+pub(crate) struct Press {
+    service: Arc<Service>,
+    window: String,
+}
+
+impl Press {
+    /// The command ended, with the error or without one: the window says what went wrong, when it does not show it.
+    pub(crate) fn ended(self, error: Option<ApiError>) {
+        let window = self.window;
+        let ended = Move::Ended { window, error };
+        self.service.request(|pending| pending.moves.push(ended));
+    }
 }
 
 struct Service {
@@ -52,12 +94,15 @@ impl Service {
     /// a field of a plugin they did not open (docs/decisions/0087).
     fn may_focus(&self, entry: &Entry<ToolWindow>) -> bool {
         let owner = entry.plugin.as_str();
-        let info = self.registry.plugin(owner);
-        let third_party = info.is_some_and(|info| info.trust == TrustLevel::ThirdParty);
-        !third_party
+        !self.is_third_party(entry)
             || self
                 .registry
                 .asked_by_person(owner, webcyclone_core::ASKED_BY_PERSON_WITHIN)
+    }
+
+    fn is_third_party(&self, entry: &Entry<ToolWindow>) -> bool {
+        let info = self.registry.plugin(entry.plugin.as_str());
+        info.is_some_and(|info| info.trust == TrustLevel::ThirdParty)
     }
 
     fn request(&self, add: impl FnOnce(&mut Pending)) {
@@ -96,14 +141,14 @@ impl ToolWindows for Service {
     fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
         let focus = focus && self.may_focus(&entry);
-        self.request(|pending| pending.moves.push(Move::Show { window, focus }));
+        self.request(|pending| pending.moved(Move::Show { window, focus }));
         Ok(())
     }
 
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
         let focus = self.may_focus(&entry);
-        self.request(|pending| pending.moves.push(Move::Toggle { window, focus }));
+        self.request(|pending| pending.moved(Move::Toggle { window, focus }));
         Ok(())
     }
 
@@ -161,7 +206,19 @@ pub struct Pending {
     pub selections: BTreeMap<String, String>,
 }
 
+/// How many moves wait for one frame at most.
+const MOST_MOVES: usize = 200;
+
 impl Pending {
+    /// A window that is shown again and again is shown once; past [`MOST_MOVES`] a plugin asks in a loop, and the rest of
+    /// what it asks before the next frame is left out (docs/decisions/0216).
+    fn moved(&mut self, asked: Move) {
+        let again = matches!(asked, Move::Show { .. }) && self.moves.last() == Some(&asked);
+        if !again && self.moves.len() < MOST_MOVES {
+            self.moves.push(asked);
+        }
+    }
+
     fn refresh(&mut self, window: String, parent: Option<String>) {
         let refresh = self.refreshes.entry(window);
         match parent {
@@ -181,8 +238,34 @@ impl Pending {
 /// `window` is the id of a window; `focus`: whether the focus may move into it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Move {
-    Show { window: String, focus: bool },
-    Toggle { window: String, focus: bool },
+    Show {
+        window: String,
+        focus: bool,
+    },
+    Toggle {
+        window: String,
+        focus: bool,
+    },
+    /// The person pressed the button of a window of a third-party plugin; its command begins now.
+    Pressed {
+        window: String,
+    },
+    /// That command ended.
+    Ended {
+        window: String,
+        error: Option<ApiError>,
+    },
+}
+
+impl Move {
+    pub fn window(&self) -> &str {
+        match self {
+            Self::Show { window, .. }
+            | Self::Toggle { window, .. }
+            | Self::Pressed { window }
+            | Self::Ended { window, .. } => window,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -244,5 +327,36 @@ mod tests {
         pending.refresh("p.tree".into(), None);
         pending.refresh("p.tree".into(), Some("c".into()));
         assert_eq!(pending.refreshes["p.tree"], Refresh::Window);
+    }
+
+    /// PL-16, AR-4 (docs/decisions/0216): a window that is shown in a loop is shown once, and a loop of other moves keeps
+    /// no queue for the next frame.
+    #[test]
+    fn s7_pl16_moves_asked_for_in_a_loop_keep_no_queue() {
+        let show = |focus| Move::Show {
+            window: "p.tree".into(),
+            focus,
+        };
+        let toggle = || Move::Toggle {
+            window: "p.tree".into(),
+            focus: false,
+        };
+        let mut pending = Pending::default();
+        for _ in 0..1000 {
+            pending.moved(show(false));
+        }
+        assert_eq!(pending.moves, [show(false)]);
+        pending.moved(show(true));
+        pending.moved(toggle());
+        pending.moved(toggle());
+        assert_eq!(
+            pending.moves,
+            [show(false), show(true), toggle(), toggle()],
+            "another focus and each toggle count"
+        );
+        for _ in 0..1000 {
+            pending.moved(toggle());
+        }
+        assert_eq!(pending.moves.len(), MOST_MOVES);
     }
 }

@@ -81,6 +81,7 @@ pub fn plugin(host: Host, paths: Arc<ProjectPaths>, runtime: Arc<dyn Runtime>) -
                 locale: "en".into(),
                 toml: include_str!("../../../locales/markdown.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

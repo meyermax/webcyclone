@@ -7,6 +7,7 @@
 //!
 //! - [`conversation`]: the server is found, started, talked to, started again when it fails;
 //! - [`sync`]: what the server knows about the documents;
+//! - [`tsserver`]: TypeScript 5 and 6 of the project, whose protocol is another one (docs/decisions/0217);
 //! - [`features`]: completion, hover and signatures;
 //! - [`locate`]: TypeScript of the project or the downloaded one;
 //! - [`described`]: a server that a contribution `language-server` describes, one client for each;
@@ -18,7 +19,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::AtomicU32},
     task::Waker,
 };
 
@@ -75,11 +76,14 @@ mod snippet;
 mod status;
 pub mod style;
 mod sync;
+mod tsserver;
 mod uri;
+mod versions;
 
 pub use described::{Asked, Described, Permit, described, plugin_id};
 use glob::Glob;
 pub use package_servers::{BIOME, OXLINT, biome, oxlint};
+use versions::{Answering, Place};
 
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
@@ -110,17 +114,31 @@ pub const MEMORY: &str = "lsp.typescript-memory";
 /// What that python runs: it starts the program its arguments name, with the pipes it got itself, waits for it and
 /// ends with its code. It stays the parent of the server while the server runs.
 pub const UNDER_PYTHON: &str = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))";
+/// After how many seconds without a question TypeScript 5 or 6 ends and gives its memory back; the next question starts it. A
+/// test makes it shorter.
+pub static RESTS_AFTER: AtomicU32 = AtomicU32::new(20 * 60);
+/// The same once no document of it is open.
+pub static RESTS_ALONE_AFTER: AtomicU32 = AtomicU32::new(5 * 60);
 const INSTALLATION: &str = "lsp.installation";
 const SERVER: &str = "lsp.server";
 const PACKAGE: &str = "lsp.package";
 /// Starts the server again, also after it was stopped for good.
 pub const RESTART: &str = "lsp.restart";
+/// The application says who answers about TypeScript and JavaScript, as the person chose: `instead`, the name of the language server
+/// of a plugin, empty when it is ours, and `beside`, whether the project has such a server at all (docs/decisions/0217).
+pub const ANSWERING: &str = "lsp.answering";
+pub const INSTEAD: &str = "instead";
+pub const BESIDE: &str = "beside";
 /// Downloads the pinned version of the server.
 pub const DOWNLOAD: &str = "lsp.download";
 const MISSING: &str = "lsp.missing";
 const UNTRUSTED: &str = "lsp.untrusted";
 /// The folder that the person named has no TypeScript 7 for this computer.
 const NO_PACKAGE: &str = "lsp.no-typescript-package";
+/// TypeScript 5 or 6 of the project needs Node.js, and there is none.
+const NO_NODE: &str = "lsp.no-node";
+/// The list of the versions of Node.js, of the core.
+const CHOOSE_NODE: &str = "runs.choose-runtime";
 const CRASHED: &str = "lsp.crashed";
 const DOWNLOAD_FAILED: &str = "lsp.download-failed";
 const MESSAGE_ERROR: &str = "lsp.message-error";
@@ -199,11 +217,16 @@ pub fn package_sha512() -> Option<&'static str> {
 }
 
 pub fn plugin(host: Host) -> Plugin {
+    let versions = Arc::<Mutex<versions::Versions>>::default();
+    let second = Lsp {
+        place: Place::Second,
+        versions: versions.clone(),
+        ..Lsp::new(host.clone(), Ids::of_the_second(), Kind::TypeScript)
+    };
     let lsp = Arc::new(Lsp {
-        host,
-        state: Mutex::default(),
-        ids: Ids::of("lsp", PROVIDER),
-        kind: Kind::TypeScript,
+        versions,
+        second: Some(Arc::new(second)),
+        ..Lsp::new(host, Ids::of("lsp", PROVIDER), Kind::TypeScript)
     });
     Plugin {
         manifest: Manifest {
@@ -216,6 +239,7 @@ pub fn plugin(host: Host) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../locales/en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -472,7 +496,7 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         BackgroundTask {
-            id: own_checks::TASK.into(),
+            id: "lsp.own-checks".into(),
             at_start: false,
         }
         .into(),
@@ -618,6 +642,20 @@ fn contributions() -> Vec<Contribution> {
         command(RESTART, "commands.restart"),
         command(services::SERVICES, "commands.services"),
         command(services::RESTART_CHECKS, "commands.restart-checks"),
+        Command {
+            id: ANSWERING.into(),
+            title_key: "commands.answering".into(),
+            condition: None,
+            // Required, so only a program runs it.
+            parameters: [(INSTEAD, ValueKind::Text), (BESIDE, ValueKind::Boolean)]
+                .map(|(name, kind)| Parameter {
+                    name: name.into(),
+                    kind,
+                    required: true,
+                })
+                .into(),
+        }
+        .into(),
         PickList {
             id: services::SERVICES.into(),
             title_key: "services.title".into(),
@@ -645,6 +683,12 @@ fn contributions() -> Vec<Contribution> {
             Severity::Warning,
             "notifications.no-typescript-package",
             &[],
+        ),
+        notification(
+            NO_NODE,
+            Severity::Warning,
+            "notifications.no-node",
+            &[("actions.choose-node", CHOOSE_NODE)],
         ),
         notification(
             CRASHED,
@@ -702,6 +746,25 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         Process { id: SERVER.into() }.into(),
     ];
+    let second = Ids::of_the_second();
+    let tasks = [second.conversation, second.diagnostics, second.own_checks];
+    contributions.extend(tasks.map(|id| {
+        BackgroundTask {
+            id,
+            at_start: false,
+        }
+        .into()
+    }));
+    contributions.push(Process { id: second.server }.into());
+    contributions.push(
+        StatusItem {
+            id: second.status,
+            side: Side::Right,
+            order: 16,
+            initial: None,
+        }
+        .into(),
+    );
     if let (Some(url), Some(sha512)) = (package_url(), package_sha512()) {
         let download = Download {
             id: PACKAGE.into(),
@@ -753,6 +816,11 @@ pub(crate) struct Lsp {
     /// The ids of the contributions of this client.
     ids: Ids,
     kind: Kind,
+    /// Whether this is the second TypeScript of the project ([`versions`]).
+    place: Place,
+    versions: Arc<Mutex<versions::Versions>>,
+    /// Of the first TypeScript: the client of another version.
+    second: Option<Arc<Lsp>>,
 }
 
 /// Which server the client talks to.
@@ -785,6 +853,8 @@ pub(crate) struct Ids {
     message_info: String,
     /// The task that asks for the diagnostics.
     diagnostics: String,
+    /// The task that looks for what the plugin itself finds.
+    own_checks: String,
     /// Of a described server: its program cannot start, and the step of permissions refused it.
     cannot_start: String,
     refused: String,
@@ -811,6 +881,7 @@ impl Ids {
             message_warning: id("message-warning"),
             message_info: id("message-info"),
             diagnostics: id("diagnostics"),
+            own_checks: id("own-checks"),
             cannot_start: id("cannot-start"),
             refused: id("refused"),
         }
@@ -848,10 +919,14 @@ pub(crate) struct State {
     wanted: locate::Wanted,
     /// How much memory the server was started with.
     memory: Option<u32>,
+    /// Whether the project was trusted when the program was looked for.
+    was_trusted: Option<bool>,
     /// The suggestions are left out of what the editors hear.
     without_suggestions: bool,
     /// The program that was started, until it answers `initialize`.
     pending: Option<locate::Program>,
+    /// The Node.js that TypeScript 5 or 6 of the project was started with, and whether there was none of that name.
+    node: Option<(String, bool)>,
     /// What waits to be written to the server, in order.
     outgoing: VecDeque<Outgoing>,
     /// The conversation, when it waits for something to write.
@@ -874,6 +949,10 @@ pub(crate) struct State {
     signature: Option<(String, Value)>,
     /// The process is stopped on purpose: its end is not a failure.
     restart: bool,
+    /// It ended because nobody asked anything for a while.
+    is_asleep: bool,
+    /// Somebody asked meanwhile: it starts again.
+    is_woken: bool,
     /// The failures one after another.
     failures: u32,
     /// What the user is told about the server.
@@ -934,6 +1013,8 @@ pub(crate) struct Timing {
 #[derive(Clone)]
 pub(crate) struct Ready {
     version: String,
+    /// The version of the project, when this one answers in its place.
+    instead_of: Option<String>,
     origin: locate::Origin,
     /// The server wants `didSave`.
     save: bool,
@@ -973,8 +1054,24 @@ pub(crate) struct LastCompletion {
 }
 
 impl Lsp {
+    pub(crate) fn new(host: Host, ids: Ids, kind: Kind) -> Self {
+        Self {
+            host,
+            state: Mutex::default(),
+            ids,
+            kind,
+            place: Place::First,
+            versions: Arc::default(),
+            second: None,
+        }
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn versions(&self) -> MutexGuard<'_, versions::Versions> {
+        self.versions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The person turned the language server of TypeScript off (docs/decisions/0120): nothing starts it.
@@ -1006,7 +1103,11 @@ impl Lsp {
 
     /// Starts the conversation unless there is one: a task that is started while it runs runs once more.
     fn talk(&self) -> Result<(), ApiError> {
-        let was_talking = std::mem::replace(&mut self.state().is_talking, true);
+        let was_talking = {
+            let mut state = self.state();
+            state.is_woken = state.is_asleep;
+            std::mem::replace(&mut state.is_talking, true)
+        };
         match was_talking {
             true => Ok(()),
             false => self.host.background.start(self.ids.conversation.clone()),
@@ -1129,49 +1230,61 @@ impl DocumentHandler for Lsp {
                 | DocumentEvent::SelectionChanged(_) => None,
                 DocumentEvent::Lost => None,
             };
-            match (&event, changed) {
-                (_, Some(path)) => self.state().marks.forget(Some(&[path])),
-                (DocumentEvent::Lost, None) => self.state().marks.forget(None),
-                _ => {}
+            for server in self.servers() {
+                match (&event, &changed) {
+                    (_, Some(path)) => {
+                        let path = std::slice::from_ref(path);
+                        server.state().marks.forget(Some(path));
+                    }
+                    (DocumentEvent::Lost, None) => server.state().marks.forget(None),
+                    _ => {}
+                }
             }
             match event {
                 DocumentEvent::Opened(document) => {
-                    self.opened(&document);
-                    self.pull_diagnostics();
-                    self.look_at(&document.path);
+                    self.place_document(&document.path).await?;
+                    let server = self.server_with(&document.path);
+                    server.opened(&document);
+                    server.pull_diagnostics();
+                    server.look_at(&document.path);
                     self.check_soon([document.path.clone()]);
                     // The first document starts the server.
-                    self.talk()
+                    server.talk()
                 }
                 DocumentEvent::Changed(change) => {
+                    let server = self.server_with(&change.path);
                     self.text_changed(&change.path);
                     self.lose_problems(&change.path);
-                    self.look_at(&change.path);
+                    server.look_at(&change.path);
                     if !self.saves_power() {
                         self.check_soon([change.path.clone()]);
                     }
-                    self.changed(change);
-                    self.pull_diagnostics();
+                    server.changed(change);
+                    server.pull_diagnostics();
                     Ok(())
                 }
                 // The listener does not ask for the selection.
                 DocumentEvent::IndentationChanged(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Saved(document) => {
                     self.text_saved(&document.path);
-                    self.saved(&document.path);
+                    self.server_with(&document.path).saved(&document.path);
                     if self.saves_power() {
                         self.check_soon([document.path.clone()]);
                     }
                     Ok(())
                 }
                 DocumentEvent::Closed(path) => {
-                    self.closed(&path);
+                    let server = self.server_with(&path);
+                    server.closed(&path);
                     self.forget_the_check(&path);
-                    self.forget_diagnostics(&path);
+                    server.forget_diagnostics(&path, self);
+                    self.forget_the_place(&path);
                     Ok(())
                 }
                 DocumentEvent::Lost => {
-                    self.send_everything(&mut self.state());
+                    for server in self.servers() {
+                        server.send_everything(&mut server.state());
+                    }
                     self.check_everything();
                     Ok(())
                 }
@@ -1187,27 +1300,36 @@ impl ProjectHandler for Lsp {
                 ProjectEvent::TrustChanged(is_trusted) => {
                     self.count_a_change();
                     self.check_everything();
+                    self.place_everything().await?;
                     self.trust_changed(is_trusted)
                 }
                 ProjectEvent::FilesChanged(changes) => {
                     let paths: Vec<String> =
                         changes.iter().map(|change| change.path.clone()).collect();
-                    self.state().marks.forget(Some(&paths));
-                    self.forget_projects(&changes);
+                    for server in self.servers() {
+                        server.state().marks.forget(Some(&paths));
+                        server.forget_projects(&changes);
+                    }
                     self.errors_are_old(&changes);
                     self.inspect_changed(&changes);
                     self.checks_changed(&changes);
                     let of_the_package = self.package_changed(&changes);
+                    if let Some(second) = &self.second {
+                        second.files_changed(changes.clone());
+                    }
                     self.files_changed(changes);
                     of_the_package
                 }
                 // The protocol has no «look again»: a new server does.
                 ProjectEvent::Rescan(_) => {
-                    self.state().marks.forget(None);
                     self.count_a_change();
                     self.restart_the_service();
                     self.check_everything();
-                    self.restart()
+                    for server in self.servers() {
+                        server.state().marks.forget(None);
+                        server.restart()?;
+                    }
+                    Ok(())
                 }
             }
         })
@@ -1218,12 +1340,18 @@ impl BackgroundHandler for Lsp {
     fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let ids = &self.ids;
+            for server in self.servers() {
+                let ids = &server.ids;
+                match task.as_str() {
+                    task if task == ids.conversation => return server.conversation().await,
+                    task if task == ids.diagnostics => return server.pull().await,
+                    task if task == ids.own_checks => return server.run_own_checks().await,
+                    _ => {}
+                }
+            }
             match task.as_str() {
-                task if task == ids.conversation => self.conversation().await,
                 task if task == ids.installation => self.install().await,
-                task if task == ids.diagnostics => self.pull().await,
                 project_errors::TASK => self.check_until_fresh().await,
-                own_checks::TASK => self.run_own_checks().await,
                 eslint::TASK => self.run_inspections().await,
                 live::TASK => self.check_while_typing().await,
                 service::TASK => self.run_the_service().await,
@@ -1242,21 +1370,41 @@ impl CommandHandler for Lsp {
                 // The user asks: it starts also when no document needs it.
                 // A person or an agent waits for it: it starts also off the screen (docs/decisions/0119).
                 command if command == ids.restart => {
-                    let is_running = {
-                        let mut state = self.state();
-                        state.failures = 0;
-                        state.process.is_some()
-                    };
-                    match is_running {
-                        true => self.restart()?,
-                        false => self.talk()?,
+                    for server in self.servers() {
+                        let is_running = {
+                            let mut state = server.state();
+                            state.failures = 0;
+                            // It may have come meanwhile.
+                            state.node = None;
+                            state.process.is_some()
+                        };
+                        match is_running {
+                            true => server.restart()?,
+                            // The second one is there only for documents of its own.
+                            false if server.is_second() && !server.wants_server() => continue,
+                            false => server.talk()?,
+                        }
+                        server.wanted();
                     }
-                    self.wanted();
                     Ok(())
                 }
                 // A download takes longer than a command may.
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
+                }
+                ANSWERING => {
+                    let value = |name: &str| {
+                        let arg = args.iter().find(|arg| arg.name == name);
+                        arg.map(|arg| arg.value.clone())
+                    };
+                    let instead = match value(INSTEAD) {
+                        Some(SettingValue::Text(name)) if !name.trim().is_empty() => Some(name),
+                        _ => None,
+                    };
+                    self.hear_who_answers(Answering {
+                        instead,
+                        beside: value(BESIDE) == Some(SettingValue::Boolean(true)),
+                    })
                 }
                 services::SERVICES => self.show_the_services(),
                 services::RESTART_CHECKS => self.restart_the_checks(),

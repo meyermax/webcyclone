@@ -182,18 +182,14 @@ fn client_of(
             locale: "en".into(),
             toml: texts.replace("%{name}", &toml_text(title)),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),
         permissions: None,
     };
     let has_settings = server.own().is_some();
-    let lsp = Arc::new(Lsp {
-        host,
-        state: std::sync::Mutex::default(),
-        ids,
-        kind: Kind::Described(Box::new(server)),
-    });
+    let lsp = Arc::new(Lsp::new(host, ids, Kind::Described(Box::new(server))));
     Plugin {
         manifest,
         handlers: Handlers {
@@ -501,11 +497,11 @@ impl Server {
 }
 
 impl Lsp {
-    /// Whether the server says it can answer a request of this capability. TypeScript, and a server that has
-    /// not said hello yet, are asked: the answer says what there is.
+    /// Whether the server says it can answer a request of this capability. TypeScript, unless its files are given to another
+    /// server, and a server that has not said hello yet, are asked: the answer says what there is.
     pub(crate) fn can(&self, capability: &str) -> bool {
         if self.described().is_none() {
-            return true;
+            return !self.is_given_away();
         }
         let state = self.state();
         let Some(ready) = &state.ready else {
@@ -628,12 +624,7 @@ impl Lsp {
             self.tell_refused(&error)?;
             return Ok(None);
         }
-        Ok(Some(Program {
-            path,
-            arguments,
-            version: String::new(),
-            origin,
-        }))
+        Ok(Some(Program::new(path, arguments, String::new(), origin)))
     }
 
     /// The task that runs when the client is registered: a document of its languages that is open already

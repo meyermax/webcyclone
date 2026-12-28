@@ -48,6 +48,9 @@ pub struct ShownStatusItem {
     pub icon: Option<Icon>,
 }
 
+/// The longest text of an item of a third-party plugin, in characters: the tooltip says the rest.
+pub const LONGEST_LABEL: usize = 60;
+
 impl StatusItems {
     pub fn new(registry: Registry) -> Self {
         Self {
@@ -68,11 +71,17 @@ impl StatusItems {
             };
             let plugin = entry.plugin.as_str();
             let text = |message| self.registry.message(plugin, message, locale);
+            let mut label = text(&status.text);
+            // The bar is of everybody: the item of a third-party plugin is a word or two (docs/decisions/0216).
+            let info = self.registry.plugin(plugin);
+            if info.is_some_and(|info| info.trust == crate::point::TrustLevel::ThirdParty) {
+                crate::shown::cut(&mut label, LONGEST_LABEL);
+            }
             Some(ShownStatusItem {
                 id: entry.value.id.clone(),
                 side: entry.value.side,
                 order: entry.value.order,
-                text: text(&status.text),
+                text: label,
                 tooltip: status.tooltip.as_ref().map(text),
                 level: status.level,
                 command: status.command.clone(),
@@ -92,7 +101,7 @@ impl StatusItems {
 
 /// The service of the host.
 impl StatusBar for StatusItems {
-    fn update(&self, item: String, status: Option<Status>) -> Result<(), ApiError> {
+    fn update(&self, item: String, mut status: Option<Status>) -> Result<(), ApiError> {
         let entry = self.registry.find::<StatusItem>(&item).ok_or_else(|| {
             ErrorCode::StatusBarUnknown.error(
                 format!("status item {item}"),
@@ -108,6 +117,13 @@ impl StatusBar for StatusItems {
         }) {
             let plugin = entry.plugin.as_str();
             self.registry.check_message(plugin, message, &place)?;
+        }
+        if let Some(status) = &mut status {
+            let plugin = entry.plugin.as_str();
+            for message in std::iter::once(&mut status.text).chain(&mut status.tooltip) {
+                self.registry
+                    .bound_arguments(plugin, &mut message.arguments);
+            }
         }
         let entries = self.registry.all::<StatusItem>();
         let mut state = lock(&self.state);

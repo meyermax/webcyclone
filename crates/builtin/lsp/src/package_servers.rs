@@ -315,12 +315,12 @@ impl Lsp {
     /// The program of the package, for the conversation.
     pub(crate) async fn package_program(&self, own: Own) -> Result<Option<Program>, ApiError> {
         match self.look_for(own).await {
-            Look::Found(found) => Ok(Some(Program {
-                path: self.node(),
-                arguments: vec![found.script, own.argument().into()],
-                version: found.version,
-                origin: Origin::Project(found.shown),
-            })),
+            Look::Found(found) => Ok(Some(Program::new(
+                self.node(),
+                vec![found.script, own.argument().into()],
+                found.version,
+                Origin::Project(found.shown),
+            ))),
             Look::Nothing => {
                 self.show(Shown::Nothing)?;
                 Ok(None)
@@ -405,6 +405,7 @@ impl Lsp {
     pub(crate) fn take_back_the_problems(&self) {
         let said = std::mem::take(&mut self.state().diagnostics);
         for path in said.into_keys() {
+            self.forget_own(&path);
             let provider = self.ids.provider.clone();
             let publish = &self.host.diagnostics;
             let _ = publish.publish(provider, path, None, Vec::new());

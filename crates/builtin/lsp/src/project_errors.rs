@@ -191,11 +191,11 @@ impl Lsp {
 
     /// Every configuration of the project, one after another; then the errors of the ones before are replaced.
     async fn check_once(&self, running: &mut Running<'_>) -> Result<(), ApiError> {
-        let Some(program) = self.program().await? else {
+        let Some(usual) = self.program().await? else {
             return Err(self.not_checked(
-                "there is no TypeScript 7 that may run here: the project has none or is not trusted, and none is \
+                "there is no TypeScript that may run here: the project has none or is not trusted, and none is \
                  downloaded",
-                "TypeScript 7 of a trusted project, or the downloaded one",
+                "TypeScript of a trusted project, or the downloaded one",
             ));
         };
         let configs = self.projects().await.configs;
@@ -229,7 +229,10 @@ impl Lsp {
             let directory = config
                 .rsplit_once('/')
                 .map_or("", |(directory, _)| directory);
-            let errors = self.compile(&program, &config, running).await?;
+            // In a repository of several packages each is checked by the version that builds it.
+            let own = self.program_for(&config).await;
+            let program = own.as_ref().unwrap_or(&usual);
+            let errors = self.compile(program, &config, running).await?;
             for (path, errors) in errors {
                 // The nearest configuration above a file says how it is checked; another one may take it in too.
                 let nearest = owner(&path, &configs).map_or(directory, String::as_str);
@@ -279,7 +282,9 @@ impl Lsp {
         running: &mut Running<'_>,
     ) -> Result<BTreeMap<String, Vec<Diagnostic>>, ApiError> {
         let processes = &self.host.processes;
-        let command = self.under_python(&program.path, arguments(config));
+        let (compiler, script) = program.compiler();
+        let arguments = script.into_iter().chain(arguments(config)).collect();
+        let command = self.under_python(compiler, arguments);
         let process = processes.start(PROCESS.into(), command).await?;
         running.process = Some(process);
         processes.close_input(process)?;
@@ -332,8 +337,8 @@ impl Lsp {
     /// The new errors take the place of the ones of the check before.
     fn publish_errors(&self, found: BTreeMap<String, Vec<Diagnostic>>) {
         let (gone, open) = {
+            let open = self.given_documents();
             let mut state = self.state();
-            let open: BTreeSet<String> = state.sent.keys().cloned().collect();
             let published = found.keys().filter(|path| !open.contains(*path));
             let published = published.take(MOST_FILES).cloned().collect();
             let before = std::mem::replace(&mut state.errors.published, published);
@@ -353,6 +358,14 @@ impl Lsp {
         }
     }
 
+    /// The open documents that a server has: it says itself what is wrong in them.
+    fn given_documents(&self) -> BTreeSet<String> {
+        let given = self
+            .servers()
+            .flat_map(|server| server.state().sent.keys().cloned().collect::<Vec<_>>());
+        given.collect()
+    }
+
     /// The errors of a file that is not open: they belong to no version.
     fn publish_known(&self, path: String, errors: Vec<Diagnostic>) {
         let provider = self.ids.provider.clone();
@@ -360,15 +373,14 @@ impl Lsp {
     }
 
     fn take_back_errors(&self) {
-        let (published, open) = {
-            let mut state = self.state();
-            let known = &mut state.errors;
+        let open = self.given_documents();
+        let published = {
+            let known = &mut self.state().errors;
             known.checked = None;
-            let published = std::mem::take(&mut known.published);
-            (published, state.sent.clone())
+            std::mem::take(&mut known.published)
         };
         for path in published {
-            if !open.contains_key(&path) {
+            if !open.contains(&path) {
                 self.publish_known(path, Vec::new());
             }
         }

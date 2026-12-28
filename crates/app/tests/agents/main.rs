@@ -13,7 +13,7 @@
     allow(dead_code)
 )]
 
-mod support;
+pub mod support;
 mod together;
 use crate::support::waiting;
 
@@ -32,6 +32,7 @@ mod control_calls;
 mod faces;
 #[cfg(feature = "builtin-terminal")]
 use crate::terminal::played;
+mod plugin_questions;
 mod port_check;
 mod port_fallback;
 mod port_gate;
@@ -56,3 +57,6 @@ mod visible;
 mod window;
 mod window_events;
 mod window_gate;
+
+// The tests of the plugins start the program again too.
+pub use together::Together;

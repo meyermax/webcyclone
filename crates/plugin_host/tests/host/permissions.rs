@@ -1268,3 +1268,31 @@ fn pl14_events_and_questions_are_only_about_what_the_plugin_may_read() {
     let error = resolve("outside").expect_err("an edit of a file outside");
     assert_eq!(error.code, "permissions.not-granted", "{error:?}");
 }
+
+/// PL-15, UI-1 (docs/decisions/0216): a link brings the browser over what a person does, so a plugin that may open it
+/// opens it only while they wait for the plugin, as a dialog; a host it may not name is refused for that first.
+#[test]
+fn s7_pl15_a_link_is_opened_only_while_a_person_waits() {
+    let host = new_host();
+    let probe = Probe::new(&host);
+    probe.grant(Permissions {
+        network: vec!["example.com".into()],
+        ..nothing()
+    });
+    let link = "system.open-url|https://example.com/x";
+    let opened = || {
+        let log = probe.test.take_log();
+        log.iter()
+            .filter(|line| line.starts_with("open-url"))
+            .count()
+    };
+    let alone = |question: &str| text(&probe.plugin, question).unwrap();
+    assert_eq!(alone(link), "error:dialogs.not-asked");
+    assert_eq!(
+        alone("system.open-url|https://other.com/"),
+        "error:permissions.not-granted"
+    );
+    assert_eq!(opened(), 0);
+    assert_eq!(probe.call(link), "ok:null");
+    assert_eq!(opened(), 1);
+}

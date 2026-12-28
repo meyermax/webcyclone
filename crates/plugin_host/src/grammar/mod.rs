@@ -753,6 +753,8 @@ pub(crate) fn fingerprint(
             Some(&files.module),
             Some(&files.highlights),
             files.folds.as_ref(),
+            files.structure.as_ref(),
+            files.injections.as_ref(),
         ]
         .into_iter()
         .flatten()

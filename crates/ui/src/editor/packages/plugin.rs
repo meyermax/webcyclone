@@ -56,7 +56,7 @@ pub const NAME: &str = "name";
 pub const CHANGED: &str = "packages.changed";
 const PROVIDER: &str = "packages.provider";
 const FILE: &str = "package.json";
-const LANGUAGE: &str = "json";
+pub(super) const LANGUAGE: &str = "json";
 
 /// So long nothing about packages changes before they are looked at.
 const PAUSE: Duration = Duration::from_millis(500);
@@ -112,6 +112,7 @@ pub fn plugin(
                 locale: "en".into(),
                 toml: include_str!("../../../locales/packages.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -177,7 +178,7 @@ fn contributions() -> Vec<Contribution> {
 }
 
 /// Whether it is a file of a person: every package has one of its own.
-fn is_its(path: &str) -> bool {
+pub(super) fn is_its(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     parts.next() == Some(FILE) && parts.all(|part| part != "node_modules")
 }

@@ -655,7 +655,7 @@ fn ag4_pl21_a_freeze_rolled_back_is_a_draft_again() {
 
 /// The permissions a person gave `acme.todo` before, in the data directory (docs/decisions/0078).
 const GRANTED: &str = "format = 1\n\n[[plugin]]\nid = \"acme.todo\"\nplace = \"global\"\n\
-                       granted = [\"files.read:project\"]\n";
+                       granted = [\"files.read:project\"]\nfollows-edits = true\n";
 
 fn asks_to_read_files(status: &PluginStatus) -> bool {
     format!("{:?}", status.requested)

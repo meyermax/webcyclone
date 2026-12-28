@@ -1,6 +1,6 @@
 # `dialogs`: service
 
-A service: the code of the plugin calls it as `dialogs` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `dialogs` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -25,12 +25,12 @@ dialogs.confirm(confirmation, texts, arguments);
 askText(prompt: string, initial: string, error: Message | undefined, arguments: readonly Argument[]): void;
 ```
 
-Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result — or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as quick fixes, is not such a command. Otherwise it shows a notification with a button.
+Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result — or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most 10 000 bytes (`call.too-big`).
 
 - Permission: none.
 - Rule: what the call names is the plugin's own: a contribution of its `plugin.toml`, a number that one of its calls got, its own data.
 - Throws `ApiError` when it fails.
-- Errors: `dialogs.not-asked`, `permissions.foreign-contribution`.
+- Errors: `call.too-big`, `dialogs.not-asked`, `permissions.foreign-contribution`.
 
 ### `dialogs.confirm`
 

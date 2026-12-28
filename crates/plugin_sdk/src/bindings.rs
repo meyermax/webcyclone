@@ -755,7 +755,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "open-documents"]
                         fn wit_import1(_: *mut u8);
@@ -840,7 +840,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "active"]
                         fn wit_import1(_: *mut u8);
@@ -937,7 +937,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "language-of"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -980,7 +980,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/documents@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "text"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -1061,7 +1061,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read"]
@@ -1300,7 +1300,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]apply"]
@@ -1699,7 +1699,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/documents@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/documents@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]save"]
@@ -3080,7 +3080,7 @@ pub mod webcyclone {
                     }
                     let ptr20 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/diagnostics@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/diagnostics@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "publish"]
                         fn wit_import21(
@@ -3435,6 +3435,12 @@ pub mod webcyclone {
                 Symbol(SymbolKind),
                 Severity(Severity),
                 Action(ActionIcon),
+                /// A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+                /// reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+                /// shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+                /// second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+                /// Added in 0.4.3.
+                Picture(_rt::String),
             }
             impl ::core::fmt::Debug for Icon {
                 fn fmt(
@@ -3452,6 +3458,9 @@ pub mod webcyclone {
                         }
                         Icon::Action(e) => {
                             f.debug_tuple("Icon::Action").field(e).finish()
+                        }
+                        Icon::Picture(e) => {
+                            f.debug_tuple("Icon::Picture").field(e).finish()
                         }
                     }
                 }
@@ -3634,7 +3643,7 @@ pub mod webcyclone {
                     }
                     let ptr8 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/commands@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/commands@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "execute"]
                         fn wit_import9(
@@ -3791,8 +3800,9 @@ pub mod webcyclone {
             #[allow(unused_unsafe, clippy::all)]
             /// The current value of a setting of any plugin or of the core.
             ///
-            /// A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
-            /// is refused (`permissions.foreign-setting`).
+            /// A third-party plugin reads its own settings and the ones of the core that say how the program looks and works; a
+            /// setting of another plugin is refused, and so is one of the core that says something of the person: their
+            /// directories, the words they taught the spelling (`permissions.foreign-setting`).
             #[allow(async_fn_in_trait)]
             pub fn get(key: &str) -> ::core::result::Result<Value, ApiError> {
                 unsafe {
@@ -3811,7 +3821,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/settings@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/settings@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "get"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -4087,7 +4097,8 @@ pub mod webcyclone {
                 pub icon: ::core::option::Option<Icon>,
                 /// The node may have children. The core asks for them when the user expands the node.
                 pub expandable: bool,
-                /// The node is shown expanded until the user collapses it.
+                /// The node is shown expanded until the user collapses it. In a window of a third-party plugin some 500 nodes open
+                /// by themselves; the others the user expands.
                 pub expanded: bool,
                 /// Something is going on, such as a script that runs: the core shows that it is.
                 pub busy: bool,
@@ -4445,7 +4456,7 @@ pub mod webcyclone {
             /// for the button.
             #[derive(Clone)]
             pub struct FormContent {
-                /// The ids unique in the form (`tool-windows.invalid-form`).
+                /// The ids unique in the form (`tool-windows.invalid-form`). At most 100 fields, with at most 1000 choices each.
                 pub fields: _rt::Vec<FormField>,
                 pub submit: FormSubmit,
             }
@@ -4551,7 +4562,7 @@ pub mod webcyclone {
                     };
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "refresh"]
                         fn wit_import4(
@@ -4730,7 +4741,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import2(_: *mut u8, _: usize, _: i32, _: *mut u8);
@@ -4897,7 +4908,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "toggle"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -5061,7 +5072,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/tool-windows@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "select"]
                         fn wit_import3(
@@ -5412,7 +5423,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/project@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]root"]
@@ -5513,7 +5524,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/project@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read-directory"]
@@ -5782,7 +5793,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/project@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read-times"]
@@ -6009,7 +6020,7 @@ pub mod webcyclone {
             pub fn is_trusted() -> bool {
                 unsafe {
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/project@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/project@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "is-trusted"]
                         fn wit_import0() -> i32;
@@ -6224,17 +6235,17 @@ pub mod webcyclone {
                         [::core::mem::MaybeUninit::uninit(); 8
                             + 14 * ::core::mem::size_of::<*const u8>()],
                     );
-                    let vec21 = results;
-                    let len21 = vec21.len();
-                    let layout21 = _rt::alloc::Layout::from_size_align(
-                            vec21.len()
+                    let vec22 = results;
+                    let len22 = vec22.len();
+                    let layout22 = _rt::alloc::Layout::from_size_align(
+                            vec22.len()
                                 * (16 + 15 * ::core::mem::size_of::<*const u8>()),
                             ::core::mem::size_of::<*const u8>(),
                         )
                         .unwrap();
-                    let (result21, _cleanup21) = wit_bindgen::rt::Cleanup::new(layout21);
-                    for (i, e) in vec21.into_iter().enumerate() {
-                        let base = result21
+                    let (result22, _cleanup22) = wit_bindgen::rt::Cleanup::new(layout22);
+                    for (i, e) in vec22.into_iter().enumerate() {
+                        let base = result22
                             .add(i * (16 + 15 * ::core::mem::size_of::<*const u8>()));
                         {
                             let SearchResult {
@@ -6287,9 +6298,9 @@ pub mod webcyclone {
                                     *base
                                         .add(7 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>() = (1i32) as u8;
-                                    use super::super::super::webcyclone::plugin::icons::Icon as V5;
+                                    use super::super::super::webcyclone::plugin::icons::Icon as V6;
                                     match e {
-                                        V5::File(e) => {
+                                        V6::File(e) => {
                                             *base
                                                 .add(8 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (0i32) as u8;
@@ -6303,12 +6314,12 @@ pub mod webcyclone {
                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<*mut u8>() = ptr4.cast_mut();
                                         }
-                                        V5::Directory => {
+                                        V6::Directory => {
                                             *base
                                                 .add(8 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (1i32) as u8;
                                         }
-                                        V5::Symbol(e) => {
+                                        V6::Symbol(e) => {
                                             *base
                                                 .add(8 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (2i32) as u8;
@@ -6316,7 +6327,7 @@ pub mod webcyclone {
                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V5::Severity(e) => {
+                                        V6::Severity(e) => {
                                             *base
                                                 .add(8 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (3i32) as u8;
@@ -6324,13 +6335,27 @@ pub mod webcyclone {
                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V5::Action(e) => {
+                                        V6::Action(e) => {
                                             *base
                                                 .add(8 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (4i32) as u8;
                                             *base
                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                        }
+                                        V6::Picture(e) => {
+                                            *base
+                                                .add(8 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (5i32) as u8;
+                                            let vec5 = e;
+                                            let ptr5 = vec5.as_ptr().cast::<u8>();
+                                            let len5 = vec5.len();
+                                            *base
+                                                .add(10 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len5;
+                                            *base
+                                                .add(9 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr5.cast_mut();
                                         }
                                     }
                                 }
@@ -6348,104 +6373,104 @@ pub mod webcyclone {
                                     *base
                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>() = (0i32) as u8;
-                                    let vec6 = e;
-                                    let ptr6 = vec6.as_ptr().cast::<u8>();
-                                    let len6 = vec6.len();
+                                    let vec7 = e;
+                                    let ptr7 = vec7.as_ptr().cast::<u8>();
+                                    let len7 = vec7.len();
                                     *base
                                         .add(14 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<usize>() = len6;
+                                        .cast::<usize>() = len7;
                                     *base
                                         .add(13 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<*mut u8>() = ptr6.cast_mut();
+                                        .cast::<*mut u8>() = ptr7.cast_mut();
                                 }
                                 SearchTarget::Location(e) => {
                                     *base
                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>() = (1i32) as u8;
                                     let super::super::super::webcyclone::plugin::languages::Location {
-                                        path: path7,
-                                        range: range7,
+                                        path: path8,
+                                        range: range8,
                                     } = e;
-                                    let vec8 = path7;
-                                    let ptr8 = vec8.as_ptr().cast::<u8>();
-                                    let len8 = vec8.len();
+                                    let vec9 = path8;
+                                    let ptr9 = vec9.as_ptr().cast::<u8>();
+                                    let len9 = vec9.len();
                                     *base
                                         .add(14 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<usize>() = len8;
+                                        .cast::<usize>() = len9;
                                     *base
                                         .add(13 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<*mut u8>() = ptr8.cast_mut();
+                                        .cast::<*mut u8>() = ptr9.cast_mut();
                                     let super::super::super::webcyclone::plugin::text::Range {
-                                        start: start9,
-                                        end: end9,
-                                    } = range7;
-                                    let super::super::super::webcyclone::plugin::text::Position {
-                                        line: line10,
-                                        character: character10,
-                                    } = start9;
-                                    *base
-                                        .add(15 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<i32>() = _rt::as_i32(line10);
-                                    *base
-                                        .add(4 + 15 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<i32>() = _rt::as_i32(character10);
+                                        start: start10,
+                                        end: end10,
+                                    } = range8;
                                     let super::super::super::webcyclone::plugin::text::Position {
                                         line: line11,
                                         character: character11,
-                                    } = end9;
+                                    } = start10;
                                     *base
-                                        .add(8 + 15 * ::core::mem::size_of::<*const u8>())
+                                        .add(15 * ::core::mem::size_of::<*const u8>())
                                         .cast::<i32>() = _rt::as_i32(line11);
                                     *base
-                                        .add(12 + 15 * ::core::mem::size_of::<*const u8>())
+                                        .add(4 + 15 * ::core::mem::size_of::<*const u8>())
                                         .cast::<i32>() = _rt::as_i32(character11);
+                                    let super::super::super::webcyclone::plugin::text::Position {
+                                        line: line12,
+                                        character: character12,
+                                    } = end10;
+                                    *base
+                                        .add(8 + 15 * ::core::mem::size_of::<*const u8>())
+                                        .cast::<i32>() = _rt::as_i32(line12);
+                                    *base
+                                        .add(12 + 15 * ::core::mem::size_of::<*const u8>())
+                                        .cast::<i32>() = _rt::as_i32(character12);
                                 }
                                 SearchTarget::Command(e) => {
                                     *base
                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>() = (2i32) as u8;
                                     let CommandTarget {
-                                        command: command12,
-                                        arguments: arguments12,
+                                        command: command13,
+                                        arguments: arguments13,
                                     } = e;
-                                    let vec13 = command12;
-                                    let ptr13 = vec13.as_ptr().cast::<u8>();
-                                    let len13 = vec13.len();
+                                    let vec14 = command13;
+                                    let ptr14 = vec14.as_ptr().cast::<u8>();
+                                    let len14 = vec14.len();
                                     *base
                                         .add(14 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<usize>() = len13;
+                                        .cast::<usize>() = len14;
                                     *base
                                         .add(13 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<*mut u8>() = ptr13.cast_mut();
-                                    let vec20 = arguments12;
-                                    let len20 = vec20.len();
-                                    let layout20 = _rt::alloc::Layout::from_size_align(
-                                            vec20.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
+                                        .cast::<*mut u8>() = ptr14.cast_mut();
+                                    let vec21 = arguments13;
+                                    let len21 = vec21.len();
+                                    let layout21 = _rt::alloc::Layout::from_size_align(
+                                            vec21.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
                                             8,
                                         )
                                         .unwrap();
-                                    let (result20, _cleanup20) = wit_bindgen::rt::Cleanup::new(
-                                        layout20,
+                                    let (result21, _cleanup21) = wit_bindgen::rt::Cleanup::new(
+                                        layout21,
                                     );
-                                    cleanup_list.extend(_cleanup20);
-                                    for (i, e) in vec20.into_iter().enumerate() {
-                                        let base = result20
+                                    cleanup_list.extend(_cleanup21);
+                                    for (i, e) in vec21.into_iter().enumerate() {
+                                        let base = result21
                                             .add(i * (8 + 4 * ::core::mem::size_of::<*const u8>()));
                                         {
                                             let super::super::super::webcyclone::plugin::commands::Argument {
-                                                name: name14,
-                                                value: value14,
+                                                name: name15,
+                                                value: value15,
                                             } = e;
-                                            let vec15 = name14;
-                                            let ptr15 = vec15.as_ptr().cast::<u8>();
-                                            let len15 = vec15.len();
+                                            let vec16 = name15;
+                                            let ptr16 = vec16.as_ptr().cast::<u8>();
+                                            let len16 = vec16.len();
                                             *base
                                                 .add(::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len15;
-                                            *base.add(0).cast::<*mut u8>() = ptr15.cast_mut();
-                                            use super::super::super::webcyclone::plugin::values::Value as V19;
-                                            match value14 {
-                                                V19::Boolean(e) => {
+                                                .cast::<usize>() = len16;
+                                            *base.add(0).cast::<*mut u8>() = ptr16.cast_mut();
+                                            use super::super::super::webcyclone::plugin::values::Value as V20;
+                                            match value15 {
+                                                V20::Boolean(e) => {
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (0i32) as u8;
@@ -6456,7 +6481,7 @@ pub mod webcyclone {
                                                         false => 0,
                                                     }) as u8;
                                                 }
-                                                V19::Integer(e) => {
+                                                V20::Integer(e) => {
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
@@ -6464,7 +6489,7 @@ pub mod webcyclone {
                                                         .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<i64>() = _rt::as_i64(e);
                                                 }
-                                                V19::Number(e) => {
+                                                V20::Number(e) => {
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (2i32) as u8;
@@ -6472,77 +6497,77 @@ pub mod webcyclone {
                                                         .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<f64>() = _rt::as_f64(e);
                                                 }
-                                                V19::Text(e) => {
+                                                V20::Text(e) => {
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (3i32) as u8;
-                                                    let vec16 = e;
-                                                    let ptr16 = vec16.as_ptr().cast::<u8>();
-                                                    let len16 = vec16.len();
+                                                    let vec17 = e;
+                                                    let ptr17 = vec17.as_ptr().cast::<u8>();
+                                                    let len17 = vec17.len();
                                                     *base
                                                         .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len16;
+                                                        .cast::<usize>() = len17;
                                                     *base
                                                         .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>() = ptr16.cast_mut();
+                                                        .cast::<*mut u8>() = ptr17.cast_mut();
                                                 }
-                                                V19::Texts(e) => {
+                                                V20::Texts(e) => {
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (4i32) as u8;
-                                                    let vec18 = e;
-                                                    let len18 = vec18.len();
-                                                    let layout18 = _rt::alloc::Layout::from_size_align(
-                                                            vec18.len() * (2 * ::core::mem::size_of::<*const u8>()),
+                                                    let vec19 = e;
+                                                    let len19 = vec19.len();
+                                                    let layout19 = _rt::alloc::Layout::from_size_align(
+                                                            vec19.len() * (2 * ::core::mem::size_of::<*const u8>()),
                                                             ::core::mem::size_of::<*const u8>(),
                                                         )
                                                         .unwrap();
-                                                    let (result18, _cleanup18) = wit_bindgen::rt::Cleanup::new(
-                                                        layout18,
+                                                    let (result19, _cleanup19) = wit_bindgen::rt::Cleanup::new(
+                                                        layout19,
                                                     );
-                                                    cleanup_list.extend(_cleanup18);
-                                                    for (i, e) in vec18.into_iter().enumerate() {
-                                                        let base = result18
+                                                    cleanup_list.extend(_cleanup19);
+                                                    for (i, e) in vec19.into_iter().enumerate() {
+                                                        let base = result19
                                                             .add(i * (2 * ::core::mem::size_of::<*const u8>()));
                                                         {
-                                                            let vec17 = e;
-                                                            let ptr17 = vec17.as_ptr().cast::<u8>();
-                                                            let len17 = vec17.len();
+                                                            let vec18 = e;
+                                                            let ptr18 = vec18.as_ptr().cast::<u8>();
+                                                            let len18 = vec18.len();
                                                             *base
                                                                 .add(::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>() = len17;
-                                                            *base.add(0).cast::<*mut u8>() = ptr17.cast_mut();
+                                                                .cast::<usize>() = len18;
+                                                            *base.add(0).cast::<*mut u8>() = ptr18.cast_mut();
                                                         }
                                                     }
                                                     *base
                                                         .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len18;
+                                                        .cast::<usize>() = len19;
                                                     *base
                                                         .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>() = result18;
+                                                        .cast::<*mut u8>() = result19;
                                                 }
                                             }
                                         }
                                     }
                                     *base
                                         .add(16 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<usize>() = len20;
+                                        .cast::<usize>() = len21;
                                     *base
                                         .add(15 * ::core::mem::size_of::<*const u8>())
-                                        .cast::<*mut u8>() = result20;
+                                        .cast::<*mut u8>() = result21;
                                 }
                             }
                         }
                     }
-                    let ptr22 = ret_area.0.as_mut_ptr().cast::<u8>();
+                    let ptr23 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/search@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/search@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "add"]
-                        fn wit_import23(_: i32, _: *mut u8, _: usize, _: *mut u8);
+                        fn wit_import24(_: i32, _: *mut u8, _: usize, _: *mut u8);
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    unsafe extern "C" fn wit_import23(
+                    unsafe extern "C" fn wit_import24(
                         _: i32,
                         _: *mut u8,
                         _: usize,
@@ -6550,118 +6575,118 @@ pub mod webcyclone {
                     ) {
                         unreachable!()
                     }
-                    wit_import23(_rt::as_i32(&run), result21, len21, ptr22);
-                    let l24 = i32::from(*ptr22.add(0).cast::<u8>());
-                    let result47 = match l24 {
+                    wit_import24(_rt::as_i32(&run), result22, len22, ptr23);
+                    let l25 = i32::from(*ptr23.add(0).cast::<u8>());
+                    let result48 = match l25 {
                         0 => {
                             let e = {
-                                let l25 = i32::from(
-                                    *ptr22.add(::core::mem::size_of::<*const u8>()).cast::<u8>(),
+                                let l26 = i32::from(
+                                    *ptr23.add(::core::mem::size_of::<*const u8>()).cast::<u8>(),
                                 );
-                                _rt::bool_lift(l25 as u8)
+                                _rt::bool_lift(l26 as u8)
                             };
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l26 = *ptr22
+                                let l27 = *ptr23
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l27 = *ptr22
+                                let l28 = *ptr23
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len28 = l27;
-                                let bytes28 = _rt::Vec::from_raw_parts(
-                                    l26.cast(),
-                                    len28,
-                                    len28,
+                                let len29 = l28;
+                                let bytes29 = _rt::Vec::from_raw_parts(
+                                    l27.cast(),
+                                    len29,
+                                    len29,
                                 );
-                                let l29 = *ptr22
+                                let l30 = *ptr23
                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l30 = *ptr22
+                                let l31 = *ptr23
                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len31 = l30;
-                                let bytes31 = _rt::Vec::from_raw_parts(
-                                    l29.cast(),
-                                    len31,
-                                    len31,
+                                let len32 = l31;
+                                let bytes32 = _rt::Vec::from_raw_parts(
+                                    l30.cast(),
+                                    len32,
+                                    len32,
                                 );
-                                let l32 = *ptr22
+                                let l33 = *ptr23
                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l33 = *ptr22
+                                let l34 = *ptr23
                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len34 = l33;
-                                let bytes34 = _rt::Vec::from_raw_parts(
-                                    l32.cast(),
-                                    len34,
-                                    len34,
+                                let len35 = l34;
+                                let bytes35 = _rt::Vec::from_raw_parts(
+                                    l33.cast(),
+                                    len35,
+                                    len35,
                                 );
-                                let l35 = *ptr22
+                                let l36 = *ptr23
                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l36 = *ptr22
+                                let l37 = *ptr23
                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len37 = l36;
-                                let bytes37 = _rt::Vec::from_raw_parts(
-                                    l35.cast(),
-                                    len37,
-                                    len37,
+                                let len38 = l37;
+                                let bytes38 = _rt::Vec::from_raw_parts(
+                                    l36.cast(),
+                                    len38,
+                                    len38,
                                 );
-                                let l38 = *ptr22
+                                let l39 = *ptr23
                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l39 = *ptr22
+                                let l40 = *ptr23
                                     .add(10 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len40 = l39;
-                                let bytes40 = _rt::Vec::from_raw_parts(
-                                    l38.cast(),
-                                    len40,
-                                    len40,
+                                let len41 = l40;
+                                let bytes41 = _rt::Vec::from_raw_parts(
+                                    l39.cast(),
+                                    len41,
+                                    len41,
                                 );
-                                let l41 = i32::from(
-                                    *ptr22
+                                let l42 = i32::from(
+                                    *ptr23
                                         .add(11 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>(),
                                 );
                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                    code: _rt::string_lift(bytes28),
-                                    place: _rt::string_lift(bytes31),
-                                    message: _rt::string_lift(bytes34),
-                                    expected: _rt::string_lift(bytes37),
-                                    fix: _rt::string_lift(bytes40),
-                                    source: match l41 {
+                                    code: _rt::string_lift(bytes29),
+                                    place: _rt::string_lift(bytes32),
+                                    message: _rt::string_lift(bytes35),
+                                    expected: _rt::string_lift(bytes38),
+                                    fix: _rt::string_lift(bytes41),
+                                    source: match l42 {
                                         0 => None,
                                         1 => {
                                             let e = {
-                                                let l42 = *ptr22
+                                                let l43 = *ptr23
                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l43 = *ptr22
+                                                let l44 = *ptr23
                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len44 = l43;
-                                                let bytes44 = _rt::Vec::from_raw_parts(
-                                                    l42.cast(),
-                                                    len44,
-                                                    len44,
+                                                let len45 = l44;
+                                                let bytes45 = _rt::Vec::from_raw_parts(
+                                                    l43.cast(),
+                                                    len45,
+                                                    len45,
                                                 );
-                                                let l45 = *ptr22
+                                                let l46 = *ptr23
                                                     .add(14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
-                                                let l46 = *ptr22
+                                                let l47 = *ptr23
                                                     .add(4 + 14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                    path: _rt::string_lift(bytes44),
+                                                    path: _rt::string_lift(bytes45),
                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                        line: l45 as u32,
-                                                        character: l46 as u32,
+                                                        line: l46 as u32,
+                                                        character: l47 as u32,
                                                     },
                                                 }
                                             };
@@ -6675,7 +6700,7 @@ pub mod webcyclone {
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result47
+                    result48
                 }
             }
         }
@@ -6765,6 +6790,7 @@ pub mod webcyclone {
             }
             #[derive(Clone)]
             pub struct Status {
+                /// A word or two: of more than 60 characters of a third-party plugin a part is shown. The tooltip says the rest.
                 pub text: Message,
                 /// Shown when the pointer is over the item.
                 pub tooltip: ::core::option::Option<Message>,
@@ -7011,9 +7037,9 @@ pub mod webcyclone {
                                     *ptr0
                                         .add(16 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>() = (1i32) as u8;
-                                    use super::super::super::webcyclone::plugin::icons::Icon as V17;
+                                    use super::super::super::webcyclone::plugin::icons::Icon as V18;
                                     match e {
-                                        V17::File(e) => {
+                                        V18::File(e) => {
                                             *ptr0
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (0i32) as u8;
@@ -7027,12 +7053,12 @@ pub mod webcyclone {
                                                 .add(18 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<*mut u8>() = ptr16.cast_mut();
                                         }
-                                        V17::Directory => {
+                                        V18::Directory => {
                                             *ptr0
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (1i32) as u8;
                                         }
-                                        V17::Symbol(e) => {
+                                        V18::Symbol(e) => {
                                             *ptr0
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (2i32) as u8;
@@ -7040,7 +7066,7 @@ pub mod webcyclone {
                                                 .add(18 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V17::Severity(e) => {
+                                        V18::Severity(e) => {
                                             *ptr0
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (3i32) as u8;
@@ -7048,13 +7074,27 @@ pub mod webcyclone {
                                                 .add(18 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V17::Action(e) => {
+                                        V18::Action(e) => {
                                             *ptr0
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (4i32) as u8;
                                             *ptr0
                                                 .add(18 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                        }
+                                        V18::Picture(e) => {
+                                            *ptr0
+                                                .add(17 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (5i32) as u8;
+                                            let vec17 = e;
+                                            let ptr17 = vec17.as_ptr().cast::<u8>();
+                                            let len17 = vec17.len();
+                                            *ptr0
+                                                .add(19 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len17;
+                                            *ptr0
+                                                .add(18 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr17.cast_mut();
                                         }
                                     }
                                 }
@@ -7071,124 +7111,124 @@ pub mod webcyclone {
                                 .cast::<u8>() = (0i32) as u8;
                         }
                     };
-                    let ptr18 = ret_area.0.as_mut_ptr().cast::<u8>();
+                    let ptr19 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "update"]
-                        fn wit_import19(_: *mut u8, _: *mut u8);
+                        fn wit_import20(_: *mut u8, _: *mut u8);
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    unsafe extern "C" fn wit_import19(_: *mut u8, _: *mut u8) {
+                    unsafe extern "C" fn wit_import20(_: *mut u8, _: *mut u8) {
                         unreachable!()
                     }
-                    wit_import19(ptr0, ptr18);
-                    let l20 = i32::from(*ptr18.add(0).cast::<u8>());
-                    let result42 = match l20 {
+                    wit_import20(ptr0, ptr19);
+                    let l21 = i32::from(*ptr19.add(0).cast::<u8>());
+                    let result43 = match l21 {
                         0 => {
                             let e = ();
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l21 = *ptr18
+                                let l22 = *ptr19
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l22 = *ptr18
+                                let l23 = *ptr19
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len23 = l22;
-                                let bytes23 = _rt::Vec::from_raw_parts(
-                                    l21.cast(),
-                                    len23,
-                                    len23,
+                                let len24 = l23;
+                                let bytes24 = _rt::Vec::from_raw_parts(
+                                    l22.cast(),
+                                    len24,
+                                    len24,
                                 );
-                                let l24 = *ptr18
+                                let l25 = *ptr19
                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l25 = *ptr18
+                                let l26 = *ptr19
                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len26 = l25;
-                                let bytes26 = _rt::Vec::from_raw_parts(
-                                    l24.cast(),
-                                    len26,
-                                    len26,
+                                let len27 = l26;
+                                let bytes27 = _rt::Vec::from_raw_parts(
+                                    l25.cast(),
+                                    len27,
+                                    len27,
                                 );
-                                let l27 = *ptr18
+                                let l28 = *ptr19
                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l28 = *ptr18
+                                let l29 = *ptr19
                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len29 = l28;
-                                let bytes29 = _rt::Vec::from_raw_parts(
-                                    l27.cast(),
-                                    len29,
-                                    len29,
+                                let len30 = l29;
+                                let bytes30 = _rt::Vec::from_raw_parts(
+                                    l28.cast(),
+                                    len30,
+                                    len30,
                                 );
-                                let l30 = *ptr18
+                                let l31 = *ptr19
                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l31 = *ptr18
+                                let l32 = *ptr19
                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len32 = l31;
-                                let bytes32 = _rt::Vec::from_raw_parts(
-                                    l30.cast(),
-                                    len32,
-                                    len32,
+                                let len33 = l32;
+                                let bytes33 = _rt::Vec::from_raw_parts(
+                                    l31.cast(),
+                                    len33,
+                                    len33,
                                 );
-                                let l33 = *ptr18
+                                let l34 = *ptr19
                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l34 = *ptr18
+                                let l35 = *ptr19
                                     .add(10 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len35 = l34;
-                                let bytes35 = _rt::Vec::from_raw_parts(
-                                    l33.cast(),
-                                    len35,
-                                    len35,
+                                let len36 = l35;
+                                let bytes36 = _rt::Vec::from_raw_parts(
+                                    l34.cast(),
+                                    len36,
+                                    len36,
                                 );
-                                let l36 = i32::from(
-                                    *ptr18
+                                let l37 = i32::from(
+                                    *ptr19
                                         .add(11 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>(),
                                 );
                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                    code: _rt::string_lift(bytes23),
-                                    place: _rt::string_lift(bytes26),
-                                    message: _rt::string_lift(bytes29),
-                                    expected: _rt::string_lift(bytes32),
-                                    fix: _rt::string_lift(bytes35),
-                                    source: match l36 {
+                                    code: _rt::string_lift(bytes24),
+                                    place: _rt::string_lift(bytes27),
+                                    message: _rt::string_lift(bytes30),
+                                    expected: _rt::string_lift(bytes33),
+                                    fix: _rt::string_lift(bytes36),
+                                    source: match l37 {
                                         0 => None,
                                         1 => {
                                             let e = {
-                                                let l37 = *ptr18
+                                                let l38 = *ptr19
                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l38 = *ptr18
+                                                let l39 = *ptr19
                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len39 = l38;
-                                                let bytes39 = _rt::Vec::from_raw_parts(
-                                                    l37.cast(),
-                                                    len39,
-                                                    len39,
+                                                let len40 = l39;
+                                                let bytes40 = _rt::Vec::from_raw_parts(
+                                                    l38.cast(),
+                                                    len40,
+                                                    len40,
                                                 );
-                                                let l40 = *ptr18
+                                                let l41 = *ptr19
                                                     .add(14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
-                                                let l41 = *ptr18
+                                                let l42 = *ptr19
                                                     .add(4 + 14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                    path: _rt::string_lift(bytes39),
+                                                    path: _rt::string_lift(bytes40),
                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                        line: l40 as u32,
-                                                        character: l41 as u32,
+                                                        line: l41 as u32,
+                                                        character: l42 as u32,
                                                     },
                                                 }
                                             };
@@ -7202,7 +7242,7 @@ pub mod webcyclone {
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result42
+                    result43
                 }
             }
             #[allow(unused_unsafe, clippy::all)]
@@ -7498,7 +7538,7 @@ pub mod webcyclone {
                     };
                     let ptr23 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/status-bar@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "progress"]
                         fn wit_import24(
@@ -7700,6 +7740,9 @@ pub mod webcyclone {
             /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
             /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
             /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+            ///
+            /// Of a third-party plugin the last 3 are on the screen, the last 20 in the history, and of a text of more than 2000
+            /// characters a part is shown.
             #[allow(async_fn_in_trait)]
             pub fn show(
                 notification: &str,
@@ -7756,7 +7799,7 @@ pub mod webcyclone {
                     }
                     let ptr5 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import6(
@@ -7921,7 +7964,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/notifications@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "hide"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -8086,7 +8129,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "start"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -8249,7 +8292,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/background@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/background@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]sleep"]
@@ -8380,7 +8423,7 @@ pub mod webcyclone {
                     };
                     let ptr8 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "finish-before-leaving"]
                         fn wit_import9(
@@ -8586,7 +8629,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/background@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/background@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]take-turn"]
@@ -8786,7 +8829,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "end-turn"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -8941,7 +8984,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/background@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "want-turn"]
                         fn wit_import2(_: *mut u8, _: usize, _: *mut u8);
@@ -9241,7 +9284,7 @@ pub mod webcyclone {
             /// real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
             /// `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
             /// environment of the application, prints it once a process, when a program of a third-party plugin starts for the
-            /// first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+            /// first time. It runs at most 16 programs at once (`processes.too-many`). A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
             /// `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
             #[allow(async_fn_in_trait)]
             pub async fn start(
@@ -9279,7 +9322,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/processes@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/processes@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]start"]
@@ -9908,7 +9951,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "write"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -10064,7 +10107,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "close-input"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -10235,7 +10278,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/processes@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/processes@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read"]
@@ -10482,7 +10525,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "kill"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -10679,7 +10722,7 @@ pub mod webcyclone {
                     }
                     let ptr6 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "finish-before-leaving"]
                         fn wit_import7(
@@ -10855,7 +10898,7 @@ pub mod webcyclone {
                     let TerminalSize { columns: columns0, rows: rows0 } = size;
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "resize"]
                         fn wit_import2(_: i32, _: i32, _: i32, _: *mut u8);
@@ -11022,7 +11065,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/processes@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "foreground"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -11301,7 +11344,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/downloads@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/downloads@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]fetch"]
@@ -11534,7 +11577,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/downloads@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/downloads@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]find"]
@@ -11788,7 +11831,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "open"]
                         fn wit_import3(
@@ -11968,7 +12011,7 @@ pub mod webcyclone {
                     let len1 = vec1.len();
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/native-views@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "close"]
                         fn wit_import3(
@@ -12356,7 +12399,7 @@ pub mod webcyclone {
                     }
                     let ptr4 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "set-statuses"]
                         fn wit_import5(
@@ -12557,7 +12600,7 @@ pub mod webcyclone {
                     };
                     let ptr4 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "bases-changed"]
                         fn wit_import5(
@@ -12761,7 +12804,7 @@ pub mod webcyclone {
                     }
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/vcs@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "watch"]
                         fn wit_import4(
@@ -13023,7 +13066,7 @@ pub mod webcyclone {
                     };
                     let ptr5 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/pick-lists@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/pick-lists@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "show"]
                         fn wit_import6(
@@ -13209,7 +13252,8 @@ pub mod webcyclone {
             /// closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
             /// the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
             /// or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
-            /// quick fixes, is not such a command. Otherwise it shows a notification with a button.
+            /// quick fixes, is not such a command. Otherwise it shows a notification with a button. `initial` is a line of at most
+            /// 10 000 bytes (`call.too-big`).
             #[allow(async_fn_in_trait)]
             pub fn ask_text(
                 prompt: &str,
@@ -13400,7 +13444,7 @@ pub mod webcyclone {
                     }
                     let ptr16 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "ask-text"]
                         fn wit_import17(
@@ -13736,7 +13780,7 @@ pub mod webcyclone {
                     }
                     let ptr12 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/dialogs@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "confirm"]
                         fn wit_import13(
@@ -13922,7 +13966,8 @@ pub mod webcyclone {
             /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
             /// user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
             /// with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
-            /// variables of the plugin.
+            /// variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20
+            /// within a minute (`processes.too-many`): each has a tab that stays.
             #[allow(async_fn_in_trait)]
             pub async fn run(
                 title: _rt::String,
@@ -13959,7 +14004,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/terminals@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/terminals@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]run"]
@@ -14610,7 +14655,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/terminals@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/terminals@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]wait"]
@@ -14810,7 +14855,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "stop"]
                         fn wit_import1(_: i32, _: *mut u8);
@@ -14971,7 +15016,7 @@ pub mod webcyclone {
                     };
                     let ptr2 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/terminals@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "ended"]
                         fn wit_import3(
@@ -15146,7 +15191,8 @@ pub mod webcyclone {
             /// (`system.cannot-open`).
             ///
             /// A third-party plugin needs the permission `network` with the host of the link, since what is in
-            /// the link goes out with it; `mailto` is not for third-party plugins.
+            /// the link goes out with it; `mailto` is not for third-party plugins. The browser comes over what the person does, so
+            /// a third-party plugin opens a link only while a person waits for it, as `dialogs.ask-text` (`dialogs.not-asked`).
             #[allow(async_fn_in_trait)]
             pub async fn open_url(
                 url: _rt::String,
@@ -15182,7 +15228,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/system@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/system@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]open-url"]
@@ -15430,7 +15476,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "get"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -15617,7 +15663,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "keys"]
                         fn wit_import2(_: i32, _: *mut u8, _: usize, _: *mut u8);
@@ -15826,7 +15872,7 @@ pub mod webcyclone {
                     };
                     let ptr3 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/storage@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "set"]
                         fn wit_import4(
@@ -16017,7 +16063,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/storage@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/storage@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]flush"]
@@ -16233,7 +16279,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]read-text"]
@@ -16461,7 +16507,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/clipboard@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]write-text"]
@@ -16693,7 +16739,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]get"]
@@ -16936,7 +16982,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]set"]
@@ -17169,7 +17215,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/secrets@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/secrets@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]delete"]
@@ -17442,7 +17488,7 @@ pub mod webcyclone {
                     };
                     let ptr7 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/leaving@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/leaving@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "mark"]
                         fn wit_import8(
@@ -18111,17 +18157,17 @@ pub mod webcyclone {
                         Some(e) => (1i32, _rt::as_i32(e)),
                         None => (0i32, 0i32),
                     };
-                    let vec26 = decorations;
-                    let len26 = vec26.len();
-                    let layout26 = _rt::alloc::Layout::from_size_align(
-                            vec26.len()
+                    let vec27 = decorations;
+                    let len27 = vec27.len();
+                    let layout27 = _rt::alloc::Layout::from_size_align(
+                            vec27.len()
                                 * (16 + 14 * ::core::mem::size_of::<*const u8>()),
                             ::core::mem::size_of::<*const u8>(),
                         )
                         .unwrap();
-                    let (result26, _cleanup26) = wit_bindgen::rt::Cleanup::new(layout26);
-                    for (i, e) in vec26.into_iter().enumerate() {
-                        let base = result26
+                    let (result27, _cleanup27) = wit_bindgen::rt::Cleanup::new(layout27);
+                    for (i, e) in vec27.into_iter().enumerate() {
+                        let base = result27
                             .add(i * (16 + 14 * ::core::mem::size_of::<*const u8>()));
                         {
                             let Decoration { range: range3, kind: kind3 } = e;
@@ -18180,9 +18226,9 @@ pub mod webcyclone {
                                         tooltip: tooltip8,
                                         command: command8,
                                     } = e;
-                                    use super::super::super::webcyclone::plugin::icons::Icon as V10;
+                                    use super::super::super::webcyclone::plugin::icons::Icon as V11;
                                     match icon8 {
-                                        V10::File(e) => {
+                                        V11::File(e) => {
                                             *base
                                                 .add(16 + 1 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (0i32) as u8;
@@ -18196,12 +18242,12 @@ pub mod webcyclone {
                                                 .add(16 + 2 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<*mut u8>() = ptr9.cast_mut();
                                         }
-                                        V10::Directory => {
+                                        V11::Directory => {
                                             *base
                                                 .add(16 + 1 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (1i32) as u8;
                                         }
-                                        V10::Symbol(e) => {
+                                        V11::Symbol(e) => {
                                             *base
                                                 .add(16 + 1 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (2i32) as u8;
@@ -18209,7 +18255,7 @@ pub mod webcyclone {
                                                 .add(16 + 2 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V10::Severity(e) => {
+                                        V11::Severity(e) => {
                                             *base
                                                 .add(16 + 1 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (3i32) as u8;
@@ -18217,13 +18263,27 @@ pub mod webcyclone {
                                                 .add(16 + 2 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                         }
-                                        V10::Action(e) => {
+                                        V11::Action(e) => {
                                             *base
                                                 .add(16 + 1 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (4i32) as u8;
                                             *base
                                                 .add(16 + 2 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                        }
+                                        V11::Picture(e) => {
+                                            *base
+                                                .add(16 + 1 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>() = (5i32) as u8;
+                                            let vec10 = e;
+                                            let ptr10 = vec10.as_ptr().cast::<u8>();
+                                            let len10 = vec10.len();
+                                            *base
+                                                .add(16 + 3 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>() = len10;
+                                            *base
+                                                .add(16 + 2 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>() = ptr10.cast_mut();
                                         }
                                     }
                                     match tooltip8 {
@@ -18232,61 +18292,61 @@ pub mod webcyclone {
                                                 .add(16 + 4 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (1i32) as u8;
                                             let super::super::super::webcyclone::plugin::texts::Message {
-                                                key: key11,
-                                                arguments: arguments11,
+                                                key: key12,
+                                                arguments: arguments12,
                                             } = e;
-                                            let vec12 = key11;
-                                            let ptr12 = vec12.as_ptr().cast::<u8>();
-                                            let len12 = vec12.len();
+                                            let vec13 = key12;
+                                            let ptr13 = vec13.as_ptr().cast::<u8>();
+                                            let len13 = vec13.len();
                                             *base
                                                 .add(16 + 6 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len12;
+                                                .cast::<usize>() = len13;
                                             *base
                                                 .add(16 + 5 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = ptr12.cast_mut();
-                                            let vec16 = arguments11;
-                                            let len16 = vec16.len();
-                                            let layout16 = _rt::alloc::Layout::from_size_align(
-                                                    vec16.len() * (4 * ::core::mem::size_of::<*const u8>()),
+                                                .cast::<*mut u8>() = ptr13.cast_mut();
+                                            let vec17 = arguments12;
+                                            let len17 = vec17.len();
+                                            let layout17 = _rt::alloc::Layout::from_size_align(
+                                                    vec17.len() * (4 * ::core::mem::size_of::<*const u8>()),
                                                     ::core::mem::size_of::<*const u8>(),
                                                 )
                                                 .unwrap();
-                                            let (result16, _cleanup16) = wit_bindgen::rt::Cleanup::new(
-                                                layout16,
+                                            let (result17, _cleanup17) = wit_bindgen::rt::Cleanup::new(
+                                                layout17,
                                             );
-                                            cleanup_list.extend(_cleanup16);
-                                            for (i, e) in vec16.into_iter().enumerate() {
-                                                let base = result16
+                                            cleanup_list.extend(_cleanup17);
+                                            for (i, e) in vec17.into_iter().enumerate() {
+                                                let base = result17
                                                     .add(i * (4 * ::core::mem::size_of::<*const u8>()));
                                                 {
                                                     let super::super::super::webcyclone::plugin::texts::MessageArgument {
-                                                        name: name13,
-                                                        value: value13,
+                                                        name: name14,
+                                                        value: value14,
                                                     } = e;
-                                                    let vec14 = name13;
-                                                    let ptr14 = vec14.as_ptr().cast::<u8>();
-                                                    let len14 = vec14.len();
-                                                    *base
-                                                        .add(::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len14;
-                                                    *base.add(0).cast::<*mut u8>() = ptr14.cast_mut();
-                                                    let vec15 = value13;
+                                                    let vec15 = name14;
                                                     let ptr15 = vec15.as_ptr().cast::<u8>();
                                                     let len15 = vec15.len();
                                                     *base
-                                                        .add(3 * ::core::mem::size_of::<*const u8>())
+                                                        .add(::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>() = len15;
+                                                    *base.add(0).cast::<*mut u8>() = ptr15.cast_mut();
+                                                    let vec16 = value14;
+                                                    let ptr16 = vec16.as_ptr().cast::<u8>();
+                                                    let len16 = vec16.len();
+                                                    *base
+                                                        .add(3 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>() = len16;
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>() = ptr15.cast_mut();
+                                                        .cast::<*mut u8>() = ptr16.cast_mut();
                                                 }
                                             }
                                             *base
                                                 .add(16 + 8 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len16;
+                                                .cast::<usize>() = len17;
                                             *base
                                                 .add(16 + 7 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = result16;
+                                                .cast::<*mut u8>() = result17;
                                         }
                                         None => {
                                             *base
@@ -18300,47 +18360,47 @@ pub mod webcyclone {
                                                 .add(16 + 9 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>() = (1i32) as u8;
                                             let super::super::super::webcyclone::plugin::search::CommandTarget {
-                                                command: command17,
-                                                arguments: arguments17,
+                                                command: command18,
+                                                arguments: arguments18,
                                             } = e;
-                                            let vec18 = command17;
-                                            let ptr18 = vec18.as_ptr().cast::<u8>();
-                                            let len18 = vec18.len();
+                                            let vec19 = command18;
+                                            let ptr19 = vec19.as_ptr().cast::<u8>();
+                                            let len19 = vec19.len();
                                             *base
                                                 .add(16 + 11 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len18;
+                                                .cast::<usize>() = len19;
                                             *base
                                                 .add(16 + 10 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = ptr18.cast_mut();
-                                            let vec25 = arguments17;
-                                            let len25 = vec25.len();
-                                            let layout25 = _rt::alloc::Layout::from_size_align(
-                                                    vec25.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
+                                                .cast::<*mut u8>() = ptr19.cast_mut();
+                                            let vec26 = arguments18;
+                                            let len26 = vec26.len();
+                                            let layout26 = _rt::alloc::Layout::from_size_align(
+                                                    vec26.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
                                                     8,
                                                 )
                                                 .unwrap();
-                                            let (result25, _cleanup25) = wit_bindgen::rt::Cleanup::new(
-                                                layout25,
+                                            let (result26, _cleanup26) = wit_bindgen::rt::Cleanup::new(
+                                                layout26,
                                             );
-                                            cleanup_list.extend(_cleanup25);
-                                            for (i, e) in vec25.into_iter().enumerate() {
-                                                let base = result25
+                                            cleanup_list.extend(_cleanup26);
+                                            for (i, e) in vec26.into_iter().enumerate() {
+                                                let base = result26
                                                     .add(i * (8 + 4 * ::core::mem::size_of::<*const u8>()));
                                                 {
                                                     let super::super::super::webcyclone::plugin::commands::Argument {
-                                                        name: name19,
-                                                        value: value19,
+                                                        name: name20,
+                                                        value: value20,
                                                     } = e;
-                                                    let vec20 = name19;
-                                                    let ptr20 = vec20.as_ptr().cast::<u8>();
-                                                    let len20 = vec20.len();
+                                                    let vec21 = name20;
+                                                    let ptr21 = vec21.as_ptr().cast::<u8>();
+                                                    let len21 = vec21.len();
                                                     *base
                                                         .add(::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len20;
-                                                    *base.add(0).cast::<*mut u8>() = ptr20.cast_mut();
-                                                    use super::super::super::webcyclone::plugin::values::Value as V24;
-                                                    match value19 {
-                                                        V24::Boolean(e) => {
+                                                        .cast::<usize>() = len21;
+                                                    *base.add(0).cast::<*mut u8>() = ptr21.cast_mut();
+                                                    use super::super::super::webcyclone::plugin::values::Value as V25;
+                                                    match value20 {
+                                                        V25::Boolean(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (0i32) as u8;
@@ -18351,7 +18411,7 @@ pub mod webcyclone {
                                                                 false => 0,
                                                             }) as u8;
                                                         }
-                                                        V24::Integer(e) => {
+                                                        V25::Integer(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (1i32) as u8;
@@ -18359,7 +18419,7 @@ pub mod webcyclone {
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<i64>() = _rt::as_i64(e);
                                                         }
-                                                        V24::Number(e) => {
+                                                        V25::Number(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (2i32) as u8;
@@ -18367,64 +18427,64 @@ pub mod webcyclone {
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<f64>() = _rt::as_f64(e);
                                                         }
-                                                        V24::Text(e) => {
+                                                        V25::Text(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (3i32) as u8;
-                                                            let vec21 = e;
-                                                            let ptr21 = vec21.as_ptr().cast::<u8>();
-                                                            let len21 = vec21.len();
+                                                            let vec22 = e;
+                                                            let ptr22 = vec22.as_ptr().cast::<u8>();
+                                                            let len22 = vec22.len();
                                                             *base
                                                                 .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>() = len21;
+                                                                .cast::<usize>() = len22;
                                                             *base
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>() = ptr21.cast_mut();
+                                                                .cast::<*mut u8>() = ptr22.cast_mut();
                                                         }
-                                                        V24::Texts(e) => {
+                                                        V25::Texts(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (4i32) as u8;
-                                                            let vec23 = e;
-                                                            let len23 = vec23.len();
-                                                            let layout23 = _rt::alloc::Layout::from_size_align(
-                                                                    vec23.len() * (2 * ::core::mem::size_of::<*const u8>()),
+                                                            let vec24 = e;
+                                                            let len24 = vec24.len();
+                                                            let layout24 = _rt::alloc::Layout::from_size_align(
+                                                                    vec24.len() * (2 * ::core::mem::size_of::<*const u8>()),
                                                                     ::core::mem::size_of::<*const u8>(),
                                                                 )
                                                                 .unwrap();
-                                                            let (result23, _cleanup23) = wit_bindgen::rt::Cleanup::new(
-                                                                layout23,
+                                                            let (result24, _cleanup24) = wit_bindgen::rt::Cleanup::new(
+                                                                layout24,
                                                             );
-                                                            cleanup_list.extend(_cleanup23);
-                                                            for (i, e) in vec23.into_iter().enumerate() {
-                                                                let base = result23
+                                                            cleanup_list.extend(_cleanup24);
+                                                            for (i, e) in vec24.into_iter().enumerate() {
+                                                                let base = result24
                                                                     .add(i * (2 * ::core::mem::size_of::<*const u8>()));
                                                                 {
-                                                                    let vec22 = e;
-                                                                    let ptr22 = vec22.as_ptr().cast::<u8>();
-                                                                    let len22 = vec22.len();
+                                                                    let vec23 = e;
+                                                                    let ptr23 = vec23.as_ptr().cast::<u8>();
+                                                                    let len23 = vec23.len();
                                                                     *base
                                                                         .add(::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>() = len22;
-                                                                    *base.add(0).cast::<*mut u8>() = ptr22.cast_mut();
+                                                                        .cast::<usize>() = len23;
+                                                                    *base.add(0).cast::<*mut u8>() = ptr23.cast_mut();
                                                                 }
                                                             }
                                                             *base
                                                                 .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>() = len23;
+                                                                .cast::<usize>() = len24;
                                                             *base
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>() = result23;
+                                                                .cast::<*mut u8>() = result24;
                                                         }
                                                     }
                                                 }
                                             }
                                             *base
                                                 .add(16 + 13 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len25;
+                                                .cast::<usize>() = len26;
                                             *base
                                                 .add(16 + 12 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = result25;
+                                                .cast::<*mut u8>() = result26;
                                         }
                                         None => {
                                             *base
@@ -18442,12 +18502,12 @@ pub mod webcyclone {
                             }
                         }
                     }
-                    let ptr27 = ret_area.0.as_mut_ptr().cast::<u8>();
+                    let ptr28 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/decorations@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/decorations@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "set"]
-                        fn wit_import28(
+                        fn wit_import29(
                             _: *mut u8,
                             _: usize,
                             _: *mut u8,
@@ -18460,7 +18520,7 @@ pub mod webcyclone {
                         );
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    unsafe extern "C" fn wit_import28(
+                    unsafe extern "C" fn wit_import29(
                         _: *mut u8,
                         _: usize,
                         _: *mut u8,
@@ -18473,123 +18533,123 @@ pub mod webcyclone {
                     ) {
                         unreachable!()
                     }
-                    wit_import28(
+                    wit_import29(
                         ptr0.cast_mut(),
                         len0,
                         ptr1.cast_mut(),
                         len1,
                         result2_0,
                         result2_1,
-                        result26,
-                        len26,
-                        ptr27,
+                        result27,
+                        len27,
+                        ptr28,
                     );
-                    let l29 = i32::from(*ptr27.add(0).cast::<u8>());
-                    let result51 = match l29 {
+                    let l30 = i32::from(*ptr28.add(0).cast::<u8>());
+                    let result52 = match l30 {
                         0 => {
                             let e = ();
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l30 = *ptr27
+                                let l31 = *ptr28
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l31 = *ptr27
+                                let l32 = *ptr28
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len32 = l31;
-                                let bytes32 = _rt::Vec::from_raw_parts(
-                                    l30.cast(),
-                                    len32,
-                                    len32,
+                                let len33 = l32;
+                                let bytes33 = _rt::Vec::from_raw_parts(
+                                    l31.cast(),
+                                    len33,
+                                    len33,
                                 );
-                                let l33 = *ptr27
+                                let l34 = *ptr28
                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l34 = *ptr27
+                                let l35 = *ptr28
                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len35 = l34;
-                                let bytes35 = _rt::Vec::from_raw_parts(
-                                    l33.cast(),
-                                    len35,
-                                    len35,
+                                let len36 = l35;
+                                let bytes36 = _rt::Vec::from_raw_parts(
+                                    l34.cast(),
+                                    len36,
+                                    len36,
                                 );
-                                let l36 = *ptr27
+                                let l37 = *ptr28
                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l37 = *ptr27
+                                let l38 = *ptr28
                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len38 = l37;
-                                let bytes38 = _rt::Vec::from_raw_parts(
-                                    l36.cast(),
-                                    len38,
-                                    len38,
+                                let len39 = l38;
+                                let bytes39 = _rt::Vec::from_raw_parts(
+                                    l37.cast(),
+                                    len39,
+                                    len39,
                                 );
-                                let l39 = *ptr27
+                                let l40 = *ptr28
                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l40 = *ptr27
+                                let l41 = *ptr28
                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len41 = l40;
-                                let bytes41 = _rt::Vec::from_raw_parts(
-                                    l39.cast(),
-                                    len41,
-                                    len41,
+                                let len42 = l41;
+                                let bytes42 = _rt::Vec::from_raw_parts(
+                                    l40.cast(),
+                                    len42,
+                                    len42,
                                 );
-                                let l42 = *ptr27
+                                let l43 = *ptr28
                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l43 = *ptr27
+                                let l44 = *ptr28
                                     .add(10 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len44 = l43;
-                                let bytes44 = _rt::Vec::from_raw_parts(
-                                    l42.cast(),
-                                    len44,
-                                    len44,
+                                let len45 = l44;
+                                let bytes45 = _rt::Vec::from_raw_parts(
+                                    l43.cast(),
+                                    len45,
+                                    len45,
                                 );
-                                let l45 = i32::from(
-                                    *ptr27
+                                let l46 = i32::from(
+                                    *ptr28
                                         .add(11 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>(),
                                 );
                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                    code: _rt::string_lift(bytes32),
-                                    place: _rt::string_lift(bytes35),
-                                    message: _rt::string_lift(bytes38),
-                                    expected: _rt::string_lift(bytes41),
-                                    fix: _rt::string_lift(bytes44),
-                                    source: match l45 {
+                                    code: _rt::string_lift(bytes33),
+                                    place: _rt::string_lift(bytes36),
+                                    message: _rt::string_lift(bytes39),
+                                    expected: _rt::string_lift(bytes42),
+                                    fix: _rt::string_lift(bytes45),
+                                    source: match l46 {
                                         0 => None,
                                         1 => {
                                             let e = {
-                                                let l46 = *ptr27
+                                                let l47 = *ptr28
                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l47 = *ptr27
+                                                let l48 = *ptr28
                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len48 = l47;
-                                                let bytes48 = _rt::Vec::from_raw_parts(
-                                                    l46.cast(),
-                                                    len48,
-                                                    len48,
+                                                let len49 = l48;
+                                                let bytes49 = _rt::Vec::from_raw_parts(
+                                                    l47.cast(),
+                                                    len49,
+                                                    len49,
                                                 );
-                                                let l49 = *ptr27
+                                                let l50 = *ptr28
                                                     .add(14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
-                                                let l50 = *ptr27
+                                                let l51 = *ptr28
                                                     .add(4 + 14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                    path: _rt::string_lift(bytes48),
+                                                    path: _rt::string_lift(bytes49),
                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                        line: l49 as u32,
-                                                        character: l50 as u32,
+                                                        line: l50 as u32,
+                                                        character: l51 as u32,
                                                     },
                                                 }
                                             };
@@ -18603,7 +18663,7 @@ pub mod webcyclone {
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result51
+                    result52
                 }
             }
         }
@@ -18854,6 +18914,8 @@ pub mod webcyclone {
                 pub id: _rt::String,
                 /// Its name in the language of the interface; its id while its manifest is not read.
                 pub name: _rt::String,
+                /// Who made it, as its manifest says; absent when it does not say or is not read. Added in 0.4.3.
+                pub author: ::core::option::Option<_rt::String>,
                 /// Absent while its manifest is not read.
                 pub version: ::core::option::Option<_rt::String>,
                 pub origin: PluginOrigin,
@@ -18889,6 +18951,7 @@ pub mod webcyclone {
                     f.debug_struct("PluginSummary")
                         .field("id", &self.id)
                         .field("name", &self.name)
+                        .field("author", &self.author)
                         .field("version", &self.version)
                         .field("origin", &self.origin)
                         .field("state", &self.state)
@@ -18986,7 +19049,7 @@ pub mod webcyclone {
                     );
                     let ptr0 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "all"]
                         fn wit_import1(_: *mut u8);
@@ -18997,7 +19060,7 @@ pub mod webcyclone {
                     }
                     wit_import1(ptr0);
                     let l2 = i32::from(*ptr0.add(0).cast::<u8>());
-                    let result186 = match l2 {
+                    let result190 = match l2 {
                         0 => {
                             let e = {
                                 let l3 = *ptr0
@@ -19006,13 +19069,13 @@ pub mod webcyclone {
                                 let l4 = *ptr0
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let base164 = l3;
-                                let len164 = l4;
-                                let mut result164 = _rt::Vec::with_capacity(len164);
-                                for i in 0..len164 {
-                                    let base = base164
-                                        .add(i * (120 + 64 * ::core::mem::size_of::<*const u8>()));
-                                    let e164 = {
+                                let base168 = l3;
+                                let len168 = l4;
+                                let mut result168 = _rt::Vec::with_capacity(len168);
+                                for i in 0..len168 {
+                                    let base = base168
+                                        .add(i * (128 + 66 * ::core::mem::size_of::<*const u8>()));
+                                    let e168 = {
                                         let l5 = *base.add(0).cast::<*mut u8>();
                                         let l6 = *base
                                             .add(::core::mem::size_of::<*const u8>())
@@ -19045,117 +19108,122 @@ pub mod webcyclone {
                                                 .add(7 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l16 = i32::from(
+                                        let l19 = i32::from(
                                             *base
-                                                .add(8 * ::core::mem::size_of::<*const u8>())
+                                                .add(10 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let v38 = match l16 {
+                                        let l20 = i32::from(
+                                            *base
+                                                .add(11 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>(),
+                                        );
+                                        let v42 = match l20 {
                                             0 => PluginState::Found,
                                             1 => PluginState::Sleeping,
                                             2 => PluginState::WaitsForWindow,
                                             3 => PluginState::Running,
                                             4 => PluginState::WaitsForPermissions,
                                             5 => {
-                                                let e38 = {
-                                                    let l17 = *base
-                                                        .add(9 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l18 = *base
-                                                        .add(10 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len19 = l18;
-                                                    let bytes19 = _rt::Vec::from_raw_parts(
-                                                        l17.cast(),
-                                                        len19,
-                                                        len19,
-                                                    );
-                                                    let l20 = *base
-                                                        .add(11 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
+                                                let e42 = {
                                                     let l21 = *base
                                                         .add(12 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len22 = l21;
-                                                    let bytes22 = _rt::Vec::from_raw_parts(
-                                                        l20.cast(),
-                                                        len22,
-                                                        len22,
-                                                    );
-                                                    let l23 = *base
-                                                        .add(13 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l22 = *base
+                                                        .add(13 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len23 = l22;
+                                                    let bytes23 = _rt::Vec::from_raw_parts(
+                                                        l21.cast(),
+                                                        len23,
+                                                        len23,
+                                                    );
                                                     let l24 = *base
                                                         .add(14 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len25 = l24;
-                                                    let bytes25 = _rt::Vec::from_raw_parts(
-                                                        l23.cast(),
-                                                        len25,
-                                                        len25,
-                                                    );
-                                                    let l26 = *base
-                                                        .add(15 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l25 = *base
+                                                        .add(15 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len26 = l25;
+                                                    let bytes26 = _rt::Vec::from_raw_parts(
+                                                        l24.cast(),
+                                                        len26,
+                                                        len26,
+                                                    );
                                                     let l27 = *base
                                                         .add(16 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len28 = l27;
-                                                    let bytes28 = _rt::Vec::from_raw_parts(
-                                                        l26.cast(),
-                                                        len28,
-                                                        len28,
-                                                    );
-                                                    let l29 = *base
-                                                        .add(17 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l28 = *base
+                                                        .add(17 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len29 = l28;
+                                                    let bytes29 = _rt::Vec::from_raw_parts(
+                                                        l27.cast(),
+                                                        len29,
+                                                        len29,
+                                                    );
                                                     let l30 = *base
                                                         .add(18 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l31 = *base
+                                                        .add(19 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len31 = l30;
-                                                    let bytes31 = _rt::Vec::from_raw_parts(
-                                                        l29.cast(),
-                                                        len31,
-                                                        len31,
+                                                    let len32 = l31;
+                                                    let bytes32 = _rt::Vec::from_raw_parts(
+                                                        l30.cast(),
+                                                        len32,
+                                                        len32,
                                                     );
-                                                    let l32 = i32::from(
+                                                    let l33 = *base
+                                                        .add(20 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l34 = *base
+                                                        .add(21 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len35 = l34;
+                                                    let bytes35 = _rt::Vec::from_raw_parts(
+                                                        l33.cast(),
+                                                        len35,
+                                                        len35,
+                                                    );
+                                                    let l36 = i32::from(
                                                         *base
-                                                            .add(19 * ::core::mem::size_of::<*const u8>())
+                                                            .add(22 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<u8>(),
                                                     );
                                                     super::super::super::webcyclone::plugin::errors::ApiError {
-                                                        code: _rt::string_lift(bytes19),
-                                                        place: _rt::string_lift(bytes22),
-                                                        message: _rt::string_lift(bytes25),
-                                                        expected: _rt::string_lift(bytes28),
-                                                        fix: _rt::string_lift(bytes31),
-                                                        source: match l32 {
+                                                        code: _rt::string_lift(bytes23),
+                                                        place: _rt::string_lift(bytes26),
+                                                        message: _rt::string_lift(bytes29),
+                                                        expected: _rt::string_lift(bytes32),
+                                                        fix: _rt::string_lift(bytes35),
+                                                        source: match l36 {
                                                             0 => None,
                                                             1 => {
                                                                 let e = {
-                                                                    let l33 = *base
-                                                                        .add(20 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>();
-                                                                    let l34 = *base
-                                                                        .add(21 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>();
-                                                                    let len35 = l34;
-                                                                    let bytes35 = _rt::Vec::from_raw_parts(
-                                                                        l33.cast(),
-                                                                        len35,
-                                                                        len35,
-                                                                    );
-                                                                    let l36 = *base
-                                                                        .add(22 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<i32>();
                                                                     let l37 = *base
-                                                                        .add(4 + 22 * ::core::mem::size_of::<*const u8>())
+                                                                        .add(23 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<*mut u8>();
+                                                                    let l38 = *base
+                                                                        .add(24 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>();
+                                                                    let len39 = l38;
+                                                                    let bytes39 = _rt::Vec::from_raw_parts(
+                                                                        l37.cast(),
+                                                                        len39,
+                                                                        len39,
+                                                                    );
+                                                                    let l40 = *base
+                                                                        .add(25 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<i32>();
+                                                                    let l41 = *base
+                                                                        .add(4 + 25 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
                                                                     super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                        path: _rt::string_lift(bytes35),
+                                                                        path: _rt::string_lift(bytes39),
                                                                         position: super::super::super::webcyclone::plugin::text::Position {
-                                                                            line: l36 as u32,
-                                                                            character: l37 as u32,
+                                                                            line: l40 as u32,
+                                                                            character: l41 as u32,
                                                                         },
                                                                     }
                                                                 };
@@ -19165,7 +19233,7 @@ pub mod webcyclone {
                                                         },
                                                     }
                                                 };
-                                                PluginState::Failed(e38)
+                                                PluginState::Failed(e42)
                                             }
                                             6 => PluginState::Disabled,
                                             7 => PluginState::SafeMode,
@@ -19174,19 +19242,14 @@ pub mod webcyclone {
                                                 PluginState::UntrustedProject
                                             }
                                         };
-                                        let l39 = i32::from(
+                                        let l43 = i32::from(
                                             *base
-                                                .add(8 + 22 * ::core::mem::size_of::<*const u8>())
+                                                .add(8 + 25 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l40 = i32::from(
+                                        let l44 = i32::from(
                                             *base
-                                                .add(9 + 22 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<u8>(),
-                                        );
-                                        let l41 = i32::from(
-                                            *base
-                                                .add(8 + 23 * ::core::mem::size_of::<*const u8>())
+                                                .add(9 + 25 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
                                         let l45 = i32::from(
@@ -19194,115 +19257,120 @@ pub mod webcyclone {
                                                 .add(8 + 26 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l49 = *base
-                                            .add(8 + 29 * ::core::mem::size_of::<*const u8>())
+                                        let l49 = i32::from(
+                                            *base
+                                                .add(8 + 29 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>(),
+                                        );
+                                        let l53 = *base
+                                            .add(8 + 32 * ::core::mem::size_of::<*const u8>())
                                             .cast::<*mut u8>();
-                                        let l50 = *base
-                                            .add(8 + 30 * ::core::mem::size_of::<*const u8>())
+                                        let l54 = *base
+                                            .add(8 + 33 * ::core::mem::size_of::<*const u8>())
                                             .cast::<usize>();
-                                        let base72 = l49;
-                                        let len72 = l50;
-                                        let mut result72 = _rt::Vec::with_capacity(len72);
-                                        for i in 0..len72 {
-                                            let base = base72
+                                        let base76 = l53;
+                                        let len76 = l54;
+                                        let mut result76 = _rt::Vec::with_capacity(len76);
+                                        for i in 0..len76 {
+                                            let base = base76
                                                 .add(i * (8 + 13 * ::core::mem::size_of::<*const u8>()));
-                                            let e72 = {
-                                                let l51 = *base.add(0).cast::<*mut u8>();
-                                                let l52 = *base
+                                            let e76 = {
+                                                let l55 = *base.add(0).cast::<*mut u8>();
+                                                let l56 = *base
                                                     .add(::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len53 = l52;
-                                                let bytes53 = _rt::Vec::from_raw_parts(
-                                                    l51.cast(),
-                                                    len53,
-                                                    len53,
+                                                let len57 = l56;
+                                                let bytes57 = _rt::Vec::from_raw_parts(
+                                                    l55.cast(),
+                                                    len57,
+                                                    len57,
                                                 );
-                                                let l54 = *base
+                                                let l58 = *base
                                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l55 = *base
+                                                let l59 = *base
                                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len56 = l55;
-                                                let bytes56 = _rt::Vec::from_raw_parts(
-                                                    l54.cast(),
-                                                    len56,
-                                                    len56,
+                                                let len60 = l59;
+                                                let bytes60 = _rt::Vec::from_raw_parts(
+                                                    l58.cast(),
+                                                    len60,
+                                                    len60,
                                                 );
-                                                let l57 = *base
+                                                let l61 = *base
                                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l58 = *base
+                                                let l62 = *base
                                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len59 = l58;
-                                                let bytes59 = _rt::Vec::from_raw_parts(
-                                                    l57.cast(),
-                                                    len59,
-                                                    len59,
+                                                let len63 = l62;
+                                                let bytes63 = _rt::Vec::from_raw_parts(
+                                                    l61.cast(),
+                                                    len63,
+                                                    len63,
                                                 );
-                                                let l60 = *base
+                                                let l64 = *base
                                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l61 = *base
+                                                let l65 = *base
                                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len62 = l61;
-                                                let bytes62 = _rt::Vec::from_raw_parts(
-                                                    l60.cast(),
-                                                    len62,
-                                                    len62,
+                                                let len66 = l65;
+                                                let bytes66 = _rt::Vec::from_raw_parts(
+                                                    l64.cast(),
+                                                    len66,
+                                                    len66,
                                                 );
-                                                let l63 = *base
+                                                let l67 = *base
                                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l64 = *base
+                                                let l68 = *base
                                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len65 = l64;
-                                                let bytes65 = _rt::Vec::from_raw_parts(
-                                                    l63.cast(),
-                                                    len65,
-                                                    len65,
+                                                let len69 = l68;
+                                                let bytes69 = _rt::Vec::from_raw_parts(
+                                                    l67.cast(),
+                                                    len69,
+                                                    len69,
                                                 );
-                                                let l66 = i32::from(
+                                                let l70 = i32::from(
                                                     *base
                                                         .add(10 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>(),
                                                 );
                                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                                    code: _rt::string_lift(bytes53),
-                                                    place: _rt::string_lift(bytes56),
-                                                    message: _rt::string_lift(bytes59),
-                                                    expected: _rt::string_lift(bytes62),
-                                                    fix: _rt::string_lift(bytes65),
-                                                    source: match l66 {
+                                                    code: _rt::string_lift(bytes57),
+                                                    place: _rt::string_lift(bytes60),
+                                                    message: _rt::string_lift(bytes63),
+                                                    expected: _rt::string_lift(bytes66),
+                                                    fix: _rt::string_lift(bytes69),
+                                                    source: match l70 {
                                                         0 => None,
                                                         1 => {
                                                             let e = {
-                                                                let l67 = *base
+                                                                let l71 = *base
                                                                     .add(11 * ::core::mem::size_of::<*const u8>())
                                                                     .cast::<*mut u8>();
-                                                                let l68 = *base
+                                                                let l72 = *base
                                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                                     .cast::<usize>();
-                                                                let len69 = l68;
-                                                                let bytes69 = _rt::Vec::from_raw_parts(
-                                                                    l67.cast(),
-                                                                    len69,
-                                                                    len69,
+                                                                let len73 = l72;
+                                                                let bytes73 = _rt::Vec::from_raw_parts(
+                                                                    l71.cast(),
+                                                                    len73,
+                                                                    len73,
                                                                 );
-                                                                let l70 = *base
+                                                                let l74 = *base
                                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                                     .cast::<i32>();
-                                                                let l71 = *base
+                                                                let l75 = *base
                                                                     .add(4 + 13 * ::core::mem::size_of::<*const u8>())
                                                                     .cast::<i32>();
                                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                    path: _rt::string_lift(bytes69),
+                                                                    path: _rt::string_lift(bytes73),
                                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                                        line: l70 as u32,
-                                                                        character: l71 as u32,
+                                                                        line: l74 as u32,
+                                                                        character: l75 as u32,
                                                                     },
                                                                 }
                                                             };
@@ -19312,220 +19380,220 @@ pub mod webcyclone {
                                                     },
                                                 }
                                             };
-                                            result72.push(e72);
+                                            result76.push(e76);
                                         }
                                         _rt::cabi_dealloc(
-                                            base72,
-                                            len72 * (8 + 13 * ::core::mem::size_of::<*const u8>()),
+                                            base76,
+                                            len76 * (8 + 13 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         );
-                                        let l73 = *base
-                                            .add(8 + 31 * ::core::mem::size_of::<*const u8>())
+                                        let l77 = *base
+                                            .add(8 + 34 * ::core::mem::size_of::<*const u8>())
                                             .cast::<*mut u8>();
-                                        let l74 = *base
-                                            .add(8 + 32 * ::core::mem::size_of::<*const u8>())
+                                        let l78 = *base
+                                            .add(8 + 35 * ::core::mem::size_of::<*const u8>())
                                             .cast::<usize>();
-                                        let base81 = l73;
-                                        let len81 = l74;
-                                        let mut result81 = _rt::Vec::with_capacity(len81);
-                                        for i in 0..len81 {
-                                            let base = base81
+                                        let base85 = l77;
+                                        let len85 = l78;
+                                        let mut result85 = _rt::Vec::with_capacity(len85);
+                                        for i in 0..len85 {
+                                            let base = base85
                                                 .add(i * (3 * ::core::mem::size_of::<*const u8>()));
-                                            let e81 = {
-                                                let l75 = *base.add(0).cast::<*mut u8>();
-                                                let l76 = *base
+                                            let e85 = {
+                                                let l79 = *base.add(0).cast::<*mut u8>();
+                                                let l80 = *base
                                                     .add(::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len77 = l76;
-                                                let bytes77 = _rt::Vec::from_raw_parts(
-                                                    l75.cast(),
-                                                    len77,
-                                                    len77,
+                                                let len81 = l80;
+                                                let bytes81 = _rt::Vec::from_raw_parts(
+                                                    l79.cast(),
+                                                    len81,
+                                                    len81,
                                                 );
-                                                let l78 = i32::from(
+                                                let l82 = i32::from(
                                                     *base
                                                         .add(2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>(),
                                                 );
-                                                let l79 = i32::from(
+                                                let l83 = i32::from(
                                                     *base
                                                         .add(1 + 2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>(),
                                                 );
-                                                let l80 = i32::from(
+                                                let l84 = i32::from(
                                                     *base
                                                         .add(2 + 2 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>(),
                                                 );
                                                 PermissionLine {
-                                                    text: _rt::string_lift(bytes77),
-                                                    granted: _rt::bool_lift(l78 as u8),
-                                                    new: _rt::bool_lift(l79 as u8),
-                                                    dangerous: _rt::bool_lift(l80 as u8),
+                                                    text: _rt::string_lift(bytes81),
+                                                    granted: _rt::bool_lift(l82 as u8),
+                                                    new: _rt::bool_lift(l83 as u8),
+                                                    dangerous: _rt::bool_lift(l84 as u8),
                                                 }
                                             };
-                                            result81.push(e81);
+                                            result85.push(e85);
                                         }
                                         _rt::cabi_dealloc(
-                                            base81,
-                                            len81 * (3 * ::core::mem::size_of::<*const u8>()),
+                                            base85,
+                                            len85 * (3 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         );
-                                        let l82 = i32::from(
+                                        let l86 = i32::from(
                                             *base
-                                                .add(8 + 33 * ::core::mem::size_of::<*const u8>())
+                                                .add(8 + 36 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l83 = *base
-                                            .add(8 + 34 * ::core::mem::size_of::<*const u8>())
+                                        let l87 = *base
+                                            .add(16 + 36 * ::core::mem::size_of::<*const u8>())
                                             .cast::<i64>();
-                                        let l84 = *base
-                                            .add(16 + 34 * ::core::mem::size_of::<*const u8>())
+                                        let l88 = *base
+                                            .add(24 + 36 * ::core::mem::size_of::<*const u8>())
                                             .cast::<i64>();
-                                        let l85 = *base
-                                            .add(24 + 34 * ::core::mem::size_of::<*const u8>())
-                                            .cast::<i64>();
-                                        let l86 = *base
-                                            .add(32 + 34 * ::core::mem::size_of::<*const u8>())
-                                            .cast::<i64>();
-                                        let l87 = i32::from(
-                                            *base
-                                                .add(40 + 34 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<u8>(),
-                                        );
                                         let l89 = *base
-                                            .add(56 + 34 * ::core::mem::size_of::<*const u8>())
+                                            .add(32 + 36 * ::core::mem::size_of::<*const u8>())
                                             .cast::<i64>();
-                                        let l90 = i32::from(
+                                        let l90 = *base
+                                            .add(40 + 36 * ::core::mem::size_of::<*const u8>())
+                                            .cast::<i64>();
+                                        let l91 = i32::from(
                                             *base
-                                                .add(64 + 34 * ::core::mem::size_of::<*const u8>())
+                                                .add(48 + 36 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let l112 = i32::from(
+                                        let l93 = *base
+                                            .add(64 + 36 * ::core::mem::size_of::<*const u8>())
+                                            .cast::<i64>();
+                                        let l94 = i32::from(
                                             *base
-                                                .add(72 + 48 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<u8>(),
-                                        );
-                                        let l114 = i32::from(
-                                            *base
-                                                .add(88 + 48 * ::core::mem::size_of::<*const u8>())
+                                                .add(72 + 36 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
                                         let l116 = i32::from(
                                             *base
-                                                .add(104 + 48 * ::core::mem::size_of::<*const u8>())
+                                                .add(80 + 50 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>(),
+                                        );
+                                        let l118 = i32::from(
+                                            *base
+                                                .add(96 + 50 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
                                         let l120 = i32::from(
                                             *base
-                                                .add(104 + 51 * ::core::mem::size_of::<*const u8>())
+                                                .add(112 + 50 * ::core::mem::size_of::<*const u8>())
                                                 .cast::<u8>(),
                                         );
-                                        let v163 = match l120 {
+                                        let l124 = i32::from(
+                                            *base
+                                                .add(112 + 53 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<u8>(),
+                                        );
+                                        let v167 = match l124 {
                                             0 => PortState::None,
                                             1 => PortState::Suggested,
                                             2 => PortState::Project,
                                             3 => PortState::Active,
                                             4 => {
-                                                let e163 = {
-                                                    let l121 = *base
-                                                        .add(104 + 52 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l122 = *base
-                                                        .add(104 + 53 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len123 = l122;
-                                                    let bytes123 = _rt::Vec::from_raw_parts(
-                                                        l121.cast(),
-                                                        len123,
-                                                        len123,
-                                                    );
-                                                    let l124 = *base
-                                                        .add(104 + 54 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
+                                                let e167 = {
                                                     let l125 = *base
-                                                        .add(104 + 55 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len126 = l125;
-                                                    let bytes126 = _rt::Vec::from_raw_parts(
-                                                        l124.cast(),
-                                                        len126,
-                                                        len126,
-                                                    );
-                                                    let l127 = *base
-                                                        .add(104 + 56 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 54 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l126 = *base
+                                                        .add(112 + 55 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len127 = l126;
+                                                    let bytes127 = _rt::Vec::from_raw_parts(
+                                                        l125.cast(),
+                                                        len127,
+                                                        len127,
+                                                    );
                                                     let l128 = *base
-                                                        .add(104 + 57 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len129 = l128;
-                                                    let bytes129 = _rt::Vec::from_raw_parts(
-                                                        l127.cast(),
-                                                        len129,
-                                                        len129,
-                                                    );
-                                                    let l130 = *base
-                                                        .add(104 + 58 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 56 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l129 = *base
+                                                        .add(112 + 57 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len130 = l129;
+                                                    let bytes130 = _rt::Vec::from_raw_parts(
+                                                        l128.cast(),
+                                                        len130,
+                                                        len130,
+                                                    );
                                                     let l131 = *base
-                                                        .add(104 + 59 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len132 = l131;
-                                                    let bytes132 = _rt::Vec::from_raw_parts(
-                                                        l130.cast(),
-                                                        len132,
-                                                        len132,
-                                                    );
-                                                    let l133 = *base
-                                                        .add(104 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 58 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
-                                                    let l134 = *base
-                                                        .add(104 + 61 * ::core::mem::size_of::<*const u8>())
+                                                    let l132 = *base
+                                                        .add(112 + 59 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len135 = l134;
-                                                    let bytes135 = _rt::Vec::from_raw_parts(
-                                                        l133.cast(),
-                                                        len135,
-                                                        len135,
+                                                    let len133 = l132;
+                                                    let bytes133 = _rt::Vec::from_raw_parts(
+                                                        l131.cast(),
+                                                        len133,
+                                                        len133,
                                                     );
-                                                    let l136 = i32::from(
+                                                    let l134 = *base
+                                                        .add(112 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l135 = *base
+                                                        .add(112 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len136 = l135;
+                                                    let bytes136 = _rt::Vec::from_raw_parts(
+                                                        l134.cast(),
+                                                        len136,
+                                                        len136,
+                                                    );
+                                                    let l137 = *base
+                                                        .add(112 + 62 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l138 = *base
+                                                        .add(112 + 63 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len139 = l138;
+                                                    let bytes139 = _rt::Vec::from_raw_parts(
+                                                        l137.cast(),
+                                                        len139,
+                                                        len139,
+                                                    );
+                                                    let l140 = i32::from(
                                                         *base
-                                                            .add(104 + 62 * ::core::mem::size_of::<*const u8>())
+                                                            .add(112 + 64 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<u8>(),
                                                     );
                                                     super::super::super::webcyclone::plugin::errors::ApiError {
-                                                        code: _rt::string_lift(bytes123),
-                                                        place: _rt::string_lift(bytes126),
-                                                        message: _rt::string_lift(bytes129),
-                                                        expected: _rt::string_lift(bytes132),
-                                                        fix: _rt::string_lift(bytes135),
-                                                        source: match l136 {
+                                                        code: _rt::string_lift(bytes127),
+                                                        place: _rt::string_lift(bytes130),
+                                                        message: _rt::string_lift(bytes133),
+                                                        expected: _rt::string_lift(bytes136),
+                                                        fix: _rt::string_lift(bytes139),
+                                                        source: match l140 {
                                                             0 => None,
                                                             1 => {
                                                                 let e = {
-                                                                    let l137 = *base
-                                                                        .add(104 + 63 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>();
-                                                                    let l138 = *base
-                                                                        .add(104 + 64 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>();
-                                                                    let len139 = l138;
-                                                                    let bytes139 = _rt::Vec::from_raw_parts(
-                                                                        l137.cast(),
-                                                                        len139,
-                                                                        len139,
-                                                                    );
-                                                                    let l140 = *base
-                                                                        .add(104 + 65 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<i32>();
                                                                     let l141 = *base
-                                                                        .add(108 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .add(112 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<*mut u8>();
+                                                                    let l142 = *base
+                                                                        .add(112 + 66 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>();
+                                                                    let len143 = l142;
+                                                                    let bytes143 = _rt::Vec::from_raw_parts(
+                                                                        l141.cast(),
+                                                                        len143,
+                                                                        len143,
+                                                                    );
+                                                                    let l144 = *base
+                                                                        .add(112 + 67 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<i32>();
+                                                                    let l145 = *base
+                                                                        .add(116 + 67 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
                                                                     super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                        path: _rt::string_lift(bytes139),
+                                                                        path: _rt::string_lift(bytes143),
                                                                         position: super::super::super::webcyclone::plugin::text::Position {
-                                                                            line: l140 as u32,
-                                                                            character: l141 as u32,
+                                                                            line: l144 as u32,
+                                                                            character: l145 as u32,
                                                                         },
                                                                     }
                                                                 };
@@ -19535,109 +19603,109 @@ pub mod webcyclone {
                                                         },
                                                     }
                                                 };
-                                                PortState::Stale(e163)
+                                                PortState::Stale(e167)
                                             }
                                             n => {
                                                 debug_assert_eq!(n, 5, "invalid enum discriminant");
-                                                let e163 = {
-                                                    let l142 = *base
-                                                        .add(104 + 52 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
-                                                    let l143 = *base
-                                                        .add(104 + 53 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len144 = l143;
-                                                    let bytes144 = _rt::Vec::from_raw_parts(
-                                                        l142.cast(),
-                                                        len144,
-                                                        len144,
-                                                    );
-                                                    let l145 = *base
-                                                        .add(104 + 54 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>();
+                                                let e167 = {
                                                     let l146 = *base
-                                                        .add(104 + 55 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len147 = l146;
-                                                    let bytes147 = _rt::Vec::from_raw_parts(
-                                                        l145.cast(),
-                                                        len147,
-                                                        len147,
-                                                    );
-                                                    let l148 = *base
-                                                        .add(104 + 56 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 54 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l147 = *base
+                                                        .add(112 + 55 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len148 = l147;
+                                                    let bytes148 = _rt::Vec::from_raw_parts(
+                                                        l146.cast(),
+                                                        len148,
+                                                        len148,
+                                                    );
                                                     let l149 = *base
-                                                        .add(104 + 57 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len150 = l149;
-                                                    let bytes150 = _rt::Vec::from_raw_parts(
-                                                        l148.cast(),
-                                                        len150,
-                                                        len150,
-                                                    );
-                                                    let l151 = *base
-                                                        .add(104 + 58 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 56 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
+                                                    let l150 = *base
+                                                        .add(112 + 57 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len151 = l150;
+                                                    let bytes151 = _rt::Vec::from_raw_parts(
+                                                        l149.cast(),
+                                                        len151,
+                                                        len151,
+                                                    );
                                                     let l152 = *base
-                                                        .add(104 + 59 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>();
-                                                    let len153 = l152;
-                                                    let bytes153 = _rt::Vec::from_raw_parts(
-                                                        l151.cast(),
-                                                        len153,
-                                                        len153,
-                                                    );
-                                                    let l154 = *base
-                                                        .add(104 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .add(112 + 58 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<*mut u8>();
-                                                    let l155 = *base
-                                                        .add(104 + 61 * ::core::mem::size_of::<*const u8>())
+                                                    let l153 = *base
+                                                        .add(112 + 59 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<usize>();
-                                                    let len156 = l155;
-                                                    let bytes156 = _rt::Vec::from_raw_parts(
-                                                        l154.cast(),
-                                                        len156,
-                                                        len156,
+                                                    let len154 = l153;
+                                                    let bytes154 = _rt::Vec::from_raw_parts(
+                                                        l152.cast(),
+                                                        len154,
+                                                        len154,
                                                     );
-                                                    let l157 = i32::from(
+                                                    let l155 = *base
+                                                        .add(112 + 60 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l156 = *base
+                                                        .add(112 + 61 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len157 = l156;
+                                                    let bytes157 = _rt::Vec::from_raw_parts(
+                                                        l155.cast(),
+                                                        len157,
+                                                        len157,
+                                                    );
+                                                    let l158 = *base
+                                                        .add(112 + 62 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<*mut u8>();
+                                                    let l159 = *base
+                                                        .add(112 + 63 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len160 = l159;
+                                                    let bytes160 = _rt::Vec::from_raw_parts(
+                                                        l158.cast(),
+                                                        len160,
+                                                        len160,
+                                                    );
+                                                    let l161 = i32::from(
                                                         *base
-                                                            .add(104 + 62 * ::core::mem::size_of::<*const u8>())
+                                                            .add(112 + 64 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<u8>(),
                                                     );
                                                     super::super::super::webcyclone::plugin::errors::ApiError {
-                                                        code: _rt::string_lift(bytes144),
-                                                        place: _rt::string_lift(bytes147),
-                                                        message: _rt::string_lift(bytes150),
-                                                        expected: _rt::string_lift(bytes153),
-                                                        fix: _rt::string_lift(bytes156),
-                                                        source: match l157 {
+                                                        code: _rt::string_lift(bytes148),
+                                                        place: _rt::string_lift(bytes151),
+                                                        message: _rt::string_lift(bytes154),
+                                                        expected: _rt::string_lift(bytes157),
+                                                        fix: _rt::string_lift(bytes160),
+                                                        source: match l161 {
                                                             0 => None,
                                                             1 => {
                                                                 let e = {
-                                                                    let l158 = *base
-                                                                        .add(104 + 63 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>();
-                                                                    let l159 = *base
-                                                                        .add(104 + 64 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>();
-                                                                    let len160 = l159;
-                                                                    let bytes160 = _rt::Vec::from_raw_parts(
-                                                                        l158.cast(),
-                                                                        len160,
-                                                                        len160,
-                                                                    );
-                                                                    let l161 = *base
-                                                                        .add(104 + 65 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<i32>();
                                                                     let l162 = *base
-                                                                        .add(108 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .add(112 + 65 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<*mut u8>();
+                                                                    let l163 = *base
+                                                                        .add(112 + 66 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>();
+                                                                    let len164 = l163;
+                                                                    let bytes164 = _rt::Vec::from_raw_parts(
+                                                                        l162.cast(),
+                                                                        len164,
+                                                                        len164,
+                                                                    );
+                                                                    let l165 = *base
+                                                                        .add(112 + 67 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<i32>();
+                                                                    let l166 = *base
+                                                                        .add(116 + 67 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<i32>();
                                                                     super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                        path: _rt::string_lift(bytes160),
+                                                                        path: _rt::string_lift(bytes164),
                                                                         position: super::super::super::webcyclone::plugin::text::Position {
-                                                                            line: l161 as u32,
-                                                                            character: l162 as u32,
+                                                                            line: l165 as u32,
+                                                                            character: l166 as u32,
                                                                         },
                                                                     }
                                                                 };
@@ -19647,13 +19715,13 @@ pub mod webcyclone {
                                                         },
                                                     }
                                                 };
-                                                PortState::FellBack(e163)
+                                                PortState::FellBack(e167)
                                             }
                                         };
                                         PluginSummary {
                                             id: _rt::string_lift(bytes7),
                                             name: _rt::string_lift(bytes10),
-                                            version: match l11 {
+                                            author: match l11 {
                                                 0 => None,
                                                 1 => {
                                                     let e = {
@@ -19675,33 +19743,33 @@ pub mod webcyclone {
                                                 }
                                                 _ => _rt::invalid_enum_discriminant(),
                                             },
-                                            origin: PluginOrigin::_lift(l15 as u8),
-                                            state: v38,
-                                            frozen: _rt::bool_lift(l39 as u8),
-                                            draft_differs: _rt::bool_lift(l40 as u8),
-                                            folder: match l41 {
+                                            version: match l15 {
                                                 0 => None,
                                                 1 => {
                                                     let e = {
-                                                        let l42 = *base
-                                                            .add(8 + 24 * ::core::mem::size_of::<*const u8>())
+                                                        let l16 = *base
+                                                            .add(8 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<*mut u8>();
-                                                        let l43 = *base
-                                                            .add(8 + 25 * ::core::mem::size_of::<*const u8>())
+                                                        let l17 = *base
+                                                            .add(9 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<usize>();
-                                                        let len44 = l43;
-                                                        let bytes44 = _rt::Vec::from_raw_parts(
-                                                            l42.cast(),
-                                                            len44,
-                                                            len44,
+                                                        let len18 = l17;
+                                                        let bytes18 = _rt::Vec::from_raw_parts(
+                                                            l16.cast(),
+                                                            len18,
+                                                            len18,
                                                         );
-                                                        _rt::string_lift(bytes44)
+                                                        _rt::string_lift(bytes18)
                                                     };
                                                     Some(e)
                                                 }
                                                 _ => _rt::invalid_enum_discriminant(),
                                             },
-                                            owner: match l45 {
+                                            origin: PluginOrigin::_lift(l19 as u8),
+                                            state: v42,
+                                            frozen: _rt::bool_lift(l43 as u8),
+                                            draft_differs: _rt::bool_lift(l44 as u8),
+                                            folder: match l45 {
                                                 0 => None,
                                                 1 => {
                                                     let e = {
@@ -19723,130 +19791,152 @@ pub mod webcyclone {
                                                 }
                                                 _ => _rt::invalid_enum_discriminant(),
                                             },
-                                            problems: result72,
-                                            permissions: result81,
-                                            asking: _rt::bool_lift(l82 as u8),
+                                            owner: match l49 {
+                                                0 => None,
+                                                1 => {
+                                                    let e = {
+                                                        let l50 = *base
+                                                            .add(8 + 30 * ::core::mem::size_of::<*const u8>())
+                                                            .cast::<*mut u8>();
+                                                        let l51 = *base
+                                                            .add(8 + 31 * ::core::mem::size_of::<*const u8>())
+                                                            .cast::<usize>();
+                                                        let len52 = l51;
+                                                        let bytes52 = _rt::Vec::from_raw_parts(
+                                                            l50.cast(),
+                                                            len52,
+                                                            len52,
+                                                        );
+                                                        _rt::string_lift(bytes52)
+                                                    };
+                                                    Some(e)
+                                                }
+                                                _ => _rt::invalid_enum_discriminant(),
+                                            },
+                                            problems: result76,
+                                            permissions: result85,
+                                            asking: _rt::bool_lift(l86 as u8),
                                             account: PluginAccount {
-                                                calls: l83 as u64,
-                                                errors: l84 as u64,
-                                                total_microseconds: l85 as u64,
-                                                worst_microseconds: l86 as u64,
-                                                memory_bytes: match l87 {
+                                                calls: l87 as u64,
+                                                errors: l88 as u64,
+                                                total_microseconds: l89 as u64,
+                                                worst_microseconds: l90 as u64,
+                                                memory_bytes: match l91 {
                                                     0 => None,
                                                     1 => {
                                                         let e = {
-                                                            let l88 = *base
-                                                                .add(48 + 34 * ::core::mem::size_of::<*const u8>())
+                                                            let l92 = *base
+                                                                .add(56 + 36 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<i64>();
-                                                            l88 as u64
+                                                            l92 as u64
                                                         };
                                                         Some(e)
                                                     }
                                                     _ => _rt::invalid_enum_discriminant(),
                                                 },
-                                                reloads: l89 as u64,
-                                                last_error: match l90 {
+                                                reloads: l93 as u64,
+                                                last_error: match l94 {
                                                     0 => None,
                                                     1 => {
                                                         let e = {
-                                                            let l91 = *base
-                                                                .add(64 + 35 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>();
-                                                            let l92 = *base
-                                                                .add(64 + 36 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>();
-                                                            let len93 = l92;
-                                                            let bytes93 = _rt::Vec::from_raw_parts(
-                                                                l91.cast(),
-                                                                len93,
-                                                                len93,
-                                                            );
-                                                            let l94 = *base
-                                                                .add(64 + 37 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>();
                                                             let l95 = *base
-                                                                .add(64 + 38 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>();
-                                                            let len96 = l95;
-                                                            let bytes96 = _rt::Vec::from_raw_parts(
-                                                                l94.cast(),
-                                                                len96,
-                                                                len96,
-                                                            );
-                                                            let l97 = *base
-                                                                .add(64 + 39 * ::core::mem::size_of::<*const u8>())
+                                                                .add(72 + 37 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>();
+                                                            let l96 = *base
+                                                                .add(72 + 38 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>();
+                                                            let len97 = l96;
+                                                            let bytes97 = _rt::Vec::from_raw_parts(
+                                                                l95.cast(),
+                                                                len97,
+                                                                len97,
+                                                            );
                                                             let l98 = *base
-                                                                .add(64 + 40 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>();
-                                                            let len99 = l98;
-                                                            let bytes99 = _rt::Vec::from_raw_parts(
-                                                                l97.cast(),
-                                                                len99,
-                                                                len99,
-                                                            );
-                                                            let l100 = *base
-                                                                .add(64 + 41 * ::core::mem::size_of::<*const u8>())
+                                                                .add(72 + 39 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>();
+                                                            let l99 = *base
+                                                                .add(72 + 40 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>();
+                                                            let len100 = l99;
+                                                            let bytes100 = _rt::Vec::from_raw_parts(
+                                                                l98.cast(),
+                                                                len100,
+                                                                len100,
+                                                            );
                                                             let l101 = *base
-                                                                .add(64 + 42 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>();
-                                                            let len102 = l101;
-                                                            let bytes102 = _rt::Vec::from_raw_parts(
-                                                                l100.cast(),
-                                                                len102,
-                                                                len102,
-                                                            );
-                                                            let l103 = *base
-                                                                .add(64 + 43 * ::core::mem::size_of::<*const u8>())
+                                                                .add(72 + 41 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>();
-                                                            let l104 = *base
-                                                                .add(64 + 44 * ::core::mem::size_of::<*const u8>())
+                                                            let l102 = *base
+                                                                .add(72 + 42 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<usize>();
-                                                            let len105 = l104;
-                                                            let bytes105 = _rt::Vec::from_raw_parts(
-                                                                l103.cast(),
-                                                                len105,
-                                                                len105,
+                                                            let len103 = l102;
+                                                            let bytes103 = _rt::Vec::from_raw_parts(
+                                                                l101.cast(),
+                                                                len103,
+                                                                len103,
                                                             );
-                                                            let l106 = i32::from(
+                                                            let l104 = *base
+                                                                .add(72 + 43 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>();
+                                                            let l105 = *base
+                                                                .add(72 + 44 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>();
+                                                            let len106 = l105;
+                                                            let bytes106 = _rt::Vec::from_raw_parts(
+                                                                l104.cast(),
+                                                                len106,
+                                                                len106,
+                                                            );
+                                                            let l107 = *base
+                                                                .add(72 + 45 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>();
+                                                            let l108 = *base
+                                                                .add(72 + 46 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>();
+                                                            let len109 = l108;
+                                                            let bytes109 = _rt::Vec::from_raw_parts(
+                                                                l107.cast(),
+                                                                len109,
+                                                                len109,
+                                                            );
+                                                            let l110 = i32::from(
                                                                 *base
-                                                                    .add(64 + 45 * ::core::mem::size_of::<*const u8>())
+                                                                    .add(72 + 47 * ::core::mem::size_of::<*const u8>())
                                                                     .cast::<u8>(),
                                                             );
                                                             super::super::super::webcyclone::plugin::errors::ApiError {
-                                                                code: _rt::string_lift(bytes93),
-                                                                place: _rt::string_lift(bytes96),
-                                                                message: _rt::string_lift(bytes99),
-                                                                expected: _rt::string_lift(bytes102),
-                                                                fix: _rt::string_lift(bytes105),
-                                                                source: match l106 {
+                                                                code: _rt::string_lift(bytes97),
+                                                                place: _rt::string_lift(bytes100),
+                                                                message: _rt::string_lift(bytes103),
+                                                                expected: _rt::string_lift(bytes106),
+                                                                fix: _rt::string_lift(bytes109),
+                                                                source: match l110 {
                                                                     0 => None,
                                                                     1 => {
                                                                         let e = {
-                                                                            let l107 = *base
-                                                                                .add(64 + 46 * ::core::mem::size_of::<*const u8>())
-                                                                                .cast::<*mut u8>();
-                                                                            let l108 = *base
-                                                                                .add(64 + 47 * ::core::mem::size_of::<*const u8>())
-                                                                                .cast::<usize>();
-                                                                            let len109 = l108;
-                                                                            let bytes109 = _rt::Vec::from_raw_parts(
-                                                                                l107.cast(),
-                                                                                len109,
-                                                                                len109,
-                                                                            );
-                                                                            let l110 = *base
-                                                                                .add(64 + 48 * ::core::mem::size_of::<*const u8>())
-                                                                                .cast::<i32>();
                                                                             let l111 = *base
-                                                                                .add(68 + 48 * ::core::mem::size_of::<*const u8>())
+                                                                                .add(72 + 48 * ::core::mem::size_of::<*const u8>())
+                                                                                .cast::<*mut u8>();
+                                                                            let l112 = *base
+                                                                                .add(72 + 49 * ::core::mem::size_of::<*const u8>())
+                                                                                .cast::<usize>();
+                                                                            let len113 = l112;
+                                                                            let bytes113 = _rt::Vec::from_raw_parts(
+                                                                                l111.cast(),
+                                                                                len113,
+                                                                                len113,
+                                                                            );
+                                                                            let l114 = *base
+                                                                                .add(72 + 50 * ::core::mem::size_of::<*const u8>())
+                                                                                .cast::<i32>();
+                                                                            let l115 = *base
+                                                                                .add(76 + 50 * ::core::mem::size_of::<*const u8>())
                                                                                 .cast::<i32>();
                                                                             super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                                                path: _rt::string_lift(bytes109),
+                                                                                path: _rt::string_lift(bytes113),
                                                                                 position: super::super::super::webcyclone::plugin::text::Position {
-                                                                                    line: l110 as u32,
-                                                                                    character: l111 as u32,
+                                                                                    line: l114 as u32,
+                                                                                    character: l115 as u32,
                                                                                 },
                                                                             }
                                                                         };
@@ -19860,169 +19950,169 @@ pub mod webcyclone {
                                                     }
                                                     _ => _rt::invalid_enum_discriminant(),
                                                 },
-                                                code_microseconds: match l112 {
+                                                code_microseconds: match l116 {
                                                     0 => None,
                                                     1 => {
                                                         let e = {
-                                                            let l113 = *base
-                                                                .add(80 + 48 * ::core::mem::size_of::<*const u8>())
+                                                            let l117 = *base
+                                                                .add(88 + 50 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<i64>();
-                                                            l113 as u64
+                                                            l117 as u64
                                                         };
                                                         Some(e)
                                                     }
                                                     _ => _rt::invalid_enum_discriminant(),
                                                 },
-                                                busiest_code_microseconds: match l114 {
+                                                busiest_code_microseconds: match l118 {
                                                     0 => None,
                                                     1 => {
                                                         let e = {
-                                                            let l115 = *base
-                                                                .add(96 + 48 * ::core::mem::size_of::<*const u8>())
+                                                            let l119 = *base
+                                                                .add(104 + 50 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<i64>();
-                                                            l115 as u64
+                                                            l119 as u64
                                                         };
                                                         Some(e)
                                                     }
                                                     _ => _rt::invalid_enum_discriminant(),
                                                 },
                                             },
-                                            recording: match l116 {
+                                            recording: match l120 {
                                                 0 => None,
                                                 1 => {
                                                     let e = {
-                                                        let l117 = *base
-                                                            .add(104 + 49 * ::core::mem::size_of::<*const u8>())
+                                                        let l121 = *base
+                                                            .add(112 + 51 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<*mut u8>();
-                                                        let l118 = *base
-                                                            .add(104 + 50 * ::core::mem::size_of::<*const u8>())
+                                                        let l122 = *base
+                                                            .add(112 + 52 * ::core::mem::size_of::<*const u8>())
                                                             .cast::<usize>();
-                                                        let len119 = l118;
-                                                        let bytes119 = _rt::Vec::from_raw_parts(
-                                                            l117.cast(),
-                                                            len119,
-                                                            len119,
+                                                        let len123 = l122;
+                                                        let bytes123 = _rt::Vec::from_raw_parts(
+                                                            l121.cast(),
+                                                            len123,
+                                                            len123,
                                                         );
-                                                        _rt::string_lift(bytes119)
+                                                        _rt::string_lift(bytes123)
                                                     };
                                                     Some(e)
                                                 }
                                                 _ => _rt::invalid_enum_discriminant(),
                                             },
-                                            port: v163,
+                                            port: v167,
                                         }
                                     };
-                                    result164.push(e164);
+                                    result168.push(e168);
                                 }
                                 _rt::cabi_dealloc(
-                                    base164,
-                                    len164 * (120 + 64 * ::core::mem::size_of::<*const u8>()),
+                                    base168,
+                                    len168 * (128 + 66 * ::core::mem::size_of::<*const u8>()),
                                     8,
                                 );
-                                result164
+                                result168
                             };
                             Ok(e)
                         }
                         1 => {
                             let e = {
-                                let l165 = *ptr0
+                                let l169 = *ptr0
                                     .add(::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l166 = *ptr0
+                                let l170 = *ptr0
                                     .add(2 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len167 = l166;
-                                let bytes167 = _rt::Vec::from_raw_parts(
-                                    l165.cast(),
-                                    len167,
-                                    len167,
+                                let len171 = l170;
+                                let bytes171 = _rt::Vec::from_raw_parts(
+                                    l169.cast(),
+                                    len171,
+                                    len171,
                                 );
-                                let l168 = *ptr0
+                                let l172 = *ptr0
                                     .add(3 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l169 = *ptr0
+                                let l173 = *ptr0
                                     .add(4 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len170 = l169;
-                                let bytes170 = _rt::Vec::from_raw_parts(
-                                    l168.cast(),
-                                    len170,
-                                    len170,
+                                let len174 = l173;
+                                let bytes174 = _rt::Vec::from_raw_parts(
+                                    l172.cast(),
+                                    len174,
+                                    len174,
                                 );
-                                let l171 = *ptr0
+                                let l175 = *ptr0
                                     .add(5 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l172 = *ptr0
+                                let l176 = *ptr0
                                     .add(6 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len173 = l172;
-                                let bytes173 = _rt::Vec::from_raw_parts(
-                                    l171.cast(),
-                                    len173,
-                                    len173,
+                                let len177 = l176;
+                                let bytes177 = _rt::Vec::from_raw_parts(
+                                    l175.cast(),
+                                    len177,
+                                    len177,
                                 );
-                                let l174 = *ptr0
+                                let l178 = *ptr0
                                     .add(7 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l175 = *ptr0
+                                let l179 = *ptr0
                                     .add(8 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len176 = l175;
-                                let bytes176 = _rt::Vec::from_raw_parts(
-                                    l174.cast(),
-                                    len176,
-                                    len176,
+                                let len180 = l179;
+                                let bytes180 = _rt::Vec::from_raw_parts(
+                                    l178.cast(),
+                                    len180,
+                                    len180,
                                 );
-                                let l177 = *ptr0
+                                let l181 = *ptr0
                                     .add(9 * ::core::mem::size_of::<*const u8>())
                                     .cast::<*mut u8>();
-                                let l178 = *ptr0
+                                let l182 = *ptr0
                                     .add(10 * ::core::mem::size_of::<*const u8>())
                                     .cast::<usize>();
-                                let len179 = l178;
-                                let bytes179 = _rt::Vec::from_raw_parts(
-                                    l177.cast(),
-                                    len179,
-                                    len179,
+                                let len183 = l182;
+                                let bytes183 = _rt::Vec::from_raw_parts(
+                                    l181.cast(),
+                                    len183,
+                                    len183,
                                 );
-                                let l180 = i32::from(
+                                let l184 = i32::from(
                                     *ptr0
                                         .add(11 * ::core::mem::size_of::<*const u8>())
                                         .cast::<u8>(),
                                 );
                                 super::super::super::webcyclone::plugin::errors::ApiError {
-                                    code: _rt::string_lift(bytes167),
-                                    place: _rt::string_lift(bytes170),
-                                    message: _rt::string_lift(bytes173),
-                                    expected: _rt::string_lift(bytes176),
-                                    fix: _rt::string_lift(bytes179),
-                                    source: match l180 {
+                                    code: _rt::string_lift(bytes171),
+                                    place: _rt::string_lift(bytes174),
+                                    message: _rt::string_lift(bytes177),
+                                    expected: _rt::string_lift(bytes180),
+                                    fix: _rt::string_lift(bytes183),
+                                    source: match l184 {
                                         0 => None,
                                         1 => {
                                             let e = {
-                                                let l181 = *ptr0
+                                                let l185 = *ptr0
                                                     .add(12 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<*mut u8>();
-                                                let l182 = *ptr0
+                                                let l186 = *ptr0
                                                     .add(13 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<usize>();
-                                                let len183 = l182;
-                                                let bytes183 = _rt::Vec::from_raw_parts(
-                                                    l181.cast(),
-                                                    len183,
-                                                    len183,
+                                                let len187 = l186;
+                                                let bytes187 = _rt::Vec::from_raw_parts(
+                                                    l185.cast(),
+                                                    len187,
+                                                    len187,
                                                 );
-                                                let l184 = *ptr0
+                                                let l188 = *ptr0
                                                     .add(14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
-                                                let l185 = *ptr0
+                                                let l189 = *ptr0
                                                     .add(4 + 14 * ::core::mem::size_of::<*const u8>())
                                                     .cast::<i32>();
                                                 super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                    path: _rt::string_lift(bytes183),
+                                                    path: _rt::string_lift(bytes187),
                                                     position: super::super::super::webcyclone::plugin::text::Position {
-                                                        line: l184 as u32,
-                                                        character: l185 as u32,
+                                                        line: l188 as u32,
+                                                        character: l189 as u32,
                                                     },
                                                 }
                                             };
@@ -20036,7 +20126,7 @@ pub mod webcyclone {
                         }
                         _ => _rt::invalid_enum_discriminant(),
                     };
-                    result186
+                    result190
                 }
             }
             #[allow(unused_unsafe, clippy::all)]
@@ -20064,7 +20154,7 @@ pub mod webcyclone {
                     let len0 = vec0.len();
                     let ptr1 = ret_area.0.as_mut_ptr().cast::<u8>();
                     #[cfg(target_arch = "wasm32")]
-                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.2")]
+                    #[link(wasm_import_module = "webcyclone:plugin/plugins@0.4.3")]
                     unsafe extern "C" {
                         #[link_name = "console"]
                         fn wit_import2(_: *mut u8, _: usize, _: i32, _: *mut u8);
@@ -20278,7 +20368,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]changed"]
@@ -20484,7 +20574,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]reload"]
@@ -20703,7 +20793,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]set-enabled"]
@@ -20930,7 +21020,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]freeze"]
@@ -21146,7 +21236,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]unfreeze"]
@@ -21362,7 +21452,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]show-folder"]
@@ -21583,7 +21673,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]start-recording"]
@@ -21815,7 +21905,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]stop-recording"]
@@ -22063,7 +22153,7 @@ pub mod webcyclone {
                         ) -> u32 {
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "webcyclone:plugin/plugins@0.4.2"
+                                wasm_import_module = "webcyclone:plugin/plugins@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[async-lower]agent-session"]
@@ -24078,7 +24168,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/command-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/command-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -24166,22 +24256,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_command_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_command_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/command-handler@0.4.2#run")]
+                        "[async-lift]webcyclone:plugin/command-handler@0.4.3#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_run_cabi::<$ty > (arg0, arg1, arg2,
                         arg3) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/command-handler@0.4.2#run")]
+                        "[callback][async-lift]webcyclone:plugin/command-handler@0.4.3#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_command_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_command_handler_0_4_3_cabi;
             }
             /// What a plugin that reacts to changes of its settings implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -24389,7 +24479,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/settings-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/settings-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]changed"]
@@ -24478,23 +24568,23 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_settings_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_settings_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/settings-handler@0.4.2#changed")]
+                        "[async-lift]webcyclone:plugin/settings-handler@0.4.3#changed")]
                         unsafe extern "C" fn export_changed(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : ::core::mem::MaybeUninit::< u64 >, arg4
                         : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_changed_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/settings-handler@0.4.2#changed")]
+                        "[callback][async-lift]webcyclone:plugin/settings-handler@0.4.3#changed")]
                         unsafe extern "C" fn _callback_changed(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_changed(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_settings_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_settings_handler_0_4_3_cabi;
             }
             /// What a plugin with tool windows implements. The core calls the function of the content kind of
             /// the window, the key `content` of its `[[tool-window]]` in `plugin.toml`; a plugin answers the other ones with
@@ -24566,37 +24656,37 @@ pub mod exports {
                                     .await
                             };
                             let (
-                                result29_0,
-                                result29_1,
-                                result29_2,
-                                result29_3,
-                                result29_4,
-                                result29_5,
-                                result29_6,
-                                result29_7,
-                                result29_8,
-                                result29_9,
-                                result29_10,
-                                result29_11,
-                                result29_12,
-                                result29_13,
-                                result29_14,
-                                result29_15,
+                                result30_0,
+                                result30_1,
+                                result30_2,
+                                result30_3,
+                                result30_4,
+                                result30_5,
+                                result30_6,
+                                result30_7,
+                                result30_8,
+                                result30_9,
+                                result30_10,
+                                result30_11,
+                                result30_12,
+                                result30_13,
+                                result30_14,
+                                result30_15,
                             ) = match result2 {
                                 Ok(e) => {
-                                    let vec18 = e;
-                                    let len18 = vec18.len();
-                                    let layout18 = _rt::alloc::Layout::from_size_align(
-                                            vec18.len() * (21 * ::core::mem::size_of::<*const u8>()),
+                                    let vec19 = e;
+                                    let len19 = vec19.len();
+                                    let layout19 = _rt::alloc::Layout::from_size_align(
+                                            vec19.len() * (21 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         )
                                         .unwrap();
-                                    let (result18, _cleanup18) = wit_bindgen::rt::Cleanup::new(
-                                        layout18,
+                                    let (result19, _cleanup19) = wit_bindgen::rt::Cleanup::new(
+                                        layout19,
                                     );
-                                    cleanup_list.extend(_cleanup18);
-                                    for (i, e) in vec18.into_iter().enumerate() {
-                                        let base = result18
+                                    cleanup_list.extend(_cleanup19);
+                                    for (i, e) in vec19.into_iter().enumerate() {
+                                        let base = result19
                                             .add(i * (21 * ::core::mem::size_of::<*const u8>()));
                                         {
                                             let super::super::super::super::webcyclone::plugin::tool_windows::TreeNode {
@@ -24731,9 +24821,9 @@ pub mod exports {
                                                     *base
                                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
-                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V16;
+                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V17;
                                                     match e {
-                                                        V16::File(e) => {
+                                                        V17::File(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (0i32) as u8;
@@ -24747,12 +24837,12 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>() = ptr15.cast_mut();
                                                         }
-                                                        V16::Directory => {
+                                                        V17::Directory => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (1i32) as u8;
                                                         }
-                                                        V16::Symbol(e) => {
+                                                        V17::Symbol(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (2i32) as u8;
@@ -24760,7 +24850,7 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V16::Severity(e) => {
+                                                        V17::Severity(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (3i32) as u8;
@@ -24768,13 +24858,27 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V16::Action(e) => {
+                                                        V17::Action(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (4i32) as u8;
                                                             *base
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                                        }
+                                                        V17::Picture(e) => {
+                                                            *base
+                                                                .add(13 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<u8>() = (5i32) as u8;
+                                                            let vec16 = e;
+                                                            let ptr16 = vec16.as_ptr().cast::<u8>();
+                                                            let len16 = vec16.len();
+                                                            *base
+                                                                .add(15 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>() = len16;
+                                                            *base
+                                                                .add(14 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>() = ptr16.cast_mut();
                                                         }
                                                     }
                                                 }
@@ -24807,15 +24911,15 @@ pub mod exports {
                                                     *base
                                                         .add(17 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
-                                                    let vec17 = e;
-                                                    let ptr17 = vec17.as_ptr().cast::<u8>();
-                                                    let len17 = vec17.len();
+                                                    let vec18 = e;
+                                                    let ptr18 = vec18.as_ptr().cast::<u8>();
+                                                    let len18 = vec18.len();
                                                     *base
                                                         .add(19 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len17;
+                                                        .cast::<usize>() = len18;
                                                     *base
                                                         .add(18 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>() = ptr17.cast_mut();
+                                                        .cast::<*mut u8>() = ptr18.cast_mut();
                                                 }
                                                 None => {
                                                     *base
@@ -24845,8 +24949,8 @@ pub mod exports {
                                     }
                                     (
                                         0i32,
-                                        result18,
-                                        len18,
+                                        result19,
+                                        len19,
                                         ::core::ptr::null_mut(),
                                         0usize,
                                         ::core::ptr::null_mut(),
@@ -24864,61 +24968,59 @@ pub mod exports {
                                 }
                                 Err(e) => {
                                     let super::super::super::super::webcyclone::plugin::errors::ApiError {
-                                        code: code19,
-                                        place: place19,
-                                        message: message19,
-                                        expected: expected19,
-                                        fix: fix19,
-                                        source: source19,
+                                        code: code20,
+                                        place: place20,
+                                        message: message20,
+                                        expected: expected20,
+                                        fix: fix20,
+                                        source: source20,
                                     } = e;
-                                    let vec20 = code19;
-                                    let ptr20 = vec20.as_ptr().cast::<u8>();
-                                    let len20 = vec20.len();
-                                    let vec21 = place19;
+                                    let vec21 = code20;
                                     let ptr21 = vec21.as_ptr().cast::<u8>();
                                     let len21 = vec21.len();
-                                    let vec22 = message19;
+                                    let vec22 = place20;
                                     let ptr22 = vec22.as_ptr().cast::<u8>();
                                     let len22 = vec22.len();
-                                    let vec23 = expected19;
+                                    let vec23 = message20;
                                     let ptr23 = vec23.as_ptr().cast::<u8>();
                                     let len23 = vec23.len();
-                                    let vec24 = fix19;
+                                    let vec24 = expected20;
                                     let ptr24 = vec24.as_ptr().cast::<u8>();
                                     let len24 = vec24.len();
+                                    let vec25 = fix20;
+                                    let ptr25 = vec25.as_ptr().cast::<u8>();
+                                    let len25 = vec25.len();
                                     let (
-                                        result28_0,
-                                        result28_1,
-                                        result28_2,
-                                        result28_3,
-                                        result28_4,
-                                    ) = match source19 {
+                                        result29_0,
+                                        result29_1,
+                                        result29_2,
+                                        result29_3,
+                                        result29_4,
+                                    ) = match source20 {
                                         Some(e) => {
                                             let super::super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                path: path25,
-                                                position: position25,
+                                                path: path26,
+                                                position: position26,
                                             } = e;
-                                            let vec26 = path25;
-                                            let ptr26 = vec26.as_ptr().cast::<u8>();
-                                            let len26 = vec26.len();
+                                            let vec27 = path26;
+                                            let ptr27 = vec27.as_ptr().cast::<u8>();
+                                            let len27 = vec27.len();
                                             let super::super::super::super::webcyclone::plugin::text::Position {
-                                                line: line27,
-                                                character: character27,
-                                            } = position25;
+                                                line: line28,
+                                                character: character28,
+                                            } = position26;
                                             (
                                                 1i32,
-                                                ptr26.cast_mut(),
-                                                len26,
-                                                _rt::as_i32(line27),
-                                                _rt::as_i32(character27),
+                                                ptr27.cast_mut(),
+                                                len27,
+                                                _rt::as_i32(line28),
+                                                _rt::as_i32(character28),
                                             )
                                         }
                                         None => (0i32, ::core::ptr::null_mut(), 0usize, 0i32, 0i32),
                                     };
                                     (
                                         1i32,
-                                        ptr20.cast_mut(),
-                                        len20,
                                         ptr21.cast_mut(),
                                         len21,
                                         ptr22.cast_mut(),
@@ -24927,21 +25029,23 @@ pub mod exports {
                                         len23,
                                         ptr24.cast_mut(),
                                         len24,
-                                        result28_0,
-                                        result28_1,
-                                        result28_2,
-                                        result28_3,
-                                        result28_4,
+                                        ptr25.cast_mut(),
+                                        len25,
+                                        result29_0,
+                                        result29_1,
+                                        result29_2,
+                                        result29_3,
+                                        result29_4,
                                     )
                                 }
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]tree-children"]
-                                fn wit_import30(
+                                fn wit_import31(
                                     _: i32,
                                     _: *mut u8,
                                     _: usize,
@@ -24961,7 +25065,7 @@ pub mod exports {
                                 );
                             }
                             #[cfg(not(target_arch = "wasm32"))]
-                            unsafe extern "C" fn wit_import30(
+                            unsafe extern "C" fn wit_import31(
                                 _: i32,
                                 _: *mut u8,
                                 _: usize,
@@ -24982,23 +25086,23 @@ pub mod exports {
                                 unreachable!()
                             }
                             _task_cancel.forget();
-                            wit_import30(
-                                result29_0,
-                                result29_1,
-                                result29_2,
-                                result29_3,
-                                result29_4,
-                                result29_5,
-                                result29_6,
-                                result29_7,
-                                result29_8,
-                                result29_9,
-                                result29_10,
-                                result29_11,
-                                result29_12,
-                                result29_13,
-                                result29_14,
-                                result29_15,
+                            wit_import31(
+                                result30_0,
+                                result30_1,
+                                result30_2,
+                                result30_3,
+                                result30_4,
+                                result30_5,
+                                result30_6,
+                                result30_7,
+                                result30_8,
+                                result30_9,
+                                result30_10,
+                                result30_11,
+                                result30_12,
+                                result30_13,
+                                result30_14,
+                                result30_15,
                             );
                         })
                     }
@@ -25035,37 +25139,37 @@ pub mod exports {
                                 T_::list_items(_rt::string_lift(bytes0)).await
                             };
                             let (
-                                result27_0,
-                                result27_1,
-                                result27_2,
-                                result27_3,
-                                result27_4,
-                                result27_5,
-                                result27_6,
-                                result27_7,
-                                result27_8,
-                                result27_9,
-                                result27_10,
-                                result27_11,
-                                result27_12,
-                                result27_13,
-                                result27_14,
-                                result27_15,
+                                result28_0,
+                                result28_1,
+                                result28_2,
+                                result28_3,
+                                result28_4,
+                                result28_5,
+                                result28_6,
+                                result28_7,
+                                result28_8,
+                                result28_9,
+                                result28_10,
+                                result28_11,
+                                result28_12,
+                                result28_13,
+                                result28_14,
+                                result28_15,
                             ) = match result1 {
                                 Ok(e) => {
-                                    let vec16 = e;
-                                    let len16 = vec16.len();
-                                    let layout16 = _rt::alloc::Layout::from_size_align(
-                                            vec16.len() * (17 * ::core::mem::size_of::<*const u8>()),
+                                    let vec17 = e;
+                                    let len17 = vec17.len();
+                                    let layout17 = _rt::alloc::Layout::from_size_align(
+                                            vec17.len() * (17 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         )
                                         .unwrap();
-                                    let (result16, _cleanup16) = wit_bindgen::rt::Cleanup::new(
-                                        layout16,
+                                    let (result17, _cleanup17) = wit_bindgen::rt::Cleanup::new(
+                                        layout17,
                                     );
-                                    cleanup_list.extend(_cleanup16);
-                                    for (i, e) in vec16.into_iter().enumerate() {
-                                        let base = result16
+                                    cleanup_list.extend(_cleanup17);
+                                    for (i, e) in vec17.into_iter().enumerate() {
+                                        let base = result17
                                             .add(i * (17 * ::core::mem::size_of::<*const u8>()));
                                         {
                                             let super::super::super::super::webcyclone::plugin::tool_windows::ListItem {
@@ -25196,9 +25300,9 @@ pub mod exports {
                                                     *base
                                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
-                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V15;
+                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V16;
                                                     match e {
-                                                        V15::File(e) => {
+                                                        V16::File(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (0i32) as u8;
@@ -25212,12 +25316,12 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>() = ptr14.cast_mut();
                                                         }
-                                                        V15::Directory => {
+                                                        V16::Directory => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (1i32) as u8;
                                                         }
-                                                        V15::Symbol(e) => {
+                                                        V16::Symbol(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (2i32) as u8;
@@ -25225,7 +25329,7 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V15::Severity(e) => {
+                                                        V16::Severity(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (3i32) as u8;
@@ -25233,13 +25337,27 @@ pub mod exports {
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V15::Action(e) => {
+                                                        V16::Action(e) => {
                                                             *base
                                                                 .add(13 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (4i32) as u8;
                                                             *base
                                                                 .add(14 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                                        }
+                                                        V16::Picture(e) => {
+                                                            *base
+                                                                .add(13 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<u8>() = (5i32) as u8;
+                                                            let vec15 = e;
+                                                            let ptr15 = vec15.as_ptr().cast::<u8>();
+                                                            let len15 = vec15.len();
+                                                            *base
+                                                                .add(15 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>() = len15;
+                                                            *base
+                                                                .add(14 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>() = ptr15.cast_mut();
                                                         }
                                                     }
                                                 }
@@ -25271,8 +25389,8 @@ pub mod exports {
                                     }
                                     (
                                         0i32,
-                                        result16,
-                                        len16,
+                                        result17,
+                                        len17,
                                         ::core::ptr::null_mut(),
                                         0usize,
                                         ::core::ptr::null_mut(),
@@ -25290,61 +25408,59 @@ pub mod exports {
                                 }
                                 Err(e) => {
                                     let super::super::super::super::webcyclone::plugin::errors::ApiError {
-                                        code: code17,
-                                        place: place17,
-                                        message: message17,
-                                        expected: expected17,
-                                        fix: fix17,
-                                        source: source17,
+                                        code: code18,
+                                        place: place18,
+                                        message: message18,
+                                        expected: expected18,
+                                        fix: fix18,
+                                        source: source18,
                                     } = e;
-                                    let vec18 = code17;
-                                    let ptr18 = vec18.as_ptr().cast::<u8>();
-                                    let len18 = vec18.len();
-                                    let vec19 = place17;
+                                    let vec19 = code18;
                                     let ptr19 = vec19.as_ptr().cast::<u8>();
                                     let len19 = vec19.len();
-                                    let vec20 = message17;
+                                    let vec20 = place18;
                                     let ptr20 = vec20.as_ptr().cast::<u8>();
                                     let len20 = vec20.len();
-                                    let vec21 = expected17;
+                                    let vec21 = message18;
                                     let ptr21 = vec21.as_ptr().cast::<u8>();
                                     let len21 = vec21.len();
-                                    let vec22 = fix17;
+                                    let vec22 = expected18;
                                     let ptr22 = vec22.as_ptr().cast::<u8>();
                                     let len22 = vec22.len();
+                                    let vec23 = fix18;
+                                    let ptr23 = vec23.as_ptr().cast::<u8>();
+                                    let len23 = vec23.len();
                                     let (
-                                        result26_0,
-                                        result26_1,
-                                        result26_2,
-                                        result26_3,
-                                        result26_4,
-                                    ) = match source17 {
+                                        result27_0,
+                                        result27_1,
+                                        result27_2,
+                                        result27_3,
+                                        result27_4,
+                                    ) = match source18 {
                                         Some(e) => {
                                             let super::super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                path: path23,
-                                                position: position23,
+                                                path: path24,
+                                                position: position24,
                                             } = e;
-                                            let vec24 = path23;
-                                            let ptr24 = vec24.as_ptr().cast::<u8>();
-                                            let len24 = vec24.len();
+                                            let vec25 = path24;
+                                            let ptr25 = vec25.as_ptr().cast::<u8>();
+                                            let len25 = vec25.len();
                                             let super::super::super::super::webcyclone::plugin::text::Position {
-                                                line: line25,
-                                                character: character25,
-                                            } = position23;
+                                                line: line26,
+                                                character: character26,
+                                            } = position24;
                                             (
                                                 1i32,
-                                                ptr24.cast_mut(),
-                                                len24,
-                                                _rt::as_i32(line25),
-                                                _rt::as_i32(character25),
+                                                ptr25.cast_mut(),
+                                                len25,
+                                                _rt::as_i32(line26),
+                                                _rt::as_i32(character26),
                                             )
                                         }
                                         None => (0i32, ::core::ptr::null_mut(), 0usize, 0i32, 0i32),
                                     };
                                     (
                                         1i32,
-                                        ptr18.cast_mut(),
-                                        len18,
                                         ptr19.cast_mut(),
                                         len19,
                                         ptr20.cast_mut(),
@@ -25353,21 +25469,23 @@ pub mod exports {
                                         len21,
                                         ptr22.cast_mut(),
                                         len22,
-                                        result26_0,
-                                        result26_1,
-                                        result26_2,
-                                        result26_3,
-                                        result26_4,
+                                        ptr23.cast_mut(),
+                                        len23,
+                                        result27_0,
+                                        result27_1,
+                                        result27_2,
+                                        result27_3,
+                                        result27_4,
                                     )
                                 }
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]list-items"]
-                                fn wit_import28(
+                                fn wit_import29(
                                     _: i32,
                                     _: *mut u8,
                                     _: usize,
@@ -25387,7 +25505,7 @@ pub mod exports {
                                 );
                             }
                             #[cfg(not(target_arch = "wasm32"))]
-                            unsafe extern "C" fn wit_import28(
+                            unsafe extern "C" fn wit_import29(
                                 _: i32,
                                 _: *mut u8,
                                 _: usize,
@@ -25408,23 +25526,23 @@ pub mod exports {
                                 unreachable!()
                             }
                             _task_cancel.forget();
-                            wit_import28(
-                                result27_0,
-                                result27_1,
-                                result27_2,
-                                result27_3,
-                                result27_4,
-                                result27_5,
-                                result27_6,
-                                result27_7,
-                                result27_8,
-                                result27_9,
-                                result27_10,
-                                result27_11,
-                                result27_12,
-                                result27_13,
-                                result27_14,
-                                result27_15,
+                            wit_import29(
+                                result28_0,
+                                result28_1,
+                                result28_2,
+                                result28_3,
+                                result28_4,
+                                result28_5,
+                                result28_6,
+                                result28_7,
+                                result28_8,
+                                result28_9,
+                                result28_10,
+                                result28_11,
+                                result28_12,
+                                result28_13,
+                                result28_14,
+                                result28_15,
                             );
                         })
                     }
@@ -25575,7 +25693,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]text"]
@@ -25703,22 +25821,22 @@ pub mod exports {
                                     .await
                             };
                             let (
-                                result38_0,
-                                result38_1,
-                                result38_2,
-                                result38_3,
-                                result38_4,
-                                result38_5,
-                                result38_6,
-                                result38_7,
-                                result38_8,
-                                result38_9,
-                                result38_10,
-                                result38_11,
-                                result38_12,
-                                result38_13,
-                                result38_14,
-                                result38_15,
+                                result39_0,
+                                result39_1,
+                                result39_2,
+                                result39_3,
+                                result39_4,
+                                result39_5,
+                                result39_6,
+                                result39_7,
+                                result39_8,
+                                result39_9,
+                                result39_10,
+                                result39_11,
+                                result39_12,
+                                result39_13,
+                                result39_14,
+                                result39_15,
                             ) = match result2 {
                                 Ok(e) => {
                                     let super::super::super::super::webcyclone::plugin::tool_windows::TablePage {
@@ -25726,19 +25844,19 @@ pub mod exports {
                                         first: first3,
                                         rows: rows3,
                                     } = e;
-                                    let vec27 = rows3;
-                                    let len27 = vec27.len();
-                                    let layout27 = _rt::alloc::Layout::from_size_align(
-                                            vec27.len() * (4 * ::core::mem::size_of::<*const u8>()),
+                                    let vec28 = rows3;
+                                    let len28 = vec28.len();
+                                    let layout28 = _rt::alloc::Layout::from_size_align(
+                                            vec28.len() * (4 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         )
                                         .unwrap();
-                                    let (result27, _cleanup27) = wit_bindgen::rt::Cleanup::new(
-                                        layout27,
+                                    let (result28, _cleanup28) = wit_bindgen::rt::Cleanup::new(
+                                        layout28,
                                     );
-                                    cleanup_list.extend(_cleanup27);
-                                    for (i, e) in vec27.into_iter().enumerate() {
-                                        let base = result27
+                                    cleanup_list.extend(_cleanup28);
+                                    for (i, e) in vec28.into_iter().enumerate() {
+                                        let base = result28
                                             .add(i * (4 * ::core::mem::size_of::<*const u8>()));
                                         {
                                             let super::super::super::super::webcyclone::plugin::tool_windows::TableRow {
@@ -25752,24 +25870,24 @@ pub mod exports {
                                                 .add(::core::mem::size_of::<*const u8>())
                                                 .cast::<usize>() = len5;
                                             *base.add(0).cast::<*mut u8>() = ptr5.cast_mut();
-                                            let vec26 = cells4;
-                                            let len26 = vec26.len();
-                                            let layout26 = _rt::alloc::Layout::from_size_align(
-                                                    vec26.len() * (8 + 8 * ::core::mem::size_of::<*const u8>()),
+                                            let vec27 = cells4;
+                                            let len27 = vec27.len();
+                                            let layout27 = _rt::alloc::Layout::from_size_align(
+                                                    vec27.len() * (8 + 8 * ::core::mem::size_of::<*const u8>()),
                                                     8,
                                                 )
                                                 .unwrap();
-                                            let (result26, _cleanup26) = wit_bindgen::rt::Cleanup::new(
-                                                layout26,
+                                            let (result27, _cleanup27) = wit_bindgen::rt::Cleanup::new(
+                                                layout27,
                                             );
-                                            cleanup_list.extend(_cleanup26);
-                                            for (i, e) in vec26.into_iter().enumerate() {
-                                                let base = result26
+                                            cleanup_list.extend(_cleanup27);
+                                            for (i, e) in vec27.into_iter().enumerate() {
+                                                let base = result27
                                                     .add(i * (8 + 8 * ::core::mem::size_of::<*const u8>()));
                                                 {
-                                                    use super::super::super::super::webcyclone::plugin::tool_windows::TableCell as V25;
+                                                    use super::super::super::super::webcyclone::plugin::tool_windows::TableCell as V26;
                                                     match e {
-                                                        V25::Label(e) => {
+                                                        V26::Label(e) => {
                                                             *base.add(0).cast::<u8>() = (0i32) as u8;
                                                             use super::super::super::super::webcyclone::plugin::texts::Label as V13;
                                                             match e {
@@ -25846,26 +25964,26 @@ pub mod exports {
                                                                 }
                                                             }
                                                         }
-                                                        V25::Number(e) => {
+                                                        V26::Number(e) => {
                                                             *base.add(0).cast::<u8>() = (1i32) as u8;
                                                             *base.add(8).cast::<f64>() = _rt::as_f64(e);
                                                         }
-                                                        V25::Check(e) => {
+                                                        V26::Check(e) => {
                                                             *base.add(0).cast::<u8>() = (2i32) as u8;
                                                             *base.add(8).cast::<u8>() = (match e {
                                                                 true => 1,
                                                                 false => 0,
                                                             }) as u8;
                                                         }
-                                                        V25::Icon(e) => {
+                                                        V26::Icon(e) => {
                                                             *base.add(0).cast::<u8>() = (3i32) as u8;
                                                             let super::super::super::super::webcyclone::plugin::tool_windows::CellIcon {
                                                                 icon: icon14,
                                                                 label: label14,
                                                             } = e;
-                                                            use super::super::super::super::webcyclone::plugin::icons::Icon as V16;
+                                                            use super::super::super::super::webcyclone::plugin::icons::Icon as V17;
                                                             match icon14 {
-                                                                V16::File(e) => {
+                                                                V17::File(e) => {
                                                                     *base.add(8).cast::<u8>() = (0i32) as u8;
                                                                     let vec15 = e;
                                                                     let ptr15 = vec15.as_ptr().cast::<u8>();
@@ -25877,104 +25995,116 @@ pub mod exports {
                                                                         .add(8 + 1 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<*mut u8>() = ptr15.cast_mut();
                                                                 }
-                                                                V16::Directory => {
+                                                                V17::Directory => {
                                                                     *base.add(8).cast::<u8>() = (1i32) as u8;
                                                                 }
-                                                                V16::Symbol(e) => {
+                                                                V17::Symbol(e) => {
                                                                     *base.add(8).cast::<u8>() = (2i32) as u8;
                                                                     *base
                                                                         .add(8 + 1 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<u8>() = (e.clone() as i32) as u8;
                                                                 }
-                                                                V16::Severity(e) => {
+                                                                V17::Severity(e) => {
                                                                     *base.add(8).cast::<u8>() = (3i32) as u8;
                                                                     *base
                                                                         .add(8 + 1 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<u8>() = (e.clone() as i32) as u8;
                                                                 }
-                                                                V16::Action(e) => {
+                                                                V17::Action(e) => {
                                                                     *base.add(8).cast::<u8>() = (4i32) as u8;
                                                                     *base
                                                                         .add(8 + 1 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<u8>() = (e.clone() as i32) as u8;
                                                                 }
+                                                                V17::Picture(e) => {
+                                                                    *base.add(8).cast::<u8>() = (5i32) as u8;
+                                                                    let vec16 = e;
+                                                                    let ptr16 = vec16.as_ptr().cast::<u8>();
+                                                                    let len16 = vec16.len();
+                                                                    *base
+                                                                        .add(8 + 2 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<usize>() = len16;
+                                                                    *base
+                                                                        .add(8 + 1 * ::core::mem::size_of::<*const u8>())
+                                                                        .cast::<*mut u8>() = ptr16.cast_mut();
+                                                                }
                                                             }
-                                                            use super::super::super::super::webcyclone::plugin::texts::Label as V24;
+                                                            use super::super::super::super::webcyclone::plugin::texts::Label as V25;
                                                             match label14 {
-                                                                V24::Message(e) => {
+                                                                V25::Message(e) => {
                                                                     *base
                                                                         .add(8 + 3 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<u8>() = (0i32) as u8;
                                                                     let super::super::super::super::webcyclone::plugin::texts::Message {
-                                                                        key: key17,
-                                                                        arguments: arguments17,
+                                                                        key: key18,
+                                                                        arguments: arguments18,
                                                                     } = e;
-                                                                    let vec18 = key17;
-                                                                    let ptr18 = vec18.as_ptr().cast::<u8>();
-                                                                    let len18 = vec18.len();
+                                                                    let vec19 = key18;
+                                                                    let ptr19 = vec19.as_ptr().cast::<u8>();
+                                                                    let len19 = vec19.len();
                                                                     *base
                                                                         .add(8 + 5 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>() = len18;
+                                                                        .cast::<usize>() = len19;
                                                                     *base
                                                                         .add(8 + 4 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>() = ptr18.cast_mut();
-                                                                    let vec22 = arguments17;
-                                                                    let len22 = vec22.len();
-                                                                    let layout22 = _rt::alloc::Layout::from_size_align(
-                                                                            vec22.len() * (4 * ::core::mem::size_of::<*const u8>()),
+                                                                        .cast::<*mut u8>() = ptr19.cast_mut();
+                                                                    let vec23 = arguments18;
+                                                                    let len23 = vec23.len();
+                                                                    let layout23 = _rt::alloc::Layout::from_size_align(
+                                                                            vec23.len() * (4 * ::core::mem::size_of::<*const u8>()),
                                                                             ::core::mem::size_of::<*const u8>(),
                                                                         )
                                                                         .unwrap();
-                                                                    let (result22, _cleanup22) = wit_bindgen::rt::Cleanup::new(
-                                                                        layout22,
+                                                                    let (result23, _cleanup23) = wit_bindgen::rt::Cleanup::new(
+                                                                        layout23,
                                                                     );
-                                                                    cleanup_list.extend(_cleanup22);
-                                                                    for (i, e) in vec22.into_iter().enumerate() {
-                                                                        let base = result22
+                                                                    cleanup_list.extend(_cleanup23);
+                                                                    for (i, e) in vec23.into_iter().enumerate() {
+                                                                        let base = result23
                                                                             .add(i * (4 * ::core::mem::size_of::<*const u8>()));
                                                                         {
                                                                             let super::super::super::super::webcyclone::plugin::texts::MessageArgument {
-                                                                                name: name19,
-                                                                                value: value19,
+                                                                                name: name20,
+                                                                                value: value20,
                                                                             } = e;
-                                                                            let vec20 = name19;
-                                                                            let ptr20 = vec20.as_ptr().cast::<u8>();
-                                                                            let len20 = vec20.len();
-                                                                            *base
-                                                                                .add(::core::mem::size_of::<*const u8>())
-                                                                                .cast::<usize>() = len20;
-                                                                            *base.add(0).cast::<*mut u8>() = ptr20.cast_mut();
-                                                                            let vec21 = value19;
+                                                                            let vec21 = name20;
                                                                             let ptr21 = vec21.as_ptr().cast::<u8>();
                                                                             let len21 = vec21.len();
                                                                             *base
-                                                                                .add(3 * ::core::mem::size_of::<*const u8>())
+                                                                                .add(::core::mem::size_of::<*const u8>())
                                                                                 .cast::<usize>() = len21;
+                                                                            *base.add(0).cast::<*mut u8>() = ptr21.cast_mut();
+                                                                            let vec22 = value20;
+                                                                            let ptr22 = vec22.as_ptr().cast::<u8>();
+                                                                            let len22 = vec22.len();
+                                                                            *base
+                                                                                .add(3 * ::core::mem::size_of::<*const u8>())
+                                                                                .cast::<usize>() = len22;
                                                                             *base
                                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
-                                                                                .cast::<*mut u8>() = ptr21.cast_mut();
+                                                                                .cast::<*mut u8>() = ptr22.cast_mut();
                                                                         }
                                                                     }
                                                                     *base
                                                                         .add(8 + 7 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>() = len22;
+                                                                        .cast::<usize>() = len23;
                                                                     *base
                                                                         .add(8 + 6 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>() = result22;
+                                                                        .cast::<*mut u8>() = result23;
                                                                 }
-                                                                V24::Data(e) => {
+                                                                V25::Data(e) => {
                                                                     *base
                                                                         .add(8 + 3 * ::core::mem::size_of::<*const u8>())
                                                                         .cast::<u8>() = (1i32) as u8;
-                                                                    let vec23 = e;
-                                                                    let ptr23 = vec23.as_ptr().cast::<u8>();
-                                                                    let len23 = vec23.len();
+                                                                    let vec24 = e;
+                                                                    let ptr24 = vec24.as_ptr().cast::<u8>();
+                                                                    let len24 = vec24.len();
                                                                     *base
                                                                         .add(8 + 5 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>() = len23;
+                                                                        .cast::<usize>() = len24;
                                                                     *base
                                                                         .add(8 + 4 * ::core::mem::size_of::<*const u8>())
-                                                                        .cast::<*mut u8>() = ptr23.cast_mut();
+                                                                        .cast::<*mut u8>() = ptr24.cast_mut();
                                                                 }
                                                             }
                                                         }
@@ -25983,18 +26113,18 @@ pub mod exports {
                                             }
                                             *base
                                                 .add(3 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len26;
+                                                .cast::<usize>() = len27;
                                             *base
                                                 .add(2 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = result26;
+                                                .cast::<*mut u8>() = result27;
                                         }
                                     }
                                     (
                                         0i32,
                                         _rt::as_i32(total3) as *mut u8,
                                         _rt::as_i32(first3) as usize,
-                                        result27,
-                                        len27,
+                                        result28,
+                                        len28,
                                         ::core::ptr::null_mut(),
                                         0usize,
                                         ::core::ptr::null_mut(),
@@ -26010,61 +26140,59 @@ pub mod exports {
                                 }
                                 Err(e) => {
                                     let super::super::super::super::webcyclone::plugin::errors::ApiError {
-                                        code: code28,
-                                        place: place28,
-                                        message: message28,
-                                        expected: expected28,
-                                        fix: fix28,
-                                        source: source28,
+                                        code: code29,
+                                        place: place29,
+                                        message: message29,
+                                        expected: expected29,
+                                        fix: fix29,
+                                        source: source29,
                                     } = e;
-                                    let vec29 = code28;
-                                    let ptr29 = vec29.as_ptr().cast::<u8>();
-                                    let len29 = vec29.len();
-                                    let vec30 = place28;
+                                    let vec30 = code29;
                                     let ptr30 = vec30.as_ptr().cast::<u8>();
                                     let len30 = vec30.len();
-                                    let vec31 = message28;
+                                    let vec31 = place29;
                                     let ptr31 = vec31.as_ptr().cast::<u8>();
                                     let len31 = vec31.len();
-                                    let vec32 = expected28;
+                                    let vec32 = message29;
                                     let ptr32 = vec32.as_ptr().cast::<u8>();
                                     let len32 = vec32.len();
-                                    let vec33 = fix28;
+                                    let vec33 = expected29;
                                     let ptr33 = vec33.as_ptr().cast::<u8>();
                                     let len33 = vec33.len();
+                                    let vec34 = fix29;
+                                    let ptr34 = vec34.as_ptr().cast::<u8>();
+                                    let len34 = vec34.len();
                                     let (
-                                        result37_0,
-                                        result37_1,
-                                        result37_2,
-                                        result37_3,
-                                        result37_4,
-                                    ) = match source28 {
+                                        result38_0,
+                                        result38_1,
+                                        result38_2,
+                                        result38_3,
+                                        result38_4,
+                                    ) = match source29 {
                                         Some(e) => {
                                             let super::super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                path: path34,
-                                                position: position34,
+                                                path: path35,
+                                                position: position35,
                                             } = e;
-                                            let vec35 = path34;
-                                            let ptr35 = vec35.as_ptr().cast::<u8>();
-                                            let len35 = vec35.len();
+                                            let vec36 = path35;
+                                            let ptr36 = vec36.as_ptr().cast::<u8>();
+                                            let len36 = vec36.len();
                                             let super::super::super::super::webcyclone::plugin::text::Position {
-                                                line: line36,
-                                                character: character36,
-                                            } = position34;
+                                                line: line37,
+                                                character: character37,
+                                            } = position35;
                                             (
                                                 1i32,
-                                                ptr35.cast_mut(),
-                                                len35,
-                                                _rt::as_i32(line36),
-                                                _rt::as_i32(character36),
+                                                ptr36.cast_mut(),
+                                                len36,
+                                                _rt::as_i32(line37),
+                                                _rt::as_i32(character37),
                                             )
                                         }
                                         None => (0i32, ::core::ptr::null_mut(), 0usize, 0i32, 0i32),
                                     };
                                     (
                                         1i32,
-                                        ptr29.cast_mut(),
-                                        len29,
                                         ptr30.cast_mut(),
                                         len30,
                                         ptr31.cast_mut(),
@@ -26073,21 +26201,23 @@ pub mod exports {
                                         len32,
                                         ptr33.cast_mut(),
                                         len33,
-                                        result37_0,
-                                        result37_1,
-                                        result37_2,
-                                        result37_3,
-                                        result37_4,
+                                        ptr34.cast_mut(),
+                                        len34,
+                                        result38_0,
+                                        result38_1,
+                                        result38_2,
+                                        result38_3,
+                                        result38_4,
                                     )
                                 }
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]table-rows"]
-                                fn wit_import39(
+                                fn wit_import40(
                                     _: i32,
                                     _: *mut u8,
                                     _: usize,
@@ -26107,7 +26237,7 @@ pub mod exports {
                                 );
                             }
                             #[cfg(not(target_arch = "wasm32"))]
-                            unsafe extern "C" fn wit_import39(
+                            unsafe extern "C" fn wit_import40(
                                 _: i32,
                                 _: *mut u8,
                                 _: usize,
@@ -26128,23 +26258,23 @@ pub mod exports {
                                 unreachable!()
                             }
                             _task_cancel.forget();
-                            wit_import39(
-                                result38_0,
-                                result38_1,
-                                result38_2,
-                                result38_3,
-                                result38_4,
-                                result38_5,
-                                result38_6,
-                                result38_7,
-                                result38_8,
-                                result38_9,
-                                result38_10,
-                                result38_11,
-                                result38_12,
-                                result38_13,
-                                result38_14,
-                                result38_15,
+                            wit_import40(
+                                result39_0,
+                                result39_1,
+                                result39_2,
+                                result39_3,
+                                result39_4,
+                                result39_5,
+                                result39_6,
+                                result39_7,
+                                result39_8,
+                                result39_9,
+                                result39_10,
+                                result39_11,
+                                result39_12,
+                                result39_13,
+                                result39_14,
+                                result39_15,
                             );
                         })
                     }
@@ -26723,7 +26853,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]form"]
@@ -27010,7 +27140,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/tool-window-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -27100,7 +27230,7 @@ pub mod exports {
                     async fn list_items(
                         window: _rt::String,
                     ) -> ::core::result::Result<_rt::Vec<ListItem>, ApiError>;
-                    /// The text of the window. The limit is 5 s.
+                    /// The text of the window; 100 000 lines are shown, and 5000 characters of a line. The limit is 5 s.
                     #[allow(async_fn_in_trait)]
                     async fn text(
                         window: _rt::String,
@@ -27131,73 +27261,73 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_tool_window_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_tool_window_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#tree-children")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#tree-children")]
                         unsafe extern "C" fn export_tree_children(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : * mut u8, arg4 : usize,) -> i32 {
                         unsafe { $($path_to_types)*:: _export_tree_children_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#tree-children")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#tree-children")]
                         unsafe extern "C" fn _callback_tree_children(event0 : u32, event1
                         : u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_tree_children(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#list-items")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#list-items")]
                         unsafe extern "C" fn export_list_items(arg0 : * mut u8, arg1 :
                         usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_list_items_cabi::<$ty > (arg0, arg1) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#list-items")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#list-items")]
                         unsafe extern "C" fn _callback_list_items(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_list_items(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#text")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#text")]
                         unsafe extern "C" fn export_text(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_text_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#text")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#text")]
                         unsafe extern "C" fn _callback_text(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_text(event0, event1, event2) } } #[unsafe (export_name
                         =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#table-rows")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#table-rows")]
                         unsafe extern "C" fn export_table_rows(arg0 : * mut u8, arg1 :
                         usize, arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32,
                         arg6 : i32, arg7 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_table_rows_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4,
                         arg5, arg6, arg7) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#table-rows")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#table-rows")]
                         unsafe extern "C" fn _callback_table_rows(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_table_rows(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#form")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#form")]
                         unsafe extern "C" fn export_form(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_form_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#form")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#form")]
                         unsafe extern "C" fn _callback_form(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_form(event0, event1, event2) } } #[unsafe (export_name
                         =
-                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.2#event")]
+                        "[async-lift]webcyclone:plugin/tool-window-handler@0.4.3#event")]
                         unsafe extern "C" fn export_event(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 : *
                         mut u8, arg7 : usize, arg8 : i32,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.2#event")]
+                        "[callback][async-lift]webcyclone:plugin/tool-window-handler@0.4.3#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_tool_window_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_tool_window_handler_0_4_3_cabi;
             }
             /// What a plugin with a `document-listener` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -27534,7 +27664,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/document-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/document-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -27622,24 +27752,24 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_document_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_document_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/document-handler@0.4.2#event")]
+                        "[async-lift]webcyclone:plugin/document-handler@0.4.3#event")]
                         unsafe extern "C" fn export_event(arg0 : i32, arg1 : * mut u8,
                         arg2 : usize, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 : *
                         mut u8, arg7 : usize, arg8 : i32, arg9 : i32,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/document-handler@0.4.2#event")]
+                        "[callback][async-lift]webcyclone:plugin/document-handler@0.4.3#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_document_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_document_handler_0_4_3_cabi;
             }
             /// What a plugin with a `project-listener` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -27859,7 +27989,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/project-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/project-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -27945,22 +28075,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_project_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_project_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/project-handler@0.4.2#event")]
+                        "[async-lift]webcyclone:plugin/project-handler@0.4.3#event")]
                         unsafe extern "C" fn export_event(arg0 : i32, arg1 : * mut u8,
                         arg2 : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_event_cabi::<$ty > (arg0, arg1, arg2) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/project-handler@0.4.2#event")]
+                        "[callback][async-lift]webcyclone:plugin/project-handler@0.4.3#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_project_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_project_handler_0_4_3_cabi;
             }
             /// What a plugin with a `language-provider` implements: the functions of the features of its providers;
             /// it answers the other ones with an error. `provider` is the id of the contribution.
@@ -28410,7 +28540,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]complete"]
@@ -28728,7 +28858,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]resolve-completion"]
@@ -29048,7 +29178,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]hover"]
@@ -29452,7 +29582,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]signatures"]
@@ -29757,7 +29887,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]locate"]
@@ -30137,7 +30267,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]prepare-rename"]
@@ -30549,7 +30679,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]rename"]
@@ -30864,7 +30994,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]code-actions"]
@@ -31209,7 +31339,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]resolve-code-action"]
@@ -31522,7 +31652,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]format"]
@@ -31871,7 +32001,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]document-symbols"]
@@ -32282,7 +32412,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/language-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]line-marks"]
@@ -32459,10 +32589,10 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_language_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_language_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#complete")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#complete")]
                         unsafe extern "C" fn export_complete(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32470,12 +32600,12 @@ pub mod exports {
                         unsafe { $($path_to_types)*:: _export_complete_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#complete")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#complete")]
                         unsafe extern "C" fn _callback_complete(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_complete(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-completion")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#resolve-completion")]
                         unsafe extern "C" fn export_resolve_completion(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : * mut
@@ -32483,24 +32613,24 @@ pub mod exports {
                         _export_resolve_completion_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-completion")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#resolve-completion")]
                         unsafe extern "C" fn _callback_resolve_completion(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_resolve_completion(event0,
                         event1, event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#hover")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#hover")]
                         unsafe extern "C" fn export_hover(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,) ->
                         i32 { unsafe { $($path_to_types)*:: _export_hover_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#hover")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#hover")]
                         unsafe extern "C" fn _callback_hover(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_hover(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#signatures")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#signatures")]
                         unsafe extern "C" fn export_signatures(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32508,24 +32638,24 @@ pub mod exports {
                         unsafe { $($path_to_types)*:: _export_signatures_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#signatures")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#signatures")]
                         unsafe extern "C" fn _callback_signatures(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_signatures(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#locate")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#locate")]
                         unsafe extern "C" fn export_locate(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
                         arg11 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_locate_cabi::<$ty > (arg0, arg1, arg2, arg3, arg4, arg5,
                         arg6, arg7, arg8, arg9, arg10, arg11) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#locate")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#locate")]
                         unsafe extern "C" fn _callback_locate(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_locate(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#prepare-rename")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#prepare-rename")]
                         unsafe extern "C" fn export_prepare_rename(arg0 : * mut u8, arg1
                         : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32533,12 +32663,12 @@ pub mod exports {
                         _export_prepare_rename_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#prepare-rename")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#prepare-rename")]
                         unsafe extern "C" fn _callback_prepare_rename(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_prepare_rename(event0, event1,
                         event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#rename")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#rename")]
                         unsafe extern "C" fn export_rename(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
@@ -32546,12 +32676,12 @@ pub mod exports {
                         $($path_to_types)*:: _export_rename_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#rename")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#rename")]
                         unsafe extern "C" fn _callback_rename(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_rename(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#code-actions")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#code-actions")]
                         unsafe extern "C" fn export_code_actions(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32559,12 +32689,12 @@ pub mod exports {
                         { unsafe { $($path_to_types)*:: _export_code_actions_cabi::<$ty >
                         (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9,
                         arg10, arg11, arg12, arg13, arg14) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#code-actions")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#code-actions")]
                         unsafe extern "C" fn _callback_code_actions(event0 : u32, event1
                         : u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_code_actions(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-code-action")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#resolve-code-action")]
                         unsafe extern "C" fn export_resolve_code_action(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : * mut
@@ -32572,12 +32702,12 @@ pub mod exports {
                         _export_resolve_code_action_cabi::<$ty > (arg0, arg1, arg2, arg3,
                         arg4, arg5, arg6, arg7, arg8, arg9, arg10) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#resolve-code-action")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#resolve-code-action")]
                         unsafe extern "C" fn _callback_resolve_code_action(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_resolve_code_action(event0,
                         event1, event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#format")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#format")]
                         unsafe extern "C" fn export_format(arg0 : * mut u8, arg1 : usize,
                         arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 : usize,
                         arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 : i32,
@@ -32585,24 +32715,24 @@ pub mod exports {
                         $($path_to_types)*:: _export_format_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#format")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#format")]
                         unsafe extern "C" fn _callback_format(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_format(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#document-symbols")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#document-symbols")]
                         unsafe extern "C" fn export_document_symbols(arg0 : * mut u8,
                         arg1 : usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8,
                         arg5 : usize, arg6 : i32, arg7 : i32, arg8 : i32,) -> i32 {
                         unsafe { $($path_to_types)*:: _export_document_symbols_cabi::<$ty
                         > (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#document-symbols")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#document-symbols")]
                         unsafe extern "C" fn _callback_document_symbols(event0 : u32,
                         event1 : u32, event2 : u32) -> u32 { unsafe {
                         $($path_to_types)*:: __callback_document_symbols(event0, event1,
                         event2) } } #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/language-handler@0.4.2#line-marks")]
+                        "[async-lift]webcyclone:plugin/language-handler@0.4.3#line-marks")]
                         unsafe extern "C" fn export_line_marks(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize, arg4 : * mut u8, arg5 :
                         usize, arg6 : i32, arg7 : i32, arg8 : i32, arg9 : i32, arg10 :
@@ -32610,14 +32740,14 @@ pub mod exports {
                         $($path_to_types)*:: _export_line_marks_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.2#line-marks")]
+                        "[callback][async-lift]webcyclone:plugin/language-handler@0.4.3#line-marks")]
                         unsafe extern "C" fn _callback_line_marks(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_line_marks(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_language_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_language_handler_0_4_3_cabi;
             }
             /// What a plugin with search sources implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -32834,7 +32964,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/search-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/search-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]search"]
@@ -32923,10 +33053,10 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_search_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_search_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/search-handler@0.4.2#search")]
+                        "[async-lift]webcyclone:plugin/search-handler@0.4.3#search")]
                         unsafe extern "C" fn export_search(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize, arg5 : i32, arg6 :
                         i32, arg7 : * mut u8, arg8 : usize, arg9 : i32, arg10 : i32,
@@ -32934,14 +33064,14 @@ pub mod exports {
                         $($path_to_types)*:: _export_search_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11,
                         arg12, arg13) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/search-handler@0.4.2#search")]
+                        "[callback][async-lift]webcyclone:plugin/search-handler@0.4.3#search")]
                         unsafe extern "C" fn _callback_search(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_search(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_search_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_search_handler_0_4_3_cabi;
             }
             /// What a plugin with background tasks implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -33083,7 +33213,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/background-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/background-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -33171,21 +33301,21 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_background_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_background_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/background-handler@0.4.2#run")]
+                        "[async-lift]webcyclone:plugin/background-handler@0.4.3#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8, arg1 : usize,)
                         -> i32 { unsafe { $($path_to_types)*:: _export_run_cabi::<$ty >
                         (arg0, arg1) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/background-handler@0.4.2#run")]
+                        "[callback][async-lift]webcyclone:plugin/background-handler@0.4.3#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_background_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_background_handler_0_4_3_cabi;
             }
             /// What a plugin with a `vcs-provider` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -33369,7 +33499,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]base"]
@@ -33660,7 +33790,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]annotations"]
@@ -33975,7 +34105,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/vcs-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]event"]
@@ -34079,41 +34209,41 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_vcs_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_vcs_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#base")] unsafe
+                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.3#base")] unsafe
                         extern "C" fn export_base(arg0 : * mut u8, arg1 : usize, arg2 : *
                         mut u8, arg3 : usize,) -> i32 { unsafe { $($path_to_types)*::
                         _export_base_cabi::<$ty > (arg0, arg1, arg2, arg3) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#base")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.3#base")]
                         unsafe extern "C" fn _callback_base(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_base(event0, event1, event2) } } #[unsafe (export_name
-                        = "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#annotations")]
+                        = "[async-lift]webcyclone:plugin/vcs-handler@0.4.3#annotations")]
                         unsafe extern "C" fn export_annotations(arg0 : * mut u8, arg1 :
                         usize, arg2 : * mut u8, arg3 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_annotations_cabi::<$ty > (arg0,
                         arg1, arg2, arg3) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#annotations")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.3#annotations")]
                         unsafe extern "C" fn _callback_annotations(event0 : u32, event1 :
                         u32, event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_annotations(event0, event1, event2) } } #[unsafe
                         (export_name =
-                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.2#event")] unsafe
+                        "[async-lift]webcyclone:plugin/vcs-handler@0.4.3#event")] unsafe
                         extern "C" fn export_event(arg0 : * mut u8, arg1 : usize, arg2 :
                         i32, arg3 : * mut u8, arg4 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_event_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.2#event")]
+                        "[callback][async-lift]webcyclone:plugin/vcs-handler@0.4.3#event")]
                         unsafe extern "C" fn _callback_event(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_event(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_vcs_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_vcs_handler_0_4_3_cabi;
             }
             /// What a plugin with a `pick-list` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -34167,37 +34297,37 @@ pub mod exports {
                                     .await
                             };
                             let (
-                                result36_0,
-                                result36_1,
-                                result36_2,
-                                result36_3,
-                                result36_4,
-                                result36_5,
-                                result36_6,
-                                result36_7,
-                                result36_8,
-                                result36_9,
-                                result36_10,
-                                result36_11,
-                                result36_12,
-                                result36_13,
-                                result36_14,
-                                result36_15,
+                                result37_0,
+                                result37_1,
+                                result37_2,
+                                result37_3,
+                                result37_4,
+                                result37_5,
+                                result37_6,
+                                result37_7,
+                                result37_8,
+                                result37_9,
+                                result37_10,
+                                result37_11,
+                                result37_12,
+                                result37_13,
+                                result37_14,
+                                result37_15,
                             ) = match result2 {
                                 Ok(e) => {
-                                    let vec25 = e;
-                                    let len25 = vec25.len();
-                                    let layout25 = _rt::alloc::Layout::from_size_align(
-                                            vec25.len() * (20 * ::core::mem::size_of::<*const u8>()),
+                                    let vec26 = e;
+                                    let len26 = vec26.len();
+                                    let layout26 = _rt::alloc::Layout::from_size_align(
+                                            vec26.len() * (20 * ::core::mem::size_of::<*const u8>()),
                                             ::core::mem::size_of::<*const u8>(),
                                         )
                                         .unwrap();
-                                    let (result25, _cleanup25) = wit_bindgen::rt::Cleanup::new(
-                                        layout25,
+                                    let (result26, _cleanup26) = wit_bindgen::rt::Cleanup::new(
+                                        layout26,
                                     );
-                                    cleanup_list.extend(_cleanup25);
-                                    for (i, e) in vec25.into_iter().enumerate() {
-                                        let base = result25
+                                    cleanup_list.extend(_cleanup26);
+                                    for (i, e) in vec26.into_iter().enumerate() {
+                                        let base = result26
                                             .add(i * (20 * ::core::mem::size_of::<*const u8>()));
                                         {
                                             let super::super::super::super::webcyclone::plugin::pick_lists::PickItem {
@@ -34308,9 +34438,9 @@ pub mod exports {
                                                     *base
                                                         .add(8 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
-                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V14;
+                                                    use super::super::super::super::webcyclone::plugin::icons::Icon as V15;
                                                     match e {
-                                                        V14::File(e) => {
+                                                        V15::File(e) => {
                                                             *base
                                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (0i32) as u8;
@@ -34324,12 +34454,12 @@ pub mod exports {
                                                                 .add(10 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<*mut u8>() = ptr13.cast_mut();
                                                         }
-                                                        V14::Directory => {
+                                                        V15::Directory => {
                                                             *base
                                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (1i32) as u8;
                                                         }
-                                                        V14::Symbol(e) => {
+                                                        V15::Symbol(e) => {
                                                             *base
                                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (2i32) as u8;
@@ -34337,7 +34467,7 @@ pub mod exports {
                                                                 .add(10 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V14::Severity(e) => {
+                                                        V15::Severity(e) => {
                                                             *base
                                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (3i32) as u8;
@@ -34345,13 +34475,27 @@ pub mod exports {
                                                                 .add(10 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
                                                         }
-                                                        V14::Action(e) => {
+                                                        V15::Action(e) => {
                                                             *base
                                                                 .add(9 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (4i32) as u8;
                                                             *base
                                                                 .add(10 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (e.clone() as i32) as u8;
+                                                        }
+                                                        V15::Picture(e) => {
+                                                            *base
+                                                                .add(9 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<u8>() = (5i32) as u8;
+                                                            let vec14 = e;
+                                                            let ptr14 = vec14.as_ptr().cast::<u8>();
+                                                            let len14 = vec14.len();
+                                                            *base
+                                                                .add(11 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>() = len14;
+                                                            *base
+                                                                .add(10 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>() = ptr14.cast_mut();
                                                         }
                                                     }
                                                 }
@@ -34366,15 +34510,15 @@ pub mod exports {
                                                     *base
                                                         .add(12 * ::core::mem::size_of::<*const u8>())
                                                         .cast::<u8>() = (1i32) as u8;
-                                                    let vec15 = e;
-                                                    let ptr15 = vec15.as_ptr().cast::<u8>();
-                                                    let len15 = vec15.len();
+                                                    let vec16 = e;
+                                                    let ptr16 = vec16.as_ptr().cast::<u8>();
+                                                    let len16 = vec16.len();
                                                     *base
                                                         .add(14 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len15;
+                                                        .cast::<usize>() = len16;
                                                     *base
                                                         .add(13 * ::core::mem::size_of::<*const u8>())
-                                                        .cast::<*mut u8>() = ptr15.cast_mut();
+                                                        .cast::<*mut u8>() = ptr16.cast_mut();
                                                 }
                                                 None => {
                                                     *base
@@ -34389,47 +34533,47 @@ pub mod exports {
                                                 false => 0,
                                             }) as u8;
                                             let super::super::super::super::webcyclone::plugin::search::CommandTarget {
-                                                command: command16,
-                                                arguments: arguments16,
+                                                command: command17,
+                                                arguments: arguments17,
                                             } = command3;
-                                            let vec17 = command16;
-                                            let ptr17 = vec17.as_ptr().cast::<u8>();
-                                            let len17 = vec17.len();
+                                            let vec18 = command17;
+                                            let ptr18 = vec18.as_ptr().cast::<u8>();
+                                            let len18 = vec18.len();
                                             *base
                                                 .add(17 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len17;
+                                                .cast::<usize>() = len18;
                                             *base
                                                 .add(16 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = ptr17.cast_mut();
-                                            let vec24 = arguments16;
-                                            let len24 = vec24.len();
-                                            let layout24 = _rt::alloc::Layout::from_size_align(
-                                                    vec24.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
+                                                .cast::<*mut u8>() = ptr18.cast_mut();
+                                            let vec25 = arguments17;
+                                            let len25 = vec25.len();
+                                            let layout25 = _rt::alloc::Layout::from_size_align(
+                                                    vec25.len() * (8 + 4 * ::core::mem::size_of::<*const u8>()),
                                                     8,
                                                 )
                                                 .unwrap();
-                                            let (result24, _cleanup24) = wit_bindgen::rt::Cleanup::new(
-                                                layout24,
+                                            let (result25, _cleanup25) = wit_bindgen::rt::Cleanup::new(
+                                                layout25,
                                             );
-                                            cleanup_list.extend(_cleanup24);
-                                            for (i, e) in vec24.into_iter().enumerate() {
-                                                let base = result24
+                                            cleanup_list.extend(_cleanup25);
+                                            for (i, e) in vec25.into_iter().enumerate() {
+                                                let base = result25
                                                     .add(i * (8 + 4 * ::core::mem::size_of::<*const u8>()));
                                                 {
                                                     let super::super::super::super::webcyclone::plugin::commands::Argument {
-                                                        name: name18,
-                                                        value: value18,
+                                                        name: name19,
+                                                        value: value19,
                                                     } = e;
-                                                    let vec19 = name18;
-                                                    let ptr19 = vec19.as_ptr().cast::<u8>();
-                                                    let len19 = vec19.len();
+                                                    let vec20 = name19;
+                                                    let ptr20 = vec20.as_ptr().cast::<u8>();
+                                                    let len20 = vec20.len();
                                                     *base
                                                         .add(::core::mem::size_of::<*const u8>())
-                                                        .cast::<usize>() = len19;
-                                                    *base.add(0).cast::<*mut u8>() = ptr19.cast_mut();
-                                                    use super::super::super::super::webcyclone::plugin::values::Value as V23;
-                                                    match value18 {
-                                                        V23::Boolean(e) => {
+                                                        .cast::<usize>() = len20;
+                                                    *base.add(0).cast::<*mut u8>() = ptr20.cast_mut();
+                                                    use super::super::super::super::webcyclone::plugin::values::Value as V24;
+                                                    match value19 {
+                                                        V24::Boolean(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (0i32) as u8;
@@ -34440,7 +34584,7 @@ pub mod exports {
                                                                 false => 0,
                                                             }) as u8;
                                                         }
-                                                        V23::Integer(e) => {
+                                                        V24::Integer(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (1i32) as u8;
@@ -34448,7 +34592,7 @@ pub mod exports {
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<i64>() = _rt::as_i64(e);
                                                         }
-                                                        V23::Number(e) => {
+                                                        V24::Number(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (2i32) as u8;
@@ -34456,70 +34600,70 @@ pub mod exports {
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<f64>() = _rt::as_f64(e);
                                                         }
-                                                        V23::Text(e) => {
+                                                        V24::Text(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (3i32) as u8;
-                                                            let vec20 = e;
-                                                            let ptr20 = vec20.as_ptr().cast::<u8>();
-                                                            let len20 = vec20.len();
+                                                            let vec21 = e;
+                                                            let ptr21 = vec21.as_ptr().cast::<u8>();
+                                                            let len21 = vec21.len();
                                                             *base
                                                                 .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>() = len20;
+                                                                .cast::<usize>() = len21;
                                                             *base
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>() = ptr20.cast_mut();
+                                                                .cast::<*mut u8>() = ptr21.cast_mut();
                                                         }
-                                                        V23::Texts(e) => {
+                                                        V24::Texts(e) => {
                                                             *base
                                                                 .add(2 * ::core::mem::size_of::<*const u8>())
                                                                 .cast::<u8>() = (4i32) as u8;
-                                                            let vec22 = e;
-                                                            let len22 = vec22.len();
-                                                            let layout22 = _rt::alloc::Layout::from_size_align(
-                                                                    vec22.len() * (2 * ::core::mem::size_of::<*const u8>()),
+                                                            let vec23 = e;
+                                                            let len23 = vec23.len();
+                                                            let layout23 = _rt::alloc::Layout::from_size_align(
+                                                                    vec23.len() * (2 * ::core::mem::size_of::<*const u8>()),
                                                                     ::core::mem::size_of::<*const u8>(),
                                                                 )
                                                                 .unwrap();
-                                                            let (result22, _cleanup22) = wit_bindgen::rt::Cleanup::new(
-                                                                layout22,
+                                                            let (result23, _cleanup23) = wit_bindgen::rt::Cleanup::new(
+                                                                layout23,
                                                             );
-                                                            cleanup_list.extend(_cleanup22);
-                                                            for (i, e) in vec22.into_iter().enumerate() {
-                                                                let base = result22
+                                                            cleanup_list.extend(_cleanup23);
+                                                            for (i, e) in vec23.into_iter().enumerate() {
+                                                                let base = result23
                                                                     .add(i * (2 * ::core::mem::size_of::<*const u8>()));
                                                                 {
-                                                                    let vec21 = e;
-                                                                    let ptr21 = vec21.as_ptr().cast::<u8>();
-                                                                    let len21 = vec21.len();
+                                                                    let vec22 = e;
+                                                                    let ptr22 = vec22.as_ptr().cast::<u8>();
+                                                                    let len22 = vec22.len();
                                                                     *base
                                                                         .add(::core::mem::size_of::<*const u8>())
-                                                                        .cast::<usize>() = len21;
-                                                                    *base.add(0).cast::<*mut u8>() = ptr21.cast_mut();
+                                                                        .cast::<usize>() = len22;
+                                                                    *base.add(0).cast::<*mut u8>() = ptr22.cast_mut();
                                                                 }
                                                             }
                                                             *base
                                                                 .add(8 + 3 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<usize>() = len22;
+                                                                .cast::<usize>() = len23;
                                                             *base
                                                                 .add(8 + 2 * ::core::mem::size_of::<*const u8>())
-                                                                .cast::<*mut u8>() = result22;
+                                                                .cast::<*mut u8>() = result23;
                                                         }
                                                     }
                                                 }
                                             }
                                             *base
                                                 .add(19 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<usize>() = len24;
+                                                .cast::<usize>() = len25;
                                             *base
                                                 .add(18 * ::core::mem::size_of::<*const u8>())
-                                                .cast::<*mut u8>() = result24;
+                                                .cast::<*mut u8>() = result25;
                                         }
                                     }
                                     (
                                         0i32,
-                                        result25,
-                                        len25,
+                                        result26,
+                                        len26,
                                         ::core::ptr::null_mut(),
                                         0usize,
                                         ::core::ptr::null_mut(),
@@ -34537,61 +34681,59 @@ pub mod exports {
                                 }
                                 Err(e) => {
                                     let super::super::super::super::webcyclone::plugin::errors::ApiError {
-                                        code: code26,
-                                        place: place26,
-                                        message: message26,
-                                        expected: expected26,
-                                        fix: fix26,
-                                        source: source26,
+                                        code: code27,
+                                        place: place27,
+                                        message: message27,
+                                        expected: expected27,
+                                        fix: fix27,
+                                        source: source27,
                                     } = e;
-                                    let vec27 = code26;
-                                    let ptr27 = vec27.as_ptr().cast::<u8>();
-                                    let len27 = vec27.len();
-                                    let vec28 = place26;
+                                    let vec28 = code27;
                                     let ptr28 = vec28.as_ptr().cast::<u8>();
                                     let len28 = vec28.len();
-                                    let vec29 = message26;
+                                    let vec29 = place27;
                                     let ptr29 = vec29.as_ptr().cast::<u8>();
                                     let len29 = vec29.len();
-                                    let vec30 = expected26;
+                                    let vec30 = message27;
                                     let ptr30 = vec30.as_ptr().cast::<u8>();
                                     let len30 = vec30.len();
-                                    let vec31 = fix26;
+                                    let vec31 = expected27;
                                     let ptr31 = vec31.as_ptr().cast::<u8>();
                                     let len31 = vec31.len();
+                                    let vec32 = fix27;
+                                    let ptr32 = vec32.as_ptr().cast::<u8>();
+                                    let len32 = vec32.len();
                                     let (
-                                        result35_0,
-                                        result35_1,
-                                        result35_2,
-                                        result35_3,
-                                        result35_4,
-                                    ) = match source26 {
+                                        result36_0,
+                                        result36_1,
+                                        result36_2,
+                                        result36_3,
+                                        result36_4,
+                                    ) = match source27 {
                                         Some(e) => {
                                             let super::super::super::super::webcyclone::plugin::errors::SourcePlace {
-                                                path: path32,
-                                                position: position32,
+                                                path: path33,
+                                                position: position33,
                                             } = e;
-                                            let vec33 = path32;
-                                            let ptr33 = vec33.as_ptr().cast::<u8>();
-                                            let len33 = vec33.len();
+                                            let vec34 = path33;
+                                            let ptr34 = vec34.as_ptr().cast::<u8>();
+                                            let len34 = vec34.len();
                                             let super::super::super::super::webcyclone::plugin::text::Position {
-                                                line: line34,
-                                                character: character34,
-                                            } = position32;
+                                                line: line35,
+                                                character: character35,
+                                            } = position33;
                                             (
                                                 1i32,
-                                                ptr33.cast_mut(),
-                                                len33,
-                                                _rt::as_i32(line34),
-                                                _rt::as_i32(character34),
+                                                ptr34.cast_mut(),
+                                                len34,
+                                                _rt::as_i32(line35),
+                                                _rt::as_i32(character35),
                                             )
                                         }
                                         None => (0i32, ::core::ptr::null_mut(), 0usize, 0i32, 0i32),
                                     };
                                     (
                                         1i32,
-                                        ptr27.cast_mut(),
-                                        len27,
                                         ptr28.cast_mut(),
                                         len28,
                                         ptr29.cast_mut(),
@@ -34600,21 +34742,23 @@ pub mod exports {
                                         len30,
                                         ptr31.cast_mut(),
                                         len31,
-                                        result35_0,
-                                        result35_1,
-                                        result35_2,
-                                        result35_3,
-                                        result35_4,
+                                        ptr32.cast_mut(),
+                                        len32,
+                                        result36_0,
+                                        result36_1,
+                                        result36_2,
+                                        result36_3,
+                                        result36_4,
                                     )
                                 }
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/pick-list-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/pick-list-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]items"]
-                                fn wit_import37(
+                                fn wit_import38(
                                     _: i32,
                                     _: *mut u8,
                                     _: usize,
@@ -34634,7 +34778,7 @@ pub mod exports {
                                 );
                             }
                             #[cfg(not(target_arch = "wasm32"))]
-                            unsafe extern "C" fn wit_import37(
+                            unsafe extern "C" fn wit_import38(
                                 _: i32,
                                 _: *mut u8,
                                 _: usize,
@@ -34655,23 +34799,23 @@ pub mod exports {
                                 unreachable!()
                             }
                             _task_cancel.forget();
-                            wit_import37(
-                                result36_0,
-                                result36_1,
-                                result36_2,
-                                result36_3,
-                                result36_4,
-                                result36_5,
-                                result36_6,
-                                result36_7,
-                                result36_8,
-                                result36_9,
-                                result36_10,
-                                result36_11,
-                                result36_12,
-                                result36_13,
-                                result36_14,
-                                result36_15,
+                            wit_import38(
+                                result37_0,
+                                result37_1,
+                                result37_2,
+                                result37_3,
+                                result37_4,
+                                result37_5,
+                                result37_6,
+                                result37_7,
+                                result37_8,
+                                result37_9,
+                                result37_10,
+                                result37_11,
+                                result37_12,
+                                result37_13,
+                                result37_14,
+                                result37_15,
                             );
                         })
                     }
@@ -34688,7 +34832,7 @@ pub mod exports {
                     }
                 }
                 pub trait Guest {
-                    /// The items of a list in the order they are shown. The limit is 5 s.
+                    /// The items of a list in the order they are shown; of more than 10 000 the first ones are kept. The limit is 5 s.
                     #[allow(async_fn_in_trait)]
                     async fn items(
                         list: _rt::String,
@@ -34697,22 +34841,22 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_pick_list_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_pick_list_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/pick-list-handler@0.4.2#items")]
+                        "[async-lift]webcyclone:plugin/pick-list-handler@0.4.3#items")]
                         unsafe extern "C" fn export_items(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32, arg3 : * mut u8, arg4 : usize,) -> i32 { unsafe {
                         $($path_to_types)*:: _export_items_cabi::<$ty > (arg0, arg1,
                         arg2, arg3, arg4) } } #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/pick-list-handler@0.4.2#items")]
+                        "[callback][async-lift]webcyclone:plugin/pick-list-handler@0.4.3#items")]
                         unsafe extern "C" fn _callback_items(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_items(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_pick_list_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_pick_list_handler_0_4_3_cabi;
             }
             /// What a plugin with a `terminal-provider` implements.
             #[allow(dead_code, async_fn_in_trait, unused_imports, clippy::all)]
@@ -35068,7 +35212,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]run"]
@@ -35278,7 +35422,7 @@ pub mod exports {
                             };
                             #[cfg(target_arch = "wasm32")]
                             #[link(
-                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.2"
+                                wasm_import_module = "[export]webcyclone:plugin/terminal-handler@0.4.3"
                             )]
                             unsafe extern "C" {
                                 #[link_name = "[task-return]stop"]
@@ -35376,30 +35520,30 @@ pub mod exports {
                 }
                 #[doc(hidden)]
                 #[macro_export]
-                macro_rules! __export_webcyclone_plugin_terminal_handler_0_4_2_cabi {
+                macro_rules! __export_webcyclone_plugin_terminal_handler_0_4_3_cabi {
                     ($ty:ident with_types_in $($path_to_types:tt)*) => {
                         const _ : () = { #[unsafe (export_name =
-                        "[async-lift]webcyclone:plugin/terminal-handler@0.4.2#run")]
+                        "[async-lift]webcyclone:plugin/terminal-handler@0.4.3#run")]
                         unsafe extern "C" fn export_run(arg0 : * mut u8,) -> i32 { unsafe
                         { $($path_to_types)*:: _export_run_cabi::<$ty > (arg0) } }
                         #[unsafe (export_name =
-                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.2#run")]
+                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.3#run")]
                         unsafe extern "C" fn _callback_run(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_run(event0, event1, event2) } } #[unsafe (export_name
-                        = "[async-lift]webcyclone:plugin/terminal-handler@0.4.2#stop")]
+                        = "[async-lift]webcyclone:plugin/terminal-handler@0.4.3#stop")]
                         unsafe extern "C" fn export_stop(arg0 : * mut u8, arg1 : usize,
                         arg2 : i32,) -> i32 { unsafe { $($path_to_types)*::
                         _export_stop_cabi::<$ty > (arg0, arg1, arg2) } } #[unsafe
                         (export_name =
-                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.2#stop")]
+                        "[callback][async-lift]webcyclone:plugin/terminal-handler@0.4.3#stop")]
                         unsafe extern "C" fn _callback_stop(event0 : u32, event1 : u32,
                         event2 : u32) -> u32 { unsafe { $($path_to_types)*::
                         __callback_stop(event0, event1, event2) } } };
                     };
                 }
                 #[doc(hidden)]
-                pub use __export_webcyclone_plugin_terminal_handler_0_4_2_cabi;
+                pub use __export_webcyclone_plugin_terminal_handler_0_4_3_cabi;
             }
         }
     }
@@ -35578,45 +35722,45 @@ macro_rules! __export_plugin_engine_impl {
         exports::webcyclone::engine::engine::__export_webcyclone_engine_engine_0_1_0_cabi!($ty
         with_types_in $($path_to_types_root)*:: exports::webcyclone::engine::engine);
         $($path_to_types_root)*::
-        exports::webcyclone::plugin::command_handler::__export_webcyclone_plugin_command_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::command_handler::__export_webcyclone_plugin_command_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::command_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::settings_handler::__export_webcyclone_plugin_settings_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::settings_handler::__export_webcyclone_plugin_settings_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::settings_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::tool_window_handler::__export_webcyclone_plugin_tool_window_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::tool_window_handler::__export_webcyclone_plugin_tool_window_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::tool_window_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::document_handler::__export_webcyclone_plugin_document_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::document_handler::__export_webcyclone_plugin_document_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::document_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::project_handler::__export_webcyclone_plugin_project_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::project_handler::__export_webcyclone_plugin_project_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::project_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::language_handler::__export_webcyclone_plugin_language_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::language_handler::__export_webcyclone_plugin_language_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::language_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::search_handler::__export_webcyclone_plugin_search_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::search_handler::__export_webcyclone_plugin_search_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::search_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::background_handler::__export_webcyclone_plugin_background_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::background_handler::__export_webcyclone_plugin_background_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::background_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::vcs_handler::__export_webcyclone_plugin_vcs_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::vcs_handler::__export_webcyclone_plugin_vcs_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::vcs_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::pick_list_handler::__export_webcyclone_plugin_pick_list_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::pick_list_handler::__export_webcyclone_plugin_pick_list_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::pick_list_handler); $($path_to_types_root)*::
-        exports::webcyclone::plugin::terminal_handler::__export_webcyclone_plugin_terminal_handler_0_4_2_cabi!($ty
+        exports::webcyclone::plugin::terminal_handler::__export_webcyclone_plugin_terminal_handler_0_4_3_cabi!($ty
         with_types_in $($path_to_types_root)*::
         exports::webcyclone::plugin::terminal_handler); const _ : () = { #[rustfmt::skip]
         #[cfg(target_arch = "wasm32")] #[unsafe (link_section =
         "component-type:wit-bindgen:0.63.0:webcyclone:engine@0.1.0:plugin-engine:imports and exports")]
         #[doc(hidden)] #[allow(clippy::octal_escapes)] pub static
-        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18318] = *
+        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18360] = *
         b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x89\x8e\x01\x01A\x02\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xb3\x8e\x01\x01A\x02\
 \x01A\x86\x01\x01B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\
 \x03\0\0\x01r\x05\x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs\
 -exception\x03\0\x02\x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\
@@ -35625,18 +35769,18 @@ macro_rules! __export_plugin_engine_impl {
 \0#webcyclone:engine/engine-host@0.1.0\x05\0\x01B\x08\x01r\x02\x04liney\x09chara\
 ctery\x04\0\x08position\x03\0\0\x01r\x02\x05start\x01\x03end\x01\x04\0\x05range\x03\
 \0\x02\x01r\x02\x05range\x03\x08new-texts\x04\0\x09text-edit\x03\0\x04\x01r\x02\x05\
-starty\x03endy\x04\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.2\x05\
+starty\x03endy\x04\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.3\x05\
 \x01\x02\x03\0\x01\x08position\x01B\x07\x02\x03\x02\x01\x02\x04\0\x08position\x03\
 \0\0\x01r\x02\x04paths\x08position\x01\x04\0\x0csource-place\x03\0\x02\x01k\x03\x01\
 r\x06\x04codes\x05places\x07messages\x08expecteds\x03fixs\x06source\x04\x04\0\x09\
-api-error\x03\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.2\x05\x03\x01B\x05\x01\
+api-error\x03\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.3\x05\x03\x01B\x05\x01\
 m\x05\x07boolean\x07integer\x06number\x04text\x05texts\x04\0\x0avalue-kind\x03\0\
 \0\x01ps\x01q\x05\x07boolean\x01\x7f\0\x07integer\x01x\0\x06number\x01u\0\x04tex\
 t\x01s\0\x05texts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/\
-values@0.4.2\x05\x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argum\
+values@0.4.3\x05\x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argum\
 ent\x03\0\0\x01p\x01\x01r\x02\x03keys\x09arguments\x02\x04\0\x07message\x03\0\x03\
 \x01q\x02\x07message\x01\x04\0\x04data\x01s\0\x04\0\x05label\x03\0\x05\x03\0\x1d\
-webcyclone:plugin/texts@0.4.2\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05\
+webcyclone:plugin/texts@0.4.3\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05\
 range\x02\x03\0\x01\x09text-edit\x01B.\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
 \0\0\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05\
 range\x03\0\x04\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x06\x01r\x02\x04siz\
@@ -35653,256 +35797,257 @@ open-documents\x01\x1a\x01k\x16\x01@\0\0\x1b\x04\0\x06active\x01\x1c\x01@\x01\x0
 paths\0s\x04\0\x0blanguage-of\x01\x1d\x01k\x0d\x01@\x01\x04paths\0\x1e\x04\0\x04\
 text\x01\x1f\x01j\x01s\x01\x01\x01C\x01\x04paths\0\x20\x04\0\x04read\x01!\x01p\x14\
 \x01j\0\x01\x01\x01C\x01\x05edits\"\0#\x04\0\x05apply\x01$\x01ps\x01C\x01\x05pat\
-hs%\0#\x04\0\x04save\x01&\x03\0!webcyclone:plugin/documents@0.4.2\x05\x09\x02\x03\
+hs%\0#\x04\0\x04save\x01&\x03\0!webcyclone:plugin/documents@0.4.3\x05\x09\x02\x03\
 \0\x05\x08document\x02\x03\0\x05\x0edocument-edits\x02\x03\0\x01\x04span\x02\x03\
 \0\x04\x07message\x01BQ\x02\x03\x02\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\
 \x01\x0b\x04\0\x0edocument-edits\x03\0\x02\x02\x03\x02\x01\x02\x04\0\x08position\
 \x03\0\x04\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\
 \x04span\x03\0\x08\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x0a\x02\x03\x02\x01\
 \x0d\x04\0\x07message\x03\0\x0c\x01r\x02\x04opens\x05closes\x04\0\x0adelimiters\x03\
-\0\x0e\x01ks\x01r\x03\x06modules\x0ahighlightss\x05folds\x10\x04\0\x07grammar\x03\
-\0\x11\x01ps\x01k\x0f\x01p\x0f\x01k\x12\x01r\x09\x02ids\x08name-keys\x0aextensio\
-ns\x13\x0afile-names\x13\x07comment\x10\x0dblock-comment\x14\x08brackets\x15\x0c\
-auto-closing\x15\x07grammar\x16\x04\0\x08language\x03\0\x17\x01m\x14\x0acompleti\
-on\x05hover\x0asignatures\x0bdeclaration\x0eimplementation\x0ftype-definition\x06\
-usages\x06rename\x0ccode-actions\x0aformatting\x10document-symbols\x0aline-marks\
-\x13document-highlights\x10completion-stops\x0binlay-hints\x0ecall-hierarchy\x0e\
-type-hierarchy\x14code-action-previews\x07members\x12source-definitions\x04\0\x07\
-feature\x03\0\x19\x01p\x1a\x01r\x05\x02ids\x09languages\x13\x08features\x1b\x13c\
-ompletion-triggers\x13\x12signature-triggers\x13\x04\0\x11language-provider\x03\0\
-\x1c\x01r\x02\x08document\x01\x08position\x05\x04\0\x05place\x03\0\x1e\x01r\x02\x04\
-paths\x05range\x07\x04\0\x08location\x03\0\x20\x01r\x03\x08new-texts\x06insert\x07\
-\x07replace\x07\x04\0\x0fcompletion-edit\x03\0\"\x01p\x0b\x01r\x03\x06detail\x10\
-\x0ddocumentation\x10\x10additional-edits$\x04\0\x12completion-details\x03\0%\x01\
-k\x07\x01r\x02\x08contentss\x05range'\x04\0\x0ahover-text\x03\0(\x01r\x02\x05lab\
-el\x09\x0ddocumentation\x10\x04\0\x13signature-parameter\x03\0*\x01p+\x01r\x03\x05\
-labels\x0ddocumentation\x10\x0aparameters,\x04\0\x09signature\x03\0-\x01p.\x01ky\
-\x01r\x03\x0asignatures/\x10active-signaturey\x10active-parameter0\x04\0\x0esign\
-ature-help\x03\01\x01q\x03\x05asked\0\0\x05typed\x01s\0\x05moved\0\0\x04\0\x10si\
-gnature-reason\x03\03\x01m\x04\x0bdeclaration\x0eimplementation\x0ftype-definiti\
-on\x06usages\x04\0\x06target\x03\05\x01r\x02\x05range\x07\x0bplaceholders\x04\0\x0d\
-rename-target\x03\07\x01q\x02\x08possible\x018\0\x07refused\x01\x0d\0\x04\0\x0cr\
-ename-check\x03\09\x01p\x03\x01q\x02\x05edits\x01;\0\x07refused\x01\x0d\0\x04\0\x0d\
-rename-answer\x03\0<\x01m\x04\x09quick-fix\x0brefactoring\x10organize-imports\x06\
-source\x04\0\x10code-action-kind\x03\0>\x01r\x04\x05titles\x04kind?\x09preferred\
-\x7f\x04datas\x04\0\x0bcode-action\x03\0@\x01m\x04\x0bimplemented\x0aoverridden\x0a\
-implements\x09overrides\x04\0\x0eline-mark-kind\x03\0B\x01p!\x01r\x04\x04name\x07\
-\x04kind\xc3\0\x07tooltip\x0d\x07targets\xc4\0\x04\0\x09line-mark\x03\0E\x01m\x11\
-\x04file\x09directory\x06module\x05class\x09interface\x0atype-alias\x04enum\x0be\
-num-member\x08function\x06method\x0bconstructor\x08property\x08variable\x08const\
-ant\x0etype-parameter\x07keyword\x04text\x04\0\x0bsymbol-kind\x03\0G\x01k#\x01r\x0a\
-\x05labels\x04kind\xc8\0\x06detail\x10\x06origin\x10\x0bfilter-text\x10\x09sort-\
-text\x10\x04edit\xc9\0\x0bpreselected\x7f\x0adeprecated\x7f\x04datas\x04\0\x0fco\
-mpletion-item\x03\0J\x01p\xcb\0\x01r\x02\x05items\xcc\0\x0aincomplete\x7f\x04\0\x0f\
-completion-list\x03\0M\x01r\x06\x04names\x06detail\x10\x04kind\xc8\0\x05depthy\x05\
-range\x07\x09selection\x07\x04\0\x0fdocument-symbol\x03\0O\x03\0!webcyclone:plug\
-in/languages@0.4.2\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\x01\x06\
-\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x02\x02\x03\
-\x02\x01\x07\x04\0\x05range\x03\0\x04\x01r\x02\x08location\x03\x07messages\x04\0\
-\x0drelated-place\x03\0\x06\x01m\x04\x05error\x07warning\x0binformation\x04hint\x04\
-\0\x08severity\x03\0\x08\x01m\x02\x0bunnecessary\x0adeprecated\x04\0\x0ediagnost\
-ic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\x01r\x07\x05range\x05\x08severity\x09\x07\
-messages\x04code\x0c\x06source\x0c\x04tags\x0d\x07related\x0e\x04\0\x0adiagnosti\
-c\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\x01@\x04\x08providers\x04paths\x07vers\
-ion\x11\x0bdiagnostics\x12\0\x13\x04\0\x07publish\x01\x14\x03\0#webcyclone:plugi\
-n/diagnostics@0.4.2\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0bsymbol-ki\
-nd\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x12\x04\
-\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07project\x09structure\x08problems\x04find\
-\x06search\x08settings\x07refresh\x0aexpand-all\x0ccollapse-all\x08previous\x04n\
-ext\x05close\x03run\x04stop\x06branch\x03tag\x05stash\x07package\x06script\x08te\
-rminal\x06commit\x07history\x06plugin\x08sleeping\x08disabled\x06locked\x05draft\
-\x06frozen\x03add\x06locate\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\x01s\
-\0\x09directory\0\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\x05\0\
-\x04\0\x04icon\x03\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.2\x05\x13\x02\x03\0\
-\x03\x05value\x02\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\
-\x04\0\x0avalue-kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\
-\0\x09parameter\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condit\
-ion\x08\x0aparameters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\
-\x04\0\x08argument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04arg\
-s\x0e\0\x0f\x04\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.2\x05\
-\x16\x01B\x0e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\
-\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\
-\x02\x05value\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\
-\x03keys\x04kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07progra\
-m\x7f\x04\0\x07setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\
-\0\x03get\x01\x0c\x03\0\x20webcyclone:plugin/settings@0.4.2\x05\x17\x02\x03\0\x08\
-\x04icon\x02\x03\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04sp\
-an\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04\
-icon\x03\x04\0\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\
-\0\x04dock\x03\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\
-\0\x0d\x01p\x05\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06\
-detail\x0c\x04icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\
-\x05check\x11\x04\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07match\
-es\x0f\x06detail\x0c\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\
-\x04text\x06number\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02\
-ids\x09title-keys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\
-\x03\0\x19\x01p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01\
-q\x06\x04tree\0\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06nati\
-ve\x01\x0e\0\x04\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-k\
-eys\x08location\x0b\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-sta\
-rt\x7f\x07actions\x20\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\
-\x04\0\x09cell-icon\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\
-\x01\x7f\0\x04icon\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05ce\
-lls'\x04\0\x09table-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-\
-sort\x03\0*\x01p)\x01r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0\
--\x01r\x02\x05values\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01\
-r\x04\x05value1\x03min1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\
-\x02\x05values\x05label\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\
-\x0c\x07choices6\x04\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x01\
-3\0\x05check\x01\x7f\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\
-\x06\x02ids\x09label-keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05err\
-or;\x04\0\x0aform-field\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-\
-submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\
-\0A\x01r\x03\x07elements\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\
-\x01q\x04\x08expanded\x01s\0\x08selected\x01s\0\x09activated\x01s\0\x07checked\x01\
-\xc4\0\0\x04\0\x11tool-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06\
-parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\
-\x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06\
-windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windo\
-ws@0.4.2\x05\x1a\x01B\x1c\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
-\x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04\
-kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04nam\
-es\x08modifiedw\x04\0\x0aentry-time\x03\0\x06\x01m\x03\x07created\x07changed\x07\
-deleted\x04\0\x0bchange-kind\x03\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfi\
-le-change\x03\0\x0a\x01p\x0b\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-\
-changed\x01\x0c\0\x06rescan\x01\x0d\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\
-\x04\0\x04root\x01\x10\x01p\x05\x01j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\
-\0\x0eread-directory\x01\x13\x01p\x07\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\
-\x04\0\x0aread-times\x01\x16\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fw\
-ebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\
-\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
-\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08locati\
-on\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07sy\
-mbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\
-\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch\
--case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esear\
-ch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0c\
-search-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ec\
-ommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\
-\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\
-\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch\
--result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\
-\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\x1d\x01B\x1e\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04ico\
-n\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\
-\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\
-\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01\
-ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04i\
-con\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\
-\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\
-\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\
-\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01\
-k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:p\
-lugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\
-\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title\
--keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02id\
-s\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01\
-p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04s\
-how\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclo\
-ne:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-\
-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08\
-at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\
-\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\
-\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leavin\
-g\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\
-\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05!\x01\
-B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07m\
-essage\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04na\
-mes\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
-rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
-ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
-l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\
-leader\x7f\x04\0\x10foreground-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\
-\x12\0\x05error\x01\x12\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01\
-j\x01y\x01\x01\x01C\x02\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01\
-j\0\x01\x01\x01@\x02\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\
-\x07processy\0\x18\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07\
-processy\0\x1b\x04\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05\
-doing\x03\0\x18\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04s\
-ize\x0a\0\x18\x04\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07\
-processy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.2\x05\
-\"\x01B\x0d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06t\
-ar-gz\x04\0\x10download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07\
-content\x03\x04\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\
-\x06\x04\0\x05fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\
-\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.2\x05#\x01B\x09\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\
-\x03\0\x02\x01j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04\
-open\x01\x05\x01@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyc\
-lone:plugin/native-views@0.4.2\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
-ror\x03\0\0\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02\
-ids\x12annotation-command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-pr\
-ovider\x03\0\x06\x01m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracke\
-d\x07ignored\x0aconflicted\x04\0\x0afile-state\x03\0\x08\x01r\x02\x04paths\x05st\
-ate\x09\x04\0\x0bfile-status\x03\0\x0a\x01p}\x01r\x02\x07content\x0c\x08revision\
-s\x04\0\x09file-base\x03\0\x0d\x01r\x05\x05lines\x03\x08revisions\x06authors\x04\
-timex\x07summarys\x04\0\x0aannotation\x03\0\x0f\x01r\x02\x09directorys\x05paths\x05\
-\x04\0\x10directory-change\x03\0\x11\x01p\x12\x01q\x02\x07changed\x01\x13\0\x06r\
-escan\x01\x05\0\x04\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x08\
-providers\x08statuses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08\
-providers\x05paths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08provider\
-s\x0bdirectories\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs\
-@0.4.2\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\
-\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01k\
-s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\
-\x01k\x03\x01r\x06\x05label\x07\x06detail\x08\x04icon\x0b\x09group-key\x08\x06pi\
-nned\x7f\x07command\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bs\
-tatus-item\x01s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04list\
-s\x07context\x08\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plu\
-gin/pick-lists@0.4.2\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07m\
-essage\x03\0\x04\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01\
-r\x04\x02ids\x09title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prom\
-pt\x03\0\x09\x01r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07comma\
-nds\x04\0\x0cconfirmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06\
-prompts\x07initials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\
-\x01p\x07\x01@\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07\
-confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.2\x05(\x02\x03\0\x11\x0fp\
-rocess-command\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
-\x01)\x04\0\x0fprocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provi\
-der\x03\0\x04\x01j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03\
-run\x01\x07\x01kz\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\
-\x01j\0\x01\x01\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08provide\
-rs\x03runy\x04code\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/term\
-inals@0.4.2\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
-\x01\x01C\x01\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin\
-/system@0.4.2\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
-\x06global\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\
-\x05store\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\
-\x02\x05store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\
-\x05store\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\
-\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.2\x05,\x01B\
-\x09\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01\
-C\0\0\x03\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\
-\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.2\x05-\x01B\x0b\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04\
-names\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\
-\x04\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fw\
-ebcyclone:plugin/secrets@0.4.2\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
-ror\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\
-\x01@\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/le\
-aving@0.4.2\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
-r\x04\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abac\
-kground\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foregrou\
-nd\x0cfocus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-fo\
-reground\x14title-bar-background\x15status-bar-background\x12tab-bar-background\x15\
-tab-active-background\x15tab-active-foreground\x14row-hover-background\x17row-se\
-lected-background\x10popup-background\x10popup-foreground\x0cinput-border\x09scr\
-ollbar\x05error\x07warning\x07success\x04info\x10muted-background\x09vcs-added\x0c\
-vcs-modified\x0bvcs-deleted\x0bvcs-renamed\x0dvcs-untracked\x0bvcs-ignored\x0evc\
-s-conflicted\x06graph1\x06graph2\x06graph3\x06graph4\x06graph5\x06graph6\x06grap\
-h7\x06graph8\x13terminal-foreground\x13terminal-background\x0fterminal-cursor\x12\
+\0\x0e\x01ks\x01r\x05\x06modules\x0ahighlightss\x05folds\x10\x09structure\x10\x0a\
+injections\x10\x04\0\x07grammar\x03\0\x11\x01ps\x01k\x0f\x01p\x0f\x01k\x12\x01r\x09\
+\x02ids\x08name-keys\x0aextensions\x13\x0afile-names\x13\x07comment\x10\x0dblock\
+-comment\x14\x08brackets\x15\x0cauto-closing\x15\x07grammar\x16\x04\0\x08languag\
+e\x03\0\x17\x01m\x14\x0acompletion\x05hover\x0asignatures\x0bdeclaration\x0eimpl\
+ementation\x0ftype-definition\x06usages\x06rename\x0ccode-actions\x0aformatting\x10\
+document-symbols\x0aline-marks\x13document-highlights\x10completion-stops\x0binl\
+ay-hints\x0ecall-hierarchy\x0etype-hierarchy\x14code-action-previews\x07members\x12\
+source-definitions\x04\0\x07feature\x03\0\x19\x01p\x1a\x01r\x05\x02ids\x09langua\
+ges\x13\x08features\x1b\x13completion-triggers\x13\x12signature-triggers\x13\x04\
+\0\x11language-provider\x03\0\x1c\x01r\x02\x08document\x01\x08position\x05\x04\0\
+\x05place\x03\0\x1e\x01r\x02\x04paths\x05range\x07\x04\0\x08location\x03\0\x20\x01\
+r\x03\x08new-texts\x06insert\x07\x07replace\x07\x04\0\x0fcompletion-edit\x03\0\"\
+\x01p\x0b\x01r\x03\x06detail\x10\x0ddocumentation\x10\x10additional-edits$\x04\0\
+\x12completion-details\x03\0%\x01k\x07\x01r\x02\x08contentss\x05range'\x04\0\x0a\
+hover-text\x03\0(\x01r\x02\x05label\x09\x0ddocumentation\x10\x04\0\x13signature-\
+parameter\x03\0*\x01p+\x01r\x03\x05labels\x0ddocumentation\x10\x0aparameters,\x04\
+\0\x09signature\x03\0-\x01p.\x01ky\x01r\x03\x0asignatures/\x10active-signaturey\x10\
+active-parameter0\x04\0\x0esignature-help\x03\01\x01q\x03\x05asked\0\0\x05typed\x01\
+s\0\x05moved\0\0\x04\0\x10signature-reason\x03\03\x01m\x04\x0bdeclaration\x0eimp\
+lementation\x0ftype-definition\x06usages\x04\0\x06target\x03\05\x01r\x02\x05rang\
+e\x07\x0bplaceholders\x04\0\x0drename-target\x03\07\x01q\x02\x08possible\x018\0\x07\
+refused\x01\x0d\0\x04\0\x0crename-check\x03\09\x01p\x03\x01q\x02\x05edits\x01;\0\
+\x07refused\x01\x0d\0\x04\0\x0drename-answer\x03\0<\x01m\x04\x09quick-fix\x0bref\
+actoring\x10organize-imports\x06source\x04\0\x10code-action-kind\x03\0>\x01r\x04\
+\x05titles\x04kind?\x09preferred\x7f\x04datas\x04\0\x0bcode-action\x03\0@\x01m\x04\
+\x0bimplemented\x0aoverridden\x0aimplements\x09overrides\x04\0\x0eline-mark-kind\
+\x03\0B\x01p!\x01r\x04\x04name\x07\x04kind\xc3\0\x07tooltip\x0d\x07targets\xc4\0\
+\x04\0\x09line-mark\x03\0E\x01m\x11\x04file\x09directory\x06module\x05class\x09i\
+nterface\x0atype-alias\x04enum\x0benum-member\x08function\x06method\x0bconstruct\
+or\x08property\x08variable\x08constant\x0etype-parameter\x07keyword\x04text\x04\0\
+\x0bsymbol-kind\x03\0G\x01k#\x01r\x0a\x05labels\x04kind\xc8\0\x06detail\x10\x06o\
+rigin\x10\x0bfilter-text\x10\x09sort-text\x10\x04edit\xc9\0\x0bpreselected\x7f\x0a\
+deprecated\x7f\x04datas\x04\0\x0fcompletion-item\x03\0J\x01p\xcb\0\x01r\x02\x05i\
+tems\xcc\0\x0aincomplete\x7f\x04\0\x0fcompletion-list\x03\0M\x01r\x06\x04names\x06\
+detail\x10\x04kind\xc8\0\x05depthy\x05range\x07\x09selection\x07\x04\0\x0fdocume\
+nt-symbol\x03\0O\x03\0!webcyclone:plugin/languages@0.4.3\x05\x0e\x02\x03\0\x06\x08\
+location\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+\x0f\x04\0\x08location\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x04\x01\
+r\x02\x08location\x03\x07messages\x04\0\x0drelated-place\x03\0\x06\x01m\x04\x05e\
+rror\x07warning\x0binformation\x04hint\x04\0\x08severity\x03\0\x08\x01m\x02\x0bu\
+nnecessary\x0adeprecated\x04\0\x0ediagnostic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\
+\x01r\x07\x05range\x05\x08severity\x09\x07messages\x04code\x0c\x06source\x0c\x04\
+tags\x0d\x07related\x0e\x04\0\x0adiagnostic\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\
+\x01@\x04\x08providers\x04paths\x07version\x11\x0bdiagnostics\x12\0\x13\x04\0\x07\
+publish\x01\x14\x03\0#webcyclone:plugin/diagnostics@0.4.3\x05\x10\x02\x03\0\x07\x08\
+severity\x02\x03\0\x06\x0bsymbol-kind\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08seve\
+rity\x03\0\0\x02\x03\x02\x01\x12\x04\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07proj\
+ect\x09structure\x08problems\x04find\x06search\x08settings\x07refresh\x0aexpand-\
+all\x0ccollapse-all\x08previous\x04next\x05close\x03run\x04stop\x06branch\x03tag\
+\x05stash\x07package\x06script\x08terminal\x06commit\x07history\x06plugin\x08sle\
+eping\x08disabled\x06locked\x05draft\x06frozen\x03add\x06locate\x04\0\x0baction-\
+icon\x03\0\x04\x01q\x06\x04file\x01s\0\x09directory\0\0\x06symbol\x01\x03\0\x08s\
+everity\x01\x01\0\x06action\x01\x05\0\x07picture\x01s\0\x04\0\x04icon\x03\0\x06\x03\
+\0\x1dwebcyclone:plugin/icons@0.4.3\x05\x13\x02\x03\0\x03\x05value\x02\x03\0\x03\
+\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\
+\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\0\x09parameter\x03\0\x06\x01k\
+s\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condition\x08\x0aparameters\x09\x04\0\
+\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\x04\0\x08argument\x03\0\x0c\
+\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04args\x0e\0\x0f\x04\0\x07execute\
+\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.3\x05\x16\x01B\x0e\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\
+\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\x02\x05value\x03\x09title-ke\
+ys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\x03keys\x04kind\x05\x07de\
+fault\x03\x0fdescription-keys\x07choices\x08\x07program\x7f\x04\0\x07setting\x03\
+\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\0\x03get\x01\x0c\x03\0\x20\
+webcyclone:plugin/settings@0.4.3\x05\x17\x02\x03\0\x08\x04icon\x02\x03\0\x04\x05\
+label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\
+\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x04\x02\x03\x02\x01\
+\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04icon\x03\x04\0\x0dwindow-a\
+ction\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\0\x04dock\x03\0\x0a\x01k\
+s\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\0\x0d\x01p\x05\x01k\x03\
+\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\x04icon\x10\x0a\
+expandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\x05check\x11\x04\0\x09tre\
+e-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\x04ic\
+on\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\x04text\x06number\x05c\
+heck\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02ids\x09title-keys\x04\
+kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\x03\0\x19\x01p\x1a\x01\
+r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01q\x06\x04tree\0\0\x04li\
+st\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06native\x01\x0e\0\x04\0\x0cc\
+ontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-keys\x08location\x0b\x04\
+icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-start\x7f\x07actions\x20\x04\
+\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\x04\0\x09cell-icon\x03\
+\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\x01\x7f\0\x04icon\x01$\
+\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05cells'\x04\0\x09table-row\
+\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-sort\x03\0*\x01p)\x01r\x03\
+\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0-\x01r\x02\x05values\x0fp\
+laceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01r\x04\x05value1\x03min1\x03\
+max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\x02\x05values\x05label\x07\
+\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\x0c\x07choices6\x04\0\x0cc\
+hoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x013\0\x05check\x01\x7f\0\x06\
+choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\x06\x02ids\x09label-keys\x0f\
+description-key\x0c\x08required\x7f\x04kind:\x05error;\x04\0\x0aform-field\x03\0\
+<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-submit\x03\0>\x01p=\x01r\x02\x06\
+fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\0A\x01r\x03\x07elements\x04cel\
+l\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\x01q\x04\x08expanded\x01s\0\x08\
+selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\0\x11tool-window-\
+event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\xc7\0\x04\0\x07r\
+efresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04show\x01I\x01@\x01\
+\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04nodes\0\xc7\0\x04\
+\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B\x1c\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05oth\
+er\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\
+\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentr\
+y-time\x03\0\x06\x01m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\
+\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfile-change\x03\0\x0a\x01p\x0b\x01\
+ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-changed\x01\x0c\0\x06rescan\x01\x0d\
+\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\x04\0\x04root\x01\x10\x01p\x05\x01\
+j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\0\x0eread-directory\x01\x13\x01p\x07\
+\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\x04\0\x0aread-times\x01\x16\x01@\0\
+\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
+\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\
+\0\x04\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\
+\x04span\x03\0\x08\x01m\x04\x05files\x07symbols\x07actions\x04text\x04\0\x0bsear\
+ch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01\
+ks\x01ps\x01r\x05\x09directory\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regula\
+r-expression\x7f\x05files\x0f\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\
+\x04texts\x05limity\x07options\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\
+\x02\x07commands\x09arguments\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04\
+file\x01s\0\x08location\x01\x07\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\
+\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\x07matches\x19\x06detail\x0e\x04icon\
+\x1a\x04rankz\x06target\x18\x04\0\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\
+\x01\x03\x01@\x02\x03runy\x07results\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1eweb\
+cyclone:plugin/search@0.4.3\x05\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-er\
+ror\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\
+\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04l\
+eft\x05right\x04\0\x04side\x03\0\x08\x01m\x04\x06normal\x04busy\x07warning\x05er\
+ror\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\
+\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\
+\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\x07initial\x11\x04\0\x0bstatus-i\
+tem\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\x06detail\x14\x08fraction\x15\
+\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04\
+items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01k\x17\x01@\x01\x06report\x1a\
+\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:plugin/status-bar@0.4.3\x05\x1e\
+\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severit\
+y\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\
+\0\x10message-argument\x03\0\x04\x01r\x02\x09title-keys\x07commands\x04\0\x13not\
+ification-action\x03\0\x06\x01p\x07\x01r\x04\x02ids\x08severity\x01\x08text-keys\
+\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\
+\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04show\x01\x0d\x01@\x01\x0cnotif\
+ications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclone:plugin/notifications@0.4.3\
+\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08at-start\x7f\x04\0\x0fbackgro\
+und-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\0\x06\x04\0\x05start\x01\x07\
+\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\x08\x01k\x03\x01@\x02\x04tas\
+ks\x05doing\x09\0\x06\x04\0\x15finish-before-leaving\x01\x0a\x01C\x01\x04tasks\0\
+\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\x07\x04\0\x09want-turn\x01\
+\x07\x03\0\"webcyclone:plugin/background@0.4.3\x05!\x01B*\x02\x03\x02\x01\x06\x04\
+\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x01\x02\
+ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04names\x05value\x06\x04\0\x14env\
+ironment-variable\x03\0\x07\x01r\x02\x07columns{\x04rows{\x04\0\x0dterminal-size\
+\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07programs\x09arguments\x0b\x09dire\
+ctory\x06\x0benvironment\x0c\x05argv0\x06\x08terminal\x0d\x04\0\x0fprocess-comma\
+nd\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06leader\x7f\x04\0\x10foregr\
+ound-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\x12\0\x05error\x01\x12\
+\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01j\x01y\x01\x01\x01C\x02\
+\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01j\0\x01\x01\x01@\x02\
+\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\x07processy\0\x18\
+\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07processy\0\x1b\x04\
+\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05doing\x03\0\x18\
+\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04size\x0a\0\x18\x04\
+\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07processy\0\x20\x04\
+\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.3\x05\"\x01B\x0d\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06tar-gz\x04\0\x10\
+download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07content\x03\x04\
+\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\x06\x04\0\x05\
+fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\x04\0\x04fi\
+nd\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.3\x05#\x01B\x09\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\x03\0\x02\x01\
+j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04open\x01\x05\x01\
+@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyclone:plugin/nati\
+ve-views@0.4.3\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
+\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02ids\x12annotation-\
+command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-provider\x03\0\x06\x01\
+m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracked\x07ignored\x0aconf\
+licted\x04\0\x0afile-state\x03\0\x08\x01r\x02\x04paths\x05state\x09\x04\0\x0bfil\
+e-status\x03\0\x0a\x01p}\x01r\x02\x07content\x0c\x08revisions\x04\0\x09file-base\
+\x03\0\x0d\x01r\x05\x05lines\x03\x08revisions\x06authors\x04timex\x07summarys\x04\
+\0\x0aannotation\x03\0\x0f\x01r\x02\x09directorys\x05paths\x05\x04\0\x10director\
+y-change\x03\0\x11\x01p\x12\x01q\x02\x07changed\x01\x13\0\x06rescan\x01\x05\0\x04\
+\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x08providers\x08statu\
+ses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08providers\x05pa\
+ths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08providers\x0bdirectorie\
+s\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs@0.4.3\x05%\x02\
+\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecomma\
+nd-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01ks\x01r\x03\x02\
+ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\x01k\x03\x01\
+r\x06\x05label\x07\x06detail\x08\x04icon\x0b\x09group-key\x08\x06pinned\x7f\x07c\
+ommand\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bstatus-item\x01\
+s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04lists\x07context\x08\
+\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plugin/pick-lists@0\
+.4.3\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x04\
+\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01r\x04\x02ids\x09\
+title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prompt\x03\0\x09\x01\
+r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07commands\x04\0\x0ccon\
+firmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06prompts\x07init\
+ials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\x01p\x07\x01@\
+\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07confirm\x01\x12\
+\x03\0\x1fwebcyclone:plugin/dialogs@0.4.3\x05(\x02\x03\0\x11\x0fprocess-command\x01\
+B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fp\
+rocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provider\x03\0\x04\x01\
+j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03run\x01\x07\x01k\
+z\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\x01j\0\x01\x01\
+\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08providers\x03runy\x04c\
+ode\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/terminals@0.4.3\x05\
+*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\
+\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin/system@0.4.3\
+\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x06global\
+\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\x05stor\
+e\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\x02\x05\
+store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\x05stor\
+e\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\0\x0a\
+\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.3\x05,\x01B\x09\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\0\0\x03\
+\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\x0awrit\
+e-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.3\x05-\x01B\x0b\x02\x03\x02\
+\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04names\
+\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\x04\
+\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fwebcy\
+clone:plugin/secrets@0.4.3\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\x01@\
+\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/leaving\
+@0.4.3\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01r\x04\
+\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abackgrou\
+nd\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foreground\x0c\
+focus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-foregrou\
+nd\x14title-bar-background\x15status-bar-background\x12tab-bar-background\x15tab\
+-active-background\x15tab-active-foreground\x14row-hover-background\x17row-selec\
+ted-background\x10popup-background\x10popup-foreground\x0cinput-border\x09scroll\
+bar\x05error\x07warning\x07success\x04info\x10muted-background\x09vcs-added\x0cv\
+cs-modified\x0bvcs-deleted\x0bvcs-renamed\x0dvcs-untracked\x0bvcs-ignored\x0evcs\
+-conflicted\x06graph1\x06graph2\x06graph3\x06graph4\x06graph5\x06graph6\x06graph\
+7\x06graph8\x13terminal-foreground\x13terminal-background\x0fterminal-cursor\x12\
 terminal-selection\x0aansi-black\x08ansi-red\x0aansi-green\x0bansi-yellow\x09ans\
 i-blue\x0cansi-magenta\x09ansi-cyan\x0aansi-white\x11ansi-bright-black\x0fansi-b\
 right-red\x11ansi-bright-green\x12ansi-bright-yellow\x10ansi-bright-blue\x13ansi\
 -bright-magenta\x10ansi-bright-cyan\x11ansi-bright-white\x04\0\x0acolor-role\x03\
 \0\x04\x01r\x02\x04role\x05\x05color\x03\x04\0\x0btheme-color\x03\0\x06\x01p\x07\
 \x01r\x04\x02ids\x08name-keys\x0aappearance\x01\x06colors\x08\x04\0\x05theme\x03\
-\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.2\x050\x02\x03\0\x1d\x0acolor-role\x01\
+\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.3\x050\x02\x03\0\x1d\x0acolor-role\x01\
 B\x1d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04\
 icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\
 \x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x08\x02\
@@ -35914,7 +36059,7 @@ r-icon\x03\0\x12\x01q\x07\x09underline\x01\x0f\0\x0dstrikethrough\0\0\x05faded\0
 uler\x01\x0b\0\x04\0\x0fdecoration-kind\x03\0\x14\x01r\x02\x05range\x07\x04kind\x15\
 \x04\0\x0adecoration\x03\0\x16\x01ky\x01p\x17\x01j\0\x01\x01\x01@\x04\x06sources\
 \x04paths\x07version\x18\x0bdecorations\x19\0\x1a\x04\0\x03set\x01\x1b\x03\0#web\
-cyclone:plugin/decorations@0.4.2\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
+cyclone:plugin/decorations@0.4.3\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
 or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built\
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
@@ -35925,108 +36070,108 @@ error\x09\x11code-microseconds\x08\x19busiest-code-microseconds\x08\x04\0\x0eplu
 gin-account\x03\0\x0a\x01q\x06\x04none\0\0\x09suggested\0\0\x07project\0\0\x06ac\
 tive\0\0\x05stale\x01\x01\0\x09fell-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\
 \x01r\x04\x04texts\x07granted\x7f\x03new\x7f\x09dangerous\x7f\x04\0\x0fpermissio\
-n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x0f\x02ids\x04names\x07version\x10\
-\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06folder\x10\x05\
-owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\x0b\x09rec\
-ording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05debug\x04in\
-fo\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05level\x16\x04te\
-xts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01@\0\0\x1a\x04\
-\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\x05county\0\x1d\
-\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\x1f\x04\0\x07ch\
-anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x02\
-\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06freeze\x01\"\x04\
-\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
-ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
-\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
-ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.2\x053\x01B\x1d\x02\x03\x02\x01\x06\
-\x04\0\x09api-error\x03\0\0\x01r\x02\x04paths\x04texts\x04\0\x0bsource-file\x03\0\
-\x02\x01r\x03\x0aheap-bytesw\x0bstack-bytesy\x0eresponse-bytesy\x04\0\x06limits\x03\
-\0\x04\x01r\x03\x06modules\x09specifiers\x06targets\x04\0\x04link\x03\0\x06\x01@\
-\0\0s\x04\0\x07version\x01\x08\x01@\x01\x06limits\x05\x01\0\x04\0\x09configure\x01\
-\x09\x01p\x07\x01@\x01\x05links\x0a\x01\0\x04\0\x05links\x01\x0b\x01p\x03\x01j\0\
-\x01\x01\x01C\x02\x05files\x0c\x04mains\0\x0d\x04\0\x0bload-source\x01\x0e\x01ps\
-\x01j\x01\x0f\x01\x01\x01C\0\0\x10\x04\0\x08handlers\x01\x11\x01p}\x01j\x01\x12\x01\
-\x01\x01C\x02\x05files\x0c\x04mains\0\x13\x04\0\x07compile\x01\x14\x01C\x01\x08b\
-ytecode\x12\0\x0d\x04\0\x0dload-bytecode\x01\x15\x04\0\x1ewebcyclone:engine/engi\
-ne@0.1.0\x054\x01B\x08\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\
-\x01\x06\x04\0\x09api-error\x03\0\x02\x01p\x01\x01j\0\x01\x03\x01C\x02\x07comman\
-ds\x04args\x04\0\x05\x04\0\x03run\x01\x06\x04\0'webcyclone:plugin/command-handle\
-r@0.4.2\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
-\x01\x14\x04\0\x05value\x03\0\x02\x01j\0\x01\x01\x01C\x02\x03keys\x05value\x03\0\
-\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:plugin/settings-handler@0.4.2\x05\
-6\x02\x03\0\x0b\x0cform-content\x02\x03\0\x0b\x09list-item\x02\x03\0\x0b\x0atabl\
-e-page\x02\x03\0\x0b\x0atable-sort\x02\x03\0\x0b\x11tool-window-event\x02\x03\0\x0b\
-\x09tree-node\x01B$\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
-7\x04\0\x0cform-content\x03\0\x02\x02\x03\x02\x018\x04\0\x09list-item\x03\0\x04\x02\
-\x03\x02\x019\x04\0\x0atable-page\x03\0\x06\x02\x03\x02\x01:\x04\0\x0atable-sort\
-\x03\0\x08\x02\x03\x02\x01;\x04\0\x11tool-window-event\x03\0\x0a\x02\x03\x02\x01\
-<\x04\0\x09tree-node\x03\0\x0c\x01ks\x01p\x0d\x01j\x01\x0f\x01\x01\x01C\x02\x06w\
-indows\x06parent\x0e\0\x10\x04\0\x0dtree-children\x01\x11\x01p\x05\x01j\x01\x12\x01\
-\x01\x01C\x01\x06windows\0\x13\x04\0\x0alist-items\x01\x14\x01j\x01s\x01\x01\x01\
-C\x01\x06windows\0\x15\x04\0\x04text\x01\x16\x01k\x09\x01j\x01\x07\x01\x01\x01C\x04\
-\x06windows\x04sort\x17\x05firsty\x05county\0\x18\x04\0\x0atable-rows\x01\x19\x01\
-j\x01\x03\x01\x01\x01C\x01\x06windows\0\x1a\x04\0\x04form\x01\x1b\x01j\0\x01\x01\
-\x01C\x02\x06windows\x05event\x0b\0\x1c\x04\0\x05event\x01\x1d\x04\0+webcyclone:\
-plugin/tool-window-handler@0.4.2\x05=\x02\x03\0\x05\x0edocument-event\x01B\x07\x02\
-\x03\x02\x01>\x04\0\x0edocument-event\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-e\
-rror\x03\0\x02\x01j\0\x01\x03\x01C\x01\x05event\x01\0\x04\x04\0\x05event\x01\x05\
-\x04\0(webcyclone:plugin/document-handler@0.4.2\x05?\x02\x03\0\x0c\x0dproject-ev\
-ent\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01@\x04\
-\0\x0dproject-event\x03\0\x02\x01j\0\x01\x01\x01C\x01\x05event\x03\0\x04\x04\0\x05\
-event\x01\x05\x04\0'webcyclone:plugin/project-handler@0.4.2\x05A\x02\x03\0\x06\x0b\
-code-action\x02\x03\0\x06\x10code-action-kind\x02\x03\0\x06\x12completion-detail\
-s\x02\x03\0\x06\x0fcompletion-list\x02\x03\0\x06\x0fdocument-symbol\x02\x03\0\x06\
-\x0ahover-text\x02\x03\0\x06\x09line-mark\x02\x03\0\x06\x05place\x02\x03\0\x06\x0d\
-rename-answer\x02\x03\0\x06\x0crename-check\x02\x03\0\x06\x0esignature-help\x02\x03\
-\0\x06\x10signature-reason\x02\x03\0\x06\x06target\x01BW\x02\x03\x02\x01\x0a\x04\
-\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\x0edocument-edits\x03\0\x02\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x04\x02\x03\x02\x01B\x04\0\x0bcode-act\
-ion\x03\0\x06\x02\x03\x02\x01C\x04\0\x10code-action-kind\x03\0\x08\x02\x03\x02\x01\
-D\x04\0\x12completion-details\x03\0\x0a\x02\x03\x02\x01E\x04\0\x0fcompletion-lis\
-t\x03\0\x0c\x02\x03\x02\x01F\x04\0\x0fdocument-symbol\x03\0\x0e\x02\x03\x02\x01G\
-\x04\0\x0ahover-text\x03\0\x10\x02\x03\x02\x01H\x04\0\x09line-mark\x03\0\x12\x02\
-\x03\x02\x01\x0f\x04\0\x08location\x03\0\x14\x02\x03\x02\x01I\x04\0\x05place\x03\
-\0\x16\x02\x03\x02\x01J\x04\0\x0drename-answer\x03\0\x18\x02\x03\x02\x01K\x04\0\x0c\
-rename-check\x03\0\x1a\x02\x03\x02\x01L\x04\0\x0esignature-help\x03\0\x1c\x02\x03\
-\x02\x01M\x04\0\x10signature-reason\x03\0\x1e\x02\x03\x02\x01N\x04\0\x06target\x03\
-\0\x20\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\"\x02\x03\x02\x01\x08\x04\0\x09t\
-ext-edit\x03\0$\x01ks\x01j\x01\x0d\x01\x05\x01C\x03\x08providers\x05place\x17\x07\
-trigger&\0'\x04\0\x08complete\x01(\x01j\x01\x0b\x01\x05\x01C\x03\x08providers\x08\
-document\x01\x04datas\0)\x04\0\x12resolve-completion\x01*\x01k\x11\x01j\x01+\x01\
-\x05\x01C\x02\x08providers\x05place\x17\0,\x04\0\x05hover\x01-\x01k\x1d\x01j\x01\
-.\x01\x05\x01C\x03\x08providers\x05place\x17\x06reason\x1f\0/\x04\0\x0asignature\
-s\x010\x01p\x15\x01j\x011\x01\x05\x01C\x03\x08providers\x05place\x17\x06target!\0\
-2\x04\0\x06locate\x013\x01k\x1b\x01j\x014\x01\x05\x01C\x02\x08providers\x05place\
-\x17\05\x04\0\x0eprepare-rename\x016\x01j\x01\x19\x01\x05\x01C\x03\x08providers\x05\
-place\x17\x08new-names\07\x04\0\x06rename\x018\x01k\x09\x01p\x07\x01j\x01:\x01\x05\
-\x01C\x04\x08providers\x08document\x01\x05range#\x04kind9\0;\x04\0\x0ccode-actio\
-ns\x01<\x01p\x03\x01j\x01=\x01\x05\x01C\x03\x08providers\x08document\x01\x04data\
-s\0>\x04\0\x13resolve-code-action\x01?\x01k#\x01p%\x01k\xc1\0\x01j\x01\xc2\0\x01\
-\x05\x01C\x03\x08providers\x08document\x01\x05range\xc0\0\0\xc3\0\x04\0\x06forma\
-t\x01D\x01p\x0f\x01j\x01\xc5\0\x01\x05\x01C\x02\x08providers\x08document\x01\0\xc6\
-\0\x04\0\x10document-symbols\x01G\x01p\x13\x01j\x01\xc8\0\x01\x05\x01C\x03\x08pr\
-oviders\x08document\x01\x05lines#\0\xc9\0\x04\0\x0aline-marks\x01J\x04\0(webcycl\
-one:plugin/language-handler@0.4.2\x05O\x02\x03\0\x0d\x0csearch-query\x01B\x07\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01P\x04\0\x0csearch-que\
-ry\x03\0\x02\x01j\0\x01\x01\x01C\x02\x06sources\x05query\x03\0\x04\x04\0\x06sear\
-ch\x01\x05\x04\0&webcyclone:plugin/search-handler@0.4.2\x05Q\x01B\x05\x02\x03\x02\
-\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\x04tasks\0\x02\x04\0\
-\x03run\x01\x03\x04\0*webcyclone:plugin/background-handler@0.4.2\x05R\x02\x03\0\x14\
-\x0aannotation\x02\x03\0\x14\x09file-base\x02\x03\0\x14\x09vcs-event\x01B\x13\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01S\x04\0\x0aannotation\
-\x03\0\x02\x02\x03\x02\x01T\x04\0\x09file-base\x03\0\x04\x02\x03\x02\x01U\x04\0\x09\
-vcs-event\x03\0\x06\x01k\x05\x01j\x01\x08\x01\x01\x01C\x02\x08providers\x04paths\
-\0\x09\x04\0\x04base\x01\x0a\x01p\x03\x01j\x01\x0b\x01\x01\x01C\x02\x08providers\
-\x04paths\0\x0c\x04\0\x0bannotations\x01\x0d\x01j\0\x01\x01\x01C\x02\x08provider\
-s\x05event\x07\0\x0e\x04\0\x05event\x01\x0f\x04\0#webcyclone:plugin/vcs-handler@\
-0.4.2\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\x02\x01\x06\x04\0\x09api-\
-error\x03\0\0\x02\x03\x02\x01W\x04\0\x09pick-item\x03\0\x02\x01ks\x01p\x03\x01j\x01\
-\x05\x01\x01\x01C\x02\x04lists\x07context\x04\0\x06\x04\0\x05items\x01\x07\x04\0\
-)webcyclone:plugin/pick-list-handler@0.4.2\x05X\x01B\x09\x02\x03\x02\x01\x06\x04\
+n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x10\x02ids\x04names\x06author\x10\x07\
+version\x10\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06fol\
+der\x10\x05owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\
+\x0b\x09recording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05\
+debug\x04info\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05leve\
+l\x16\x04texts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01\
+@\0\0\x1a\x04\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\
+\x05county\0\x1d\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\
+\x1f\x04\0\x07changed\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06rel\
+oad\x01\"\x01C\x02\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06\
+freeze\x01\"\x04\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\
+\x01C\x01\x06plugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01\
+%\x01ps\x01j\x01\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\
+\0\x0dagent-session\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.3\x053\x01B\x1d\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x02\x04paths\x04texts\x04\0\x0b\
+source-file\x03\0\x02\x01r\x03\x0aheap-bytesw\x0bstack-bytesy\x0eresponse-bytesy\
+\x04\0\x06limits\x03\0\x04\x01r\x03\x06modules\x09specifiers\x06targets\x04\0\x04\
+link\x03\0\x06\x01@\0\0s\x04\0\x07version\x01\x08\x01@\x01\x06limits\x05\x01\0\x04\
+\0\x09configure\x01\x09\x01p\x07\x01@\x01\x05links\x0a\x01\0\x04\0\x05links\x01\x0b\
+\x01p\x03\x01j\0\x01\x01\x01C\x02\x05files\x0c\x04mains\0\x0d\x04\0\x0bload-sour\
+ce\x01\x0e\x01ps\x01j\x01\x0f\x01\x01\x01C\0\0\x10\x04\0\x08handlers\x01\x11\x01\
+p}\x01j\x01\x12\x01\x01\x01C\x02\x05files\x0c\x04mains\0\x13\x04\0\x07compile\x01\
+\x14\x01C\x01\x08bytecode\x12\0\x0d\x04\0\x0dload-bytecode\x01\x15\x04\0\x1ewebc\
+yclone:engine/engine@0.1.0\x054\x01B\x08\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\
+\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x01p\x01\x01j\0\x01\x03\x01\
+C\x02\x07commands\x04args\x04\0\x05\x04\0\x03run\x01\x06\x04\0'webcyclone:plugin\
+/command-handler@0.4.3\x055\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\
+\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x01j\0\x01\x01\x01C\x02\x03keys\x05\
+value\x03\0\x04\x04\0\x07changed\x01\x05\x04\0(webcyclone:plugin/settings-handle\
+r@0.4.3\x056\x02\x03\0\x0b\x0cform-content\x02\x03\0\x0b\x09list-item\x02\x03\0\x0b\
+\x0atable-page\x02\x03\0\x0b\x0atable-sort\x02\x03\0\x0b\x11tool-window-event\x02\
+\x03\0\x0b\x09tree-node\x01B$\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\
+\x03\x02\x017\x04\0\x0cform-content\x03\0\x02\x02\x03\x02\x018\x04\0\x09list-ite\
+m\x03\0\x04\x02\x03\x02\x019\x04\0\x0atable-page\x03\0\x06\x02\x03\x02\x01:\x04\0\
+\x0atable-sort\x03\0\x08\x02\x03\x02\x01;\x04\0\x11tool-window-event\x03\0\x0a\x02\
+\x03\x02\x01<\x04\0\x09tree-node\x03\0\x0c\x01ks\x01p\x0d\x01j\x01\x0f\x01\x01\x01\
+C\x02\x06windows\x06parent\x0e\0\x10\x04\0\x0dtree-children\x01\x11\x01p\x05\x01\
+j\x01\x12\x01\x01\x01C\x01\x06windows\0\x13\x04\0\x0alist-items\x01\x14\x01j\x01\
+s\x01\x01\x01C\x01\x06windows\0\x15\x04\0\x04text\x01\x16\x01k\x09\x01j\x01\x07\x01\
+\x01\x01C\x04\x06windows\x04sort\x17\x05firsty\x05county\0\x18\x04\0\x0atable-ro\
+ws\x01\x19\x01j\x01\x03\x01\x01\x01C\x01\x06windows\0\x1a\x04\0\x04form\x01\x1b\x01\
+j\0\x01\x01\x01C\x02\x06windows\x05event\x0b\0\x1c\x04\0\x05event\x01\x1d\x04\0+\
+webcyclone:plugin/tool-window-handler@0.4.3\x05=\x02\x03\0\x05\x0edocument-event\
+\x01B\x07\x02\x03\x02\x01>\x04\0\x0edocument-event\x03\0\0\x02\x03\x02\x01\x06\x04\
+\0\x09api-error\x03\0\x02\x01j\0\x01\x03\x01C\x01\x05event\x01\0\x04\x04\0\x05ev\
+ent\x01\x05\x04\0(webcyclone:plugin/document-handler@0.4.3\x05?\x02\x03\0\x0c\x0d\
+project-event\x01B\x07\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+\x01@\x04\0\x0dproject-event\x03\0\x02\x01j\0\x01\x01\x01C\x01\x05event\x03\0\x04\
+\x04\0\x05event\x01\x05\x04\0'webcyclone:plugin/project-handler@0.4.3\x05A\x02\x03\
+\0\x06\x0bcode-action\x02\x03\0\x06\x10code-action-kind\x02\x03\0\x06\x12complet\
+ion-details\x02\x03\0\x06\x0fcompletion-list\x02\x03\0\x06\x0fdocument-symbol\x02\
+\x03\0\x06\x0ahover-text\x02\x03\0\x06\x09line-mark\x02\x03\0\x06\x05place\x02\x03\
+\0\x06\x0drename-answer\x02\x03\0\x06\x0crename-check\x02\x03\0\x06\x0esignature\
+-help\x02\x03\0\x06\x10signature-reason\x02\x03\0\x06\x06target\x01BW\x02\x03\x02\
+\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\x0edocument-edits\x03\
+\0\x02\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x04\x02\x03\x02\x01B\x04\0\x0b\
+code-action\x03\0\x06\x02\x03\x02\x01C\x04\0\x10code-action-kind\x03\0\x08\x02\x03\
+\x02\x01D\x04\0\x12completion-details\x03\0\x0a\x02\x03\x02\x01E\x04\0\x0fcomple\
+tion-list\x03\0\x0c\x02\x03\x02\x01F\x04\0\x0fdocument-symbol\x03\0\x0e\x02\x03\x02\
+\x01G\x04\0\x0ahover-text\x03\0\x10\x02\x03\x02\x01H\x04\0\x09line-mark\x03\0\x12\
+\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x14\x02\x03\x02\x01I\x04\0\x05place\
+\x03\0\x16\x02\x03\x02\x01J\x04\0\x0drename-answer\x03\0\x18\x02\x03\x02\x01K\x04\
+\0\x0crename-check\x03\0\x1a\x02\x03\x02\x01L\x04\0\x0esignature-help\x03\0\x1c\x02\
+\x03\x02\x01M\x04\0\x10signature-reason\x03\0\x1e\x02\x03\x02\x01N\x04\0\x06targ\
+et\x03\0\x20\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\"\x02\x03\x02\x01\x08\x04\0\
+\x09text-edit\x03\0$\x01ks\x01j\x01\x0d\x01\x05\x01C\x03\x08providers\x05place\x17\
+\x07trigger&\0'\x04\0\x08complete\x01(\x01j\x01\x0b\x01\x05\x01C\x03\x08provider\
+s\x08document\x01\x04datas\0)\x04\0\x12resolve-completion\x01*\x01k\x11\x01j\x01\
++\x01\x05\x01C\x02\x08providers\x05place\x17\0,\x04\0\x05hover\x01-\x01k\x1d\x01\
+j\x01.\x01\x05\x01C\x03\x08providers\x05place\x17\x06reason\x1f\0/\x04\0\x0asign\
+atures\x010\x01p\x15\x01j\x011\x01\x05\x01C\x03\x08providers\x05place\x17\x06tar\
+get!\02\x04\0\x06locate\x013\x01k\x1b\x01j\x014\x01\x05\x01C\x02\x08providers\x05\
+place\x17\05\x04\0\x0eprepare-rename\x016\x01j\x01\x19\x01\x05\x01C\x03\x08provi\
+ders\x05place\x17\x08new-names\07\x04\0\x06rename\x018\x01k\x09\x01p\x07\x01j\x01\
+:\x01\x05\x01C\x04\x08providers\x08document\x01\x05range#\x04kind9\0;\x04\0\x0cc\
+ode-actions\x01<\x01p\x03\x01j\x01=\x01\x05\x01C\x03\x08providers\x08document\x01\
+\x04datas\0>\x04\0\x13resolve-code-action\x01?\x01k#\x01p%\x01k\xc1\0\x01j\x01\xc2\
+\0\x01\x05\x01C\x03\x08providers\x08document\x01\x05range\xc0\0\0\xc3\0\x04\0\x06\
+format\x01D\x01p\x0f\x01j\x01\xc5\0\x01\x05\x01C\x02\x08providers\x08document\x01\
+\0\xc6\0\x04\0\x10document-symbols\x01G\x01p\x13\x01j\x01\xc8\0\x01\x05\x01C\x03\
+\x08providers\x08document\x01\x05lines#\0\xc9\0\x04\0\x0aline-marks\x01J\x04\0(w\
+ebcyclone:plugin/language-handler@0.4.3\x05O\x02\x03\0\x0d\x0csearch-query\x01B\x07\
+\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01P\x04\0\x0csearch\
+-query\x03\0\x02\x01j\0\x01\x01\x01C\x02\x06sources\x05query\x03\0\x04\x04\0\x06\
+search\x01\x05\x04\0&webcyclone:plugin/search-handler@0.4.3\x05Q\x01B\x05\x02\x03\
+\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\x04tasks\0\x02\x04\
+\0\x03run\x01\x03\x04\0*webcyclone:plugin/background-handler@0.4.3\x05R\x02\x03\0\
+\x14\x0aannotation\x02\x03\0\x14\x09file-base\x02\x03\0\x14\x09vcs-event\x01B\x13\
+\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01S\x04\0\x0aannota\
+tion\x03\0\x02\x02\x03\x02\x01T\x04\0\x09file-base\x03\0\x04\x02\x03\x02\x01U\x04\
+\0\x09vcs-event\x03\0\x06\x01k\x05\x01j\x01\x08\x01\x01\x01C\x02\x08providers\x04\
+paths\0\x09\x04\0\x04base\x01\x0a\x01p\x03\x01j\x01\x0b\x01\x01\x01C\x02\x08prov\
+iders\x04paths\0\x0c\x04\0\x0bannotations\x01\x0d\x01j\0\x01\x01\x01C\x02\x08pro\
+viders\x05event\x07\0\x0e\x04\0\x05event\x01\x0f\x04\0#webcyclone:plugin/vcs-han\
+dler@0.4.3\x05V\x02\x03\0\x15\x09pick-item\x01B\x09\x02\x03\x02\x01\x06\x04\0\x09\
+api-error\x03\0\0\x02\x03\x02\x01W\x04\0\x09pick-item\x03\0\x02\x01ks\x01p\x03\x01\
+j\x01\x05\x01\x01\x01C\x02\x04lists\x07context\x04\0\x06\x04\0\x05items\x01\x07\x04\
+\0)webcyclone:plugin/pick-list-handler@0.4.3\x05X\x01B\x09\x02\x03\x02\x01\x06\x04\
 \0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01j\
 \0\x01\x01\x01C\x04\x08providers\x03runy\x05titles\x07command\x03\0\x04\x04\0\x03\
 run\x01\x05\x01C\x02\x08providers\x03runy\0\x04\x04\0\x04stop\x01\x06\x04\0(webc\
-yclone:plugin/terminal-handler@0.4.2\x05Y\x04\0%webcyclone:engine/plugin-engine@\
+yclone:plugin/terminal-handler@0.4.3\x05Y\x04\0%webcyclone:engine/plugin-engine@\
 0.1.0\x04\0\x0b\x13\x01\0\x0dplugin-engine\x03\0\0\0G\x09producers\x01\x0cproces\
 sed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
         };
@@ -36041,8 +36186,8 @@ pub use __export_plugin_engine_impl as export_world;
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14730] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xe6q\x01A\x02\x01AT\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14772] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x90r\x01A\x02\x01AT\x01\
 B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\x03\0\0\x01r\x05\
 \x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs-exception\x03\0\x02\
 \x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\x01@\0\0w\x04\0\x07\
@@ -36051,18 +36196,18 @@ callw\x09exception\x03\x01\0\x04\0\x09exception\x01\x07\x03\0#webcyclone:engine/
 engine-host@0.1.0\x05\0\x01B\x08\x01r\x02\x04liney\x09charactery\x04\0\x08positi\
 on\x03\0\0\x01r\x02\x05start\x01\x03end\x01\x04\0\x05range\x03\0\x02\x01r\x02\x05\
 range\x03\x08new-texts\x04\0\x09text-edit\x03\0\x04\x01r\x02\x05starty\x03endy\x04\
-\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.2\x05\x01\x02\x03\0\x01\
+\0\x04span\x03\0\x06\x03\0\x1cwebcyclone:plugin/text@0.4.3\x05\x01\x02\x03\0\x01\
 \x08position\x01B\x07\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\0\x01r\x02\x04\
 paths\x08position\x01\x04\0\x0csource-place\x03\0\x02\x01k\x03\x01r\x06\x04codes\
 \x05places\x07messages\x08expecteds\x03fixs\x06source\x04\x04\0\x09api-error\x03\
-\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.2\x05\x03\x01B\x05\x01m\x05\x07bool\
+\0\x05\x03\0\x1ewebcyclone:plugin/errors@0.4.3\x05\x03\x01B\x05\x01m\x05\x07bool\
 ean\x07integer\x06number\x04text\x05texts\x04\0\x0avalue-kind\x03\0\0\x01ps\x01q\
 \x05\x07boolean\x01\x7f\0\x07integer\x01x\0\x06number\x01u\0\x04text\x01s\0\x05t\
-exts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/values@0.4.2\x05\
+exts\x01\x02\0\x04\0\x05value\x03\0\x03\x03\0\x1ewebcyclone:plugin/values@0.4.3\x05\
 \x04\x01B\x07\x01r\x02\x04names\x05values\x04\0\x10message-argument\x03\0\0\x01p\
 \x01\x01r\x02\x03keys\x09arguments\x02\x04\0\x07message\x03\0\x03\x01q\x02\x07me\
 ssage\x01\x04\0\x04data\x01s\0\x04\0\x05label\x03\0\x05\x03\0\x1dwebcyclone:plug\
-in/texts@0.4.2\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05range\x02\x03\
+in/texts@0.4.3\x05\x05\x02\x03\0\x02\x09api-error\x02\x03\0\x01\x05range\x02\x03\
 \0\x01\x09text-edit\x01B.\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
 \x02\x01\x02\x04\0\x08position\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\
 \x04\x02\x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x06\x01r\x02\x04sizey\x04tabs\x7f\
@@ -36079,256 +36224,257 @@ saved\x01\x0b\0\x06closed\x01s\0\x04lost\0\0\x11selection-changed\x01\x16\0\x04\
 guage-of\x01\x1d\x01k\x0d\x01@\x01\x04paths\0\x1e\x04\0\x04text\x01\x1f\x01j\x01\
 s\x01\x01\x01C\x01\x04paths\0\x20\x04\0\x04read\x01!\x01p\x14\x01j\0\x01\x01\x01\
 C\x01\x05edits\"\0#\x04\0\x05apply\x01$\x01ps\x01C\x01\x05paths%\0#\x04\0\x04sav\
-e\x01&\x03\0!webcyclone:plugin/documents@0.4.2\x05\x09\x02\x03\0\x05\x08document\
+e\x01&\x03\0!webcyclone:plugin/documents@0.4.3\x05\x09\x02\x03\0\x05\x08document\
 \x02\x03\0\x05\x0edocument-edits\x02\x03\0\x01\x04span\x02\x03\0\x04\x07message\x01\
 BQ\x02\x03\x02\x01\x0a\x04\0\x08document\x03\0\0\x02\x03\x02\x01\x0b\x04\0\x0edo\
 cument-edits\x03\0\x02\x02\x03\x02\x01\x02\x04\0\x08position\x03\0\x04\x02\x03\x02\
 \x01\x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x02\
 \x03\x02\x01\x08\x04\0\x09text-edit\x03\0\x0a\x02\x03\x02\x01\x0d\x04\0\x07messa\
 ge\x03\0\x0c\x01r\x02\x04opens\x05closes\x04\0\x0adelimiters\x03\0\x0e\x01ks\x01\
-r\x03\x06modules\x0ahighlightss\x05folds\x10\x04\0\x07grammar\x03\0\x11\x01ps\x01\
-k\x0f\x01p\x0f\x01k\x12\x01r\x09\x02ids\x08name-keys\x0aextensions\x13\x0afile-n\
-ames\x13\x07comment\x10\x0dblock-comment\x14\x08brackets\x15\x0cauto-closing\x15\
-\x07grammar\x16\x04\0\x08language\x03\0\x17\x01m\x14\x0acompletion\x05hover\x0as\
-ignatures\x0bdeclaration\x0eimplementation\x0ftype-definition\x06usages\x06renam\
-e\x0ccode-actions\x0aformatting\x10document-symbols\x0aline-marks\x13document-hi\
-ghlights\x10completion-stops\x0binlay-hints\x0ecall-hierarchy\x0etype-hierarchy\x14\
-code-action-previews\x07members\x12source-definitions\x04\0\x07feature\x03\0\x19\
-\x01p\x1a\x01r\x05\x02ids\x09languages\x13\x08features\x1b\x13completion-trigger\
-s\x13\x12signature-triggers\x13\x04\0\x11language-provider\x03\0\x1c\x01r\x02\x08\
-document\x01\x08position\x05\x04\0\x05place\x03\0\x1e\x01r\x02\x04paths\x05range\
-\x07\x04\0\x08location\x03\0\x20\x01r\x03\x08new-texts\x06insert\x07\x07replace\x07\
-\x04\0\x0fcompletion-edit\x03\0\"\x01p\x0b\x01r\x03\x06detail\x10\x0ddocumentati\
-on\x10\x10additional-edits$\x04\0\x12completion-details\x03\0%\x01k\x07\x01r\x02\
-\x08contentss\x05range'\x04\0\x0ahover-text\x03\0(\x01r\x02\x05label\x09\x0ddocu\
-mentation\x10\x04\0\x13signature-parameter\x03\0*\x01p+\x01r\x03\x05labels\x0ddo\
-cumentation\x10\x0aparameters,\x04\0\x09signature\x03\0-\x01p.\x01ky\x01r\x03\x0a\
-signatures/\x10active-signaturey\x10active-parameter0\x04\0\x0esignature-help\x03\
-\01\x01q\x03\x05asked\0\0\x05typed\x01s\0\x05moved\0\0\x04\0\x10signature-reason\
-\x03\03\x01m\x04\x0bdeclaration\x0eimplementation\x0ftype-definition\x06usages\x04\
-\0\x06target\x03\05\x01r\x02\x05range\x07\x0bplaceholders\x04\0\x0drename-target\
-\x03\07\x01q\x02\x08possible\x018\0\x07refused\x01\x0d\0\x04\0\x0crename-check\x03\
-\09\x01p\x03\x01q\x02\x05edits\x01;\0\x07refused\x01\x0d\0\x04\0\x0drename-answe\
-r\x03\0<\x01m\x04\x09quick-fix\x0brefactoring\x10organize-imports\x06source\x04\0\
-\x10code-action-kind\x03\0>\x01r\x04\x05titles\x04kind?\x09preferred\x7f\x04data\
-s\x04\0\x0bcode-action\x03\0@\x01m\x04\x0bimplemented\x0aoverridden\x0aimplement\
-s\x09overrides\x04\0\x0eline-mark-kind\x03\0B\x01p!\x01r\x04\x04name\x07\x04kind\
-\xc3\0\x07tooltip\x0d\x07targets\xc4\0\x04\0\x09line-mark\x03\0E\x01m\x11\x04fil\
-e\x09directory\x06module\x05class\x09interface\x0atype-alias\x04enum\x0benum-mem\
-ber\x08function\x06method\x0bconstructor\x08property\x08variable\x08constant\x0e\
-type-parameter\x07keyword\x04text\x04\0\x0bsymbol-kind\x03\0G\x01k#\x01r\x0a\x05\
-labels\x04kind\xc8\0\x06detail\x10\x06origin\x10\x0bfilter-text\x10\x09sort-text\
-\x10\x04edit\xc9\0\x0bpreselected\x7f\x0adeprecated\x7f\x04datas\x04\0\x0fcomple\
-tion-item\x03\0J\x01p\xcb\0\x01r\x02\x05items\xcc\0\x0aincomplete\x7f\x04\0\x0fc\
-ompletion-list\x03\0M\x01r\x06\x04names\x06detail\x10\x04kind\xc8\0\x05depthy\x05\
-range\x07\x09selection\x07\x04\0\x0fdocument-symbol\x03\0O\x03\0!webcyclone:plug\
-in/languages@0.4.2\x05\x0e\x02\x03\0\x06\x08location\x01B\x16\x02\x03\x02\x01\x06\
-\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x02\x02\x03\
-\x02\x01\x07\x04\0\x05range\x03\0\x04\x01r\x02\x08location\x03\x07messages\x04\0\
-\x0drelated-place\x03\0\x06\x01m\x04\x05error\x07warning\x0binformation\x04hint\x04\
-\0\x08severity\x03\0\x08\x01m\x02\x0bunnecessary\x0adeprecated\x04\0\x0ediagnost\
-ic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\x01r\x07\x05range\x05\x08severity\x09\x07\
-messages\x04code\x0c\x06source\x0c\x04tags\x0d\x07related\x0e\x04\0\x0adiagnosti\
-c\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\x01@\x04\x08providers\x04paths\x07vers\
-ion\x11\x0bdiagnostics\x12\0\x13\x04\0\x07publish\x01\x14\x03\0#webcyclone:plugi\
-n/diagnostics@0.4.2\x05\x10\x02\x03\0\x07\x08severity\x02\x03\0\x06\x0bsymbol-ki\
-nd\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x12\x04\
-\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07project\x09structure\x08problems\x04find\
-\x06search\x08settings\x07refresh\x0aexpand-all\x0ccollapse-all\x08previous\x04n\
-ext\x05close\x03run\x04stop\x06branch\x03tag\x05stash\x07package\x06script\x08te\
-rminal\x06commit\x07history\x06plugin\x08sleeping\x08disabled\x06locked\x05draft\
-\x06frozen\x03add\x06locate\x04\0\x0baction-icon\x03\0\x04\x01q\x05\x04file\x01s\
-\0\x09directory\0\0\x06symbol\x01\x03\0\x08severity\x01\x01\0\x06action\x01\x05\0\
-\x04\0\x04icon\x03\0\x06\x03\0\x1dwebcyclone:plugin/icons@0.4.2\x05\x13\x02\x03\0\
-\x03\x05value\x02\x03\0\x03\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\
-\x04\0\x0avalue-kind\x03\0\x04\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\
-\0\x09parameter\x03\0\x06\x01ks\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condit\
-ion\x08\x0aparameters\x09\x04\0\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\
-\x04\0\x08argument\x03\0\x0c\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04arg\
-s\x0e\0\x0f\x04\0\x07execute\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.2\x05\
-\x16\x01B\x0e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\
-\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\
-\x02\x05value\x03\x09title-keys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\
-\x03keys\x04kind\x05\x07default\x03\x0fdescription-keys\x07choices\x08\x07progra\
-m\x7f\x04\0\x07setting\x03\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\
-\0\x03get\x01\x0c\x03\0\x20webcyclone:plugin/settings@0.4.2\x05\x17\x02\x03\0\x08\
-\x04icon\x02\x03\0\x04\x05label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04sp\
-an\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04\
-icon\x03\x04\0\x0dwindow-action\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\
-\0\x04dock\x03\0\x0a\x01ks\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\
-\0\x0d\x01p\x05\x01k\x03\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06\
-detail\x0c\x04icon\x10\x0aexpandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\
-\x05check\x11\x04\0\x09tree-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07match\
-es\x0f\x06detail\x0c\x04icon\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\
-\x04text\x06number\x05check\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02\
-ids\x09title-keys\x04kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\
-\x03\0\x19\x01p\x1a\x01r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01\
-q\x06\x04tree\0\0\x04list\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06nati\
-ve\x01\x0e\0\x04\0\x0ccontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-k\
-eys\x08location\x0b\x04icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-sta\
-rt\x7f\x07actions\x20\x04\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\
-\x04\0\x09cell-icon\x03\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\
-\x01\x7f\0\x04icon\x01$\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05ce\
-lls'\x04\0\x09table-row\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-\
-sort\x03\0*\x01p)\x01r\x03\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0\
--\x01r\x02\x05values\x0fplaceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01\
-r\x04\x05value1\x03min1\x03max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\
-\x02\x05values\x05label\x07\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\
-\x0c\x07choices6\x04\0\x0cchoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x01\
-3\0\x05check\x01\x7f\0\x06choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\
-\x06\x02ids\x09label-keys\x0fdescription-key\x0c\x08required\x7f\x04kind:\x05err\
-or;\x04\0\x0aform-field\x03\0<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-\
-submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\
-\0A\x01r\x03\x07elements\x04cell\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\
-\x01q\x04\x08expanded\x01s\0\x08selected\x01s\0\x09activated\x01s\0\x07checked\x01\
-\xc4\0\0\x04\0\x11tool-window-event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06\
-parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\
-\x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06\
-windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windo\
-ws@0.4.2\x05\x1a\x01B\x1c\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
-\x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04\
-kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04nam\
-es\x08modifiedw\x04\0\x0aentry-time\x03\0\x06\x01m\x03\x07created\x07changed\x07\
-deleted\x04\0\x0bchange-kind\x03\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfi\
-le-change\x03\0\x0a\x01p\x0b\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-\
-changed\x01\x0c\0\x06rescan\x01\x0d\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\
-\x04\0\x04root\x01\x10\x01p\x05\x01j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\
-\0\x0eread-directory\x01\x13\x01p\x07\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\
-\x04\0\x0aread-times\x01\x16\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fw\
-ebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\
-\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
-\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08locati\
-on\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07sy\
-mbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\
-\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch\
--case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esear\
-ch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0c\
-search-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ec\
-ommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\
-\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\
-\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch\
--result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\
-\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\x1d\x01B\x1e\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04ico\
-n\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\
-\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\
-\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01\
-ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04i\
-con\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\
-\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\
-\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\
-\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01\
-k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:p\
-lugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\
-\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
-\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title\
--keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02id\
-s\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01\
-p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04s\
-how\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclo\
-ne:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-\
-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08\
-at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\
-\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\
-\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leavin\
-g\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\
-\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05!\x01\
-B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07m\
-essage\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04na\
-mes\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
-rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
-ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
-l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\
-leader\x7f\x04\0\x10foreground-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\
-\x12\0\x05error\x01\x12\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01\
-j\x01y\x01\x01\x01C\x02\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01\
-j\0\x01\x01\x01@\x02\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\
-\x07processy\0\x18\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07\
-processy\0\x1b\x04\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05\
-doing\x03\0\x18\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04s\
-ize\x0a\0\x18\x04\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07\
-processy\0\x20\x04\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.2\x05\
-\"\x01B\x0d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06t\
-ar-gz\x04\0\x10download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07\
-content\x03\x04\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\
-\x06\x04\0\x05fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\
-\x04\0\x04find\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.2\x05#\x01B\x09\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\
-\x03\0\x02\x01j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04\
-open\x01\x05\x01@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyc\
-lone:plugin/native-views@0.4.2\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-er\
-ror\x03\0\0\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02\
-ids\x12annotation-command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-pr\
-ovider\x03\0\x06\x01m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracke\
-d\x07ignored\x0aconflicted\x04\0\x0afile-state\x03\0\x08\x01r\x02\x04paths\x05st\
-ate\x09\x04\0\x0bfile-status\x03\0\x0a\x01p}\x01r\x02\x07content\x0c\x08revision\
-s\x04\0\x09file-base\x03\0\x0d\x01r\x05\x05lines\x03\x08revisions\x06authors\x04\
-timex\x07summarys\x04\0\x0aannotation\x03\0\x0f\x01r\x02\x09directorys\x05paths\x05\
-\x04\0\x10directory-change\x03\0\x11\x01p\x12\x01q\x02\x07changed\x01\x13\0\x06r\
-escan\x01\x05\0\x04\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x08\
-providers\x08statuses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08\
-providers\x05paths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08provider\
-s\x0bdirectories\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs\
-@0.4.2\x05%\x02\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\
-\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01k\
-s\x01r\x03\x02ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\
-\x01k\x03\x01r\x06\x05label\x07\x06detail\x08\x04icon\x0b\x09group-key\x08\x06pi\
-nned\x7f\x07command\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bs\
-tatus-item\x01s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04list\
-s\x07context\x08\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plu\
-gin/pick-lists@0.4.2\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\
-\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07m\
-essage\x03\0\x04\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01\
-r\x04\x02ids\x09title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prom\
-pt\x03\0\x09\x01r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07comma\
-nds\x04\0\x0cconfirmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06\
-prompts\x07initials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\
-\x01p\x07\x01@\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07\
-confirm\x01\x12\x03\0\x1fwebcyclone:plugin/dialogs@0.4.2\x05(\x02\x03\0\x11\x0fp\
-rocess-command\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
-\x01)\x04\0\x0fprocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provi\
-der\x03\0\x04\x01j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03\
-run\x01\x07\x01kz\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\
-\x01j\0\x01\x01\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08provide\
-rs\x03runy\x04code\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/term\
-inals@0.4.2\x05*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\
-\x01\x01C\x01\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin\
-/system@0.4.2\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\
-\x06global\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\
-\x05store\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\
-\x02\x05store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\
-\x05store\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\
-\0\x0a\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.2\x05,\x01B\
-\x09\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01\
-C\0\0\x03\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\
-\x0awrite-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.2\x05-\x01B\x0b\x02\
-\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04\
-names\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\
-\x04\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fw\
-ebcyclone:plugin/secrets@0.4.2\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-er\
-ror\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\
-\x01@\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/le\
-aving@0.4.2\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01\
-r\x04\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abac\
-kground\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foregrou\
-nd\x0cfocus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-fo\
-reground\x14title-bar-background\x15status-bar-background\x12tab-bar-background\x15\
-tab-active-background\x15tab-active-foreground\x14row-hover-background\x17row-se\
-lected-background\x10popup-background\x10popup-foreground\x0cinput-border\x09scr\
-ollbar\x05error\x07warning\x07success\x04info\x10muted-background\x09vcs-added\x0c\
-vcs-modified\x0bvcs-deleted\x0bvcs-renamed\x0dvcs-untracked\x0bvcs-ignored\x0evc\
-s-conflicted\x06graph1\x06graph2\x06graph3\x06graph4\x06graph5\x06graph6\x06grap\
-h7\x06graph8\x13terminal-foreground\x13terminal-background\x0fterminal-cursor\x12\
+r\x05\x06modules\x0ahighlightss\x05folds\x10\x09structure\x10\x0ainjections\x10\x04\
+\0\x07grammar\x03\0\x11\x01ps\x01k\x0f\x01p\x0f\x01k\x12\x01r\x09\x02ids\x08name\
+-keys\x0aextensions\x13\x0afile-names\x13\x07comment\x10\x0dblock-comment\x14\x08\
+brackets\x15\x0cauto-closing\x15\x07grammar\x16\x04\0\x08language\x03\0\x17\x01m\
+\x14\x0acompletion\x05hover\x0asignatures\x0bdeclaration\x0eimplementation\x0fty\
+pe-definition\x06usages\x06rename\x0ccode-actions\x0aformatting\x10document-symb\
+ols\x0aline-marks\x13document-highlights\x10completion-stops\x0binlay-hints\x0ec\
+all-hierarchy\x0etype-hierarchy\x14code-action-previews\x07members\x12source-def\
+initions\x04\0\x07feature\x03\0\x19\x01p\x1a\x01r\x05\x02ids\x09languages\x13\x08\
+features\x1b\x13completion-triggers\x13\x12signature-triggers\x13\x04\0\x11langu\
+age-provider\x03\0\x1c\x01r\x02\x08document\x01\x08position\x05\x04\0\x05place\x03\
+\0\x1e\x01r\x02\x04paths\x05range\x07\x04\0\x08location\x03\0\x20\x01r\x03\x08ne\
+w-texts\x06insert\x07\x07replace\x07\x04\0\x0fcompletion-edit\x03\0\"\x01p\x0b\x01\
+r\x03\x06detail\x10\x0ddocumentation\x10\x10additional-edits$\x04\0\x12completio\
+n-details\x03\0%\x01k\x07\x01r\x02\x08contentss\x05range'\x04\0\x0ahover-text\x03\
+\0(\x01r\x02\x05label\x09\x0ddocumentation\x10\x04\0\x13signature-parameter\x03\0\
+*\x01p+\x01r\x03\x05labels\x0ddocumentation\x10\x0aparameters,\x04\0\x09signatur\
+e\x03\0-\x01p.\x01ky\x01r\x03\x0asignatures/\x10active-signaturey\x10active-para\
+meter0\x04\0\x0esignature-help\x03\01\x01q\x03\x05asked\0\0\x05typed\x01s\0\x05m\
+oved\0\0\x04\0\x10signature-reason\x03\03\x01m\x04\x0bdeclaration\x0eimplementat\
+ion\x0ftype-definition\x06usages\x04\0\x06target\x03\05\x01r\x02\x05range\x07\x0b\
+placeholders\x04\0\x0drename-target\x03\07\x01q\x02\x08possible\x018\0\x07refuse\
+d\x01\x0d\0\x04\0\x0crename-check\x03\09\x01p\x03\x01q\x02\x05edits\x01;\0\x07re\
+fused\x01\x0d\0\x04\0\x0drename-answer\x03\0<\x01m\x04\x09quick-fix\x0brefactori\
+ng\x10organize-imports\x06source\x04\0\x10code-action-kind\x03\0>\x01r\x04\x05ti\
+tles\x04kind?\x09preferred\x7f\x04datas\x04\0\x0bcode-action\x03\0@\x01m\x04\x0b\
+implemented\x0aoverridden\x0aimplements\x09overrides\x04\0\x0eline-mark-kind\x03\
+\0B\x01p!\x01r\x04\x04name\x07\x04kind\xc3\0\x07tooltip\x0d\x07targets\xc4\0\x04\
+\0\x09line-mark\x03\0E\x01m\x11\x04file\x09directory\x06module\x05class\x09inter\
+face\x0atype-alias\x04enum\x0benum-member\x08function\x06method\x0bconstructor\x08\
+property\x08variable\x08constant\x0etype-parameter\x07keyword\x04text\x04\0\x0bs\
+ymbol-kind\x03\0G\x01k#\x01r\x0a\x05labels\x04kind\xc8\0\x06detail\x10\x06origin\
+\x10\x0bfilter-text\x10\x09sort-text\x10\x04edit\xc9\0\x0bpreselected\x7f\x0adep\
+recated\x7f\x04datas\x04\0\x0fcompletion-item\x03\0J\x01p\xcb\0\x01r\x02\x05item\
+s\xcc\0\x0aincomplete\x7f\x04\0\x0fcompletion-list\x03\0M\x01r\x06\x04names\x06d\
+etail\x10\x04kind\xc8\0\x05depthy\x05range\x07\x09selection\x07\x04\0\x0fdocumen\
+t-symbol\x03\0O\x03\0!webcyclone:plugin/languages@0.4.3\x05\x0e\x02\x03\0\x06\x08\
+location\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+\x0f\x04\0\x08location\x03\0\x02\x02\x03\x02\x01\x07\x04\0\x05range\x03\0\x04\x01\
+r\x02\x08location\x03\x07messages\x04\0\x0drelated-place\x03\0\x06\x01m\x04\x05e\
+rror\x07warning\x0binformation\x04hint\x04\0\x08severity\x03\0\x08\x01m\x02\x0bu\
+nnecessary\x0adeprecated\x04\0\x0ediagnostic-tag\x03\0\x0a\x01ks\x01p\x0b\x01p\x07\
+\x01r\x07\x05range\x05\x08severity\x09\x07messages\x04code\x0c\x06source\x0c\x04\
+tags\x0d\x07related\x0e\x04\0\x0adiagnostic\x03\0\x0f\x01ky\x01p\x10\x01j\0\x01\x01\
+\x01@\x04\x08providers\x04paths\x07version\x11\x0bdiagnostics\x12\0\x13\x04\0\x07\
+publish\x01\x14\x03\0#webcyclone:plugin/diagnostics@0.4.3\x05\x10\x02\x03\0\x07\x08\
+severity\x02\x03\0\x06\x0bsymbol-kind\x01B\x08\x02\x03\x02\x01\x11\x04\0\x08seve\
+rity\x03\0\0\x02\x03\x02\x01\x12\x04\0\x0bsymbol-kind\x03\0\x02\x01m\x1e\x07proj\
+ect\x09structure\x08problems\x04find\x06search\x08settings\x07refresh\x0aexpand-\
+all\x0ccollapse-all\x08previous\x04next\x05close\x03run\x04stop\x06branch\x03tag\
+\x05stash\x07package\x06script\x08terminal\x06commit\x07history\x06plugin\x08sle\
+eping\x08disabled\x06locked\x05draft\x06frozen\x03add\x06locate\x04\0\x0baction-\
+icon\x03\0\x04\x01q\x06\x04file\x01s\0\x09directory\0\0\x06symbol\x01\x03\0\x08s\
+everity\x01\x01\0\x06action\x01\x05\0\x07picture\x01s\0\x04\0\x04icon\x03\0\x06\x03\
+\0\x1dwebcyclone:plugin/icons@0.4.3\x05\x13\x02\x03\0\x03\x05value\x02\x03\0\x03\
+\x0avalue-kind\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\
+\x01\x14\x04\0\x05value\x03\0\x02\x02\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\
+\x01r\x03\x04names\x04kind\x05\x08required\x7f\x04\0\x09parameter\x03\0\x06\x01k\
+s\x01p\x07\x01r\x04\x02ids\x09title-keys\x09condition\x08\x0aparameters\x09\x04\0\
+\x07command\x03\0\x0a\x01r\x02\x04names\x05value\x03\x04\0\x08argument\x03\0\x0c\
+\x01p\x0d\x01j\0\x01\x01\x01@\x02\x07commands\x04args\x0e\0\x0f\x04\0\x07execute\
+\x01\x10\x03\0\x20webcyclone:plugin/commands@0.4.3\x05\x16\x01B\x0e\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x14\x04\0\x05value\x03\0\x02\x02\
+\x03\x02\x01\x15\x04\0\x0avalue-kind\x03\0\x04\x01r\x02\x05value\x03\x09title-ke\
+ys\x04\0\x0esetting-choice\x03\0\x06\x01p\x07\x01r\x06\x03keys\x04kind\x05\x07de\
+fault\x03\x0fdescription-keys\x07choices\x08\x07program\x7f\x04\0\x07setting\x03\
+\0\x09\x01j\x01\x03\x01\x01\x01@\x01\x03keys\0\x0b\x04\0\x03get\x01\x0c\x03\0\x20\
+webcyclone:plugin/settings@0.4.3\x05\x17\x02\x03\0\x08\x04icon\x02\x03\0\x04\x05\
+label\x01BP\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\
+\0\x04icon\x03\0\x02\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x04\x02\x03\x02\x01\
+\x19\x04\0\x05label\x03\0\x06\x01r\x02\x07commands\x04icon\x03\x04\0\x0dwindow-a\
+ction\x03\0\x08\x01m\x03\x04left\x05right\x06bottom\x04\0\x04dock\x03\0\x0a\x01k\
+s\x01r\x01\x0bkey-context\x0c\x04\0\x0enative-content\x03\0\x0d\x01p\x05\x01k\x03\
+\x01k\x7f\x01r\x0a\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\x04icon\x10\x0a\
+expandable\x7f\x08expanded\x7f\x04busy\x7f\x04path\x0c\x05check\x11\x04\0\x09tre\
+e-node\x03\0\x12\x01r\x06\x02ids\x05label\x07\x07matches\x0f\x06detail\x0c\x04ic\
+on\x10\x05check\x11\x04\0\x09list-item\x03\0\x14\x01m\x04\x04text\x06number\x05c\
+heck\x04icon\x04\0\x09cell-kind\x03\0\x16\x01ky\x01r\x05\x02ids\x09title-keys\x04\
+kind\x17\x05width\x18\x08sortable\x7f\x04\0\x0ctable-column\x03\0\x19\x01p\x1a\x01\
+r\x01\x07columns\x1b\x04\0\x0dtable-content\x03\0\x1c\x01q\x06\x04tree\0\0\x04li\
+st\0\0\x04text\0\0\x05table\x01\x1d\0\x04form\0\0\x06native\x01\x0e\0\x04\0\x0cc\
+ontent-kind\x03\0\x1e\x01p\x09\x01r\x08\x02ids\x09title-keys\x08location\x0b\x04\
+icon\x10\x0etoggle-commands\x07content\x1f\x0dopen-at-start\x7f\x07actions\x20\x04\
+\0\x0btool-window\x03\0!\x01r\x02\x04icon\x03\x05label\x07\x04\0\x09cell-icon\x03\
+\0#\x01q\x04\x05label\x01\x07\0\x06number\x01u\0\x05check\x01\x7f\0\x04icon\x01$\
+\0\x04\0\x0atable-cell\x03\0%\x01p&\x01r\x02\x02ids\x05cells'\x04\0\x09table-row\
+\x03\0(\x01r\x02\x02bys\x0adescending\x7f\x04\0\x0atable-sort\x03\0*\x01p)\x01r\x03\
+\x05totaly\x05firsty\x04rows,\x04\0\x0atable-page\x03\0-\x01r\x02\x05values\x0fp\
+laceholder-key\x0c\x04\0\x0atext-field\x03\0/\x01ku\x01r\x04\x05value1\x03min1\x03\
+max1\x07integer\x7f\x04\0\x0cnumber-field\x03\02\x01r\x02\x05values\x05label\x07\
+\x04\0\x0cfield-choice\x03\04\x01p5\x01r\x02\x05value\x0c\x07choices6\x04\0\x0cc\
+hoice-field\x03\07\x01q\x04\x04text\x010\0\x06number\x013\0\x05check\x01\x7f\0\x06\
+choice\x018\0\x04\0\x0afield-kind\x03\09\x01k\x07\x01r\x06\x02ids\x09label-keys\x0f\
+description-key\x0c\x08required\x7f\x04kind:\x05error;\x04\0\x0aform-field\x03\0\
+<\x01r\x02\x09title-keys\x07commands\x04\0\x0bform-submit\x03\0>\x01p=\x01r\x02\x06\
+fields\xc0\0\x06submit?\x04\0\x0cform-content\x03\0A\x01r\x03\x07elements\x04cel\
+l\x0c\x07checked\x7f\x04\0\x0ccheck-change\x03\0C\x01q\x04\x08expanded\x01s\0\x08\
+selected\x01s\0\x09activated\x01s\0\x07checked\x01\xc4\0\0\x04\0\x11tool-window-\
+event\x03\0E\x01j\0\x01\x01\x01@\x02\x06windows\x06parent\x0c\0\xc7\0\x04\0\x07r\
+efresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\x04\0\x04show\x01I\x01@\x01\
+\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06windows\x04nodes\0\xc7\0\x04\
+\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windows@0.4.3\x05\x1a\x01B\x1c\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\x04file\x09directory\x05oth\
+er\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04kind\x03\x0dsymbolic-link\x7f\
+\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04names\x08modifiedw\x04\0\x0aentr\
+y-time\x03\0\x06\x01m\x03\x07created\x07changed\x07deleted\x04\0\x0bchange-kind\x03\
+\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfile-change\x03\0\x0a\x01p\x0b\x01\
+ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-changed\x01\x0c\0\x06rescan\x01\x0d\
+\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\x04\0\x04root\x01\x10\x01p\x05\x01\
+j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\0\x0eread-directory\x01\x13\x01p\x07\
+\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\x04\0\x0aread-times\x01\x16\x01@\0\
+\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fwebcyclone:plugin/project@0.4.3\x05\x1b\
+\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\
+\0\x04\x02\x03\x02\x01\x0f\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\
+\x04span\x03\0\x08\x01m\x04\x05files\x07symbols\x07actions\x04text\x04\0\x0bsear\
+ch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01\
+ks\x01ps\x01r\x05\x09directory\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regula\
+r-expression\x7f\x05files\x0f\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\
+\x04texts\x05limity\x07options\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\
+\x02\x07commands\x09arguments\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04\
+file\x01s\0\x08location\x01\x07\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\
+\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\x07matches\x19\x06detail\x0e\x04icon\
+\x1a\x04rankz\x06target\x18\x04\0\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\
+\x01\x03\x01@\x02\x03runy\x07results\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1eweb\
+cyclone:plugin/search@0.4.3\x05\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-er\
+ror\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\
+\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04l\
+eft\x05right\x04\0\x04side\x03\0\x08\x01m\x04\x06normal\x04busy\x07warning\x05er\
+ror\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\
+\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\
+\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\x07initial\x11\x04\0\x0bstatus-i\
+tem\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\x06detail\x14\x08fraction\x15\
+\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04\
+items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01k\x17\x01@\x01\x06report\x1a\
+\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:plugin/status-bar@0.4.3\x05\x1e\
+\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severit\
+y\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\
+\0\x10message-argument\x03\0\x04\x01r\x02\x09title-keys\x07commands\x04\0\x13not\
+ification-action\x03\0\x06\x01p\x07\x01r\x04\x02ids\x08severity\x01\x08text-keys\
+\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\
+\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04show\x01\x0d\x01@\x01\x0cnotif\
+ications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclone:plugin/notifications@0.4.3\
+\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\
+\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08at-start\x7f\x04\0\x0fbackgro\
+und-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\0\x06\x04\0\x05start\x01\x07\
+\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\x08\x01k\x03\x01@\x02\x04tas\
+ks\x05doing\x09\0\x06\x04\0\x15finish-before-leaving\x01\x0a\x01C\x01\x04tasks\0\
+\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\x07\x04\0\x09want-turn\x01\
+\x07\x03\0\"webcyclone:plugin/background@0.4.3\x05!\x01B*\x02\x03\x02\x01\x06\x04\
+\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x01\x02\
+ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04names\x05value\x06\x04\0\x14env\
+ironment-variable\x03\0\x07\x01r\x02\x07columns{\x04rows{\x04\0\x0dterminal-size\
+\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07programs\x09arguments\x0b\x09dire\
+ctory\x06\x0benvironment\x0c\x05argv0\x06\x08terminal\x0d\x04\0\x0fprocess-comma\
+nd\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06leader\x7f\x04\0\x10foregr\
+ound-group\x03\0\x10\x01p}\x01kz\x01q\x03\x08standard\x01\x12\0\x05error\x01\x12\
+\0\x06exited\x01\x13\0\x04\0\x0eprocess-output\x03\0\x14\x01j\x01y\x01\x01\x01C\x02\
+\x07processs\x07command\x0f\0\x16\x04\0\x05start\x01\x17\x01j\0\x01\x01\x01@\x02\
+\x07processy\x04data\x12\0\x18\x04\0\x05write\x01\x19\x01@\x01\x07processy\0\x18\
+\x04\0\x0bclose-input\x01\x1a\x01j\x01\x15\x01\x01\x01C\x01\x07processy\0\x1b\x04\
+\0\x04read\x01\x1c\x04\0\x04kill\x01\x1a\x01@\x02\x07processy\x05doing\x03\0\x18\
+\x04\0\x15finish-before-leaving\x01\x1d\x01@\x02\x07processy\x04size\x0a\0\x18\x04\
+\0\x06resize\x01\x1e\x01k\x11\x01j\x01\x1f\x01\x01\x01@\x01\x07processy\0\x20\x04\
+\0\x0aforeground\x01!\x03\0!webcyclone:plugin/processes@0.4.3\x05\"\x01B\x0d\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x04file\x06tar-gz\x04\0\x10\
+download-content\x03\0\x02\x01r\x04\x02ids\x03urls\x06sha512s\x07content\x03\x04\
+\0\x08download\x03\0\x04\x01j\x01s\x01\x01\x01C\x01\x08downloads\0\x06\x04\0\x05\
+fetch\x01\x07\x01ks\x01j\x01\x08\x01\x01\x01C\x01\x08downloads\0\x09\x04\0\x04fi\
+nd\x01\x0a\x03\0!webcyclone:plugin/downloads@0.4.3\x05#\x01B\x09\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\0\x01r\x01\x02ids\x04\0\x0beditor-view\x03\0\x02\x01\
+j\0\x01\x01\x01@\x03\x04views\x03keys\x05focus\x7f\0\x04\x04\0\x04open\x01\x05\x01\
+@\x02\x04views\x03keys\0\x04\x04\0\x05close\x01\x06\x03\0$webcyclone:plugin/nati\
+ve-views@0.4.3\x05$\x01B\x1f\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\
+\x02\x01\x07\x04\0\x05range\x03\0\x02\x01ks\x01ps\x01r\x04\x02ids\x12annotation-\
+command\x04\x0cdiff-command\x04\x07ignored\x05\x04\0\x0cvcs-provider\x03\0\x06\x01\
+m\x07\x05added\x08modified\x07deleted\x07renamed\x09untracked\x07ignored\x0aconf\
+licted\x04\0\x0afile-state\x03\0\x08\x01r\x02\x04paths\x05state\x09\x04\0\x0bfil\
+e-status\x03\0\x0a\x01p}\x01r\x02\x07content\x0c\x08revisions\x04\0\x09file-base\
+\x03\0\x0d\x01r\x05\x05lines\x03\x08revisions\x06authors\x04timex\x07summarys\x04\
+\0\x0aannotation\x03\0\x0f\x01r\x02\x09directorys\x05paths\x05\x04\0\x10director\
+y-change\x03\0\x11\x01p\x12\x01q\x02\x07changed\x01\x13\0\x06rescan\x01\x05\0\x04\
+\0\x09vcs-event\x03\0\x14\x01p\x0b\x01j\0\x01\x01\x01@\x02\x08providers\x08statu\
+ses\x16\0\x17\x04\0\x0cset-statuses\x01\x18\x01k\x05\x01@\x02\x08providers\x05pa\
+ths\x19\0\x17\x04\0\x0dbases-changed\x01\x1a\x01@\x02\x08providers\x0bdirectorie\
+s\x05\0\x17\x04\0\x05watch\x01\x1b\x03\0\x1bwebcyclone:plugin/vcs@0.4.3\x05%\x02\
+\x03\0\x0d\x0ecommand-target\x01B\x13\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\0\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecomma\
+nd-target\x03\0\x04\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x06\x01ks\x01r\x03\x02\
+ids\x09title-keys\x0fplaceholder-key\x08\x04\0\x09pick-list\x03\0\x09\x01k\x03\x01\
+r\x06\x05label\x07\x06detail\x08\x04icon\x0b\x09group-key\x08\x06pinned\x7f\x07c\
+ommand\x05\x04\0\x09pick-item\x03\0\x0c\x01q\x02\x06center\0\0\x0bstatus-item\x01\
+s\0\x04\0\x0bpick-anchor\x03\0\x0e\x01j\0\x01\x01\x01@\x03\x04lists\x07context\x08\
+\x06anchor\x0f\0\x10\x04\0\x04show\x01\x11\x03\0\"webcyclone:plugin/pick-lists@0\
+.4.3\x05'\x01B\x15\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\
+\x06\x04\0\x09api-error\x03\0\x02\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x04\
+\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x06\x01ks\x01r\x04\x02ids\x09\
+title-keys\x0fplaceholder-key\x08\x07commands\x04\0\x0btext-prompt\x03\0\x09\x01\
+r\x05\x02ids\x09title-keys\x08text-keys\x0bconfirm-keys\x07commands\x04\0\x0ccon\
+firmation\x03\0\x0b\x01k\x05\x01p\x01\x01j\0\x01\x03\x01@\x04\x06prompts\x07init\
+ials\x05error\x0d\x09arguments\x0e\0\x0f\x04\0\x08ask-text\x01\x10\x01p\x07\x01@\
+\x03\x0cconfirmations\x05texts\x11\x09arguments\x0e\0\x0f\x04\0\x07confirm\x01\x12\
+\x03\0\x1fwebcyclone:plugin/dialogs@0.4.3\x05(\x02\x03\0\x11\x0fprocess-command\x01\
+B\x12\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01)\x04\0\x0fp\
+rocess-command\x03\0\x02\x01r\x01\x02ids\x04\0\x11terminal-provider\x03\0\x04\x01\
+j\x01y\x01\x01\x01C\x02\x05titles\x07command\x03\0\x06\x04\0\x03run\x01\x07\x01k\
+z\x01j\x01\x08\x01\x01\x01C\x01\x03runy\0\x09\x04\0\x04wait\x01\x0a\x01j\0\x01\x01\
+\x01@\x01\x03runy\0\x0b\x04\0\x04stop\x01\x0c\x01@\x03\x08providers\x03runy\x04c\
+ode\x08\0\x0b\x04\0\x05ended\x01\x0d\x03\0!webcyclone:plugin/terminals@0.4.3\x05\
+*\x01B\x05\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01j\0\x01\x01\x01C\x01\
+\x03urls\0\x02\x04\0\x08open-url\x01\x03\x03\0\x1ewebcyclone:plugin/system@0.4.3\
+\x05+\x01B\x11\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x02\x06global\
+\x07project\x04\0\x05store\x03\0\x02\x01ks\x01j\x01\x04\x01\x01\x01@\x02\x05stor\
+e\x03\x03keys\0\x05\x04\0\x03get\x01\x06\x01ps\x01j\x01\x07\x01\x01\x01@\x02\x05\
+store\x03\x06prefixs\0\x08\x04\0\x04keys\x01\x09\x01j\0\x01\x01\x01@\x03\x05stor\
+e\x03\x03keys\x05value\x04\0\x0a\x04\0\x03set\x01\x0b\x01C\x01\x05store\x03\0\x0a\
+\x04\0\x05flush\x01\x0c\x03\0\x1fwebcyclone:plugin/storage@0.4.3\x05,\x01B\x09\x02\
+\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\0\0\x03\
+\x04\0\x09read-text\x01\x04\x01j\0\x01\x01\x01C\x01\x04texts\0\x05\x04\0\x0awrit\
+e-text\x01\x06\x03\0!webcyclone:plugin/clipboard@0.4.3\x05-\x01B\x0b\x02\x03\x02\
+\x01\x06\x04\0\x09api-error\x03\0\0\x01ks\x01j\x01\x02\x01\x01\x01C\x01\x04names\
+\0\x03\x04\0\x03get\x01\x04\x01j\0\x01\x01\x01C\x02\x04names\x05values\0\x05\x04\
+\0\x03set\x01\x06\x01C\x01\x04names\0\x05\x04\0\x06delete\x01\x07\x03\0\x1fwebcy\
+clone:plugin/secrets@0.4.3\x05.\x01B\x08\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01k\x03\x01j\0\x01\x01\x01@\
+\x01\x05doing\x04\0\x05\x04\0\x04mark\x01\x06\x03\0\x1fwebcyclone:plugin/leaving\
+@0.4.3\x05/\x01B\x0b\x01m\x02\x05light\x04dark\x04\0\x0aappearance\x03\0\0\x01r\x04\
+\x03red}\x05green}\x04blue}\x05alpha}\x04\0\x05color\x03\0\x02\x01m?\x0abackgrou\
+nd\x0aforeground\x10muted-foreground\x06border\x06accent\x11accent-foreground\x0c\
+focus-border\x09selection\x05caret\x04link\x10panel-background\x10panel-foregrou\
+nd\x14title-bar-background\x15status-bar-background\x12tab-bar-background\x15tab\
+-active-background\x15tab-active-foreground\x14row-hover-background\x17row-selec\
+ted-background\x10popup-background\x10popup-foreground\x0cinput-border\x09scroll\
+bar\x05error\x07warning\x07success\x04info\x10muted-background\x09vcs-added\x0cv\
+cs-modified\x0bvcs-deleted\x0bvcs-renamed\x0dvcs-untracked\x0bvcs-ignored\x0evcs\
+-conflicted\x06graph1\x06graph2\x06graph3\x06graph4\x06graph5\x06graph6\x06graph\
+7\x06graph8\x13terminal-foreground\x13terminal-background\x0fterminal-cursor\x12\
 terminal-selection\x0aansi-black\x08ansi-red\x0aansi-green\x0bansi-yellow\x09ans\
 i-blue\x0cansi-magenta\x09ansi-cyan\x0aansi-white\x11ansi-bright-black\x0fansi-b\
 right-red\x11ansi-bright-green\x12ansi-bright-yellow\x10ansi-bright-blue\x13ansi\
 -bright-magenta\x10ansi-bright-cyan\x11ansi-bright-white\x04\0\x0acolor-role\x03\
 \0\x04\x01r\x02\x04role\x05\x05color\x03\x04\0\x0btheme-color\x03\0\x06\x01p\x07\
 \x01r\x04\x02ids\x08name-keys\x0aappearance\x01\x06colors\x08\x04\0\x05theme\x03\
-\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.2\x050\x02\x03\0\x1d\x0acolor-role\x01\
+\0\x09\x03\0\x1ewebcyclone:plugin/themes@0.4.3\x050\x02\x03\0\x1d\x0acolor-role\x01\
 B\x1d\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04\
 icon\x03\0\x02\x02\x03\x02\x01&\x04\0\x0ecommand-target\x03\0\x04\x02\x03\x02\x01\
 \x07\x04\0\x05range\x03\0\x06\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x08\x02\
@@ -36340,7 +36486,7 @@ r-icon\x03\0\x12\x01q\x07\x09underline\x01\x0f\0\x0dstrikethrough\0\0\x05faded\0
 uler\x01\x0b\0\x04\0\x0fdecoration-kind\x03\0\x14\x01r\x02\x05range\x07\x04kind\x15\
 \x04\0\x0adecoration\x03\0\x16\x01ky\x01p\x17\x01j\0\x01\x01\x01@\x04\x06sources\
 \x04paths\x07version\x18\x0bdecorations\x19\0\x1a\x04\0\x03set\x01\x1b\x03\0#web\
-cyclone:plugin/decorations@0.4.2\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
+cyclone:plugin/decorations@0.4.3\x052\x01B4\x02\x03\x02\x01\x06\x04\0\x09api-err\
 or\x03\0\0\x02\x03\x02\x01)\x04\0\x0fprocess-command\x03\0\x02\x01m\x03\x08built\
 -in\x06global\x07project\x04\0\x0dplugin-origin\x03\0\x04\x01q\x09\x05found\0\0\x08\
 sleeping\0\0\x10waits-for-window\0\0\x07running\0\0\x15waits-for-permissions\0\0\
@@ -36351,23 +36497,23 @@ error\x09\x11code-microseconds\x08\x19busiest-code-microseconds\x08\x04\0\x0eplu
 gin-account\x03\0\x0a\x01q\x06\x04none\0\0\x09suggested\0\0\x07project\0\0\x06ac\
 tive\0\0\x05stale\x01\x01\0\x09fell-back\x01\x01\0\x04\0\x0aport-state\x03\0\x0c\
 \x01r\x04\x04texts\x07granted\x7f\x03new\x7f\x09dangerous\x7f\x04\0\x0fpermissio\
-n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x0f\x02ids\x04names\x07version\x10\
-\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06folder\x10\x05\
-owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\x0b\x09rec\
-ording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05debug\x04in\
-fo\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05level\x16\x04te\
-xts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01@\0\0\x1a\x04\
-\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\x05county\0\x1d\
-\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\x1f\x04\0\x07ch\
-anged\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06reload\x01\"\x01C\x02\
-\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06freeze\x01\"\x04\
-\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\x01C\x01\x06pl\
-ugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01%\x01ps\x01j\x01\
-\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\0\x0dagent-sess\
-ion\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.2\x053\x04\0Ewebcyclone:engine/p\
-lugin-engine-with-all-of-its-exports-removed@0.1.0\x04\0\x0b3\x01\0-plugin-engin\
-e-with-all-of-its-exports-removed\x03\0\0\0G\x09producers\x01\x0cprocessed-by\x02\
-\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
+n-line\x03\0\x0e\x01ks\x01p\x01\x01p\x0f\x01r\x10\x02ids\x04names\x06author\x10\x07\
+version\x10\x06origin\x05\x05state\x07\x06frozen\x7f\x0ddraft-differs\x7f\x06fol\
+der\x10\x05owner\x10\x08problems\x11\x0bpermissions\x12\x06asking\x7f\x07account\
+\x0b\x09recording\x10\x04port\x0d\x04\0\x0eplugin-summary\x03\0\x13\x01m\x04\x05\
+debug\x04info\x04warn\x05error\x04\0\x0dconsole-level\x03\0\x15\x01r\x02\x05leve\
+l\x16\x04texts\x04\0\x0dconsole-entry\x03\0\x17\x01p\x14\x01j\x01\x19\x01\x01\x01\
+@\0\0\x1a\x04\0\x03all\x01\x1b\x01p\x18\x01j\x01\x1c\x01\x01\x01@\x02\x06plugins\
+\x05county\0\x1d\x04\0\x07console\x01\x1e\x01j\x01w\x01\x01\x01C\x01\x05afterw\0\
+\x1f\x04\0\x07changed\x01\x20\x01j\0\x01\x01\x01C\x01\x06plugins\0!\x04\0\x06rel\
+oad\x01\"\x01C\x02\x06plugins\x07enabled\x7f\0!\x04\0\x0bset-enabled\x01#\x04\0\x06\
+freeze\x01\"\x04\0\x08unfreeze\x01\"\x04\0\x0bshow-folder\x01\"\x01j\x01s\x01\x01\
+\x01C\x01\x06plugins\0$\x04\0\x0fstart-recording\x01%\x04\0\x0estop-recording\x01\
+%\x01ps\x01j\x01\x03\x01\x01\x01C\x03\x05agents\x07programs\x09arguments&\0'\x04\
+\0\x0dagent-session\x01(\x03\0\x1fwebcyclone:plugin/plugins@0.4.3\x053\x04\0Eweb\
+cyclone:engine/plugin-engine-with-all-of-its-exports-removed@0.1.0\x04\0\x0b3\x01\
+\0-plugin-engine-with-all-of-its-exports-removed\x03\0\0\0G\x09producers\x01\x0c\
+processed-by\x02\x0dwit-component\x070.262.0\x10wit-bindgen-rust\x060.63.0";
 #[inline(never)]
 #[doc(hidden)]
 pub fn __link_custom_section_describing_imports() {

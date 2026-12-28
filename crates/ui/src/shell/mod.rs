@@ -32,6 +32,7 @@
 pub mod away;
 pub mod cards;
 pub mod compact;
+pub mod consents;
 pub mod frame;
 pub mod history;
 pub mod last_message;
@@ -108,6 +109,9 @@ pub struct Shell {
     pub history: Rc<RefCell<history::History>>,
     /// What the commands of the layouts wait for.
     layouts: layouts::Waiting,
+    /// The commands of the windows of third-party plugins that run since the person pressed their buttons: how many of
+    /// each window.
+    pressed: std::collections::BTreeMap<String, usize>,
     /// The windows of the system that tool windows have of their own.
     away: away::Away,
     inboxes: Option<Inboxes>,
@@ -173,6 +177,7 @@ impl Shell {
         shell.history.borrow_mut().read_the_choices(project);
         shell.cards.read_notifications(project);
         shell.cards.read_question(project);
+        shell.cards.read_consent(project);
         shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
         shell
@@ -275,7 +280,10 @@ pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
     true
 }
 
-/// What plugins asked of the places of their tool windows: show, toggle, in their order.
+/// What plugins and the person asked of the places of the tool windows: show, toggle, in their order.
+///
+/// The person opens and closes a window of a third-party plugin at once, whatever its code does ([`Move::Pressed`]); the
+/// toggle that the command of the window asks for while it runs has been done by then (docs/decisions/0213).
 pub fn tool_window_moves(s: &mut State, moves: &[Move], tx: &mut Tx) -> bool {
     let Some(project) = &s.project else {
         return false;
@@ -285,10 +293,9 @@ pub fn tool_window_moves(s: &mut State, moves: &[Move], tx: &mut Tx) -> bool {
     }
     // A plugin may register its window and ask to show it at once: the request is here before the news of the registry
     // (`poll`), and a window the places do not know would stay hidden.
-    let is_new = moves.iter().any(|request| {
-        let (Move::Show { window, .. } | Move::Toggle { window, .. }) = request;
-        s.shell.places.window(window).is_none()
-    });
+    let is_new = moves
+        .iter()
+        .any(|request| s.shell.places.window(request.window()).is_none());
     if is_new {
         let windows = tool_windows_of(project);
         let moved = s.shell.places.sync(&windows, tx.clock());
@@ -297,7 +304,24 @@ pub fn tool_window_moves(s: &mut State, moves: &[Move], tx: &mut Tx) -> bool {
     for request in moves {
         let moved = match request {
             Move::Show { window, focus } => s.shell.places.show(window, *focus),
+            Move::Toggle { window, .. } if s.shell.pressed.contains_key(window) => None,
             Move::Toggle { window, focus } => s.shell.places.toggle(window, *focus),
+            Move::Pressed { window } => {
+                *s.shell.pressed.entry(window.clone()).or_default() += 1;
+                s.shell.places.toggle(window, true)
+            }
+            Move::Ended { window, error } => {
+                if let Some(count) = s.shell.pressed.get_mut(window) {
+                    *count -= 1;
+                    if *count == 0 {
+                        s.shell.pressed.remove(window);
+                    }
+                }
+                if let Some(error) = error {
+                    tool_windows::command_failed(s, window, error.clone());
+                }
+                None
+            }
         };
         move_focus(s, moved, tx);
     }
@@ -408,6 +432,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         moved |= s.shell.cards.read_notifications(project);
     }
     moved |= s.shell.cards.read_question(project);
+    moved |= s.shell.cards.read_consent(project);
     if writes {
         let refused = writes::is_refused();
         moved |= s.shell.cards.refused != refused;
@@ -472,9 +497,8 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
         cards::GO_TO_QUESTION => {
-            if s.shell.cards.question.is_some() {
-                // The one that does no harm.
-                tx.focus(cards::DENY_KEY, true);
+            if let Some(refusal) = s.shell.cards.refusal_key() {
+                tx.focus(refusal, true);
             }
             None
         }

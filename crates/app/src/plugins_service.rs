@@ -297,6 +297,7 @@ impl Inner {
                         .registry
                         .plugin_name(id, LOCALE)
                         .unwrap_or_else(|| id.to_owned()),
+                    author: None,
                     version: Some(info.version.to_string()),
                     origin: PluginOrigin::BuiltIn,
                     state: PluginState::Running,
@@ -400,7 +401,8 @@ fn summary(status: PluginStatus, window_drawn: bool, threshold: Option<Duration>
     let new: BTreeSet<Permission> = status
         .asking
         .as_ref()
-        .map(|asking| asking.new.clone())
+        // What its code had before it changed waits for the answer too (docs/decisions/0214).
+        .map(|asking| asking.new.union(&asking.before).cloned().collect())
         .unwrap_or_default();
     // The same words as the question of the permissions (docs/decisions/0078).
     let lines = crate::permissions::lines(&requested, &new);
@@ -418,6 +420,8 @@ fn summary(status: PluginStatus, window_drawn: bool, threshold: Option<Duration>
     PluginSummary {
         name: status.name.clone().unwrap_or_else(|| status.id.clone()),
         id: status.id,
+        // The window Plugins fills it with what the manifest says (S7, E3).
+        author: None,
         version: status.version,
         origin: match status.origin {
             Origin::Global => PluginOrigin::Global,
@@ -611,8 +615,10 @@ mod tests {
             granted: None,
             name: None,
             requested: None,
+            says: Default::default(),
             programs: Vec::new(),
             place: None,
+            code: None,
             asking: None,
             account: Account {
                 busiest_code_time: Duration::from_millis(busiest),

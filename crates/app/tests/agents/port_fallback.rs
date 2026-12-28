@@ -183,14 +183,10 @@ fn ag16_ag15_acme_todo_falls_back_in_its_work_and_a_person_turns_it_on_again() {
         "plugins.turn-on-rust",
         vec![webcyclone_core::api::commands::Argument::new("plugin", ID)],
     );
-    settle_until(
-        &running,
-        "turned on again by the person, told why",
-        |running| {
-            port_of(running, ID) == Some(PortState::Active)
-                && shown(running, PORT_TURNED_ON_FAILED_BEFORE) == 1
-        },
-    );
+    running.until_built("turned on again by the person, told why", |running| {
+        port_of(running, ID) == Some(PortState::Active)
+            && shown(running, PORT_TURNED_ON_FAILED_BEFORE) == 1
+    });
     assert_eq!(shown(&running, PORT_TURNED_ON), 0);
     fails_again();
 
@@ -200,7 +196,7 @@ fn ag16_ag15_acme_todo_falls_back_in_its_work_and_a_person_turns_it_on_again() {
         "plugins.turn-on-rust",
         vec![webcyclone_core::api::commands::Argument::new("plugin", ID)],
     );
-    settle_until(&running, "turned on again by the person", |running| {
+    running.until_built("turned on again by the person", |running| {
         port_of(running, ID) == Some(PortState::Active) && shown(running, PORT_TURNED_ON) == 1
     });
     assert!(FellBack::read(&data, ID).is_none(), "the memory is gone");

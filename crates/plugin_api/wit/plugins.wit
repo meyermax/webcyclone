@@ -114,6 +114,8 @@ interface plugins {
     id: string,
     /// Its name in the language of the interface; its id while its manifest is not read.
     name: string,
+    /// Who made it, as its manifest says; absent when it does not say or is not read. Added in 0.4.3.
+    author: option<string>,
     /// Absent while its manifest is not read.
     version: option<string>,
     origin: plugin-origin,

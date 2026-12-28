@@ -178,6 +178,9 @@ pub mod test_runs;
 
 pub mod packages;
 
+// What plugins mark in the text (PL-8, S7).
+pub mod plugin_marks;
+
 // --- The plugin `styles`.
 
 pub mod styles;
@@ -416,6 +419,7 @@ impl Editor {
             calls: project.calls.clone(),
             told: history::Told {
                 calls: project.calls.clone(),
+                decorations: project.services.decorations.clone(),
                 history: history.clone(),
             },
             paths: project.paths.clone(),
@@ -550,6 +554,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     for changes in changes {
         look_at_the_disk(&mut s.editor, &changes);
+        status::indents::look_at_the_disk(&mut s.editor, &changes, &s.bell);
     }
     for (id, said) in s.editor.language.answers() {
         changed |= language::heard(&mut s.editor, id, said);
@@ -612,6 +617,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
     if language::link::run(s, command, tx)
         || language::documentation::window::run(s, command)
+        || packages::registry::run(s, command)
         || s.editor.front().is_some() && language::run(&mut s.editor, command)
     {
         return Done::Did(Ok(()));
@@ -626,6 +632,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     }
     match parts::run(s, command, &args, tx) {
         Some(result) => Done::Did(result),
+        // Ours, and there is no text to do it in: a plugin that runs one hears that, and not that nobody knows it.
+        None if language::is_command(command) || command == plugin::GO_TO_LINE => {
+            Done::Did(Err(no_editor(command)))
+        }
         None => Done::NotMine(args),
     }
 }

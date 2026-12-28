@@ -203,6 +203,8 @@ fn grammar_with(
                 module: format!("grammar/{module}.wasm"),
                 highlights: "grammar/highlights.scm".to_owned(),
                 folds: None,
+                structure: None,
+                injections: None,
             },
         },
         Arc::new(|error| eprintln!("told: {} {}", error.code, error.message)),

@@ -16,18 +16,12 @@ use async_channel::Receiver;
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, ClipboardRequests, CoreServices, Curl, DataStores, ErrorCode, Fetch, KeymapStore,
-    LeavingMarks, LocalProject, NetworkDownloads, NoCaller, Operations, OwnServices, Paths,
-    PickRequests, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SecretService,
-    SettingsFiles, SettingsSeverity, SettingsStore, StorageService, SystemProcesses, SystemService,
-    TerminalService, TrustLevel, Trusted, TrustedProjects, UserPath, VcsWatcher, WATCH_INTERVAL,
-    WatchingVcs,
-    api::{
-        BoxFuture, Host,
-        errors::ApiError,
-        plugins::{ConsoleEntry, PluginSummary, Plugins},
-        processes::ProcessCommand,
-        terminals::Terminals,
-    },
+    LeavingMarks, LocalProject, NetworkDownloads, NoCaller, NotConnected, Operations, OwnServices,
+    Paths, PickRequests, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
+    SecretService, SettingsFiles, SettingsSeverity, SettingsStore, StorageService, SystemProcesses,
+    SystemService, TerminalService, TrustLevel, Trusted, TrustedProjects, UserPath, VcsWatcher,
+    WATCH_INTERVAL, WatchingVcs,
+    api::{Host, errors::ApiError, terminals::Terminals},
     current_platform,
     documents::{DocumentService, DocumentStore},
     local_history::LocalHistory,
@@ -230,6 +224,8 @@ pub struct Project {
     pub local_history: LocalHistory,
     /// What the agents ask before they change the code or run a program (L13).
     pub agent_questions: Questions,
+    /// What WebCyclone asks before a plugin gets something, comes or goes, and before a large download (PL-15).
+    pub consents: crate::consents::Consents,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -369,8 +365,9 @@ pub fn open(
     };
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
     let (messages, message_requests) = messages();
+    let (tool_windows, tool_window_requests, presses) = tool_windows(registry.clone());
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
-    let (tool_windows, tool_window_requests) = tool_windows(registry.clone());
+    let runner = runner.with_presses(presses);
     let (view_tabs, view_requests) = editor::views::native_views(registry.clone());
     let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
@@ -495,7 +492,8 @@ pub fn open(
         decorations: Arc::new(services.decorations.clone()),
         plugins: match &joining {
             Some(joining) => joining.plugins(),
-            None => Arc::new(Unavailable),
+            // Only the tests open a project without the program behind the windows.
+            None => Arc::new(NotConnected),
         },
     };
     editor.language.connect(
@@ -752,6 +750,7 @@ pub fn open(
         packages,
         local_history,
         agent_questions: Questions::default(),
+        consents: Default::default(),
         watcher,
         paths: project_paths,
         messages,
@@ -927,70 +926,4 @@ fn project_error(root: &Path, error: &io::Error) -> ApiError {
         t!("project.expected"),
         t!("project.fix"),
     )
-}
-
-/// The services of the host that the window of Rune does not have yet: the tabs of native views of the editor (R2,
-/// R3) and the window Plugins (the next stage). A plugin that calls them is told so.
-struct Unavailable;
-
-impl Unavailable {
-    fn error<T>(service: &str) -> Result<T, ApiError> {
-        Err(ErrorCode::NativeViewsNotOpen.error(
-            format!("service {service}"),
-            "the window of the project does not have it yet",
-            "a window that shows it",
-            "use the window of the project of the release on GPUI for it",
-        ))
-    }
-}
-
-impl Plugins for Unavailable {
-    fn all(&self) -> Result<Vec<PluginSummary>, ApiError> {
-        Self::error("plugins")
-    }
-
-    fn console(&self, _plugin: String, _count: u32) -> Result<Vec<ConsoleEntry>, ApiError> {
-        Self::error("plugins")
-    }
-
-    fn changed(&self, _after: u64) -> BoxFuture<'_, Result<u64, ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn reload(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn set_enabled(&self, _plugin: String, _enabled: bool) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn freeze(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn unfreeze(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn show_folder(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn start_recording(&self, _plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn stop_recording(&self, _plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
-
-    fn agent_session(
-        &self,
-        _agent: String,
-        _program: String,
-        _arguments: Vec<String>,
-    ) -> BoxFuture<'_, Result<ProcessCommand, ApiError>> {
-        Box::pin(async { Self::error("plugins") })
-    }
 }

@@ -181,6 +181,7 @@ fn made(
                 locale: "en".into(),
                 toml,
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

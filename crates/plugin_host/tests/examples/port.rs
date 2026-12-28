@@ -46,6 +46,13 @@ fn handlers_of(id: &str) -> Vec<&'static str> {
             "language-handler.code-actions",
             "language-handler.resolve-code-action",
         ],
+        "acme.headings" => vec![
+            "command-handler.run",
+            "settings-handler.changed",
+            "tool-window-handler.tree-children",
+            "tool-window-handler.event",
+            "project-handler.event",
+        ],
         id => panic!("no handlers for {id}"),
     }
 }
