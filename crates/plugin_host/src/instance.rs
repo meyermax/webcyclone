@@ -1478,8 +1478,23 @@ fn timeout_error(id: &str, name: &str) -> api::errors::ApiError {
     }
 }
 
-/// An error of the plugin or of its engine says which plugin it is.
+/// An error of the plugin or of its engine says which plugin it is. What a plugin throws may be megabytes, and an error is
+/// shown in the messages, in the window of the plugin and to an agent: it is cut here for all of them (PL-16,
+/// docs/decisions/0216).
 fn in_place(id: &str, mut error: api::errors::ApiError) -> api::errors::ApiError {
+    use webcyclone_core::{SHOWN_TEXT, SHOWN_TITLE, cut};
+
+    cut(&mut error.code, SHOWN_TITLE);
+    let words = [
+        &mut error.place,
+        &mut error.message,
+        &mut error.expected,
+        &mut error.fix,
+    ];
+    words.into_iter().for_each(|words| cut(words, SHOWN_TEXT));
+    if let Some(source) = &mut error.source {
+        cut(&mut source.path, SHOWN_TEXT);
+    }
     let prefix = format!("plugin {id}");
     if !error.place.starts_with(&prefix) {
         error.place = match error.place.is_empty() {
@@ -1637,6 +1652,34 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PL-16 (docs/decisions/0216): an error with megabytes in any part of it comes out of the host short, and one of a
+    /// usual length as it is.
+    #[test]
+    fn s7_pl16_an_error_of_a_plugin_is_short_in_every_part() {
+        let error = |words: &str| api::errors::ApiError {
+            code: words.to_owned(),
+            place: words.to_owned(),
+            message: words.to_owned(),
+            expected: words.to_owned(),
+            fix: words.to_owned(),
+            source: None,
+        };
+        let usual = in_place("acme.long", error("a word"));
+        let place = "plugin acme.long, a word".to_owned();
+        assert_eq!(
+            usual,
+            api::errors::ApiError {
+                place,
+                ..error("a word")
+            }
+        );
+        let long = in_place("acme.long", error(&"ж".repeat(1 << 20)));
+        assert!(long.place.starts_with("plugin acme.long, ж"));
+        for part in [long.code, long.place, long.message, long.expected, long.fix] {
+            assert!(part.ends_with('…') && part.chars().count() < 2_100);
+        }
+    }
 
     /// AG-9, AG-11 (review A, Н7; docs/decisions/0101): the next call of an instance starts only when the one before
     /// asked `started`, or when it never will. A call the instance gave up on after its job was first polled has its

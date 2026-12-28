@@ -44,6 +44,8 @@ const POPUP: f32 = 560.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Change,
+    /// What a plugin marks (PL-8), in the color it says.
+    Plugin(ColorRole),
     Usage,
     /// A usage that writes the name.
     Written,
@@ -61,6 +63,7 @@ impl Kind {
     fn color(self, look: &Look) -> Color {
         match self {
             Self::Change => Color::TRANSPARENT,
+            Self::Plugin(color) => look.color(color),
             Self::Usage => look.muted(),
             Self::Written => Tone::Pink.color(look.dark),
             Self::Found => Tone::Teal.color(look.dark),
@@ -97,6 +100,10 @@ pub(in crate::editor) fn marks(s: &State, tab: &Tab) -> Vec<Mark> {
     let mut marks: Vec<Mark> = groups
         .map(|(index, group)| mark(Kind::Change, group.new.clone(), index))
         .collect();
+    let of_plugins = tab.parts.plugin_marks.of_the_ruler().enumerate();
+    marks.extend(
+        of_plugins.map(|(index, (line, color))| mark(Kind::Plugin(color), line..line + 1, index)),
+    );
     let of_the_tab = &tab.parts.code_view;
     let usages = of_the_tab.usages.shown(tab.version).iter();
     let usages = usages.zip(of_the_tab.usages.lines(tab.version));
@@ -267,7 +274,7 @@ fn press(s: &mut State, id: u64, y: f32, edge: f32) {
             let found = matches.and_then(|matches| matches.get(mark.index));
             found.map(|found| found.start)
         }
-        Kind::Bookmark => Some(tab.start_of(mark.lines.start)),
+        Kind::Bookmark | Kind::Plugin(_) => Some(tab.start_of(mark.lines.start)),
         Kind::Todo => of_the_tab
             .todos
             .get(mark.index)
@@ -316,7 +323,9 @@ fn said(s: &State, tab: &Tab, marks: &[Mark]) -> (Vec<String>, Vec<String>) {
             let said = said.get(&line).map(bookmarks::tooltip_of);
             (said.into_iter().collect(), vec![line_of(line)])
         }
-        Kind::Usage | Kind::Written | Kind::Found => (Vec::new(), vec![line_of(first.lines.start)]),
+        Kind::Usage | Kind::Written | Kind::Found | Kind::Plugin(_) => {
+            (Vec::new(), vec![line_of(first.lines.start)])
+        }
         Kind::Change => {
             let group = tab.changes.groups().get(first.index);
             let said = group.map(changes_view::label).into_iter().collect();

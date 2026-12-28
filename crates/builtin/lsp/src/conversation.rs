@@ -107,7 +107,7 @@ impl Lsp {
             self.talk()?;
         }
         // A document of the second server may have come while it ended.
-        let is_over = self.state().shown == Shown::Nothing;
+        let is_over = self.state().shown == Shown::Nothing && !self.is_given_away();
         if is_over && self.is_second() && self.wants_server() {
             self.talk()?;
         }
@@ -124,10 +124,16 @@ impl Lsp {
             if self.is_off() {
                 self.end_turn();
                 self.state().package.is_opened = false;
+                self.take_back_the_problems();
                 return match self.own() {
                     Some(_) => self.say_nothing(),
                     None => self.show(Shown::Off),
                 };
+            }
+            // The person gave the files to the server of a plugin: two would say everything twice.
+            if self.is_given_away() {
+                self.end_turn();
+                return self.say_nothing();
             }
             // No open document has its version any more.
             if self.is_second() && !self.wants_server() {

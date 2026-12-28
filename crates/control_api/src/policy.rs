@@ -2131,6 +2131,11 @@ pub const CLOSED: &[Closed] = &[
         "opens a list where a person chooses what to do with the language services",
         "lsp.restart and lsp.restart-checks; code.check looks at the files after the person agrees",
     ),
+    asks(
+        "lsp.answering",
+        "says who answers about TypeScript, which a person chooses",
+        ASK,
+    ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks("project-tree.reformat-code", CHOOSE, FORMAT_THE_FILES),
     asks(
