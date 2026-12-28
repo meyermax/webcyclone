@@ -914,6 +914,11 @@ impl GrammarSession {
         }));
     }
 
+    /// Whether the grammar has a query of the structure or of the pieces in other languages.
+    pub fn looks(&self) -> bool {
+        self.looks
+    }
+
     /// Why the instance ended, if it failed.
     pub fn failure(&self) -> Option<ApiError> {
         lock(&self.ended).clone()
