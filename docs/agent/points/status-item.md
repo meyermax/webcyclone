@@ -1,6 +1,6 @@
 # `status-item`: contribution
 
-A contribution: an array of tables `[[status-item]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[status-item]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -32,7 +32,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
       - `value` (string, required)
   - `level` (one of `"normal"`, `"busy"`, `"warning"`, `"error"`, required): `busy`: Something is going on: the core shows that it is.
   - `command` (string): Run when the user presses the item. A command that shows a list of choices above the item calls `pick-lists.show` with the anchor `status-item`.
-  - `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`): Shown before the text.
+  - `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`, `{ picture = … }`): Shown before the text.
 
     What an icon stands for. Which picture it is, the core decides.
     - `file = …` (string): The type of a file. The payload is its name or its path.
@@ -77,8 +77,13 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
       `add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
 
       `locate`: Shows where something is, such as the file of the editor in a tree.
+    - `picture = …` (string): A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
+
+## Errors
+
+What the text names: `icons.invalid-picture`. What each code means: [errors](../errors.md).
 
 ## Example
 
@@ -328,6 +333,19 @@ idle = "Nothing to do"
               },
               "required": [
                 "action"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "description": "A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.",
+              "type": "object",
+              "properties": {
+                "picture": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "picture"
               ],
               "additionalProperties": false
             }

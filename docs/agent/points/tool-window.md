@@ -1,6 +1,6 @@
 # `tool-window`: contribution
 
-A contribution: an array of tables `[[tool-window]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A contribution: an array of tables `[[tool-window]]` in the `plugin.toml` of a plugin, one table per entry. What a person sees of it the core draws; code of the plugin runs only where a handler is named below. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -19,7 +19,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 - `location` (one of `"left"`, `"right"`, `"bottom"`, required): Where the window is placed until the user moves it.
 
   A side of the main window. Called `location` until 0.4.
-- `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`): For the button of the window; absent means the title.
+- `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`, `{ picture = … }`): For the button of the window; absent means the title.
 
   What an icon stands for. Which picture it is, the core decides.
   - `file = …` (string): The type of a file. The payload is its name or its path.
@@ -64,6 +64,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
     `add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
 
     `locate`: Shows where something is, such as the file of the editor in a tree.
+  - `picture = …` (string): A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.
 - `toggle-command` (string, required): The command that shows and hides the window: the plugin contributes it too, without required parameters. The button of the window runs it, so the button, a shortcut and Find Action are the same; usually it calls `toggle`.
 - `content` (one of `"tree"`, `"list"`, `"text"`, `{ table = … }`, `"form"`, `{ native = … }`, required): What the window shows and which function of `tool-window-handler` the core calls for it.
   - `table = …` (table): `table-rows`. Added in 0.4.
@@ -84,7 +85,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 - `open-at-start` (boolean): Whether it is shown at its first appearance in the project, before the user or the plugin shows it. A window the project had before — its plugin registered again, turned off and on, installed again, the application started again — is shown or hidden as the person left it, hidden when nothing says that.
 - `actions` (array of tables): Buttons in the title of the window, in this order. A command that does not exist is not an error: the plugin that owns it may be absent, and the button is not shown. Where the command is not available, the button is inactive. A command with the parameter `element` gets the selected node, see `menus.menu-item.command`.
   - `command` (string, required): A command of the plugin or `editor.open-file` for a third-party plugin (`contribution.foreign-command`), of any plugin or of the core for a built-in one. Its title is the tooltip of the button.
-  - `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`, required): What an icon stands for. Which picture it is, the core decides.
+  - `icon` (one of `{ file = … }`, `"directory"`, `{ symbol = … }`, `{ severity = … }`, `{ action = … }`, `{ picture = … }`, required): What an icon stands for. Which picture it is, the core decides.
     - `file = …` (string): The type of a file. The payload is its name or its path.
     - `symbol = …` (one of `"file"`, `"directory"`, `"module"`, `"class"`, `"interface"`, `"type-alias"`, `"enum"`, `"enum-member"`, `"function"`, `"method"`, `"constructor"`, `"property"`, `"variable"`, `"constant"`, `"type-parameter"`, `"keyword"`, `"text"`): What a name stands for. It decides the icon.
 
@@ -127,6 +128,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
       `add`: Makes something new, such as a file or a directory. Added in 0.4.2, as the one below.
 
       `locate`: Shows where something is, such as the file of the editor in a tree.
+    - `picture = …` (string): A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
@@ -230,7 +232,15 @@ export type Icon =
   | { tag: "directory" }
   | { tag: "symbol"; val: SymbolKind }
   | { tag: "severity"; val: Severity }
-  | { tag: "action"; val: ActionIcon };
+  | { tag: "action"; val: ActionIcon }
+  /**
+   * A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host
+   * reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of
+   * shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no
+   * second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`.
+   * Added in 0.4.3.
+   */
+  | { tag: "picture"; val: string };
 
 /** What a node of a tree, an item of a list, a cell of a table or a choice says. */
 export type Label =
@@ -393,7 +403,7 @@ export interface TreeNode {
 
 ## Errors
 
-What the text names: `contribution.foreign-command`, `contribution.trust`, `tool-windows.invalid-key-context`, `tool-windows.invalid-table`, `tool-windows.wrong-content`. What each code means: [errors](../errors.md).
+What the text names: `contribution.foreign-command`, `contribution.trust`, `icons.invalid-picture`, `tool-windows.invalid-key-context`, `tool-windows.invalid-table`, `tool-windows.wrong-content`. What each code means: [errors](../errors.md).
 
 ## Example
 
@@ -599,6 +609,19 @@ list = "Notes"
           },
           "required": [
             "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.",
+          "type": "object",
+          "properties": {
+            "picture": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "picture"
           ],
           "additionalProperties": false
         }
@@ -837,6 +860,19 @@ list = "Notes"
                 },
                 "required": [
                   "action"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "description": "A picture of a third-party plugin: a file `.svg` in the folder `icons` of the plugin, `icons/words.svg`. The host reads the folder before any code of the plugin runs, at most 100 files of at most 16 KiB each. A picture is made of shapes only — no script, link, style, text or picture in it — and is drawn in one color of the theme, so it needs no second one for the dark theme (`icons.invalid-picture`). A picture that is not there is drawn as the icon `plugin`. Added in 0.4.3.",
+                "type": "object",
+                "properties": {
+                  "picture": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "picture"
                 ],
                 "additionalProperties": false
               }
