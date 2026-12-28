@@ -91,6 +91,14 @@ function check(path: string): void {
   })));
 }
 
+// Woken, it looks at what is open: the event that woke it may have come before it was loaded.
+function checkAll(): void {
+  for (const document of documents.openDocuments()) {
+    check(document.path);
+  }
+}
+checkAll();
+
 export default {
   commandHandler: {
     run(command, args) {
@@ -195,6 +203,8 @@ export default {
     event(event) {
       if (event.tag === "opened" || event.tag === "changed") {
         check(event.val.path);
+      } else if (event.tag === "lost") {
+        checkAll();
       }
     },
   },

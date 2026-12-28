@@ -139,6 +139,8 @@ pub fn rows(running: &Running, window: &str) -> Vec<String> {
         true => ["treeitem", "listitem"]
             .into_iter()
             .flat_map(|role| running.drawn(window, role))
+            // The selected one has a mark there.
+            .map(|row| row.trim_end_matches('*').to_owned())
             .collect(),
         false => Vec::new(),
     }

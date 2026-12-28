@@ -929,10 +929,15 @@ impl Places {
         if place.windows.is_empty() {
             return self.left.iter().find(|left| left.slot == slot).cloned();
         }
+        // What it waits for is what the person left: the next run waits for it too.
+        let (front, is_open) = match &place.awaited {
+            Some((id, was_open)) => (Some(id.clone()), *was_open),
+            None => (place.front.clone(), place.open),
+        };
         Some(HalfState {
             slot,
-            is_open: place.open,
-            front: place.front.clone(),
+            is_open,
+            front,
         })
     }
 
@@ -989,7 +994,7 @@ impl Places {
             let shown = self.modes.iter_mut().filter(|it| it.id == id);
             shown.for_each(|it| it.is_open = false);
         } else {
-            self.place_mut(slot).open = false;
+            self.close(slot);
         }
         self.maximized.take_if(|maximized| maximized == id);
         self.has_focus(id).then_some(MoveFocus::Editors)
@@ -1006,9 +1011,16 @@ impl Places {
     pub fn hide_place(&mut self, dock: Dock) -> bool {
         let was = self.is_side_open(dock);
         for slot in halves(dock) {
-            self.place_mut(slot).open = false;
+            self.close(slot);
         }
         was
+    }
+
+    /// The person closes a place: it waits for no window any more.
+    fn close(&mut self, slot: Slot) {
+        let place = self.place_mut(slot);
+        place.open = false;
+        place.awaited = None;
     }
 
     /// Hide Side and Hide Bottom Tool Windows (UI-35). Returns where the focus goes: out of what is hidden.
@@ -1043,8 +1055,8 @@ impl Places {
         }
         let had_focus = matches!(&self.focus, Focus::ToolWindow(id) if !self.is_away(id));
         self.maximized = None;
-        for slot in &open {
-            self.place_mut(*slot).open = false;
+        for slot in SLOTS {
+            self.close(slot);
         }
         self.hidden_by_all = open;
         had_focus.then_some(MoveFocus::Editors)
@@ -1178,18 +1190,24 @@ impl Places {
             self.leave_place(state.clone());
             return None;
         }
+        // The window of a plugin that registers after the others: the place waits for it, and shows no other one in its
+        // stead, which nobody asked for. It waits for ever when the plugin is gone (docs/decisions/0213).
+        let front = state.front.clone();
+        let awaited = front.filter(|id| self.window(id).is_none());
+        let is_open = state.is_open && awaited.is_none();
         let front = state.front.clone();
         let front = front.filter(|id| self.slot_of(id) == Some(slot) && !self.is_away(id));
         let place = self.place_mut(slot);
         if front.is_some() {
             place.front = front;
         }
-        place.open = state.is_open;
+        place.open = is_open;
+        place.awaited = awaited.map(|id| (id, state.is_open));
         place.is_settled = true;
         let Focus::ToolWindow(id) = &self.focus else {
             return None;
         };
-        (!state.is_open && self.slot_of(id) == Some(slot) && !self.is_away(id))
+        (!is_open && self.slot_of(id) == Some(slot) && !self.is_away(id))
             .then_some(MoveFocus::Editors)
     }
 }

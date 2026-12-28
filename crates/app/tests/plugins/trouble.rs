@@ -82,7 +82,9 @@ fn s7_rel1_a_plugin_that_cannot_be_loaded_says_so_in_its_window_and_is_restarted
         Some(PluginState::Failed(_))
     ));
     wait(&running, Duration::from_millis(200));
-    assert_eq!(running.messages(), [""; 0], "the window says it already");
+    // The card about a plugin that does not work, and none that its command did not either.
+    let messages = running.messages();
+    assert_eq!(messages.len(), 1, "{messages:?}");
 
     let restart = trouble_key(LIST, RESTART_ID);
     assert_eq!(
@@ -98,7 +100,7 @@ fn s7_rel1_a_plugin_that_cannot_be_loaded_says_so_in_its_window_and_is_restarted
     running.until("the button", |running| running.shows(&restart));
     running.click(&restart);
     until_rows(&running, LIST, &["a row"]);
-    assert_eq!(running.messages(), [""; 0]);
+    running.until("the card goes", |running| running.messages().is_empty());
 }
 
 /// REL-1: the code runs and the content does not come: an error of the plugin. Its window says so instead of the rows it
@@ -133,7 +135,10 @@ fn s7_rel1_a_window_whose_plugin_does_not_answer() {
     until_page(&running);
     assert_eq!(
         page(&running),
-        ["The plugin did not answer in time", "Weak (acme.weak)"]
+        [
+            "The plugin did not answer in time",
+            "Weak (acme.weak), src/main.ts:5"
+        ]
     );
 }
 
