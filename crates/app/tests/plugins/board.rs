@@ -357,8 +357,7 @@ fn s7_pl9_the_card_of_a_plugin() {
         Some("Task Board (acme.board)")
     );
     assert!(!is_open(&running, TASKS));
-    // The card has come to its place.
-    wait(&running, Duration::from_millis(300));
+    until_still(&running, &cards::action_key(id, 0));
     running.click(&cards::action_key(id, 0));
     until_rows(&running, TASKS, &ALL);
 }

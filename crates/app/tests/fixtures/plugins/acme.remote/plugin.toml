@@ -144,6 +144,10 @@ initial = { text = { key = "status.none" }, level = "normal", command = "acme.re
 [[document-listener]]
 languages = []
 
+# It hears that a program of its own is gone.
+[[project-listener]]
+file-changes = false
+
 [[notification]]
 id = "acme.remote.connected"
 severity = "information"

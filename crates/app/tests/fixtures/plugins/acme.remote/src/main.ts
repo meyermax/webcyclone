@@ -16,11 +16,11 @@ import {
   type Plugin,
   type TreeNode,
 } from "webcyclone:plugin";
-import { toBytes, toText } from "./bytes.ts";
 
 /** The tests write a folder of theirs here and in plugin.toml. */
 const HOME = "~";
-const CACHE = `${HOME}/.cache/acme-remote`;
+/** A place in the home directory as the system writes it; an error when a person did not allow it. */
+const atHome = (path: string): string => project.absolutePath(`${HOME}/${path}`);
 const FILES = "acme.remote.files";
 /** Never the `ssh` of the person, see plugin.toml. */
 const SSH = "acme-ssh";
@@ -55,24 +55,26 @@ function placeOf(id: string): { host: string; path: string } {
 async function run(process: string, program: string, args: string[], input?: string): Promise<string> {
   const id = await processes.start(process, { program, arguments: args, environment: [] });
   if (input !== undefined) {
-    processes.write(id, toBytes(input));
+    processes.write(id, new TextEncoder().encode(input));
   }
   processes.closeInput(id);
-  const wrote: Record<"standard" | "error", Uint8Array[]> = { standard: [], error: [] };
+  const wrote = { standard: "", error: "" };
+  // A letter may be cut between two parts.
+  const letters = { standard: new TextDecoder(), error: new TextDecoder() };
   for (;;) {
     const part = await processes.read(id);
     if (part.tag !== "exited") {
-      wrote[part.tag].push(part.val);
+      wrote[part.tag] += letters[part.tag].decode(part.val, { stream: true });
       continue;
     }
     if (part.val !== 0) {
       throw new ApiError({
         code: "acme.remote.failed",
-        message: toText(wrote.error).trim() || `${program} ended with ${part.val}`,
+        message: wrote.error.trim() || `${program} ended with ${part.val}`,
         fix: "look at the host and at its address in the configuration of ssh",
       });
     }
-    return toText(wrote.standard);
+    return wrote.standard;
   }
 }
 
@@ -82,16 +84,16 @@ const remote = (host: string, command: string, input?: string): Promise<string> 
 /** The hosts of the configuration of ssh and the ones the person added. A file that is not there names none. */
 async function lookForHosts(): Promise<void> {
   looked = true;
-  const files = [`${HOME}/.ssh/config`, `${HOME}/.ssh/acme-hosts`];
+  const files = [".ssh/config", ".ssh/acme-hosts"];
   try {
-    const more = await project.readDirectory(`${HOME}/.ssh/configs`);
-    files.push(...more.filter((it) => it.kind === "file").map((it) => `${HOME}/.ssh/configs/${it.name}`));
+    const more = await project.readDirectory(atHome(".ssh/configs"));
+    files.push(...more.filter((it) => it.kind === "file").map((it) => `.ssh/configs/${it.name}`));
   } catch {
     // There is no such folder.
   }
   for (const file of files) {
     try {
-      for (const [, host] of (await documents.read(file)).matchAll(/^\s*Host\s+([^\s*?]+)\s*$/gim)) {
+      for (const [, host] of (await documents.read(atHome(file))).matchAll(/^\s*Host\s+([^\s*?]+)\s*$/gim)) {
         hosts.add(host ?? "");
       }
     } catch {
@@ -127,12 +129,10 @@ function show(host: string | undefined): void {
   });
 }
 
-/** Whether the program of the connection still runs: nobody tells the plugin that it ended. */
-function checkConnections(): void {
+/** The program of a connection is gone, and nobody asked the plugin to end it: the server went, or a person took back. */
+function lost(program: number): void {
   for (const [host, id] of connections) {
-    try {
-      processes.write(id, new Uint8Array([10]));
-    } catch {
+    if (id === program) {
       connections.delete(host);
       notifications.show("acme.remote.lost", words({ host }));
       show(undefined);
@@ -167,7 +167,7 @@ async function level(id: string): Promise<TreeNode[]> {
 /** Opens a file of the server: its copy on this machine is what the editor shows. */
 async function open(id: string): Promise<void> {
   const { host, path } = placeOf(id);
-  const local = `${CACHE}/${host}/${path}`;
+  const local = atHome(`.cache/acme-remote/${host}/${path}`);
   const text = await remote(host, `cat -- ${quoted(path)}`);
   await run("acme.remote.copy", "mkdir", ["-p", local.slice(0, local.lastIndexOf("/"))]);
   await run("acme.remote.copy", "dd", [`of=${local}`, "status=none"], text);
@@ -225,7 +225,6 @@ export default {
           toolWindows.show(FILES, true);
           return;
         case "refresh":
-          checkConnections();
           toolWindows.refresh(FILES, undefined);
           return;
         case "open":
@@ -256,8 +255,8 @@ export default {
         case "disconnect":
           for (const [host, id] of connections) {
             if (element === undefined || placeOf(element).host === host) {
-              processes.kill(id);
               connections.delete(host);
+              processes.kill(id);
             }
           }
           show(undefined);
@@ -303,6 +302,13 @@ export default {
         pinned: false,
         command: { command: "acme.remote.chosen", arguments: [{ name: "host", value: { tag: "text", val: host } }] },
       }));
+    },
+  },
+  projectHandler: {
+    event(event) {
+      if (event.tag === "program-ended" && event.val.program.tag === "process") {
+        lost(event.val.program.val);
+      }
     },
   },
   documentHandler: {

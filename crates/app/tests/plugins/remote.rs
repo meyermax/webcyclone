@@ -4,7 +4,7 @@
 //! refused or taken back. Its `ssh` is a script and the server a folder beside it, the home of the plugin is a folder of the
 //! test: no server is called and nothing of the person is read.
 
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc};
 
 use tempfile::TempDir;
 use webcyclone_core::{UserPath, api::manifest::Permissions};
@@ -37,12 +37,13 @@ impl Machine {
         let root = folder.path().canonicalize().unwrap();
         let (home, bin) = (root.join("home"), root.join("bin"));
         let server = bin.join("server").join(HOST);
-        // The folder `configs` and the file `acme-hosts` are not there: the plugin asks for places that may not be.
+        // The file `acme-hosts` and the folder of the copies are not there: the plugin asks for places that may not be.
         for (file, text) in [
             (
                 home.join(".ssh/config"),
-                "Host sample-host\n  User sample\n\nHost other-host\nHost *\n",
+                "Include configs/*\nHost sample-host\n  User sample\n\nHost *\n",
             ),
+            (home.join(".ssh/configs/work"), "Host other-host\n"),
             (server.join("notes/plan.txt"), "a plan — первый\n"),
             (server.join("readme.md"), "# The server\n"),
         ] {
@@ -163,10 +164,7 @@ fn s7_ui142_a_person_works_with_the_files_of_a_server() {
     // The first edit of a file of another place asks, as for any file that is not of the project.
     running.select(0..0);
     testing::type_text(&mut running.rt.borrow_mut(), ">");
-    running.until("the question", |running| {
-        running.shows(protection::DIRECTORY_ID)
-    });
-    wait(running, Duration::from_millis(500));
+    until_still(running, protection::DIRECTORY_ID);
     running.click(protection::DIRECTORY_ID);
     running.until("the edit goes in", |running| {
         running.text(&copy).as_deref() == Some(">a plan — первый\n")
@@ -237,6 +235,9 @@ fn s7_ui23_the_rows_the_questions_and_the_buttons_of_the_window() {
     running.click(&Machine::row(""));
     running.click(&action_key(FILES, "acme.remote.disconnect"));
     running.until("the program ends", |_| !machine.is_connected());
+    running.settle();
+    let over = "The connection to sample-host is over";
+    assert!(!has_said(running, over), "the person ended it");
 }
 
 /// The person types into the field that a plugin shows and presses Return.
@@ -280,8 +281,7 @@ fn s7_pl15_the_window_says_what_is_not_allowed() {
     machine.answer(without_ssh);
     assert_eq!(machine.refusal(), ssh, "at once");
     running.until("the connection ends", |_| !machine.is_connected());
-    running.click(&action_key(FILES, "acme.remote.refresh"));
-    running.until("the plugin notices", |running| {
+    running.until("the plugin hears of it", |running| {
         has_said(running, "The connection to sample-host is over")
     });
 }

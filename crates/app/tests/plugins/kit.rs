@@ -233,6 +233,19 @@ pub fn press(running: &Running, keys: &str) {
     running.settle();
 }
 
+/// What comes in with a movement is in its place: a press lands where the element is.
+pub fn until_still(running: &Running, key: &str) {
+    running.until(&format!("{key} stands still"), |running| {
+        let rt = running.rt.borrow();
+        let mut elements = rt.elements().into_iter();
+        let element = elements.find(|it| it.key.as_deref() == Some(key) && !it.exiting);
+        element.is_some_and(|it| {
+            let mut sides = it.rect.iter().zip(it.target);
+            it.opacity > 0.99 && sides.all(|(now, then)| (now - then).abs() < 0.5)
+        })
+    });
+}
+
 /// Lets real time pass with the window alive: for what must not happen.
 pub fn wait(running: &Running, time: Duration) {
     let end = std::time::Instant::now() + time;
