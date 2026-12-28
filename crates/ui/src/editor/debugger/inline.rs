@@ -343,7 +343,7 @@ pub(in crate::editor) fn view(
 ) -> Vec<El> {
     let all = lines(s, tab);
     // Between a key and the next frame the text is newer than its snapshot.
-    if all.is_empty() || *tab.edit.text != *tab.snapshot {
+    if all.is_empty() || !tab.is_of_the_version() {
         return Vec::new();
     }
     let height_of_a_line = style.line_px();

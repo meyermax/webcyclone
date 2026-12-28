@@ -206,6 +206,7 @@ impl Tab {
             near: Default::default(),
             parts: parts::OfTab::default(),
             told_selection: None,
+            compared: Default::default(),
         };
         twin.view().show_as(&self.view());
         twin.changes.show(&self.changes);

@@ -253,7 +253,7 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
     let Some(tab) = editor.tabs.iter().find(|tab| tab.id == id) else {
         return;
     };
-    let has_undone = *tab.snapshot != *tab.edit.text;
+    let has_undone = !tab.is_of_the_version();
     let name = tab.name.clone();
     let group = editor.groups.take(id, &tab.snapshot, &tab.edit.text);
     let groups = match group {

@@ -418,9 +418,10 @@ pub(super) fn make(tab: &mut Tab, edits: &[(Range<usize>, String)]) {
 
 /// The edits of a provider that change a text, in the order of their places, none over another.
 pub(super) fn in_bytes(text: &str, edits: &[Edit]) -> Vec<(Range<usize>, String)> {
+    let mut offsets = text::Places::new(text);
     let places = edits.iter().map(|edit| {
-        let start = text::offset(text, edit.range.start);
-        let end = text::offset(text, edit.range.end);
+        let start = offsets.offset(edit.range.start);
+        let end = offsets.offset(edit.range.end);
         (start..end.max(start), edit.new_text.clone())
     });
     let mut places: Vec<_> = places

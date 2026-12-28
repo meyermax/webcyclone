@@ -1068,11 +1068,12 @@ pub(in crate::editor) fn make_edits(
     if tab.version != version || tab.is_composing() {
         return false;
     }
+    let mut places = text::Places::new(&tab.snapshot);
     let edits: Vec<(Offsets<usize>, String)> = edits
         .iter()
         .map(|edit| {
-            let start = text::offset(&tab.snapshot, edit.range.start);
-            let end = text::offset(&tab.snapshot, edit.range.end);
+            let start = places.offset(edit.range.start);
+            let end = places.offset(edit.range.end);
             (start..end.max(start), edit.new_text.clone())
         })
         .collect();
