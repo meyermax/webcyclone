@@ -622,6 +622,11 @@ has_errors = "has errors"
 # After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
 cut = "cut"
 
+# What helps with an error of a third-party plugin, beside it (docs/decisions/0214).
+[remedy]
+trust = "Trust Project…"
+permissions = "Review Permissions…"
+
 # In place of the content of a window of a third-party plugin that gave none (docs/decisions/0213).
 [tool_windows.trouble]
 restart = "Restart Plugin"
@@ -640,7 +645,6 @@ clipboard_read = "read the clipboard"
 clipboard_write = "write the clipboard"
 secrets = "keep secrets"
 command = "run the action %{what}"
-review = "Review Permissions…"
 close = "Hide"
 
 [tool_windows.table]

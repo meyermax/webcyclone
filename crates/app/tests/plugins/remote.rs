@@ -232,7 +232,9 @@ fn s7_ui23_the_rows_the_questions_and_the_buttons_of_the_window() {
     });
     assert!(running.shows(&Machine::row("readme.md")));
 
+    // The button is about the selected row.
     assert!(machine.is_connected());
+    running.click(&Machine::row(""));
     running.click(&action_key(FILES, "acme.remote.disconnect"));
     running.until("the program ends", |_| !machine.is_connected());
 }

@@ -101,6 +101,8 @@ pub struct PluginStatus {
     pub granted: Option<Permissions>,
     /// Its name from its texts in English, once its manifest is read: the question to a person says it.
     pub name: Option<String>,
+    /// Who made it, as its manifest says: its words, which nobody checked.
+    pub author: Option<String>,
     /// What its manifest asks for, once it is read (PL-14).
     pub requested: Option<Permissions>,
     /// What it says about that.

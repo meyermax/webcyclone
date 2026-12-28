@@ -40,6 +40,7 @@ pub mod program;
 pub mod project;
 pub mod projects;
 pub mod questions;
+mod remedy;
 pub mod runtime;
 pub mod schemes;
 pub mod scopes;

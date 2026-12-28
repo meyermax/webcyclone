@@ -11,7 +11,6 @@ use webcyclone_core::{
         commands::{Argument, Command},
         diagnostics::Severity,
         icons::Icon,
-        values::Value,
     },
 };
 use webcyclone_view_api::Look;
@@ -20,12 +19,11 @@ use super::{Panel, trouble::trouble_key};
 use crate::{
     icons,
     look::{ICON_SIZE, PADDING},
+    remedy::REVIEW_PERMISSIONS,
     surface::{self, Face},
     window::State,
 };
 
-/// The question about what a plugin may do, by a command of the window Plugins.
-const REVIEW: &str = "plugins.review-permissions";
 /// So many are named, the others are counted.
 const NAMED: usize = 3;
 
@@ -35,7 +33,7 @@ pub const REVIEW_ID: &str = "review";
 const CLOSE_ID: &str = "refused-close";
 
 /// What a plugin asks for in its manifest and a person has not allowed.
-pub(super) fn refused(registry: &Registry, plugin: &str) -> Vec<Permission> {
+fn refused(registry: &Registry, plugin: &str) -> Vec<Permission> {
     let Some(Allowed::Granted { granted, asked }) = registry.allowed(plugin) else {
         return Vec::new();
     };
@@ -76,20 +74,24 @@ fn sentence(refused: &[Permission]) -> String {
     .into_owned()
 }
 
-/// The bar, for a window of a plugin that may not do all it asks for; `None`: there is nothing to say, or the person closed
-/// it and the answer is still the same.
-pub(super) fn bar(registry: &Registry, panel: &Panel, look: &Look) -> Option<El> {
+/// What the bar of a window has to say; `None`: the plugin may do all it asks for, or the person closed the bar and the
+/// answer is still the same.
+pub(super) fn to_say(registry: &Registry, panel: &Panel) -> Option<Vec<Permission>> {
     let refused = refused(registry, panel.entry.plugin.as_str());
-    if refused.is_empty() || panel.closed_refusal.as_ref() == Some(&refused) {
-        return None;
-    }
+    let is_closed = panel.closed_refusal.as_ref() == Some(&refused);
+    (!refused.is_empty() && !is_closed).then_some(refused)
+}
+
+/// The bar, for a window of a plugin that may not do all it asks for.
+pub(super) fn bar(registry: &Registry, panel: &Panel, look: &Look) -> Option<El> {
+    let refused = to_say(registry, panel)?;
     let id = panel.id();
     let said = sentence(&refused);
     // A build without the window Plugins has nobody to ask.
-    let review = registry.find::<Command>(REVIEW).map(|_| {
+    let review = registry.find::<Command>(REVIEW_PERMISSIONS).map(|_| {
         let window = id.to_owned();
         let pressed = TxHandler::new(move |s: &mut State, _: &mut Tx| ask(s, &window));
-        let title = t!("tool_windows.refused.review").into_owned();
+        let title = t!("remedy.permissions").into_owned();
         let key = trouble_key(id, REVIEW_ID);
         surface::small(surface::button(&key, title, Face::Plain, look, pressed))
     });
@@ -137,10 +139,7 @@ fn ask(s: &mut State, window: &str) {
     let panel = s.tool_windows.panels.get(window);
     let plugin = panel.map(|panel| panel.entry.plugin.to_string());
     if let (Some(plugin), Some(project)) = (plugin, &s.project) {
-        let plugin = Argument {
-            name: "plugin".into(),
-            value: Value::Text(plugin),
-        };
-        project.runner.run_with(REVIEW, vec![plugin]);
+        let plugin = vec![Argument::new("plugin", plugin)];
+        project.runner.run_with(REVIEW_PERMISSIONS, plugin);
     }
 }

@@ -415,6 +415,7 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         draft_differs: false,
         granted: None,
         name: None,
+        author: None,
         requested: None,
         says: Says::default(),
         programs: Vec::new(),
