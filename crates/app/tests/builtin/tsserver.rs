@@ -509,3 +509,27 @@ fn l2_a_server_that_nobody_needs_gives_its_memory_back() {
     assert_eq!(played.started().len(), 2);
     eventually(|| played.status() == "TypeScript 5.9.3");
 }
+
+/// A server whose documents are all closed gives its place to the version of the next one: the old process does not answer
+/// for it.
+#[test]
+fn l2_lg008_the_place_of_a_closed_package_goes_to_the_next_one() {
+    let (one, other) = (
+        "packages/one/node_modules/typescript",
+        "packages/other/node_modules/typescript",
+    );
+    let played = Played::trusted(&[(one, "5.9.3"), (other, "6.0.3")]);
+    let paths = ["packages/one/a.ts", "packages/other/b.ts"];
+    for path in paths {
+        played.host.documents.add_file(path, TEXT);
+    }
+    played.host.documents.open(paths[0]);
+    eventually(|| played.started() == [command_line(one)]);
+    played.host.documents.close(paths[0]);
+    played.host.documents.open(paths[1]);
+    eventually(|| played.started() == [command_line(one), command_line(other)]);
+    eventually(|| played.host.processes.started()[0].has_exited());
+    assert_eq!(played.second(), "", "there is one server still");
+    let wrong = [(Severity::Error, "It is a number.".to_owned())];
+    eventually(|| played.problems(paths[1]) == wrong);
+}

@@ -54,8 +54,9 @@ impl Versions {
         self.place_of(self.of.get(path))
     }
 
-    /// A document that is open wants a version. A server that no open document wants any more gives its place to it.
-    fn add(&mut self, path: &str, version: Version) {
+    /// A document that is open wants a version. A server that no open document wants any more gives its place to it: which one
+    /// did, its process is of another version.
+    fn add(&mut self, path: &str, version: Version) -> Option<Place> {
         self.of.remove(path);
         let is_wanted = |of: &HashMap<String, Version>, place: &Option<Version>| {
             place
@@ -63,14 +64,18 @@ impl Versions {
                 .is_some_and(|place| of.values().any(|other| other == place))
         };
         let is_there = [&self.first, &self.second].contains(&&Some(version.clone()));
+        let mut given = None;
         if !is_there {
             if !is_wanted(&self.of, &self.first) {
-                self.first = Some(version.clone());
+                let before = self.first.replace(version.clone());
+                given = before.map(|_| Place::First);
             } else if !is_wanted(&self.of, &self.second) {
-                self.second = Some(version.clone());
+                let before = self.second.replace(version.clone());
+                given = before.map(|_| Place::Second);
             }
         }
         self.of.insert(path.to_owned(), version);
+        given
     }
 
     fn remove(&mut self, path: &str) {
@@ -162,12 +167,18 @@ impl Lsp {
     }
 
     /// A document was opened: its version decides which server gets it.
-    pub(crate) async fn place_document(&self, path: &str) {
+    pub(crate) async fn place_document(&self, path: &str) -> Result<(), ApiError> {
         if !matches!(self.kind, Kind::TypeScript) {
-            return;
+            return Ok(());
         }
-        if let Some(version) = self.version_for(path).await {
-            self.versions().add(path, version);
+        let Some(version) = self.version_for(path).await else {
+            return Ok(());
+        };
+        let given = self.versions().add(path, version);
+        match (given, &self.second) {
+            (Some(Place::First), _) => self.restart(),
+            (Some(Place::Second), Some(second)) => second.restart(),
+            _ => Ok(()),
         }
     }
 
@@ -186,17 +197,14 @@ impl Lsp {
         open.sort_by_key(|document| Some(&document.path) != active.as_ref());
         self.versions().clear();
         for document in &open {
-            self.place_document(&document.path).await;
+            self.place_document(&document.path).await?;
         }
         for server in [self, second.as_ref()] {
             server.send_everything(&mut server.state());
             server.pull_diagnostics();
         }
-        match second.wants_server() {
-            true => second.talk(),
-            // It ends by itself: nothing is its own any more.
-            false => second.restart(),
-        }
+        // It may be of another version now, or have nothing of its own: then it ends by itself.
+        second.restart()
     }
 }
 
@@ -213,7 +221,7 @@ mod tests {
     #[test]
     fn l2_lg008_the_places_of_the_versions() {
         let mut versions = Versions::default();
-        versions.add("a.ts", old("5.9.3"));
+        assert_eq!(versions.add("a.ts", old("5.9.3")), None);
         versions.add("b.ts", Version::Seven);
         versions.add("c.ts", old("6.0.3"));
         versions.add("d.ts", Version::Seven);
@@ -230,10 +238,10 @@ mod tests {
             "`d.ts` wants the second still"
         );
         versions.remove("d.ts");
-        versions.add("c.ts", old("6.0.3"));
+        assert_eq!(versions.add("c.ts", old("6.0.3")), Some(second));
         assert_eq!(versions.place("c.ts"), second);
         versions.remove("a.ts");
-        versions.add("e.ts", Version::Seven);
+        assert_eq!(versions.add("e.ts", Version::Seven), Some(first));
         assert_eq!(versions.place("e.ts"), first);
         assert_eq!(versions.place("c.ts"), second, "it stays where it is");
     }

@@ -214,7 +214,6 @@ pub fn package_sha512() -> Option<&'static str> {
 pub fn plugin(host: Host) -> Plugin {
     let versions = Arc::<Mutex<versions::Versions>>::default();
     let second = Lsp {
-        ids: Ids::of_the_second(),
         place: Place::Second,
         versions: versions.clone(),
         ..Lsp::new(host.clone(), Ids::of_the_second(), Kind::TypeScript)
@@ -1221,7 +1220,7 @@ impl DocumentHandler for Lsp {
             }
             match event {
                 DocumentEvent::Opened(document) => {
-                    self.place_document(&document.path).await;
+                    self.place_document(&document.path).await?;
                     let server = self.server_with(&document.path);
                     server.opened(&document);
                     server.pull_diagnostics();

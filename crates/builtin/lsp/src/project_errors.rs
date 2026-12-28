@@ -360,10 +360,9 @@ impl Lsp {
 
     /// The open documents that a server has: it says itself what is wrong in them.
     fn given_documents(&self) -> BTreeSet<String> {
-        let given = self.servers().flat_map(|server| {
-            let given = server.state().sent.keys().cloned().collect::<Vec<_>>();
-            given
-        });
+        let given = self
+            .servers()
+            .flat_map(|server| server.state().sent.keys().cloned().collect::<Vec<_>>());
         given.collect()
     }
 
