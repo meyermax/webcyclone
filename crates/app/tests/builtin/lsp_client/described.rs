@@ -47,7 +47,8 @@ struct Plugged {
 
 impl Plugged {
     fn new(runtime: &Arc<ManualRuntime>) -> Self {
-        Self::with_folders(language_servers::no_folders(), runtime)
+        // No plugin has a folder.
+        Self::with_folders(Arc::new(|_| None), runtime)
     }
 
     fn with_folders(folders: FolderOf, runtime: &Arc<ManualRuntime>) -> Self {
