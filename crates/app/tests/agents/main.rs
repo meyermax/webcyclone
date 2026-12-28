@@ -32,6 +32,7 @@ mod control_calls;
 mod faces;
 #[cfg(feature = "builtin-terminal")]
 use crate::terminal::played;
+mod plugin_questions;
 mod port_check;
 mod port_fallback;
 mod port_gate;

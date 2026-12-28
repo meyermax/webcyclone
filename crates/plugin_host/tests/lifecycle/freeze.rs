@@ -638,7 +638,7 @@ fn walk(folder: &Path) -> Vec<PathBuf> {
 struct Asked(Mutex<Vec<(String, Option<Permissions>)>>);
 
 impl LoadDecision for Asked {
-    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace, _: &str) -> Decision {
         let asked = manifest.permissions.clone();
         self.0
             .lock()

@@ -6,6 +6,10 @@
 //! The file is written whole under a lock that other processes take too: read, change one plugin, write. A file
 //! that cannot be read, or is not one this application wrote, gives nothing and is not written over: the person
 //! is told what to do.
+//!
+//! An answer is for the code the person answered about (docs/decisions/0214): the content of the folder of the plugin,
+//! as one line that the host makes of it. Another content is another program under the same name: it gets nothing until
+//! the person answers again, unless they said that the answer holds for its later versions too — for a plugin they write.
 
 use std::{
     collections::BTreeSet,
@@ -28,6 +32,9 @@ pub const GRANTS_FILE: &str = "plugin-permissions.toml";
 
 /// The version of the form of the file this build writes and reads.
 const FORMAT: i64 = 1;
+
+/// So many contents of a plugin are remembered with one answer: branches of a project that go back and forth.
+const CODES: usize = 16;
 
 const HEADER: &str = "# What a person allowed third-party plugins to do (PL-15), and the plugins they turned off \
                       (PL-18). WebCyclone writes this file when a person\n# answers in its window; a change made here \
@@ -76,6 +83,11 @@ pub struct Grant {
     /// A person turned the plugin off (PL-18, docs/decisions/0081): it is not registered or run until they turn
     /// it on. A choice of a person kept with their other answers, not in the settings that an agent edits.
     pub disabled: bool,
+    /// The contents of the folder of the plugin that this answer is for, the latest last (docs/decisions/0214). None in an
+    /// answer that an older WebCyclone wrote: nobody knows what it was given for.
+    pub code: Vec<String>,
+    /// The person said that the answer holds for every later content: they write the plugin.
+    pub follows_edits: bool,
 }
 
 impl Grant {
@@ -86,24 +98,70 @@ impl Grant {
             granted: BTreeSet::new(),
             refused: None,
             disabled: false,
+            code: Vec::new(),
+            follows_edits: false,
         }
     }
 
-    /// A person allowed everything the plugin asks for.
-    pub fn allow(&mut self, requested: &Permissions) {
-        self.granted.extend(Permission::all(requested));
-        self.refused = None;
+    /// Whether a person ever answered about its permissions: turning a plugin off is no answer.
+    fn is_answered(&self) -> bool {
+        !self.code.is_empty() || !self.granted.is_empty() || self.refused.is_some()
     }
 
-    /// A person said no to this request: the plugin keeps what it had and is not asked again for it.
-    pub fn refuse(&mut self, requested: &Permissions) {
+    /// Whether the answer is for this content of the folder of the plugin.
+    pub fn is_for(&self, code: &str) -> bool {
+        self.follows_edits || self.code.iter().any(|known| known == code)
+    }
+
+    /// A person answered about a request of the plugin whose folder has the content `code`: of what it asks for,
+    /// `allowed` is allowed and the rest is not, whatever was allowed before. What was refused is not asked again until
+    /// the request changes.
+    pub fn answer(&mut self, requested: &Permissions, allowed: &BTreeSet<Permission>, code: &str) {
+        let asked = Permission::all(requested);
+        let before = self.granted.clone();
+        self.granted.retain(|known| !asked.contains(known));
+        self.granted.extend(asked.intersection(allowed).cloned());
+        let is_whole = asked
+            .iter()
+            .all(|permission| permission.is_in(&self.granted));
+        self.refused = (!is_whole).then(|| fingerprint(&asked));
+        // The same answer for another content is for both: a branch that goes back is not asked about again. Another
+        // answer is for this content alone.
+        if before != self.granted {
+            self.code.clear();
+        }
+        self.is_also_for(code);
+    }
+
+    /// The answer is for this content too.
+    pub fn is_also_for(&mut self, code: &str) {
+        self.code.retain(|known| known != code);
+        self.code.push(code.to_owned());
+        let surplus = self.code.len().saturating_sub(CODES);
+        self.code.drain(..surplus);
+    }
+
+    /// A person allowed everything the plugin asks for.
+    pub fn allow(&mut self, requested: &Permissions, code: &str) {
+        self.answer(requested, &Permission::all(requested), code);
+    }
+
+    /// A person said no to this request: it is not asked again. The code they allowed something before keeps that; other
+    /// code gets nothing.
+    pub fn refuse(&mut self, requested: &Permissions, code: &str) {
+        let kept = match self.is_for(code) {
+            true => self.granted.clone(),
+            false => BTreeSet::new(),
+        };
+        self.answer(requested, &kept, code);
         self.refused = Some(fingerprint(&Permission::all(requested)));
     }
 
     /// A person took back everything: the plugin runs with nothing and is not asked again for this request.
-    pub fn revoke(&mut self, requested: &Permissions) {
+    pub fn revoke(&mut self, requested: &Permissions, code: &str) {
         self.granted.clear();
-        self.refuse(requested);
+        self.follows_edits = false;
+        self.refuse(requested, code);
     }
 
     /// An agent of the control API changed the code of the plugin (docs/decisions/0102): what lets it read what the
@@ -116,6 +174,11 @@ impl Grant {
             )
         });
         self.refused = None;
+    }
+
+    /// The plugin is gone: nothing a person answered about it is left.
+    pub fn forget(&mut self) {
+        *self = Self::new(&self.id, self.place.clone());
     }
 
     /// A person wants to be asked again.
@@ -134,32 +197,48 @@ pub enum Answer {
     /// one ends with `permissions.not-granted`.
     Ask {
         new: BTreeSet<Permission>,
+        /// What it asks for and a person allowed the content they answered about, when this is another one: it is not
+        /// allowed that any more, and the question says so. Empty otherwise.
+        before: BTreeSet<Permission>,
         meanwhile: Option<Permissions>,
     },
 }
 
-/// What a plugin that asks for `requested` runs with, by the answers of a person (PL-15). Asking for less is not
-/// a question; asking for what a person refused is not asked again.
-pub fn decide(grant: Option<&Grant>, requested: &Permissions) -> Answer {
+/// What a plugin that asks for `requested` and whose folder has the content `code` runs with, by the answers of a person
+/// (PL-15). Asking for less is not a question; asking for what a person refused is not asked again; code that a person did
+/// not answer about has nothing of what they allowed the code before it (docs/decisions/0214).
+pub fn decide(grant: Option<&Grant>, requested: &Permissions, code: &str) -> Answer {
     let asked = Permission::all(requested);
-    let empty = BTreeSet::new();
-    let granted = grant.map_or(&empty, |grant| &grant.granted);
-    let meanwhile = granted_of(requested, granted);
-    let new: BTreeSet<Permission> = asked
+    let Some(grant) = grant.filter(|grant| grant.is_answered()) else {
+        return match asked.is_empty() {
+            true => Answer::Load(Permissions::default()),
+            false => Answer::Ask {
+                new: asked,
+                before: BTreeSet::new(),
+                meanwhile: None,
+            },
+        };
+    };
+    let meanwhile = granted_of(requested, &grant.granted);
+    let (kept, new): (BTreeSet<_>, BTreeSet<_>) = asked
         .iter()
-        .filter(|permission| !permission.is_in(granted))
         .cloned()
-        .collect();
-    if new.is_empty() {
-        return Answer::Load(meanwhile);
+        .partition(|permission| permission.is_in(&grant.granted));
+    if !kept.is_empty() && !grant.is_for(code) {
+        return Answer::Ask {
+            new,
+            before: kept,
+            meanwhile: Some(Permissions::default()),
+        };
     }
-    let refused = grant.and_then(|grant| grant.refused.as_deref());
-    if refused == Some(fingerprint(&asked).as_str()) {
+    let is_refused = grant.refused.as_deref() == Some(fingerprint(&asked).as_str());
+    if new.is_empty() || is_refused {
         return Answer::Load(meanwhile);
     }
     Answer::Ask {
         new,
-        meanwhile: grant.map(|_| meanwhile),
+        before: BTreeSet::new(),
+        meanwhile: Some(meanwhile),
     }
 }
 
@@ -356,12 +435,27 @@ fn grant_of(plugin: &toml::Value) -> Option<Grant> {
         None => false,
         Some(disabled) => disabled.as_bool()?,
     };
+    // Absent in the files of the builds before docs/decisions/0214.
+    let code = match plugin.get("code") {
+        None => Vec::new(),
+        Some(code) => {
+            let code = code.as_array()?.iter();
+            code.map(|line| line.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()?
+        }
+    };
+    let follows_edits = match plugin.get("follows-edits") {
+        None => false,
+        Some(follows) => follows.as_bool()?,
+    };
     Some(Grant {
         id,
         place,
         granted: granted?,
         refused,
         disabled,
+        code,
+        follows_edits,
     })
 }
 
@@ -382,6 +476,13 @@ fn text_of(grants: &[Grant]) -> String {
         }
         if grant.disabled {
             table.insert("disabled".into(), true.into());
+        }
+        if !grant.code.is_empty() {
+            let code = grant.code.iter().map(|code| code.clone().into());
+            table.insert("code".into(), toml::Value::Array(code.collect()));
+        }
+        if grant.follows_edits {
+            table.insert("follows-edits".into(), true.into());
         }
         toml::Value::Table(table)
     });

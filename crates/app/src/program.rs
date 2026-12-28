@@ -288,8 +288,9 @@ impl webcyclone_ui::program::Program for Program {
         s: &mut State,
         command: &str,
         args: &[Argument],
+        tx: &mut rune::Tx,
     ) -> Option<Result<(), ApiError>> {
-        crate::plugin::run(command, args, s)
+        crate::plugin::run(command, args, s, tx)
     }
 
     #[cfg(feature = "builtin-git")]
