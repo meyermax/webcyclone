@@ -396,23 +396,36 @@ impl LoadDecision for AnswerOf {
     }
 }
 
-/// A language server for a test: writes down that it ran, says hello and what is wrong with a file, and reads what it is told.
+/// A language server for a test: writes down that it ran, says hello and what is wrong with a file, and has nothing to say to
+/// the other questions. One that is silent holds the turn of the next server (docs/decisions/0119).
+const SERVER: &str = r#"#!/bin/sh
+echo ran >> 'RAN'
+say() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$1}"; }
+while IFS= read -r line; do
+  line=$(printf %s "$line" | tr -d '\r')
+  case "$line" in
+    Content-Length:*) length=${line#*: }; continue ;;
+    ?*) continue ;;
+  esac
+  body=$(dd bs=1 count="$length" 2>/dev/null)
+  id=$(printf %s "$body" | sed -n 's/^{\("jsonrpc":"2.0",\)*"id":\([0-9]*\).*/\2/p')
+  case "$id $body" in
+    " "*) ;;
+    *'"method":"initialize"'*)
+      answer '{"capabilities":{"textDocumentSync":1},"serverInfo":{"name":"lines","version":"VERSION"}}'
+      say '{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://FILE","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":2,"message":"Of the plugin","source":"lines"}]}}' ;;
+    *'"method":"textDocument/diagnostic"'*) answer '{"kind":"full","items":[]}' ;;
+    *'"method"'*) answer null ;;
+  esac
+done
+"#;
+
 fn write_a_server(server: &Path, version: &str, ran: &Path, file: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
-    let framed = |body: &str| format!("Content-Length: {}\\r\\n\\r\\n{body}", body.len());
-    let hello = format!(
-        r#"{{"jsonrpc":"2.0","id":1,"result":{{"capabilities":{{"textDocumentSync":1}},"serverInfo":{{"name":"lines","version":"{version}"}}}}}}"#
-    );
-    let wrong = format!(
-        r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":"file://{}","diagnostics":[{{"range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":1}}}},"severity":2,"message":"Of the plugin","source":"lines"}}]}}}}"#,
-        file.display()
-    );
-    let script = format!(
-        "#!/bin/sh\necho ran >> '{}'\nprintf '{}'\nprintf '{}'\nexec cat > /dev/null\n",
-        ran.display(),
-        framed(&hello),
-        framed(&wrong)
-    );
+    let script = SERVER.replace("VERSION", version);
+    let script = script.replace("RAN", &ran.display().to_string());
+    let script = script.replace("FILE", &file.display().to_string());
     std::fs::write(server, script).unwrap();
     std::fs::set_permissions(server, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
