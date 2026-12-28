@@ -89,7 +89,7 @@ fn s7_ui3_a_long_name_stays_in_the_question() {
     assert!(left <= x && x + own <= left + across);
     // All of the name is there for who listens and under the pointer; the card has its beginning and its end.
     assert!(detail.label.unwrap().contains(&file));
-    let shown = element_text(&rt, DETAIL_ID).unwrap();
+    let shown = detail.text.unwrap();
     assert!(
         shown.contains("node_modules/") && shown.contains("project/index.js"),
         "{shown}"

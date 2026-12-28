@@ -306,10 +306,8 @@ fn s7_ui3_a_long_mark_stays_in_the_card() {
     linked.choices[1].marks.push(format!("A link to {place}"));
     let _waiting = asks(&mut rt, linked);
     let shown = format!("Change the files of the project (A link to {place})");
-    let elements = rt.elements().into_iter();
-    let row = elements
-        .filter(|it| it.text.as_deref() == Some(&shown))
-        .last();
+    let mut elements = rt.elements().into_iter();
+    let row = elements.rfind(|it| it.text.as_deref() == Some(&shown));
     let row = row.expect("the whole place");
     let width = row.text_size.expect("a text")[0];
     assert!(width <= row.rect[2] + 0.5, "{width} in {:?}", row.rect);
