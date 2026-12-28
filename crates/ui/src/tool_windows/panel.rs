@@ -48,6 +48,9 @@ pub(crate) struct Text {
 /// says that there is more.
 const MOST_LINES: usize = 100_000;
 const LONGEST_LINE: usize = 5_000;
+/// How many characters of what went wrong a window shows: what a person can do about it stays in sight under it, and the
+/// log has all of it.
+const LONGEST_REASON: usize = 400;
 
 impl Text {
     fn new(text: &str) -> Self {
@@ -270,7 +273,9 @@ pub(crate) fn failure(error: &ApiError) -> SharedString {
     if error.code == ErrorCode::CallTimeout.as_str() {
         return t!("tool_windows.timeout").into();
     }
-    t!("tool_windows.failed", reason = error.message).into()
+    let mut reason = error.message.clone();
+    webcyclone_core::cut(&mut reason, LONGEST_REASON);
+    t!("tool_windows.failed", reason = reason).into()
 }
 
 /// What the labels of `plugin` say in the language of the interface (QA-4).

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use webcyclone_ui::{
     shell::cards::{COMMANDS_SHOWN, action_key, close_key, notification_key},
     testing::element,
+    tool_windows::{RESTART_ID, trouble_key},
 };
 
 use super::kit::*;
@@ -188,6 +189,47 @@ export default {{
         assert!(y >= 0. && y + h <= height, "a button at {y} of {height}");
     }
     running.press("escape");
+}
+
+/// PL-16, REL-1 (docs/decisions/0216): a window whose plugin throws megabytes says the beginning of it, and what a person
+/// can do about it stays in sight under it.
+#[test]
+fn s7_pl16_rel1_a_long_error_leaves_the_buttons_of_its_window_in_sight() {
+    let profile = Profile::new();
+    let id = "acme.wordy";
+    let manifest = format!(
+        "{}\n[[command]]\nid = \"{id}.toggle\"\ntitle-key = \"go\"\n\n\
+         [[tool-window]]\nid = \"{id}.list\"\ntitle-key = \"form\"\nlocation = \"right\"\n\
+         icon = {{ action = \"find\" }}\ntoggle-command = \"{id}.toggle\"\ncontent = \"list\"\nopen-at-start = false\n",
+        common(id)
+    );
+    let main = format!(
+        r#"import {{ dialogs, notifications, toolWindows, type Plugin }} from "webcyclone:plugin";
+{}
+export default {{
+  commandHandler: {{ run(command: string): void {{
+    if (command === "{id}.toggle") {{ toolWindows.toggle("{id}.list"); return; }}
+    ask("woken");
+  }} }},
+  toolWindowHandler: {{ listItems: () => {{ throw new Error("word ".repeat(600000)); }} }},
+}} satisfies Plugin;
+"#,
+        say_and_ask(id)
+    );
+    write_plugin(&profile.plugins(), id, &manifest, STRINGS, &main);
+    let running = start(&profile);
+    registered(&running, &[id]);
+    running.execute_by_person(&format!("{id}.toggle"), Vec::new());
+    let restart = trouble_key(&format!("{id}.list"), RESTART_ID);
+    let longest = longest_frame(&running, |running| running.shows(&restart));
+    running.settle();
+    assert!(longest < Duration::from_secs(3), "a frame took {longest:?}");
+    let (_, height) = webcyclone_ui::window::SIZE;
+    let [_, y, _, h] = element(&running.rt.borrow(), &restart).rect;
+    assert!(
+        y >= 0. && y + h <= height,
+        "Restart Plugin at {y}, {h} high, of {height}"
+    );
 }
 
 /// PL-16, UI-1: a plugin that shows many notifications and fails again and again has a few cards; what the program said
