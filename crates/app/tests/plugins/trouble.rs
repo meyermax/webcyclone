@@ -5,7 +5,8 @@ use std::time::Duration;
 use webcyclone_plugin_host::lifecycle::PluginState;
 use webcyclone_ui::{
     projects::{TRUST_ID, TRUST_QUESTION_ID},
-    tool_windows::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key},
+    shell::consents,
+    tool_windows::{REFUSED_ID, REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key},
 };
 
 use super::kit::*;
@@ -229,4 +230,42 @@ fn s7_sec2_a_plugin_that_wants_a_program_has_the_question_of_trust_beside() {
     });
     running.click(TRUST_ID);
     until_rows(&running, LIST, &["a row"]);
+}
+
+/// PL-14, UI-142: a window that fails because the person did not allow a program has one button of the question about it:
+/// the one of the bar, and on the page itself once the bar is closed.
+#[test]
+fn s7_pl14_the_question_of_the_permissions_has_one_button() {
+    let manifest = format!(
+        "{}\n[[process]]\nid = \"acme.weak.p\"\n\n[permissions]\nprocesses = [\"/usr/bin/true\"]\n",
+        manifest()
+    );
+    let main = format!(
+        "import {{ processes, toolWindows, type Plugin }} from \"webcyclone:plugin\";\n\
+         export default {{\n  commandHandler: {{ run: () => toolWindows.toggle(\"{LIST}\") }},\n  \
+         toolWindowHandler: {{ async listItems() {{\n    \
+         await processes.start(\"acme.weak.p\", {{ program: \"/usr/bin/true\", arguments: [], environment: [] }});\n    \
+         {ROW} }} }},\n}} satisfies Plugin;\n"
+    );
+    let profile = Profile::new();
+    write(&profile.plugins(), WEAK, &manifest, STRINGS, &main);
+    let running = start(&profile);
+    running.app.trust.set(true);
+    registered(&running, &[WEAK]);
+    let nothing = webcyclone_core::api::manifest::Permissions::default();
+    assert!(running.app.registry.set_granted(WEAK, nothing));
+    press_button(&running, LIST);
+    until_page(&running);
+    let (bar, helps) = (trouble_key(LIST, REFUSED_ID), trouble_key(LIST, REMEDY_ID));
+    assert!(running.shows(&bar) && !running.shows(&helps));
+    running.click(&trouble_key(LIST, "refused-close"));
+    assert!(!running.shows(&bar));
+    assert_eq!(
+        name_of(&running, &helps).as_deref(),
+        Some("Review Permissions…")
+    );
+    running.click(&helps);
+    running.until("the question", |running| {
+        running.shows(consents::CONSENT_KEY)
+    });
 }

@@ -1,7 +1,8 @@
 //! What a window of a third-party plugin shows when its plugin gave no content (docs/decisions/0213): what went wrong,
 //! which plugin it is and where in its files, and what a person can do about it — start the plugin anew, look into its log,
-//! answer what it asks to be allowed, trust the project where it wants to run a program ([`crate::remedy`]). The commands
-//! are the ones of the window Plugins; a build without them has none of the buttons.
+//! trust the project where it wants to run a program ([`crate::remedy`]). The commands are the ones of the window Plugins; a
+//! build without them has none of the buttons. What the plugin may not do is said over the page ([`super::allowed`]); the
+//! button about it is here only when the person closed that bar.
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
@@ -97,7 +98,12 @@ fn buttons(registry: &Registry, panel: &Panel, look: &Look) -> El {
     let plugin = panel.entry.plugin.as_str();
     let helps = panel.trouble();
     let helps = helps.and_then(|error| remedy::of(error, plugin, registry));
-    if let Some(helps) = helps {
+    // The bar over the page has this one.
+    let is_said = |helps: &remedy::Remedy| {
+        helps.command == remedy::REVIEW_PERMISSIONS
+            && super::allowed::to_say(registry, panel).is_some()
+    };
+    if let Some(helps) = helps.filter(|helps| !is_said(helps)) {
         parts.insert(0, (REMEDY_ID, helps.command, helps.title));
     }
     let buttons = parts

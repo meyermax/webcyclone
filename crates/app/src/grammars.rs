@@ -16,7 +16,7 @@ use webcyclone_plugin_host::{
     grammar::{self, Grammar, GrammarEdit, GrammarHost, GrammarSpec, Tell},
     lifecycle::ProjectPlugins,
 };
-use webcyclone_ui::editor::grammars::{Colors, Grammars, Session, TextChange};
+use webcyclone_ui::editor::grammars::{Colors, Grammars, Look, Session, Symbol, TextChange};
 
 use crate::language_servers::FolderOf;
 
@@ -95,15 +95,6 @@ impl Session for OfAText {
         });
         let answer = self.0.colour(edits.collect(), text);
         Box::pin(async move {
-            let ended = |_| {
-                ApiError::new(
-                    "grammar.failed",
-                    "grammar",
-                    "the instance of the grammar has ended",
-                    "a grammar that answers",
-                    "open the file again",
-                )
-            };
             let colours = answer.recv().await.map_err(ended)??;
             Ok(Colors {
                 captures: colours.captures,
@@ -114,4 +105,37 @@ impl Session for OfAText {
             })
         })
     }
+
+    fn looks(&self) -> bool {
+        self.0.looks()
+    }
+
+    fn look(&self) -> BoxFuture<'static, Result<Look, ApiError>> {
+        let answer = self.0.look();
+        Box::pin(async move {
+            let look = answer.recv().await.map_err(ended)??;
+            let symbols = look.symbols.unwrap_or_default().into_iter();
+            let pieces = look.pieces.unwrap_or_default().into_iter();
+            Ok(Look {
+                symbols: symbols
+                    .map(|one| Symbol {
+                        kind: one.kind,
+                        range: one.range,
+                        name: one.name,
+                    })
+                    .collect(),
+                pieces: pieces.map(|one| (one.range, one.language)).collect(),
+            })
+        })
+    }
+}
+
+fn ended(_: async_channel::RecvError) -> ApiError {
+    ApiError::new(
+        "grammar.failed",
+        "grammar",
+        "the instance of the grammar has ended",
+        "a grammar that answers",
+        "open the file again",
+    )
 }

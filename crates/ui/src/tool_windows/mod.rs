@@ -7,6 +7,7 @@
 //! tests; the panel (`panel`) asks the plugin on the tasks of the project and takes the answers in [`poll`]; the views
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
+mod allowed;
 pub mod dropped;
 mod elements;
 pub(crate) mod errors;
@@ -45,6 +46,7 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::NativeViews;
 
+pub use allowed::{REFUSED_ID, REVIEW_ID};
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
@@ -69,8 +71,8 @@ pub use table_view::{column_key, table_row_key};
 pub use trouble::{REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key};
 pub use view::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
-    content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
-    whose_key,
+    content_key, content_tab_key, failed_key, minimize_key, options_key, row_key, rows_key,
+    title_key, whose_key,
 };
 pub(crate) use view::{check_box, expand};
 
@@ -120,6 +122,8 @@ pub struct ToolWindows {
     diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
+    /// The plugins that may do less now, and the ones that may do more: a bar in their windows says what they may not.
+    allowed: Vec<Inbox<webcyclone_core::PluginId>>,
     /// The commands of windows that ended with an error, until it is known whether the window itself shows it.
     failed: Vec<(String, ApiError)>,
     /// Whether the project was trusted when the window looked last.
@@ -147,6 +151,16 @@ impl ToolWindows {
                 project.services.diagnostics.subscribe(),
                 |paths| Box::pin(paths.next()),
             )),
+            allowed: [
+                project.registry.subscribe_narrowed(),
+                project.registry.subscribe_widened(),
+            ]
+            .map(|plugins| {
+                forward(&*project.runtime, bell, plugins, |plugins| {
+                    Box::pin(async move { plugins.recv().await.ok() })
+                })
+            })
+            .into(),
             errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
             bell: bell.clone(),
@@ -531,6 +545,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     say_what_failed(tool_windows, &project, &shown);
+    for plugins in &tool_windows.allowed {
+        changed |= !plugins.drain().is_empty();
+    }
     ask_after_the_trust(tool_windows, &project);
     // New statuses of version control: the rows of the trees are built again with their colors.
     let news = tool_windows

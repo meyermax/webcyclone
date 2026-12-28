@@ -20,6 +20,7 @@ use webcyclone_plugin_host::grammar::{
 mod colours;
 mod hostile;
 mod life;
+mod looks;
 mod modules;
 
 /// The modules of the tests.
@@ -67,6 +68,25 @@ fn fixture(host: &GrammarHost, module: &str, highlights: &str, folds: Option<&st
 }
 
 fn fixture_in(host: &GrammarHost, folder: TempDir, folds: bool) -> Fixture {
+    fixture_with(host, folder, |files| {
+        files.folds = folds.then(|| "grammar/folds.scm".to_owned());
+    })
+}
+
+/// A grammar in a folder, whose contribution names its module and the query of the colours, and what `more` adds.
+fn fixture_with(
+    host: &GrammarHost,
+    folder: TempDir,
+    more: impl FnOnce(&mut languages::Grammar),
+) -> Fixture {
+    let mut files = languages::Grammar {
+        module: "grammar/module.wasm".to_owned(),
+        highlights: "grammar/highlights.scm".to_owned(),
+        folds: None,
+        structure: None,
+        injections: None,
+    };
+    more(&mut files);
     let told = Arc::new(Mutex::new(Vec::new()));
     let telling = told.clone();
     let grammar = host.grammar(
@@ -74,13 +94,7 @@ fn fixture_in(host: &GrammarHost, folder: TempDir, folds: bool) -> Fixture {
             plugin: "acme.data".to_owned(),
             language: "data".to_owned(),
             folder: folder.path().to_owned(),
-            files: languages::Grammar {
-                module: "grammar/module.wasm".to_owned(),
-                highlights: "grammar/highlights.scm".to_owned(),
-                folds: folds.then(|| "grammar/folds.scm".to_owned()),
-                structure: None,
-                injections: None,
-            },
+            files,
         },
         Arc::new(move |error| telling.lock().unwrap().push(error)),
     );
@@ -97,7 +111,11 @@ fn colour(
     edits: Vec<GrammarEdit>,
     text: &str,
 ) -> Result<Colours, ApiError> {
-    let answer = session.colour(edits, text.to_owned());
+    waited(&session.colour(edits, text.to_owned()))
+}
+
+/// An answer, waited for.
+fn waited<T>(answer: &async_channel::Receiver<Result<T, ApiError>>) -> Result<T, ApiError> {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
         match answer.try_recv() {

@@ -513,7 +513,7 @@ async fn project_event(event: ProjectEvent) -> Result<(), ApiError> {
             LOOK_AGAIN_LATER.with_borrow_mut(|later| later.add(changed))
         }
         ProjectEvent::Rescan(_) => commands::execute(REFRESH, &[]),
-        ProjectEvent::TrustChanged(_) => Ok(()),
+        ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => Ok(()),
     }
 }
 

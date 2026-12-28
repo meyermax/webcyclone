@@ -43,6 +43,11 @@ impl ProjectTrust {
         }
     }
 
+    /// The calls of the plugins of the project.
+    pub(crate) fn calls(&self) -> &Calls {
+        &self.calls
+    }
+
     pub fn is_trusted(&self) -> bool {
         lock(&self.state).is_trusted
     }

@@ -1,0 +1,44 @@
+name = "Remote Files"
+
+[permissions]
+processes = "ssh shows the files of the server; mkdir and dd put the copy of a file on this machine"
+files-read = "The hosts of your ssh configuration, and the copies of the files you open"
+commands = "A terminal beside the files"
+
+[commands]
+toggle = "Remote Files"
+add = "Add a Host…"
+added = "Add This Host"
+choose = "Connect to a Host…"
+chosen = "Connect to This Host"
+refresh = "Refresh Remote Files"
+open = "Open the Remote File"
+create = "New Remote File…"
+named = "Make This Remote File"
+send = "Send a File Back"
+disconnect = "Disconnect"
+terminal = "Open a Terminal"
+
+[windows]
+files = "Remote"
+
+[prompts]
+host = "The host to add"
+host-hint = "user@example.org"
+name = "The name of the new file"
+choose = "Connect to"
+
+[status]
+none = "No host"
+connected = "%{host}"
+tooltip = "The host whose files the window Remote shows"
+
+[notifications]
+connected = "Connected to %{host}"
+sent = "%{file} is on %{host}"
+nowhere = "There is no host yet"
+lost = "The connection to %{host} is over"
+unsent = "%{file} did not go to %{host}: %{reason}"
+failed = "%{host}: %{reason}"
+add = "Add a Host…"
+again = "Try Again"

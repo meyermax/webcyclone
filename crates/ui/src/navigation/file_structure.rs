@@ -193,7 +193,7 @@ fn row(
         })),
         decor: Decor {
             depth: tree.depth(index),
-            icon: Some(icon_of(symbol.kind)),
+            icon: Some(icon_of(symbol.kind).into()),
             faint: is_around,
             signs: Some(Signs::of(tree, index, &structure.changed)),
             ..Decor::default()

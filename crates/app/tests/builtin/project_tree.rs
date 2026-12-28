@@ -262,6 +262,10 @@ fn ar3_names_that_differ_in_case_have_an_order() {
         fn read_times(&self, _: String) -> BoxFuture<'_, Result<Vec<EntryTime>, ApiError>> {
             Box::pin(std::future::ready(Ok(Vec::new())))
         }
+
+        fn absolute_path(&self, path: String) -> Result<String, ApiError> {
+            Ok(format!("/work/{path}"))
+        }
     }
 
     let expected = ["README", "Readme", "readme"];

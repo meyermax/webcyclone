@@ -377,3 +377,39 @@ fn r27_r31_requests_and_images_have_pictures_of_their_own() {
     }
     assert_eq!(file_picture("dockerfiles.md"), file_picture("a.md"));
 }
+
+/// UI-18, PL-9: a picture of a plugin is found by the plugin and its path, is made for Rune once, and is another one when
+/// the plugin was loaded again with another file.
+#[test]
+fn s7_ui18_a_picture_belongs_to_its_plugin_and_is_made_once() {
+    let registry = Registry::new();
+    let bring = |plugin: &str, shape: &str| {
+        let text = format!("<svg viewBox=\"0 0 16 16\"><path d=\"{shape}\"/></svg>");
+        let files = [("icons/a.svg".to_owned(), text.into_bytes().into())];
+        registry.set_pictures(plugin, files.into());
+    };
+    bring("acme.one", "M1 1H9V9Z");
+    bring("acme.other", "M2 2H8V8Z");
+    let icon = Icon::Picture("icons/a.svg".into());
+    let drawn = |plugin: &str| match of_plugin(&registry, plugin, &icon) {
+        Shown::Picture(drawn) => drawn,
+        Shown::Icon(icon) => panic!("{plugin}: {icon:?}"),
+    };
+    let (one, other) = (drawn("acme.one"), drawn("acme.other"));
+    assert!(one.body().contains("M1") && other.body().contains("M2"));
+    // Rune keeps what it has drawn by this id: a new one in each frame would draw it each time.
+    assert_eq!(drawn("acme.one").id(), one.id());
+
+    bring("acme.one", "M3 3H7V7Z");
+    assert!(drawn("acme.one").body().contains("M3"));
+    assert_eq!(drawn("acme.other").id(), other.id());
+
+    // Nobody else has it: neither a plugin without pictures nor the program.
+    assert_eq!(
+        of_plugin(&registry, "acme.none", &icon),
+        Shown::Icon(icon.clone())
+    );
+    assert_eq!(picture(&icon), action_picture(ActionIcon::Plugin));
+    let folder = of_plugin(&registry, "acme.one", &Icon::Directory);
+    assert_eq!(folder, Shown::Icon(Icon::Directory));
+}

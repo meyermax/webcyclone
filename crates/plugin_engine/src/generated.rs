@@ -1264,6 +1264,29 @@ impl<'js> IntoJs<'js> for wit::project::EntryTime {
     }
 }
 
+impl<'js> IntoJs<'js> for wit::project::EndedProgram {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        match self {
+            Self::Process(value) => cv::case(ctx, "process", Some(value.into_js(ctx)?)),
+            Self::Run(value) => cv::case(ctx, "run", Some(value.into_js(ctx)?)),
+        }
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::project::ProgramEnd {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("program", self.program.into_js(ctx)?)?;
+        if let value @ Some(_) = self.code {
+            object.set(
+                "code",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        Ok(object.into_value())
+    }
+}
+
 impl<'js> IntoJs<'js> for wit::project::ChangeKind {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
         let case = match self {
@@ -1298,6 +1321,7 @@ impl<'js> IntoJs<'js> for wit::project::ProjectEvent {
                 "rescan",
                 Some(cv::from_list(ctx, value, |ctx, value| value.into_js(ctx))?),
             ),
+            Self::ProgramEnded(value) => cv::case(ctx, "program-ended", Some(value.into_js(ctx)?)),
         }
     }
 }
@@ -4047,6 +4071,42 @@ pub mod from_js {
         })
     }
 
+    pub fn project_ended_program<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::project::EndedProgram> {
+        let (tag, value) = cv::variant(ctx, value)?;
+        match tag.as_str() {
+            "process" => Ok(wit::project::EndedProgram::Process(cv::payload(
+                ctx,
+                value,
+                |ctx, value| cv::to_int::<u32>(ctx, value),
+            )?)),
+            "run" => Ok(wit::project::EndedProgram::Run(cv::payload(
+                ctx,
+                value,
+                |ctx, value| cv::to_int::<u32>(ctx, value),
+            )?)),
+            other => Err(cv::unknown_case("tag", other, &["process", "run"])),
+        }
+    }
+
+    /// A program that is gone.
+    pub fn project_program_end<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::project::ProgramEnd> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::project::ProgramEnd {
+            program: cv::field(ctx, &object, "program", |ctx, value| {
+                from_js::project_ended_program(ctx, value)
+            })?,
+            code: cv::field(ctx, &object, "code", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_int::<i32>(ctx, value))
+            })?,
+        })
+    }
+
     pub fn project_change_kind<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -4103,10 +4163,15 @@ pub mod from_js {
                 value,
                 |ctx, value| cv::to_list(ctx, value, |ctx, value| cv::to_string(ctx, value)),
             )?)),
+            "program-ended" => Ok(wit::project::ProjectEvent::ProgramEnded(cv::payload(
+                ctx,
+                value,
+                |ctx, value| from_js::project_program_end(ctx, value),
+            )?)),
             other => Err(cv::unknown_case(
                 "tag",
                 other,
-                &["trust-changed", "files-changed", "rescan"],
+                &["trust-changed", "files-changed", "rescan", "program-ended"],
             )),
         }
     }
@@ -5831,6 +5896,30 @@ pub fn services<'js>(
                 },
             )?
             .with_name("readTimes")?,
+        )?;
+        object.set(
+            "absolutePath",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_path = cv::arg(
+                        ctx,
+                        &args,
+                        "project.absolutePath",
+                        0,
+                        "path",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    match wit::project::absolute_path(a_path.pass()) {
+                        Ok(value) => value.into_js(ctx),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("absolutePath")?,
         )?;
         object.set(
             "isTrusted",
