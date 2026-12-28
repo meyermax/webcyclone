@@ -65,6 +65,7 @@ impl Plugged {
         language_servers::follow(
             &host.registry,
             &host.host(),
+            &host.trust,
             folders,
             report,
             Default::default(),

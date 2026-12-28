@@ -128,6 +128,7 @@ pub mod status;
 
 // --- The part `grey`.
 
+pub mod grammars;
 pub mod grey;
 
 // --- The part `meaning`.

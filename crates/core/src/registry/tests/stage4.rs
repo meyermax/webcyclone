@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{
+    Contested,
     api::{
         downloads::DownloadContent,
         language_servers::{ProgramPlace, ServerCommand, ServerDownload, ServerProgram},
@@ -807,10 +808,11 @@ fn pl9_a_table_has_columns_and_a_status_item_its_first_texts() {
     );
 }
 
-/// L1, PL-11: a language that a plugin of the program brings gives way to the one of a plugin of the person, and has its
-/// files again when that plugin is gone. Two plugins of the program do not give way to each other.
+/// L1, PL-11, SEC-1: a plugin of the person may bring a language that a plugin of the program has, and takes nothing by being
+/// there: the name and the files are its own when the person gives them, and the ones of the program again when the person
+/// takes them back or the plugin is gone. Two plugins of the program do not give way to each other.
 #[test]
-fn l1_pl11_the_languages_of_the_program_give_way_to_a_plugin() {
+fn l1_pl11_the_files_of_the_program_are_given_by_the_person() {
     let registry = Registry::new();
     let own = Language {
         extensions: vec!["toml".into(), "lock".into()],
@@ -841,13 +843,38 @@ fn l1_pl11_the_languages_of_the_program_give_way_to_a_plugin() {
             TrustLevel::ThirdParty,
         )
         .unwrap();
-    assert_eq!(comment().as_deref(), Some(";"));
+    let of = |language: &str, names: &[&str]| Contested {
+        plugin: "acme.toml".into(),
+        language: language.into(),
+        names: names.iter().map(|name| (*name).to_owned()).collect(),
+        of: vec!["toml".into()],
+        is_given: false,
+    };
+    let contested = [of("toml", &["*.toml"]), of("lock", &["*.lock"])];
+    assert_eq!(registry.contested_languages(), contested);
+    assert_eq!(comment().as_deref(), Some("#"), "nobody gave it the name");
     assert_eq!(registry.language_of("a.toml"), "toml");
+    assert_eq!(registry.language_of("a.lock"), "toml");
+
+    let give = |languages: &[&str]| {
+        let given = languages.iter();
+        let given = given.map(|language| ("acme.toml".to_owned(), (*language).to_owned()));
+        registry.give_the_files_to(given.collect());
+    };
+    give(&["lock"]);
+    assert_eq!(comment().as_deref(), Some("#"));
     assert_eq!(registry.language_of("a.lock"), "lock");
+    let is_given = |at: usize| registry.contested_languages()[at].is_given;
+    assert_eq!((is_given(0), is_given(1)), (false, true));
+    give(&["lock", "toml"]);
+    assert_eq!(comment().as_deref(), Some(";"));
+    give(&["toml"]);
+    assert_eq!(registry.language_of("a.lock"), "toml", "taken back");
 
     registry.unregister("acme.toml").unwrap();
     assert_eq!(comment().as_deref(), Some("#"));
     assert_eq!(registry.language_of("a.lock"), "toml");
+    assert!(registry.contested_languages().is_empty());
     refused(
         register(&registry, full_plugin("git", vec![language("toml").into()])),
         "languages.taken",

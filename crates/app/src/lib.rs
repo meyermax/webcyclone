@@ -10,6 +10,7 @@ pub mod cli;
 mod clone;
 pub mod control;
 pub mod ctl;
+mod grammars;
 pub mod language_servers;
 mod launcher;
 mod merge;

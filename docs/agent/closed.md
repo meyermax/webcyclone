@@ -882,6 +882,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | --- | --- |
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `data-files.schemas-from-the-network` | lets the schemas that a file names come from the network |
+| `editor.files-of-plugins` | gives a plugin the files that the program has a language for |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 | `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 
