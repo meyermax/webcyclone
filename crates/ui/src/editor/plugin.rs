@@ -398,6 +398,7 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: parts::with_strings(include_str!("../../locales/en.toml")),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),

@@ -23,6 +23,7 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{FileScope, Permissions},
     },
+    is_named,
 };
 
 use crate::lock;
@@ -362,13 +363,14 @@ impl ProjectFiles {
                 _ => None,
             })
             .collect();
-        if names.iter().any(|name| *name == GIT) {
+        // As the disk compares names, not as they are written: `.GIT` is the same directory on a Mac.
+        if names.iter().any(|name| is_named(name, GIT)) {
             return Some(
                 "is in a directory of git, whose configuration and hooks are programs that git runs, which no \
                  plugin reaches",
             );
         }
-        let in_settings = names.iter().position(|name| *name == SETTINGS)?;
+        let in_settings = names.iter().position(|name| is_named(name, SETTINGS))?;
         if write {
             return Some(
                 "is in `.webcyclone`, the settings and the plugins of a project, which no plugin changes",
@@ -376,7 +378,7 @@ impl ProjectFiles {
         }
         let rest = &names[in_settings + 1..];
         match rest {
-            [folder, owner, ..] if *folder == PLUGINS && *owner != plugin => {
+            [folder, owner, ..] if is_named(folder, PLUGINS) && *owner != plugin => {
                 Some("is in the folder of another plugin, which no plugin reads")
             }
             _ => None,

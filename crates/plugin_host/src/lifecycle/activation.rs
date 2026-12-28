@@ -197,6 +197,7 @@ impl LanguageWatch {
                         locale: "en".into(),
                         toml: STRINGS.into(),
                     }],
+                    author: None,
                     implementation: None,
                     main: None,
                     activation: Vec::new(),

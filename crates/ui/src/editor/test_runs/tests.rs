@@ -650,6 +650,7 @@ pub(in crate::editor) fn with_a_terminal(registry: &Registry, host: &Host) -> Ve
                 locale: "en".into(),
                 toml: "name = \"Terminal\"".into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

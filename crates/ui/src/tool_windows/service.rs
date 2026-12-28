@@ -141,14 +141,14 @@ impl ToolWindows for Service {
     fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
         let focus = focus && self.may_focus(&entry);
-        self.request(|pending| pending.moves.push(Move::Show { window, focus }));
+        self.request(|pending| pending.moved(Move::Show { window, focus }));
         Ok(())
     }
 
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
         let focus = self.may_focus(&entry);
-        self.request(|pending| pending.moves.push(Move::Toggle { window, focus }));
+        self.request(|pending| pending.moved(Move::Toggle { window, focus }));
         Ok(())
     }
 
@@ -206,7 +206,19 @@ pub struct Pending {
     pub selections: BTreeMap<String, String>,
 }
 
+/// How many moves wait for one frame at most.
+const MOST_MOVES: usize = 200;
+
 impl Pending {
+    /// A window that is shown again and again is shown once; past [`MOST_MOVES`] a plugin asks in a loop, and the rest of
+    /// what it asks before the next frame is left out (docs/decisions/0216).
+    fn moved(&mut self, asked: Move) {
+        let again = matches!(asked, Move::Show { .. }) && self.moves.last() == Some(&asked);
+        if !again && self.moves.len() < MOST_MOVES {
+            self.moves.push(asked);
+        }
+    }
+
     fn refresh(&mut self, window: String, parent: Option<String>) {
         let refresh = self.refreshes.entry(window);
         match parent {
@@ -315,5 +327,36 @@ mod tests {
         pending.refresh("p.tree".into(), None);
         pending.refresh("p.tree".into(), Some("c".into()));
         assert_eq!(pending.refreshes["p.tree"], Refresh::Window);
+    }
+
+    /// PL-16, AR-4 (docs/decisions/0216): a window that is shown in a loop is shown once, and a loop of other moves keeps
+    /// no queue for the next frame.
+    #[test]
+    fn s7_pl16_moves_asked_for_in_a_loop_keep_no_queue() {
+        let show = |focus| Move::Show {
+            window: "p.tree".into(),
+            focus,
+        };
+        let toggle = || Move::Toggle {
+            window: "p.tree".into(),
+            focus: false,
+        };
+        let mut pending = Pending::default();
+        for _ in 0..1000 {
+            pending.moved(show(false));
+        }
+        assert_eq!(pending.moves, [show(false)]);
+        pending.moved(show(true));
+        pending.moved(toggle());
+        pending.moved(toggle());
+        assert_eq!(
+            pending.moves,
+            [show(false), show(true), toggle(), toggle()],
+            "another focus and each toggle count"
+        );
+        for _ in 0..1000 {
+            pending.moved(toggle());
+        }
+        assert_eq!(pending.moves.len(), MOST_MOVES);
     }
 }

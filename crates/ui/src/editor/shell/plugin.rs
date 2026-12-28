@@ -101,6 +101,7 @@ pub fn plugin(host: Host, runtime: Arc<dyn Runtime>) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../../../locales/shell.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

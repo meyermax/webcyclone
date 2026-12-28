@@ -1,6 +1,6 @@
 # `terminals`: service
 
-A service: the code of the plugin calls it as `terminals` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `terminals` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -28,12 +28,12 @@ run(title: string, command: ProcessCommand): Promise<number>;
 
 Runs a program in a new tab of the terminal and returns the number of the run, when the provider has taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The program runs in the pseudoterminal of the tab, not typed into a shell; a program by its name the provider may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
 
-While the project is not trusted, nothing is run (`terminals.untrusted`): a plugin runs nothing the project brings. What the user types into a shell is not a call. Without a provider: `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the variables of the plugin.
+While the project is not trusted, nothing is run (`terminals.untrusted`): a plugin runs nothing the project brings. What the user types into a shell is not a call. Without a provider: `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the variables of the plugin. A third-party plugin runs at most 8 programs at once in the terminal and starts at most 20 within a minute (`processes.too-many`): each has a tab that stays.
 
 - Permission: `processes = ["<the program as the command names it>"]` in `[permissions]` of `plugin.toml`.
 - Rule: a program of the project runs only while the project is trusted.
 - Throws `ApiError` when it fails.
-- Errors: `permissions.not-granted`, `processes.cannot-start`, `terminals.no-provider`, `terminals.untrusted`.
+- Errors: `permissions.not-granted`, `processes.cannot-start`, `processes.too-many`, `terminals.no-provider`, `terminals.untrusted`.
 
 ### `terminals.wait`
 

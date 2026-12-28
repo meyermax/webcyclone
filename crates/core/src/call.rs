@@ -466,8 +466,20 @@ impl Calls {
             record,
             place,
             Box::new(move |handlers| {
-                let handler = handlers.tool_window_handler.as_ref()?;
-                Some(handler.list_items(window))
+                let items = handlers.tool_window_handler.as_ref()?.list_items(window);
+                // As the nodes of a tree (`tool-windows.wit`).
+                Some(Box::pin(async move {
+                    let mut items = items.await?;
+                    for item in &mut items {
+                        if let Label::Data(label) = &mut item.label {
+                            labels::bound(label, &mut item.matches);
+                        }
+                        if let Some(detail) = &mut item.detail {
+                            labels::bound(detail, &mut Vec::new());
+                        }
+                    }
+                    Ok(items)
+                }))
             }),
             depth,
         ))
@@ -499,6 +511,7 @@ impl Calls {
                 // Of a label or a detail that is too long a part is shown (`pick-lists.wit`).
                 Some(Box::pin(async move {
                     let mut items = items.await?;
+                    items.truncate(MAX_PICK_ITEMS);
                     for item in &mut items {
                         if let Label::Data(label) = &mut item.label {
                             labels::bound(label, &mut Vec::new());
@@ -1096,6 +1109,9 @@ impl InFlight {
         Ok(Self(counter))
     }
 }
+
+/// How many items of a list of choices are kept, the first ones (`pick-lists.wit`): it is filtered with every key.
+pub const MAX_PICK_ITEMS: usize = 10_000;
 
 /// What a plugin with too many commands at once does instead: `commands.execute` gives nothing to wait for.
 pub const TOO_MANY_COMMANDS_FIX: &str = "start one command for many things: collect what is to be done — the paths, \

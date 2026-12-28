@@ -61,6 +61,7 @@ fn registry(scope: Scope) -> Registry {
                 locale: "en".into(),
                 toml: strings,
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),

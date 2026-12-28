@@ -78,6 +78,8 @@ fn fixture_in(host: &GrammarHost, folder: TempDir, folds: bool) -> Fixture {
                 module: "grammar/module.wasm".to_owned(),
                 highlights: "grammar/highlights.scm".to_owned(),
                 folds: folds.then(|| "grammar/folds.scm".to_owned()),
+                structure: None,
+                injections: None,
             },
         },
         Arc::new(move |error| telling.lock().unwrap().push(error)),

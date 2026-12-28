@@ -25,6 +25,11 @@ use crate::{
 /// More diagnostics of one file than this are not kept (REL-1).
 const MAX_OF_A_FILE: usize = 10_000;
 
+/// How long a message of a diagnostic is at most, in characters, and how many places explain it: a popup shows them
+/// whole (docs/decisions/0216).
+const MAX_MESSAGE: usize = 10_000;
+const MAX_RELATED: usize = 100;
+
 /// Of how many files one provider keeps diagnostics: a provider that publishes about more is refused
 /// (`diagnostics.too-many`, docs/decisions/0084) — its diagnostics do not take the memory of the process.
 pub const MAX_FILES_OF_A_PROVIDER: usize = 5_000;
@@ -125,6 +130,13 @@ impl Diagnostics for DiagnosticsStore {
     ) -> Result<(), ApiError> {
         let path = self.paths.name(&path)?;
         diagnostics.truncate(MAX_OF_A_FILE);
+        for diagnostic in &mut diagnostics {
+            crate::shown::cut(&mut diagnostic.message, MAX_MESSAGE);
+            diagnostic.related.truncate(MAX_RELATED);
+            for related in &mut diagnostic.related {
+                crate::shown::cut(&mut related.message, MAX_MESSAGE);
+            }
+        }
         let found = self.registry.find::<LanguageProvider>(&provider);
         let id = found.ok_or_else(|| unknown_provider(&provider))?.id;
         let published = Published {

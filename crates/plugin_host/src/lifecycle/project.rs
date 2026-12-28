@@ -1580,6 +1580,8 @@ impl Project {
         };
         let state = judged.state.clone();
         self.set(id, origin, &folder, |status| status.port = state);
+        // Before it is registered: what draws its window asks for them at once.
+        self.registry.set_pictures(id, read.pictures.clone());
         match self.lazy(id, origin) {
             None => {
                 let allowed = (granted, bound);
@@ -1761,7 +1763,8 @@ impl Project {
         let grammars = crate::grammar::fingerprint(&grammar_folder(folder, frozen), &read.manifest);
         let known = (id.to_owned(), origin);
         let other_grammar = lock(&self.grammars).insert(known, grammars.clone()) != Some(grammars);
-        if before.manifest != read.manifest || other_grammar {
+        let other_pictures = before.pictures != read.pictures;
+        if before.manifest != read.manifest || other_grammar || other_pictures {
             let _ = self.registry.unregister(id);
             lazy.set_read(read.clone());
             let plugin = Plugin {

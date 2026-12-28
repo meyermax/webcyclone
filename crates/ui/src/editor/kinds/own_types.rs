@@ -165,6 +165,7 @@ fn plugin(types: &[OwnType]) -> Plugin {
             locale: "en".into(),
             toml: format!("name = \"File Types\"\n\n[types]\n{names}"),
         }],
+        author: None,
         implementation: None,
         main: None,
         activation: Vec::new(),
