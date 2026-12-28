@@ -62,7 +62,7 @@ pub mod words;
 
 pub(in crate::views) use draw::spans;
 pub use draw::{
-    BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
+    BODY, DRESSED, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
 };
 pub(super) use read::kinds_of;
 pub use read::{Compared, Dress, Text};

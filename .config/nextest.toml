@@ -27,6 +27,13 @@ filter = 'package(webcyclone-core) & test(/rust_build::tests::ag13_rel1_the_watc
 slow-timeout = { period = "120s", terminate-after = 3, grace-period = "10s" }
 priority = 100
 
+# A hundred projects opened and closed, each with the plugins and a file: 50 s alone, 74–161 s in whole runs beside the
+# builds of other branches, and past 180 s in one of them (docs/plans/stage-e/report-diff-memory.md). What the test holds
+# is a limit of memory and of threads, not of time.
+[[profile.default.overrides]]
+filter = 'binary_id(webcyclone-app::window) & test(/rs3_ui8_rel1_a_hundred_projects_opened_and_closed/)'
+slow-timeout = { period = "120s", terminate-after = 3, grace-period = "10s" }
+
 [[profile.default.overrides]]
 filter = 'binary_id(webcyclone-app::policy) & test(/^(architecture|strings|third_party)::/)'
 test-group = "cargo-metadata"
