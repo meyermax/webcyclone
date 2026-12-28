@@ -680,10 +680,12 @@ impl From<Icon> for Shown {
 /// code that was loaded before, and all of them are made again when they are too many.
 const KEPT: usize = 1000;
 
-/// The pictures of third-party plugins as Rune draws them, each made once, by the text of its file: two windows may have
-/// two versions of one plugin. `None`: Rune does not draw it.
-static OF_PLUGINS: LazyLock<Mutex<HashMap<Arc<[u8]>, Option<OwnedIcon>>>> =
-    LazyLock::new(Mutex::default);
+/// Pictures as Rune draws them, by the text of their files. `None`: Rune does not draw it.
+type Made = HashMap<Arc<[u8]>, Option<OwnedIcon>>;
+
+/// The pictures of third-party plugins, each made once. They are found by their texts and not by the plugin: two windows may
+/// have two versions of one.
+static OF_PLUGINS: LazyLock<Mutex<Made>> = LazyLock::new(Mutex::default);
 
 /// An icon as `plugin` names it. A picture the plugin does not have, or has with something Rune does not draw, is the
 /// icon of plugins.
