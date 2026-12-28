@@ -174,14 +174,16 @@ struct State {
     last_number: u32,
     /// Until their `exited` is read. A number up to `last_number` that is not here has ended.
     children: BTreeMap<u32, Arc<Child>>,
-    /// By the third-party plugin: each of its programs, also one that starts, holds a copy.
-    turns: BTreeMap<String, Turn>,
+    /// By the third-party plugin: the turn of each of its programs, also of one that starts, holds a copy.
+    turns: BTreeMap<String, Arc<()>>,
     is_quitting: bool,
 }
 
-/// One of the [`MAX_PROCESSES`] of a third-party plugin, as long as somebody has it.
-#[derive(Clone, Default)]
-struct Turn(Arc<()>);
+/// One of the [`MAX_PROCESSES`] of a third-party plugin as long as somebody has it: what starts the program and the
+/// process share it, so it counts once.
+struct Turn {
+    _counted: Arc<()>,
+}
 
 /// What `start` checked before a thread looks at the disk.
 struct Plan {
@@ -192,7 +194,7 @@ struct Plan {
     /// The third-party plugin that starts it: its program runs while a person allows it, in the project.
     third_party: Option<String>,
     /// Its turn to run a program, which goes on to the process.
-    turn: Option<Turn>,
+    turn: Option<Arc<Turn>>,
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
@@ -496,13 +498,15 @@ impl Inner {
     }
 
     /// The turn of a third-party plugin to run one more program.
-    fn turn(&self, place: &str, plugin: &str) -> Result<Turn, ApiError> {
+    fn turn(&self, place: &str, plugin: &str) -> Result<Arc<Turn>, ApiError> {
         let mut state = lock(&self.state);
-        let turn = state.turns.entry(plugin.to_owned()).or_default();
+        let counted = state.turns.entry(plugin.to_owned()).or_default();
         // The one in the table is nobody's.
-        let running = Arc::strong_count(&turn.0) - 1;
+        let running = Arc::strong_count(counted) - 1;
         if running < MAX_PROCESSES {
-            return Ok(turn.clone());
+            return Ok(Arc::new(Turn {
+                _counted: counted.clone(),
+            }));
         }
         Err(ErrorCode::ProcessesTooMany.error(
             place,

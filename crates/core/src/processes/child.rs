@@ -90,7 +90,7 @@ pub(super) struct Child {
     pub(super) program: String,
     pub(super) plugin: Option<String>,
     /// It is one of the programs the plugin may run at once until it is gone.
-    _turn: Option<Turn>,
+    _turn: Option<Arc<Turn>>,
     /// The pseudoterminal of a process that has one (`process-command.terminal`).
     pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,

@@ -304,6 +304,7 @@ fn with_a_loud_plugin() -> Registry {
         locale: "en".into(),
         toml: "title = \"Loud %{version}\"".into(),
     }];
+    loud.handlers = crate::testing::handlers(|_| std::future::ready(Ok(())));
     registry.register(loud, TrustLevel::ThirdParty).unwrap();
     registry
 }

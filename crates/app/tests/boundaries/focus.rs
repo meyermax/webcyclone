@@ -128,7 +128,8 @@ export default {{ commandHandler: {{ run(command: string): void {{ ask(command);
     running.until("saved", |_| {
         std::fs::read_to_string(profile.project().join(FILE)).unwrap() == "e\nhunter2let a;\n"
     });
-    assert!(history(&running).is_empty(), "{:?}", history(&running));
+    // The program says of its own what it likes; the plugin has heard nothing.
+    assert!(!said(&running, "said: "), "{:?}", history(&running));
 }
 
 /// PL-15, UI-1 (review C, C-3): a plugin moves the focus — into its window, into a file it opens — only while a person

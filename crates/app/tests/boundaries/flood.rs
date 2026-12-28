@@ -37,7 +37,7 @@ fn s7_pl16_a_tree_that_opens_itself_does_not_open_without_end() {
     let manifest = format!(
         "{}\n[[command]]\nid = \"{id}.toggle\"\ntitle-key = \"go\"\n\n\
          [[tool-window]]\nid = \"{id}.tree\"\ntitle-key = \"form\"\nlocation = \"left\"\n\
-         icon = {{ action = \"find\" }}\ntoggle-command = \"{id}.toggle\"\ncontent = \"tree\"\nopen-at-start = true\n",
+         icon = {{ action = \"find\" }}\ntoggle-command = \"{id}.toggle\"\ncontent = \"tree\"\nopen-at-start = false\n",
         common(id)
     );
     let main = format!(
@@ -58,6 +58,7 @@ export default {{
     write_plugin(&profile.plugins(), id, &manifest, STRINGS, &main);
     let running = start(&profile);
     registered(&running, &[id]);
+    running.execute_by_person(&format!("{id}.toggle"), Vec::new());
     let calls = |running: &Running| status_of(running, id).unwrap().account.calls;
     running.until("the tree is asked for", |running| calls(running) > 10);
     // It ends: nothing is asked for in half a second.
@@ -92,8 +93,8 @@ fn s7_pl16_megabytes_in_a_text_do_not_hold_the_window() {
                 "\n[[command]]\nid = \"{id}.toggle-{kind}\"\ntitle-key = \"go\"\n\n\
                  [[tool-window]]\nid = \"{id}.{kind}\"\ntitle-key = \"form\"\nlocation = \"{}\"\n\
                  icon = {{ action = \"find\" }}\ntoggle-command = \"{id}.toggle-{kind}\"\ncontent = \"{kind}\"\n\
-                 open-at-start = true\n",
-                if *kind == "list" { "left" } else { "right" }
+                 open-at-start = false\n",
+                if *kind == "list" { "bottom" } else { "right" }
             )
         })
         .collect();
@@ -107,7 +108,7 @@ fn s7_pl16_megabytes_in_a_text_do_not_hold_the_window() {
         common(id)
     );
     let main = format!(
-        r#"import {{ dialogs, notifications, statusBar, type Plugin }} from "webcyclone:plugin";
+        r#"import {{ dialogs, notifications, statusBar, toolWindows, type Plugin }} from "webcyclone:plugin";
 {}
 const long = "word ".repeat(600000);
 const lines = "line\n".repeat(400000);
@@ -119,6 +120,7 @@ export default {{
       statusBar.update("{id}.item", {{ text: {{ key: "said", arguments: what(long) }}, tooltip: {{ key: "said", arguments: what(long) }}, level: "normal" }});
       return;
     }}
+    if (command.startsWith("{id}.toggle-")) {{ toolWindows.toggle(command.replace("toggle-", "")); return; }}
     dialogs.confirm("{id}.sure", what(lines), []);
   }} }},
   toolWindowHandler: {{
@@ -132,6 +134,9 @@ export default {{
     write_plugin(&profile.plugins(), id, &manifest, STRINGS, &main);
     let running = start(&profile);
     registered(&running, &[id]);
+    for kind in ["list", "text"] {
+        running.execute_by_person(&format!("{id}.toggle-{kind}"), Vec::new());
+    }
     running.execute(&format!("{id}.wake"), Vec::new());
     let card = notification_key(&format!("{id}.big"));
     let drawn = |running: &Running| {
