@@ -649,59 +649,46 @@ fn symbols(params: &Value) -> Option<Step> {
     Some(Step::ask("navtree", asked, move |bridge, body| {
         let text = bridge.text(&file).map(|text| (text, Lines::new(text)));
         let text = text.as_ref().map(|(text, lines)| (*text, lines));
-        let mut found = Vec::new();
-        for item in body["childItems"].as_array().into_iter().flatten() {
-            symbol(item, text, &mut found);
-        }
-        found.into()
+        let declared = body["childItems"].as_array().into_iter().flatten();
+        declared.flat_map(|item| symbols_of(item, text)).collect()
     }))
 }
 
-/// A declaration with the ones in it: of one in several places, as an interface is, a symbol for each. What has no name,
-/// such as a function that is an argument, is there only for what is in it. Whether anything was added.
-fn symbol(item: &Value, text: Option<(&str, &Lines)>, into: &mut Vec<Value>) -> bool {
+/// A declaration with the ones in it: of one in several places, as an interface is, a symbol for each, and what is in it
+/// belongs to the place where it is. What has no name, such as a function that is an argument, is there only for what is
+/// in it.
+fn symbols_of(item: &Value, text: Option<(&str, &Lines)>) -> Vec<Value> {
     let kind = item["kind"].as_str().unwrap_or_default();
     // An import is no declaration of the file.
     if kind == "alias" {
-        return false;
+        return Vec::new();
     }
     let name = item["text"].as_str().unwrap_or_default();
     let has_name = !name.is_empty() && !["<function>", "<class>"].contains(&name);
-    let mut inside: Vec<&Value> = item["childItems"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .collect();
-    let mut is_any = false;
     let named = convert::range(&item["nameSpan"]);
-    for span in item["spans"].as_array().into_iter().flatten() {
-        let Some(range) = convert::range(span) else {
-            continue;
-        };
-        let mut children = Vec::new();
-        let mut is_worth = has_name;
-        inside.retain(|child| {
-            let mut spans = child["spans"].as_array().into_iter().flatten();
-            let is_here = spans.any(|of| convert::range(of).is_some_and(|of| is_in(&of, &range)));
-            if is_here {
-                is_worth |= symbol(child, text, &mut children);
-            }
-            !is_here
-        });
-        if !is_worth {
-            continue;
+    let spans = item["spans"].as_array().into_iter().flatten();
+    let places = spans.filter_map(convert::range);
+    let mut places: Vec<(Value, Vec<Value>)> = places.map(|range| (range, Vec::new())).collect();
+    let inside = item["childItems"].as_array().into_iter().flatten();
+    for symbol in inside.flat_map(|item| symbols_of(item, text)) {
+        let mut around = places.iter_mut();
+        if let Some((_, children)) = around.find(|(range, _)| is_in(&symbol["range"], range)) {
+            children.push(symbol);
         }
+    }
+    let places = places.into_iter();
+    let worth = places.filter(|(_, children)| has_name || !children.is_empty());
+    let symbols = worth.map(|(range, children)| {
         let selection = named.clone().filter(|named| is_in(named, &range));
         let selection = selection
             .or_else(|| text.and_then(|text| name_in(name, &range, text)))
             .unwrap_or_else(|| range.clone());
-        into.push(json!({
+        json!({
             "name": name, "kind": convert::symbol_kind(kind),
             "range": range, "selectionRange": selection, "children": children,
-        }));
-        is_any = true;
-    }
-    is_any
+        })
+    });
+    symbols.collect()
 }
 
 /// Whether a range is inside of another one.

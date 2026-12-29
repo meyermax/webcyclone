@@ -117,6 +117,7 @@ fn answer(bridge: &mut Bridge, id: u64) -> Value {
     let mut said = bridge.for_the_client();
     assert_eq!(said.len(), 1, "{said:?}");
     assert_eq!(said[0]["id"], id);
+    assert!(said[0].get("error").is_none(), "{said:?}");
     said.remove(0)["result"].take()
 }
 
@@ -214,7 +215,7 @@ fn l2_a_document_and_its_edits() {
     // Both wait for the project to be read, in their order.
     let edits = json!([
         {"range": range(0, 8, 9), "text": "name"},
-        {"range": range(1, 5, 6), "text": "name"},
+        {"range": range(1, 5, 6), "text": "\n  name"},
     ]);
     tell(
         &mut bridge,
@@ -237,8 +238,8 @@ fn l2_a_document_and_its_edits() {
         "file": PATH_A, "line": 1, "offset": 9, "endLine": 1, "endOffset": 10, "insertString": "name",
     });
     assert_eq!(commands[0].2, first);
-    // Up to the end of the text, which is the beginning of its last line. The rules are the ones that were told before.
-    let whole = json!({"file": PATH_A, "line": 1, "offset": 1, "endLine": 3, "endOffset": 1});
+    // Up to the end of the new text, which is the beginning of its last line. The rules are the ones that were told before.
+    let whole = json!({"file": PATH_A, "line": 1, "offset": 1, "endLine": 4, "endOffset": 1});
     assert_eq!(commands[2].2, whole);
     let edit = with(span(2, 5, 5), json!({"newText": " "}));
     respond(&mut bridge, commands[2].0, json!([edit]));
@@ -307,6 +308,18 @@ fn l2_the_files_of_a_question_go_together() {
         json!(["/project/b/b.ts", "/project/c/c.ts"])
     );
     respond(&mut bridge, seq, json!(true));
+    let (seq, _) = only(&mut bridge, "quickinfo");
+    fail(&mut bridge, seq, "No content available.");
+    assert_eq!(answer(&mut bridge, 4), Value::Null);
+
+    // One that was closed and is given back before its turn was never opened anew: there is nothing to close.
+    open(&mut bridge, b, 0, "export {};\n");
+    tell(
+        &mut bridge,
+        "textDocument/didClose",
+        json!({"textDocument": {"uri": b}}),
+    );
+    ask(&mut bridge, 5, "textDocument/hover", at(0, 7));
     only(&mut bridge, "quickinfo");
 }
 
@@ -412,8 +425,8 @@ fn l2_what_is_wrong_in_a_document() {
     );
     for (name, body) in [
         errors("syntaxDiag", PATH_A, json!([])),
-        errors("semanticDiag", "/project/src/other.ts", json!([unused])),
         errors("semanticDiag", PATH_A, json!([wrong])),
+        errors("semanticDiag", "/project/src/other.ts", json!([unused])),
         errors("suggestionDiag", PATH_A, json!([unused, old])),
     ] {
         event(&mut bridge, &name, body);
@@ -1000,11 +1013,15 @@ fn l2_the_order_of_the_imports() {
     assert_eq!(action["edit"], json!({"changes": {}}), "in order already");
 }
 
-/// The declarations of a file: an interface in two places is two of them, each with its members; an import and a function
-/// without a name are none.
-#[test]
-fn l2_the_declarations_of_a_file() {
-    let text = "interface A { a: 1 }\ninterface A { b: 1 }\nrun(() => { function in_it() {} });\nclass B { private constructor() {} }\n";
+/// A declaration as `tsserver` says it.
+fn item(name: &str, kind: &str, spans: Value, named: Value, children: Value) -> Value {
+    json!({
+        "text": name, "kind": kind, "kindModifiers": "", "spans": spans, "nameSpan": named, "childItems": children,
+    })
+}
+
+/// The symbols of a file in which `tsserver` found these declarations.
+fn declared(text: &str, declarations: Value) -> Value {
     let mut bridge = Bridge::new("/project", "5.9.3");
     open(&mut bridge, A, 1, text);
     let (seq, _) = only(&mut bridge, "updateOpen");
@@ -1017,7 +1034,67 @@ fn l2_the_declarations_of_a_file() {
     );
     let (seq, asked) = only(&mut bridge, "navtree");
     assert_eq!(asked, json!({"file": PATH_A}));
-    let item = |name: &str, kind: &str, spans: Value, named: Value, children: Value| json!({"text": name, "kind": kind, "kindModifiers": "", "spans": spans, "nameSpan": named, "childItems": children});
+    let file = json!([span(1, 1, 2)]);
+    let file = item("\"a\"", "module", file, Value::Null, declarations);
+    respond(&mut bridge, seq, file);
+    answer(&mut bridge, 2)
+}
+
+/// The name, the kind and the place of each symbol.
+fn short(symbols: &Value) -> Vec<String> {
+    let symbols = symbols.as_array().unwrap().iter();
+    let of = symbols.map(|symbol| {
+        let start = &symbol["selectionRange"]["start"];
+        format!(
+            "{} {} {}:{}",
+            symbol["name"].as_str().unwrap(),
+            symbol["kind"],
+            start["line"],
+            start["character"]
+        )
+    });
+    of.collect()
+}
+
+/// `tsserver` joins the namespaces of one name with what is in them, so an interface in both has a place in each: every
+/// part has its own, as the text does.
+#[test]
+fn l2_what_is_in_a_declaration_is_where_its_text_is() {
+    let text = "namespace N { interface I { a: 1 } }\nnamespace N { interface I { b: 1 } }\n";
+    let in_both = |start, end| json!([span(1, start, end), span(2, start, end)]);
+    let member = |name, line| {
+        let named = span(line, 29, 30);
+        item(
+            name,
+            "property",
+            json!([span(line, 29, 33)]),
+            named,
+            json!([]),
+        )
+    };
+    let members = json!([member("a", 1), member("b", 2)]);
+    let inner = item("I", "interface", in_both(15, 35), span(1, 25, 26), members);
+    let outer = item(
+        "N",
+        "module",
+        in_both(1, 37),
+        span(1, 11, 12),
+        json!([inner]),
+    );
+    let found = declared(text, json!([outer]));
+    assert_eq!(short(&found), ["N 2 0:10", "N 2 1:10"]);
+    for (line, member) in ["a 7 0:28", "b 7 1:28"].into_iter().enumerate() {
+        let inner = &found[line]["children"];
+        assert_eq!(short(inner), [format!("I 11 {line}:24")]);
+        assert_eq!(short(&inner[0]["children"]), [member]);
+    }
+}
+
+/// The declarations of a file: an interface in two places is two of them, each with its members; an import and a function
+/// without a name are none.
+#[test]
+fn l2_the_declarations_of_a_file() {
+    let text = "interface A { a: 1 }\ninterface A { b: 1 }\nrun(() => { function in_it() {} });\nclass B { private constructor() {} }\n";
     let none = || json!([]);
     let members = json!([
         item(
@@ -1080,32 +1157,7 @@ fn l2_the_declarations_of_a_file() {
             json!([constructor])
         ),
     ]);
-    respond(
-        &mut bridge,
-        seq,
-        item(
-            "\"a\"",
-            "module",
-            json!([span(1, 1, 2)]),
-            Value::Null,
-            children,
-        ),
-    );
-    let found = answer(&mut bridge, 2);
-    let short = |symbols: &Value| {
-        let symbols = symbols.as_array().unwrap().iter();
-        let of = symbols.map(|symbol| {
-            let start = &symbol["selectionRange"]["start"];
-            format!(
-                "{} {} {}:{}",
-                symbol["name"].as_str().unwrap(),
-                symbol["kind"],
-                start["line"],
-                start["character"]
-            )
-        });
-        of.collect::<Vec<_>>()
-    };
+    let found = declared(text, children);
     assert_eq!(
         short(&found),
         ["A 11 0:10", "A 11 1:10", "<function> 12 2:4", "B 5 3:6"]
