@@ -10,7 +10,7 @@ use serde_json::json;
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     ProjectTurns, SHOWN_AFTER, SHOWN_AT_LEAST, TOLD_EVERY, Turns,
-    api::{commands::Argument, languages::Target, status_bar::StatusLevel, text::Position},
+    api::{commands::Argument, status_bar::StatusLevel, text::Position},
     testing::ManualRuntime,
 };
 
@@ -319,14 +319,16 @@ fn l2_pl11_a_choice_reaches_a_server_that_waits_for_its_turn() {
     assert_eq!(shown(), [WAITING]);
     answering("Acme");
     assert_eq!(shown(), [""; 0]);
-    // A question does not wait for a turn that starts nothing: the other server is asked.
+    // A new name that was typed before the choice is for this server: it is refused at once, and does not wait for a turn
+    // that starts nothing.
     let document = waits.document(MAIN);
-    let found = waits
+    let renamed = waits
         .host
         .calls
-        .locate(&document, Position::new(0, 0), Target::Declaration)
+        .rename("lsp.typescript", &document, Position::new(0, 7), "person")
         .unwrap();
-    assert!(waits.result(found, runtime).unwrap().is_none());
+    let refused = waits.result(renamed, runtime).unwrap_err();
+    assert_eq!(refused.code, "lsp.not-running");
     answering("");
     assert_eq!(shown(), [WAITING], "it waits as before");
     answering("Acme");
