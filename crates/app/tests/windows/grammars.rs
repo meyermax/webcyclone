@@ -183,7 +183,7 @@ fn pl11_the_files_have_the_colors_of_the_grammars_of_their_plugins() {
             "b.wcss",
             "/* one */\nnav .link { color: 1px; }\n@media x { }\n",
         );
-    LINES.write(&person.paths().plugins());
+    let folder = LINES.write(&person.paths().plugins());
     let styles = OfALanguage {
         id: "wcss",
         module: "css",
@@ -210,6 +210,8 @@ fn pl11_the_files_have_the_colors_of_the_grammars_of_their_plugins() {
     desk.open_file("edited.lines");
     until_colored(&mut desk);
     let expected = front(&mut desk).1;
+    // The files of a grammar are read once, by the first text of its language: the next ones share the module.
+    std::fs::remove_file(folder.join("grammar/module.wasm")).unwrap();
     desk.open_file("a.lines");
     until_colored(&mut desk);
     assert_ne!(front(&mut desk).1, expected);

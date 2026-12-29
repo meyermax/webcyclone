@@ -834,6 +834,8 @@ fn l1_pl11_the_files_of_the_program_are_given_by_the_person() {
     let of_the_person = vec![
         Language {
             comment: Some(";".into()),
+            extensions: vec!["toml".into(), "tml".into()],
+            file_names: vec!["Tomlfile".into()],
             ..language("toml")
         }
         .into(),
@@ -852,7 +854,11 @@ fn l1_pl11_the_files_of_the_program_are_given_by_the_person() {
         of: vec!["toml".into()],
         is_given: false,
     };
-    let contested = [of("toml", &["*.toml"]), of("lock", &["*.lock"])];
+    // Of a language with the same name all the files wait for the person, also the ones that the program does not know.
+    let contested = [
+        of("toml", &["*.tml", "*.toml", "Tomlfile"]),
+        of("lock", &["*.lock"]),
+    ];
     assert_eq!(registry.contested_languages(), contested);
     assert_eq!(comment().as_deref(), Some("#"), "nobody gave it the name");
     assert_eq!(registry.language_of("a.toml"), "toml");

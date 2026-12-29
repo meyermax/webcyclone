@@ -16,11 +16,11 @@ fn front(rt: &mut Runtime<State>) -> &mut Tab {
     rt.state.editor.front_mut().expect("the text")
 }
 
-/// The walks of what `act` does and of the frame after it.
+/// The walks of what `act` does and of the frames after it, in which what was read aside comes and is asked about too.
 fn walks(rt: &mut Runtime<State>, act: impl FnOnce(&mut Runtime<State>)) -> usize {
     COMPARED.set(0);
     act(rt);
-    rt.frame(1. / 60.);
+    settle(rt, 5);
     COMPARED.get()
 }
 
@@ -34,9 +34,12 @@ fn nfr1_a_frame_goes_over_the_text_once_at_most() {
     open(&mut rt, "a.ts");
     settle(&mut rt, 60);
     assert_eq!(walks(&mut rt, |_| {}), 0, "nothing happens");
+    // So far that other words are in sight.
     let scrolled = walks(&mut rt, |rt| {
-        rt.wheel(600., 300., -120.);
+        rt.wheel(600., 300., -3000.);
     });
+    let top = front(&mut rt).scroll.get()[1];
+    assert!(top > 2000., "{top}");
     assert_eq!(scrolled, 0, "a scroll");
     let moved = walks(&mut rt, |rt| press_keys(rt, "down"));
     assert!(moved <= 1, "a caret that moves: {moved}");
@@ -60,6 +63,9 @@ fn nfr1_what_is_remembered_of_the_texts_is_about_these_texts() {
     tab.edit.set_selection(4, 5);
     tab.edit.insert("b");
     assert!(!tab.is_of_the_version(), "one letter for another");
+    COMPARED.set(0);
+    assert!(!tab.is_of_the_version());
+    assert_eq!(COMPARED.get(), 0, "it is known already");
     rt.state.editor.touched();
     settle(&mut rt, 2);
     let tab = front(&mut rt);
