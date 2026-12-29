@@ -701,6 +701,59 @@ fn pl11_edits_and_late_answers_end_with_the_colors_of_the_text() {
     }
 }
 
+/// PL-11: the answer about a text that was replaced while the grammar read it says nothing of the new one, which is asked
+/// about as a whole.
+#[test]
+fn pl11_an_answer_about_a_replaced_text_says_nothing() {
+    let old = "ONE {\n  TWO # x\n}\n";
+    let mut coloring = Coloring::new(old.into());
+    assert!(coloring.request().is_some());
+    coloring.replaced("é".into());
+    assert!(coloring.request().is_none(), "it still reads the old one");
+    let whole = 0..old.len();
+    assert!(!coloring.answered(Answer::of(read(old, &[whole]), old)));
+    assert!(coloring.runs().is_empty() && coloring.folds().is_none());
+    let (edits, text) = coloring.request().expect("the new text");
+    assert_eq!((edits.len(), &*text), (0, "é"));
+}
+
+/// PL-11, ED-4: a block that an edit puts on one line folds no more at once, not when the grammar has read it.
+#[test]
+fn pl11_ed4_a_block_on_one_line_folds_no_more() {
+    let (before, after) = ("ONE {\n}\nTWO {\n}\n", "ONE {}\nTWO {\n}\n");
+    let mut coloring = Coloring::new(before.into());
+    assert!(coloring.request().is_some());
+    let whole = 0..before.len();
+    coloring.answered(Answer::of(read(before, &[whole]), before));
+    assert_eq!(coloring.folds(), Some(&[(0, 1), (2, 3)][..]));
+    let change = text::change(before, after, (0, 0)).expect("an edit");
+    let change = TextChange::of(&change, before, after).expect("of these texts");
+    coloring.edited(change, after.into());
+    assert_eq!(coloring.folds(), Some(&[(1, 2)][..]));
+}
+
+/// PL-11, ED-2: the code inside of a string is code again: its brackets have their pairs, the ones of a string in it do not.
+#[test]
+fn pl11_ed2_the_code_in_a_string_is_no_part_of_it() {
+    let of = |captures: &[&str]| {
+        let colors = Colors {
+            captures: captures.iter().map(|name| (*name).to_owned()).collect(),
+            lists: vec![(0..).take(captures.len()).collect()],
+            runs: vec![(0, 1, 0)],
+            ..Colors::default()
+        };
+        Answer::of(colors, "{").runs()[0].of
+    };
+    let bracket = "punctuation.bracket";
+    assert_eq!(of(&["string.quoted", bracket]), Some(Whole::String));
+    assert_eq!(of(&["comment", bracket]), Some(Whole::Comment));
+    for code in ["embedded", "interpolation.begin", "none"] {
+        assert_eq!(of(&["string", code, bracket]), None, "{code}");
+        let inner = of(&["string", code, "string"]);
+        assert_eq!(inner, Some(Whole::String), "{code}");
+    }
+}
+
 /// REL-1: the answer is of code of somebody else: a run inside of a letter, past the end or of a list that is not there does
 /// no harm.
 #[test]
