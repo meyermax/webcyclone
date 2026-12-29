@@ -10,7 +10,7 @@ use serde_json::json;
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     ProjectTurns, SHOWN_AFTER, SHOWN_AT_LEAST, TOLD_EVERY, Turns,
-    api::{commands::Argument, status_bar::StatusLevel},
+    api::{commands::Argument, languages::Target, status_bar::StatusLevel, text::Position},
     testing::ManualRuntime,
 };
 
@@ -287,7 +287,7 @@ fn ar4_typing_in_a_project_whose_server_waits_does_not_wait() {
     let hover = waiting
         .host
         .calls
-        .hover(&document, webcyclone_core::api::text::Position::new(0, 0))
+        .hover(&document, Position::new(0, 0))
         .unwrap();
     let error = waiting.result(hover, runtime).unwrap_err();
     assert_eq!(error.code, "lsp.not-running");
@@ -319,6 +319,14 @@ fn l2_pl11_a_choice_reaches_a_server_that_waits_for_its_turn() {
     assert_eq!(shown(), [WAITING]);
     answering("Acme");
     assert_eq!(shown(), [""; 0]);
+    // A question does not wait for a turn that starts nothing: the other server is asked.
+    let document = waits.document(MAIN);
+    let found = waits
+        .host
+        .calls
+        .locate(&document, Position::new(0, 0), Target::Declaration)
+        .unwrap();
+    assert!(waits.result(found, runtime).unwrap().is_none());
     answering("");
     assert_eq!(shown(), [WAITING], "it waits as before");
     answering("Acme");
