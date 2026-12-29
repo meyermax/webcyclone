@@ -273,7 +273,9 @@ mod registry {
     use super::*;
     use crate::editor::language::{
         package::latest::SETTING,
+        sample::{Answers, SampleLanguage, item},
         tests::{caret, typed},
+        tools::say,
     };
 
     const FOUND: &str = r#"[{"name": "zod", "version": "4.1.0", "description": "It is there"},
@@ -344,19 +346,40 @@ mod registry {
         rt.state.editor.language.tools.note()
     }
 
+    /// What a manager does that says `answer` when the test lets it ([`lets`]), or after a while.
+    fn when_let(own: &tempfile::TempDir, answer: &str) -> String {
+        let go = own.path().join("go").display().to_string();
+        format!(
+            "i=0\nwhile [ ! -e '{go}' ] && [ $i -lt 1500 ]; do sleep 0.02; i=$((i+1)); done\n{answer}"
+        )
+    }
+
+    fn lets(own: &tempfile::TempDir) {
+        fs::write(own.path().join("go"), "").unwrap();
+    }
+
+    /// Another provider of the completions of JSON, asked after the packages that are installed; it keeps its answers back.
+    fn held(rt: &Runtime<State>, answers: Answers) -> std::sync::Arc<SampleLanguage> {
+        let other = SampleLanguage::new(answers);
+        let registry = &rt.state.project.as_ref().unwrap().registry;
+        other.register_for(registry, "json").expect("the provider");
+        other.hold();
+        other
+    }
+
     /// RN-87: with the keys the list has the names of the registry behind the installed ones, without the ones of the file; a
     /// new name comes with its version. The question is one, with what was typed, where the packages are installed.
     #[test]
     fn r26_rn87_new_packages_are_found() {
         let pnpm = manager("pnpm", &says(FOUND));
-        let (_project, mut rt) = opened(r#""vite": "5", "zo|""#, &pnpm, |project| {
+        let (_project, mut rt) = opened(r#""@types/zod": "1", "zo|""#, &pnpm, |project| {
             project
                 .file("pnpm-lock.yaml", "")
                 .file("node_modules/zoo/package.json", &installed("1.0.0"))
         });
         by_keys(&mut rt);
         answered(&mut rt);
-        assert_eq!(labels(&rt), ["zoo", "zod", "zod-to-json", "@types/zod"]);
+        assert_eq!(labels(&rt), ["zoo", "zod", "zod-to-json"]);
         assert_eq!(note(&rt), None);
         let root = root(&rt);
         assert_eq!(asked(&pnpm), [format!("0 {root} search --json zo")]);
@@ -369,7 +392,7 @@ mod registry {
         assert_eq!(asked(&pnpm).len(), 1);
         press(&mut rt, Key::Enter);
         answered(&mut rt);
-        let expected = file(r#""vite": "5", "zod-to-json": "^3.2.0""#);
+        let expected = file(r#""@types/zod": "1", "zod-to-json": "^3.2.0""#);
         assert_eq!(text(&rt), expected);
         assert_eq!(caret(&rt), expected.find("3.2.0").unwrap() + 5);
         assert_eq!(asked(&pnpm).len(), 1);
@@ -556,6 +579,168 @@ mod registry {
             assert!(began.elapsed() < Duration::from_secs(10), "it still runs");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// R26, RN-87: the registry may answer before a provider of the language does: its packages stay when that one has
+    /// nothing, whose word begins elsewhere than the name of a package, and when it has something.
+    #[test]
+    fn r26_rn87_the_packages_stay_when_a_provider_answers_after_them() {
+        for (list, of_the_other, of_both) in [
+            (r#""@types/zo|""#, None, &["@types/zod"][..]),
+            (
+                r#""zo|""#,
+                Some("zone"),
+                &["zod", "zod-to-json", "@types/zod", "zone"],
+            ),
+        ] {
+            let npm = manager("npm", &says(FOUND));
+            let (_project, mut rt) = opened(list, &npm, |project| project);
+            let other = held(
+                &rt,
+                Answers {
+                    completion: of_the_other.into_iter().map(item).collect(),
+                    ..Answers::default()
+                },
+            );
+            by_keys(&mut rt);
+            wait_until(&mut rt, "the packages", |s| {
+                !s.editor.language.completion_labels().is_empty()
+            });
+            let of_the_registry: Vec<_> = of_both.iter().filter(|it| **it != "zone").collect();
+            assert_eq!(labels(&rt).iter().collect::<Vec<_>>(), of_the_registry);
+            other.release();
+            answered(&mut rt);
+            let (mut found, mut expected) = (labels(&rt), of_both.to_vec());
+            found.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(found, expected, "{list}");
+            assert_eq!(note(&rt), None);
+        }
+    }
+
+    /// R26: that the registry has nothing waits for the other providers, and is not said of a name that is another one by then.
+    #[test]
+    fn r26_nothing_is_said_of_a_name_that_is_gone() {
+        let nothing = "npm finds no package with a name like zo";
+        for (more, said) in [("", Some(nothing)), ("d", None)] {
+            let npm = manager("npm", &says("[]"));
+            let (_project, mut rt) = opened(r#""zo|""#, &npm, |project| project);
+            let other = held(&rt, Answers::default());
+            by_keys(&mut rt);
+            wait_until(&mut rt, "the answer of the registry", |s| {
+                s.editor.language.tools.note().is_none()
+            });
+            typed(&mut rt, more);
+            settle(&mut rt, 2);
+            other.release();
+            answered(&mut rt);
+            assert_eq!(note(&rt), said, "zo{more}");
+            assert_eq!(labels(&rt), Vec::<String>::new());
+        }
+    }
+
+    /// R26: who left the name before the registry answered hears nothing of it: no list, no word that there is nothing or that
+    /// it did not answer.
+    #[test]
+    fn r26_the_answer_for_a_place_that_was_left_is_not_shown() {
+        for answer in [says(FOUND), says("[]"), "exit 1".to_owned()] {
+            let own = tempfile::tempdir().unwrap();
+            let npm = manager("npm", &when_let(&own, &answer));
+            let (_project, mut rt) = opened(r#""vite": "5", "zo|""#, &npm, |project| project);
+            by_keys(&mut rt);
+            assert_eq!(note(&rt), Some("Looking in the registry…"));
+            put_caret(&mut rt, 0);
+            lets(&own);
+            answered(&mut rt);
+            assert_eq!(asked(&npm).len(), 1, "it was asked");
+            assert_eq!(note(&rt), None, "{answer}");
+            assert_eq!(labels(&rt), Vec::<String>::new());
+        }
+    }
+
+    /// R26: with an installed package chosen nobody waits for the registry any more: no list opens over what was put, and
+    /// the word that it is asked goes.
+    #[test]
+    fn r26_a_chosen_package_ends_the_question() {
+        let own = tempfile::tempdir().unwrap();
+        let found = r#"[{"name": "zoom", "version": "1.0.0"}]"#;
+        let npm = manager("npm", &when_let(&own, &says(found)));
+        let with = |project: TestProject| {
+            project.file("node_modules/zoo/package.json", &installed("1.0.0"))
+        };
+        let (_project, mut rt) = opened(r#""zo|""#, &npm, with);
+        by_keys(&mut rt);
+        wait_until(&mut rt, "what is installed", |s| {
+            s.editor.language.completion_labels() == ["zoo"]
+        });
+        press(&mut rt, Key::Enter);
+        settle(&mut rt, 2);
+        assert_eq!(text(&rt), file(r#""zoo""#));
+        assert_eq!(note(&rt), None);
+        lets(&own);
+        answered(&mut rt);
+        assert_eq!(labels(&rt), Vec::<String>::new());
+        assert_eq!(note(&rt), None);
+    }
+
+    /// R26: what closes the popups at the caret, such as the menu of the text, ends the question, and the word that the registry
+    /// is asked was one of them; what another tool said since is not the registry's to take away.
+    #[test]
+    fn r26_the_word_goes_with_the_question() {
+        let own = tempfile::tempdir().unwrap();
+        let npm = manager("npm", &when_let(&own, &says(FOUND)));
+        let (_project, mut rt) = opened(r#""zo|""#, &npm, |project| project);
+        for (said_since, left) in [(None, None), (Some("Another tool"), Some("Another tool"))] {
+            by_keys(&mut rt);
+            assert_eq!(note(&rt), Some("Looking in the registry…"));
+            rt.update(|s, _| {
+                if let Some(said) = said_since {
+                    say(&mut s.editor, said.to_owned());
+                }
+                assert_eq!(s.editor.language.close(), said_since.is_none());
+                assert!(!s.editor.language.is_asking());
+            });
+            assert_eq!(note(&rt), left);
+        }
+    }
+
+    /// E41, RN-87: a dot goes on with a version that is typed: it does not take the installed one that is chosen.
+    #[test]
+    fn r26_e41_a_dot_goes_on_with_a_version() {
+        let npm = manager("npm", &says(VERSIONS));
+        let with = |project: TestProject| {
+            project.file("node_modules/zod/package.json", &installed("3.22.1"))
+        };
+        let (_project, mut rt) = opened(r#""zod": "3|""#, &npm, with);
+        complete(&mut rt);
+        assert!(labels(&rt).contains(&"3.22.1".to_owned()));
+        typed(&mut rt, ".2");
+        assert_eq!(text(&rt), file(r#""zod": "3.2""#));
+        assert!(labels(&rt).contains(&"3.22.1".to_owned()));
+        assert_eq!(asked(&npm), Vec::<String>::new());
+    }
+
+    /// SEC-2: what a person types in a `package.json` of another project goes nowhere: that one has a manager and a registry
+    /// of its own, and nobody trusted it here.
+    #[test]
+    fn r26_sec2_a_file_of_another_project_is_not_asked_for() {
+        let npm = manager("npm", &says(FOUND));
+        let another = tempfile::tempdir().unwrap();
+        let other = another.path().canonicalize().unwrap().join("package.json");
+        let list = file(r#""zo""#);
+        fs::write(&other, &list).unwrap();
+        let (_project, mut rt) = opened(r#""zo|""#, &npm, |project| project);
+        open_file(&mut rt, &other.display().to_string());
+        put_caret(&mut rt, list.find("zo\"").unwrap() + 2);
+        by_keys(&mut rt);
+        answered(&mut rt);
+        assert_eq!(note(&rt), None);
+        assert_eq!(asked(&npm), Vec::<String>::new());
+        // The one of the project is asked for in the same window.
+        open_file(&mut rt, "package.json");
+        by_keys(&mut rt);
+        answered(&mut rt);
+        assert_eq!(asked(&npm).len(), 1);
     }
 
     /// R26: the file may be half typed on the disk too: who installs is known from what can be read of it, and from a folder
