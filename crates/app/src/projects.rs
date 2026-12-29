@@ -11,19 +11,21 @@ use std::{
 };
 
 use webcyclone_core::{
-    ProjectTrust, Registry, Runtime,
+    LocalProject, ProjectTrust, Registry, Runtime, SettingsStore,
     api::{Host, Plugin, errors::ApiError, plugins::Plugins},
     rust_toolchain::RustToolchain,
 };
 use webcyclone_plugin_host::lifecycle::{ProcessPlugins, ProjectParts, ProjectPlugins};
 use webcyclone_ui::{
     State,
+    editor::grammars::Grammars,
     program::{Joined, Joining, Open, Parts},
 };
 
 use crate::{
     agent_changes::SavedFile,
     agent_session::AgentSessions,
+    grammars::PluginGrammars,
     language_servers::{LateFolders, Owners},
     permissions::PluginPermissions,
     plugins_service::PluginsService,
@@ -122,6 +124,7 @@ pub(crate) struct Project {
     rust_toolchain: RustToolchain,
     turns: Option<webcyclone_core::ProjectTurns>,
     saves: SavedFile,
+    grammars: Arc<PluginGrammars>,
 }
 
 impl Project {
@@ -169,6 +172,7 @@ impl Project {
             host: None,
             runtime: parts.runtime.clone(),
             trust: parts.trust.clone(),
+            settings: parts.settings.clone(),
             messages: parts.messages.clone(),
         }
     }
@@ -186,6 +190,7 @@ pub(crate) struct NewProject {
     host: Option<Host>,
     runtime: Arc<dyn Runtime>,
     trust: ProjectTrust,
+    settings: SettingsStore,
     messages: webcyclone_ui::messages::Messages,
 }
 
@@ -203,12 +208,16 @@ impl Joining for NewProject {
         // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
         let report = self.messages.clone();
         crate::language_servers::follow(
-            registry,
-            host,
+            &crate::language_servers::Of {
+                registry,
+                host,
+                trust: &self.trust,
+                settings: &self.settings,
+                runtime: &*self.runtime,
+            },
             self.folders.folder_of(),
             Arc::new(move |error| report.not_used(vec![error])),
             self.owners.clone(),
-            &*self.runtime,
         );
         Vec::new()
     }
@@ -217,13 +226,20 @@ impl Joining for NewProject {
         let telling = project.messages.clone();
         let withdrawing = project.messages.clone();
         let decision = self.program.startup.decision.clone();
+        let mut services = self.host.unwrap_or_else(|| project.host.clone());
+        // Every path that a third-party plugin names is checked against what a person allowed it, so its directories may be
+        // outside of the project; the ones of the built-in plugins may not (docs/decisions/0216).
+        if let Ok(local) = LocalProject::new(&project.root, project.runtime.clone()) {
+            let local = local.with_trust(self.trust.clone());
+            services.project = Arc::new(local.with_what_is_outside());
+        }
         // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
         // manifests; their code runs after the first frame, when something needs it.
         let plugins = ProjectPlugins::start(
             &self.of_process,
             ProjectParts {
                 calls: project.calls.clone(),
-                services: self.host.unwrap_or_else(|| project.host.clone()),
+                services,
                 runtime: project.runtime.clone(),
                 root: project.root.clone(),
                 trust: self.trust,
@@ -270,7 +286,15 @@ impl Joining for NewProject {
             &project.runtime,
         );
         crate::control::listen(&self.program, project);
+        // The person hears once of each thing that is wrong with a grammar (PL-11, docs/decisions/0080).
+        let messages = project.messages.clone();
+        let grammars = PluginGrammars::new(
+            &plugins,
+            &project.registry,
+            Arc::new(move |error| messages.not_used(vec![error])),
+        );
         Arc::new(Project {
+            grammars: Arc::new(grammars),
             plugins,
             service: self.service,
             rust_toolchain: self.program.rust_toolchain.clone(),
@@ -298,5 +322,9 @@ impl Joined for Project {
 
     fn close(&self) {
         self.plugins.close();
+    }
+
+    fn grammars(&self) -> Option<Arc<dyn Grammars>> {
+        Some(self.grammars.clone())
     }
 }

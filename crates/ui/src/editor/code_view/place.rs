@@ -143,7 +143,7 @@ impl Tab {
             return;
         };
         if self.edit.has_replacements() {
-            if *self.edit.text == *self.snapshot {
+            if self.is_of_the_version() {
                 let folding = &mut self.parts.code_view.folding;
                 for caret in carets {
                     folding.reveal(caret.anchor, caret.focus, &mut self.edit);

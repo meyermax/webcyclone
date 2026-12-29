@@ -9,7 +9,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    GrantPlace,
+    GrantPlace, Permission,
     api::{errors::ApiError, manifest::Permissions, plugins::PortState},
 };
 
@@ -48,6 +48,36 @@ pub enum PluginState {
     UntrustedProject,
 }
 
+/// What a plugin says of itself for the question about its permissions: the table `permissions` of its texts in English,
+/// a line for a kind of them. They are its words: whoever shows them says so.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Says(BTreeMap<String, String>);
+
+impl Says {
+    pub(crate) fn of(texts: &toml::Table) -> Self {
+        let lines = texts.get("permissions").and_then(toml::Value::as_table);
+        let lines = lines.into_iter().flatten();
+        let lines =
+            lines.filter_map(|(kind, line)| Some((kind.clone(), line.as_str()?.to_owned())));
+        Self(lines.collect())
+    }
+
+    /// Why it asks for this.
+    pub fn about(&self, permission: &Permission) -> Option<&str> {
+        let kind = match permission {
+            Permission::ReadFiles(_) => "files-read",
+            Permission::WriteFiles(_) => "files-write",
+            Permission::Network(_) => "network",
+            Permission::Process(_) => "processes",
+            Permission::ReadClipboard => "clipboard-read",
+            Permission::WriteClipboard => "clipboard-write",
+            Permission::Secrets => "secrets",
+            Permission::Command(_) => "commands",
+        };
+        self.0.get(kind).map(String::as_str)
+    }
+}
+
 /// A plugin as the host sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginStatus {
@@ -71,13 +101,19 @@ pub struct PluginStatus {
     pub granted: Option<Permissions>,
     /// Its name from its texts in English, once its manifest is read: the question to a person says it.
     pub name: Option<String>,
+    /// Who made it, as its manifest says: its words, which nobody checked.
+    pub author: Option<String>,
     /// What its manifest asks for, once it is read (PL-14).
     pub requested: Option<Permissions>,
+    /// What it says about that.
+    pub says: Says,
     /// The programs that come with it — the ones its language servers run from its folder — with their arguments:
     /// the question says that they are its own code, not a program of the system (docs/decisions/0084).
     pub programs: Vec<(String, Vec<String>)>,
     /// Where the answers of a person for it are kept, once its manifest is read.
     pub place: Option<GrantPlace>,
+    /// The content of its folder as it was read last, which an answer of a person is for (docs/decisions/0214).
+    pub code: Option<String>,
     /// What a person is asked about it now (PL-15): the window shows a notification with a button.
     pub asking: Option<Asking>,
     pub account: Account,

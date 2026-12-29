@@ -125,6 +125,10 @@ fn shown(value: &crate::api::values::Value) -> String {
     }
 }
 
+/// The longest text a prompt begins with, in bytes, and how many requests wait for the window (docs/decisions/0216).
+const MOST_TO_BEGIN_WITH: usize = 10_000;
+const MOST_PENDING: usize = 16;
+
 /// The services: a clone is the same queue. Every method returns at once (AR-4).
 #[derive(Clone)]
 pub struct PickListService {
@@ -175,7 +179,13 @@ impl PickListService {
         if self.signal.is_closed() {
             return; // together with the window: nobody will show it
         }
-        lock(&self.pending).push(request);
+        // Whatever was shown before closes, so only the last ones matter: a plugin that asks in a loop keeps no queue.
+        let mut pending = lock(&self.pending);
+        if pending.len() >= MOST_PENDING {
+            pending.remove(0);
+        }
+        pending.push(request);
+        drop(pending);
         // The channel is full when a signal is there already.
         let _ = self.signal.try_send(());
     }
@@ -246,7 +256,7 @@ impl Dialogs for PickListService {
         &self,
         prompt: String,
         initial: String,
-        error: Option<Message>,
+        mut error: Option<Message>,
         arguments: Vec<Argument>,
     ) -> Result<(), ApiError> {
         let entry = self.registry.find::<TextPrompt>(&prompt).ok_or_else(|| {
@@ -257,10 +267,20 @@ impl Dialogs for PickListService {
                 "correct the id or contribute the text prompt",
             )
         })?;
-        if let Some(error) = &error {
-            let place = format!("plugin {}, text prompt {prompt}", entry.plugin);
+        let place = format!("plugin {}, text prompt {prompt}", entry.plugin);
+        if let Some(error) = &mut error {
             self.registry
                 .check_message(entry.plugin.as_str(), error, &place)?;
+            self.registry
+                .bound_arguments(entry.plugin.as_str(), &mut error.arguments);
+        }
+        if initial.len() > MOST_TO_BEGIN_WITH {
+            return Err(ErrorCode::CallTooBig.error(
+                place,
+                format!("the text to begin with has {} bytes", initial.len()),
+                format!("one line of at most {MOST_TO_BEGIN_WITH} bytes"),
+                "ask for a name or a line; a longer text is a file, opened with `editor.open-file`",
+            ));
         }
         self.request(PickRequest::Ask {
             plugin: entry.plugin.clone(),
@@ -275,7 +295,7 @@ impl Dialogs for PickListService {
     fn confirm(
         &self,
         confirmation: String,
-        texts: Vec<MessageArgument>,
+        mut texts: Vec<MessageArgument>,
         arguments: Vec<Argument>,
     ) -> Result<(), ApiError> {
         let entry = self
@@ -289,6 +309,8 @@ impl Dialogs for PickListService {
                     "correct the id or contribute the confirmation",
                 )
             })?;
+        self.registry
+            .bound_arguments(entry.plugin.as_str(), &mut texts);
         self.request(PickRequest::Confirm {
             plugin: entry.plugin.clone(),
             confirmation: entry.value.clone(),

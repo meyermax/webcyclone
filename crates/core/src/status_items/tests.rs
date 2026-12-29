@@ -206,3 +206,37 @@ fn pl3_an_item_shows_its_initial_status_until_the_plugin_speaks() {
         "hidden by the plugin, not shown as it was"
     );
 }
+
+/// PL-16, UI-7, docs/decisions/0216: the item of a third-party plugin is a word or two: a longer text would push the
+/// others out of the bar. Its tooltip says the rest; the item of a built-in plugin is as it is.
+#[test]
+fn s7_pl16_the_item_of_a_third_party_plugin_does_not_fill_the_bar() {
+    let registry = registry();
+    let mut wide = plugin("acme.wide", vec![status_item("acme.wide.item").into()]);
+    wide.manifest.strings = vec![StringResource {
+        locale: "en".into(),
+        toml: "title = \"Wide\"\nready = \"%{version}\"".into(),
+    }];
+    registry.register(wide, TrustLevel::ThirdParty).unwrap();
+    let items = StatusItems::new(registry);
+    let long = Message::new("ready").with("version", "x".repeat(1 << 20).as_str());
+    for item in ["acme.wide.item", "a.server"] {
+        let said = Status {
+            text: long.clone(),
+            tooltip: Some(long.clone()),
+            command: None,
+            ..status("ready")
+        };
+        items.update(item.into(), Some(said)).unwrap();
+    }
+    let shown = items.items("en");
+    let of = |id: &str| shown.iter().find(|item| item.id == id).unwrap();
+    let length = |text: &str| text.chars().count();
+    assert_eq!(length(&of("acme.wide.item").text), LONGEST_LABEL + 1);
+    let tooltip = of("acme.wide.item").tooltip.as_deref().unwrap();
+    assert_eq!(length(tooltip), crate::shown::SHOWN_TEXT + 1);
+    assert_eq!(
+        length(&of("a.server").text),
+        "TypeScript ".len() + (1 << 20)
+    );
+}

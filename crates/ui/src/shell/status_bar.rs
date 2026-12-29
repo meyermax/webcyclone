@@ -22,7 +22,7 @@ use webcyclone_core::{
     api::{
         documents::Indentation,
         icons::{ActionIcon, Icon},
-        status_bar::{Side as ItemSide, StatusLevel},
+        status_bar::{Side as ItemSide, StatusItem, StatusLevel},
         themes::ColorRole,
     },
 };
@@ -41,6 +41,7 @@ use crate::{
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
     theme::Look,
+    whose,
     window::State,
 };
 
@@ -264,22 +265,37 @@ struct Item {
     tooltip: Option<String>,
     level: StatusLevel,
     command: Option<String>,
-    icon: Option<webcyclone_core::api::icons::Icon>,
+    icon: Option<icons::Shown>,
     /// `status` is read aloud when it changes; the place of the caret, which every key changes, is not.
     role: &'static str,
 }
 
 impl Item {
-    fn of_plugin(item: &ShownStatusItem) -> Self {
+    fn of_plugin(item: &ShownStatusItem, project: Option<&Project>) -> Self {
+        let of = project.and_then(|project| {
+            let entry = project.registry.find::<StatusItem>(&item.id)?;
+            Some((&project.registry, entry.plugin.clone()))
+        });
+        // An item of a third-party plugin says whose it is where there is room for it (docs/decisions/0213).
+        let whose = of
+            .as_ref()
+            .and_then(|(registry, plugin)| match &item.tooltip {
+                Some(tooltip) => Some(whose::said_with(registry, plugin.as_str(), tooltip)),
+                None => whose::full(registry, plugin.as_str()),
+            });
+        let icon = item.icon.as_ref().map(|icon| match &of {
+            Some((registry, plugin)) => icons::of_plugin(registry, plugin.as_str(), icon),
+            None => icon.clone().into(),
+        });
         Self {
             key: item_key(&item.id),
             side: item.side,
             order: item.order,
             text: item.text.clone(),
-            tooltip: item.tooltip.clone(),
+            tooltip: whose.or_else(|| item.tooltip.clone()),
             level: item.level,
             command: item.command.clone(),
-            icon: item.icon.clone(),
+            icon,
             role: if item.command.is_some() {
                 "button"
             } else {
@@ -333,11 +349,7 @@ impl Item {
             );
         }
         if let Some(icon) = &self.icon {
-            item = item.child(
-                icons::picture(icon)
-                    .element(look.dark, 13., Some(color))
-                    .a11y_hidden(),
-            );
+            item = item.child(icon.element(look.dark, 13., Some(color)).a11y_hidden());
         }
         item = item.child(
             text(self.text)
@@ -366,8 +378,11 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
     let hidden = Hidden::of(s);
-    let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     let project = s.project.as_ref();
+    let of_plugins = bar.items.iter();
+    let mut items: Vec<Item> = of_plugins
+        .map(|item| Item::of_plugin(item, project))
+        .collect();
     if project.is_some_and(|project| power::is_saved(&project.settings)) {
         items.push(Item {
             command: Some(power::TOGGLE.to_owned()),
@@ -450,7 +465,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> El {
             items.push(Item {
                 command: Some(TOGGLE_READ_ONLY.to_owned()),
                 role: "button",
-                icon: Some(Icon::Action(ActionIcon::Locked)),
+                icon: Some(Icon::Action(ActionIcon::Locked).into()),
                 ..Item::of_editor(
                     LOCK_KEY,
                     LOCK_ORDER,

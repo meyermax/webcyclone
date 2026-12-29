@@ -17,6 +17,7 @@ use super::{Put, user};
 use crate::editor::{
     Editor, Tab,
     language::{completion::Item, is_on},
+    packages::registry,
     templates::{
         call::has_calls,
         file::OwnPostfix,
@@ -45,6 +46,11 @@ pub enum Own {
     Method(String),
     /// A name as it is: a variable of the environment (L24).
     Name(String),
+    /// A package of the registry, with the version that comes with its name, or a version of one (R26).
+    Package {
+        text: String,
+        version: Option<String>,
+    },
 }
 
 /// The text in front and what the templates ask of it.
@@ -58,12 +64,12 @@ struct Place<'a> {
 impl Own {
     /// Whether it is a template: the letters typed are the beginning of its name, not letters of it here and there.
     pub fn is_template(&self) -> bool {
-        !matches!(self, Self::Method(_) | Self::Name(_))
+        !matches!(self, Self::Method(_) | Self::Name(_) | Self::Package { .. })
     }
 
     /// Whether it is offered among the names of the provider before anything of it is typed: after a dot.
     pub fn is_offered_at_once(&self) -> bool {
-        matches!(self, Self::Method(_) | Self::Name(_) | Self::Postfix(..))
+        !matches!(self, Self::Live(_) | Self::Around(..))
     }
 }
 
@@ -290,6 +296,10 @@ pub fn put_of(
             (range.clone(), out)
         }
         Own::Name(name) => return Some((start..caret, Put::Text(name.clone()))),
+        Own::Package { text, version } => {
+            let put = registry::put(place.text, start, caret, text, version.as_deref());
+            return put.map(|(range, text)| (range, Put::Text(text)));
+        }
         Own::Method(template) => {
             let nothing = |_: &str| Variable::Asked(String::new());
             (start..caret, expand(template, place.layout(start), nothing))

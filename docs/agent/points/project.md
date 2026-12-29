@@ -1,6 +1,6 @@
 # `project`: service
 
-A service: the code of the plugin calls it as `project` of the module `webcyclone:plugin`. Contract 0.4.2. <!-- Generated from the contract of plugins; do not edit. -->
+A service: the code of the plugin calls it as `project` of the module `webcyclone:plugin`. Contract 0.4.3. <!-- Generated from the contract of plugins; do not edit. -->
 
 ## What it is
 
@@ -14,6 +14,7 @@ import { project } from "webcyclone:plugin";
 await project.root();
 await project.readDirectory(path);
 await project.readTimes(path);
+project.absolutePath(path);
 project.isTrusted();
 ```
 
@@ -38,7 +39,7 @@ readDirectory(path: string): Promise<DirectoryEntry[]>;
 
 The entries of a directory of the project, without its subdirectories' content, in no particular order. The root is the empty path. Entries whose names are not Unicode are left out.
 
-A third-party plugin needs the permission to read the directory (`permissions.files`), by its real path.
+A third-party plugin needs the permission to read the directory (`permissions.files`), by its real path. Since 0.4.3 it reads a directory outside of the project too, by its absolute path (`absolute-path`), when a person allowed it that place; built-in plugins read the project only.
 
 - Permission: `files = { read = ["project"] }` in `[permissions]` of `plugin.toml`.
 - Rule: the file is in a place that `files.read` or `files.write` names, by its real path: `"project"` for the files of the project, `{ path = "~/notes" }` for a place outside of it.
@@ -52,6 +53,21 @@ readTimes(path: string): Promise<EntryTime[]>;
 ```
 
 When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of `read-directory`. Added in 0.4.2.
+
+- Permission: `files = { read = ["project"] }` in `[permissions]` of `plugin.toml`.
+- Rule: the file is in a place that `files.read` or `files.write` names, by its real path: `"project"` for the files of the project, `{ path = "~/notes" }` for a place outside of it.
+- Throws `ApiError` when it fails.
+- Errors: `permissions.not-granted`.
+
+### `project.absolutePath`
+
+```ts
+absolutePath(path: string): string;
+```
+
+The absolute path of a file or a directory, as the system writes it: for `documents.read`, `read-directory` and the command `editor.open-file`, and for a program, whose arguments nobody expands. `~/` at the beginning is the home directory of the person, as in `permissions.files` of `plugin.toml`, and here only: every other function takes `~` for a name in the project. The other paths are the ones of `documents`. The disk is not looked at: the file may not be there, and symbolic links stay as they are.
+
+A third-party plugin needs the permission to read or to write the file (`permissions.files`), by the path as it is written: a path in the home directory has the name of the person. Added in 0.4.3.
 
 - Permission: `files = { read = ["project"] }` in `[permissions]` of `plugin.toml`.
 - Rule: the file is in a place that `files.read` or `files.write` names, by its real path: `"project"` for the files of the project, `{ path = "~/notes" }` for a place outside of it.

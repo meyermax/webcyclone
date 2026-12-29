@@ -82,6 +82,13 @@ interface languages {
     highlights: string,
     /// The query of what folds, `.scm`; absent: nothing folds.
     folds: option<string>,
+    /// The query of what the window Structure shows, `.scm`, as the file `tags.scm` of a published grammar:
+    /// `@definition.function` over a declaration and `@name` over its name; absent: nothing is shown. Added in 0.4.3.
+    structure: option<string>,
+    /// The query of the pieces that are written in another language, `.scm`, as the file `injections.scm` of a published
+    /// grammar: `@injection.content`, with `@injection.language` or `#set! injection.language`; absent: there are none.
+    /// Added in 0.4.3.
+    injections: option<string>,
   }
 
   /// What a provider can be asked, a function of `language-handler` each.

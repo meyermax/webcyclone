@@ -171,7 +171,7 @@ pub(in crate::editor) fn placeholders(
 ) -> Vec<El> {
     let line = style.line_px();
     let seen = tab.parts.code_view.folding.folds().seen();
-    if seen.is_empty() || *tab.edit.text != *tab.snapshot {
+    if seen.is_empty() || !tab.is_of_the_version() {
         return Vec::new();
     }
     let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points_of(tab.id));

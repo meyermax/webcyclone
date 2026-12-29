@@ -140,6 +140,7 @@ pub fn plugin(host: Host, runtime: Arc<dyn Runtime>, services: &CoreServices) ->
                 locale: "en".into(),
                 toml: include_str!("../../../locales/styles.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -590,7 +591,7 @@ impl ProjectHandler for Styles {
             }
             // The next one who asks reads all of it.
             ProjectEvent::Rescan(_) => self.lock().names = None,
-            ProjectEvent::TrustChanged(_) => {}
+            ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }

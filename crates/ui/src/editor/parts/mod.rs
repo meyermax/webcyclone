@@ -18,6 +18,7 @@ pub mod debugger;
 pub mod docker;
 pub mod endpoints;
 pub mod find;
+pub mod grammars;
 pub mod grey;
 pub mod http;
 pub mod injected;
@@ -26,6 +27,7 @@ pub mod markdown;
 pub mod meaning;
 pub mod menu;
 pub mod packages;
+pub mod plugin_marks;
 pub mod problems;
 pub mod refactor;
 pub mod regexp;
@@ -151,8 +153,10 @@ pub const PARTS: &[Part] = &[
     carets::PART,
     typing::PART,
     code_view::PART,
-    // The other parts paint over it.
+    // The other parts paint over them.
+    grammars::PART,
     meaning::PART,
+    plugin_marks::PART,
     kinds::PART,
     menu::PART,
     splits::PART,
@@ -196,6 +200,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub docker: docker::InWindow,
     pub http: http::InWindow,
+    pub grammars: grammars::InWindow,
     pub grey: grey::InWindow,
     pub injected: injected::InWindow,
     pub kinds: kinds::InWindow,
@@ -203,6 +208,7 @@ pub struct OfWindow {
     pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
+    pub plugin_marks: plugin_marks::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub regexp: regexp::InWindow,
@@ -231,12 +237,14 @@ pub struct OfTab {
     pub completion: completion::InTab,
     pub debugger: debugger::InTab,
     pub find: find::InTab,
+    pub grammars: grammars::InTab,
     pub docker: docker::InTab,
     pub http: http::InTab,
     pub kinds: kinds::InTab,
     pub markdown: markdown::InTab,
     pub meaning: meaning::InTab,
     pub menu: menu::InTab,
+    pub plugin_marks: plugin_marks::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub regexp: regexp::InTab,

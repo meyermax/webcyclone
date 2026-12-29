@@ -28,6 +28,9 @@ use crate::{
     permissions::{
         self, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS,
     },
+    plugin_folders::{
+        self, INSTALL_PLUGIN, ORIGIN_ARGUMENT, PLUGIN_INSTALLED, PLUGIN_REMOVED, REMOVE_PLUGIN,
+    },
     plugin_tests::{
         self, NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS,
     },
@@ -38,7 +41,10 @@ use crate::{
     },
     program, projects,
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
-    rust_compiler::{DOWNLOAD_RUST_COMPILER, RUST_COMPILER_NEEDED},
+    rust_compiler::{
+        self, DOWNLOAD_RUST_COMPILER, RUST_COMPILER_COMES, RUST_COMPILER_INSTALLED,
+        RUST_COMPILER_NEEDED,
+    },
 };
 
 /// The plugin `app` of the windows (`webcyclone_ui::projects::plugin`: the commands of the set of projects, the trust, the
@@ -55,6 +61,8 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
         (SHOW_AGENT_CHANGES, "commands.show_agent_changes"),
         // The compiler of Rust of the ports of plugins (AG-13, docs/decisions/0127): the question.
         (DOWNLOAD_RUST_COMPILER, "commands.download_rust_compiler"),
+        // A plugin from a folder of the computer (PL-20, docs/decisions/0214).
+        (INSTALL_PLUGIN, "commands.install_plugin"),
         // The command `webcyclone` of a terminal (U20, docs/decisions/0190).
         (CREATE_LAUNCHER, "commands.create_launcher"),
         // The server of MCP for an agent that WebCyclone does not start (L39, docs/decisions/0212).
@@ -110,6 +118,21 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
                 .into(),
             );
         }
+        // The folder of a plugin goes to the Trash: the window Plugins runs it with the id and where the plugin is.
+        let origin = Parameter {
+            name: ORIGIN_ARGUMENT.into(),
+            kind: ValueKind::Text,
+            required: true,
+        };
+        contributions.push(
+            Command {
+                id: REMOVE_PLUGIN.into(),
+                title_key: "commands.remove_plugin".into(),
+                condition: None,
+                parameters: vec![plugin(true), origin],
+            }
+            .into(),
+        );
         contributions.push(
             Notification {
                 id: PLUGINS_ASK.into(),
@@ -165,6 +188,26 @@ pub(crate) fn with_the_program(mut app: Plugin) -> Plugin {
             .into(),
         );
         for (id, severity, text_key) in [
+            (
+                PLUGIN_INSTALLED,
+                Severity::Information,
+                "notifications.plugin_installed",
+            ),
+            (
+                RUST_COMPILER_INSTALLED,
+                Severity::Information,
+                "notifications.rust_compiler_installed",
+            ),
+            (
+                RUST_COMPILER_COMES,
+                Severity::Information,
+                "notifications.rust_compiler_comes",
+            ),
+            (
+                PLUGIN_REMOVED,
+                Severity::Information,
+                "notifications.plugin_removed",
+            ),
             (
                 LAUNCHER_CREATED,
                 Severity::Information,
@@ -388,7 +431,12 @@ fn agent_change_notifications() -> Vec<Notification> {
 }
 
 /// A command of the program in the window of a project; `None`: it is not one the program does.
-pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Result<(), ApiError>> {
+pub(crate) fn run(
+    command: &str,
+    args: &[Argument],
+    s: &mut State,
+    tx: &mut rune::Tx,
+) -> Option<Result<(), ApiError>> {
     let here = s.project.as_ref()?.root.clone();
     if agent_changes::run(&here, command, s).is_some()
         || agent_edits::run(&here, command, args, s).is_some()
@@ -401,12 +449,20 @@ pub(crate) fn run(command: &str, args: &[Argument], s: &mut State) -> Option<Res
         RUN_PLUGIN_TESTS => plugin_tests::run(&here, args, s),
         PORT_PLUGIN => port::run(&here, args, s),
         PORT_ACTIVATE_PLUGIN => port::turn_on(&here, args, s),
-        REVOKE_PLUGIN_PERMISSIONS => {
-            if let Some(project) = projects::project_of(&here, s) {
-                return Some(permissions::revoke(&project, args, &program::of_window(s)));
-            }
+        INSTALL_PLUGIN => plugin_folders::ask_for_a_folder(here, tx),
+        PLUGIN_PERMISSIONS | REVOKE_PLUGIN_PERMISSIONS | REMOVE_PLUGIN => {
+            let project = projects::project_of(&here, s)?;
+            let program = program::of_window(s);
+            return Some(match command {
+                PLUGIN_PERMISSIONS => permissions::ask(&project, args, &program, s.bell.clone()),
+                REMOVE_PLUGIN => plugin_folders::remove(&project, args, &program),
+                _ => permissions::revoke(&project, args, &program),
+            });
         }
-        // The questions about permissions and about the compiler wait for their windows (S7).
+        DOWNLOAD_RUST_COMPILER => {
+            let project = projects::project_of(&here, s)?;
+            rust_compiler::ask(&project, &program::of_window(s), s.bell.clone());
+        }
         _ => return None,
     }
     Some(Ok(()))

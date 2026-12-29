@@ -13,7 +13,7 @@ dependencies = [
 name = "webcyclone-plugin-sdk"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebc3846c6e147f06d46b35acdb286bfb099450633b19b23b8a991fe69a40f3a4"
+checksum = "224e523c9f6c54a077a01bdf142655836167ebd8dc06efdc55a29cd15f671590"
 dependencies = [
  "wit-bindgen",
 ]

@@ -21,6 +21,7 @@
 //! ```
 
 mod colours;
+mod looks;
 pub mod protocol;
 
 use std::{
@@ -32,7 +33,7 @@ use std::{
 use tree_sitter::{InputEdit, Language, Parser, Point, Query, Tree};
 
 use colours::Colours;
-use protocol::{Edit, Request, Writer};
+use protocol::{Edit, Queries, Request, Writer};
 
 /// Answers the host until it closes stdin.
 pub fn serve(language: Language) -> ExitCode {
@@ -61,7 +62,11 @@ struct Grammar {
     parser: Option<Parser>,
     highlights: Option<Query>,
     folds: Option<Query>,
+    structure: Option<Query>,
+    injections: Option<Query>,
     tree: Option<Tree>,
+    /// The text of the tree, while a query looks at it after the parse.
+    text: Vec<u8>,
 }
 
 impl Grammar {
@@ -71,7 +76,10 @@ impl Grammar {
             parser: None,
             highlights: None,
             folds: None,
+            structure: None,
+            injections: None,
             tree: None,
+            text: Vec::new(),
         }
     }
 
@@ -79,28 +87,41 @@ impl Grammar {
         match request {
             Request::Start {
                 protocol: _,
-                highlights,
-                folds,
-            } => self.start(&highlights, folds.as_deref()),
-            Request::Parse { edits, text } => self.parse(&edits, &text),
+                queries,
+            } => self.start(&queries),
+            Request::Parse { edits, text } => {
+                let answer = self.parse(&edits, &text);
+                if self.structure.is_some() || self.injections.is_some() {
+                    self.text = text;
+                }
+                answer
+            }
+            Request::Look => self.look(),
         }
     }
 
     /// The parser and the queries. The answer names the captures, in the order of their indices.
-    fn start(&mut self, highlights: &str, folds: Option<&str>) -> (u32, Vec<u8>) {
+    fn start(&mut self, queries: &Queries) -> (u32, Vec<u8>) {
         let mut parser = Parser::new();
         if let Err(error) = parser.set_language(&self.language) {
             return failed(&format!("the language of the grammar: {error}"));
         }
-        let highlights = match Query::new(&self.language, highlights) {
+        let highlights = match Query::new(&self.language, &queries.highlights) {
             Ok(query) => query,
             Err(error) => return invalid_query(0, &error),
         };
-        let folds = match folds.map(|folds| Query::new(&self.language, folds)) {
-            None => None,
-            Some(Ok(query)) => Some(query),
-            Some(Err(error)) => return invalid_query(1, &error),
-        };
+        let others = [&queries.folds, &queries.structure, &queries.injections];
+        let mut read: [Option<Query>; 3] = [None, None, None];
+        for (at, query) in others.into_iter().enumerate() {
+            read[at] = match query
+                .as_ref()
+                .map(|query| Query::new(&self.language, query))
+            {
+                None => None,
+                Some(Ok(query)) => Some(query),
+                Some(Err(error)) => return invalid_query(at as u32 + 1, &error),
+            };
+        }
         let mut writer = Writer::default();
         writer.u32(protocol::PROTOCOL);
         writer.number(highlights.capture_names().len());
@@ -109,8 +130,9 @@ impl Grammar {
         }
         self.parser = Some(parser);
         self.highlights = Some(highlights);
-        self.folds = folds;
+        [self.folds, self.structure, self.injections] = read;
         self.tree = None;
+        self.text = Vec::new();
         (protocol::STARTED, writer.0)
     }
 
@@ -183,6 +205,45 @@ impl Grammar {
             }
         }
         (protocol::COLOURED, writer.0)
+    }
+
+    /// What the text of the last parse declares, and its pieces in other languages.
+    fn look(&self) -> (u32, Vec<u8>) {
+        let Some(tree) = &self.tree else {
+            return failed("a look before a text");
+        };
+        let mut writer = Writer::default();
+        match &self.structure {
+            None => writer.u32(0),
+            Some(query) => {
+                let symbols = looks::symbols(query, tree, &self.text);
+                writer.u32(1);
+                writer.number(symbols.len());
+                for symbol in symbols {
+                    let names = query.capture_names();
+                    let kind = names.get(symbol.capture as usize).copied();
+                    writer.bytes(kind.unwrap_or_default().as_bytes());
+                    for range in [symbol.range, symbol.name] {
+                        writer.number(range.start);
+                        writer.number(range.end);
+                    }
+                }
+            }
+        }
+        match &self.injections {
+            None => writer.u32(0),
+            Some(query) => {
+                let pieces = looks::pieces(query, tree, &self.text);
+                writer.u32(1);
+                writer.number(pieces.len());
+                for piece in pieces {
+                    writer.number(piece.range.start);
+                    writer.number(piece.range.end);
+                    writer.bytes(piece.language.as_bytes());
+                }
+            }
+        }
+        (protocol::LOOKED, writer.0)
     }
 }
 

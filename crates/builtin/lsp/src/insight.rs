@@ -237,7 +237,8 @@ impl CodeInsightHandler for Lsp {
             if !self.can("documentHighlightProvider") {
                 return Ok(Vec::new());
             }
-            self.highlights_at(place).await
+            let server = self.server_of(&place.document.path).await;
+            server.highlights_at(place).await
         })
     }
 
@@ -267,7 +268,8 @@ impl CodeInsightHandler for Lsp {
             if !self.can("inlayHintProvider") {
                 return Ok(Vec::new());
             }
-            self.hints_of(document, lines).await
+            let server = self.server_of(&document.path).await;
+            server.hints_of(document, lines).await
         })
     }
 
@@ -279,7 +281,11 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.hierarchy_at(place, hierarchy).await
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
+            let server = self.server_of(&place.document.path).await;
+            server.hierarchy_at(place, hierarchy).await
         })
     }
 
@@ -291,7 +297,8 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<HierarchyCall>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.calls_of(&data, direction).await
+            let server = self.server_of_data(&data).await;
+            server.calls_of(&data, direction).await
         })
     }
 
@@ -303,7 +310,8 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.types_of(&data, direction).await
+            let server = self.server_of_data(&data).await;
+            server.types_of(&data, direction).await
         })
     }
 
@@ -327,7 +335,8 @@ impl CodeInsightHandler for Lsp {
             {
                 return shown.map(|edits| Some(edits).filter(|edits| !edits.is_empty()));
             }
-            self.preview_of_action(document, data).await
+            let server = self.server_of(&document.path).await;
+            server.preview_of_action(document, data).await
         })
     }
 
@@ -339,7 +348,8 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<TypeMethod, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.method_of(&data, &name).await
+            let server = self.server_of_data(&data).await;
+            server.method_of(&data, &name).await
         })
     }
 
@@ -350,7 +360,11 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.members_of(&document).await
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
+            let server = self.server_of(&document.path).await;
+            server.members_of(&document).await
         })
     }
 
@@ -361,7 +375,11 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.inherited_at(&place).await
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
+            let server = self.server_of(&place.document.path).await;
+            server.inherited_at(&place).await
         })
     }
 
@@ -372,7 +390,11 @@ impl CodeInsightHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.sources_at(place).await
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
+            let server = self.server_of(&place.document.path).await;
+            server.sources_at(place).await
         })
     }
 }

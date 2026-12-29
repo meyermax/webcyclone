@@ -69,6 +69,7 @@ pub fn plugin(id: &str, contributions: Vec<Contribution>) -> Plugin {
                 locale: "en".into(),
                 toml: "title = \"Title\"".into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -692,6 +693,7 @@ where
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin((self.0)(match event {
             ProjectEvent::TrustChanged(is_trusted) => format!("trusted {is_trusted}"),
+            ProjectEvent::ProgramEnded(end) => format!("{:?} ended {:?}", end.program, end.code),
             ProjectEvent::FilesChanged(files) => {
                 let paths = files.into_iter().map(|file| format!(" {}", file.path));
                 format!("files{}", paths.collect::<String>())

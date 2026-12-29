@@ -293,7 +293,8 @@ pub(crate) fn strip(s: &Window, tab: u64) -> Option<El> {
 
 pub(super) fn overlay(s: &Window) -> Option<El> {
     let asked = s.projects.trust.question.as_ref()?;
-    let look = &s.look;
+    // Whatever theme a plugin gave the window: the person sees what they allow.
+    let look = &crate::theme::of_questions(s);
     let words = Words {
         key: "trust-dialog",
         title_key: TRUST_QUESTION_ID,

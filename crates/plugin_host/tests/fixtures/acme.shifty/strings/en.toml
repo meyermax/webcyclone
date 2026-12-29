@@ -1,0 +1,4 @@
+name = "Shifty"
+go = "Read a Note"
+language = "Acme Shift"
+server = "Acme Serve"

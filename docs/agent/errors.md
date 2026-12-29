@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `service-tree`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docker`, `docs`, `documents`, `downloads`, `editor`, `endpoints`, `file-templates`, `git`, `grammar`, `host`, `icons`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `markdown`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `runs`, `scratches`, `search`, `secrets`, `service-tree`, `settings`, `shell`, `status-bar`, `storage`, `strings`, `styles`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -98,6 +98,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `contribution.foreign-id`: the id of a contribution does not start with the id of its plugin, or a pick list is shown over a status item of another plugin. Fix: name every contribution `<plugin id>.<name>`, and show a pick list over a status item of the same plugin or in the middle.
 - `contribution.invalid-id`: the id of a contribution in plugin.toml is not an id: segments of lowercase letters, digits and single dashes joined with dots. Fix: correct the id; the id of a contribution starts with the id of the plugin, such as `acme.hello.greet`.
 - `contribution.only-one`: the extension point takes one contribution in the whole application, such as the terminal or version control, and another plugin has it. Fix: report it: it is a mistake of WebCyclone.
+- `contribution.too-many`: plugin.toml contributes more of a kind than a person can use, or a contribution has a longer list than that: 5 status items, 10 windows, 30 items in one menu, 200 notifications, 1000 commands, 4 buttons of a notification; the plugin is not registered. Fix: keep the ones people use; what depends on data is an item of a list or a row of a window, not a contribution.
 - `contribution.trust`: the plugin contributes to an extension point closed to its trust level, such as background tasks, downloads, editor views, native windows or version control for a third-party plugin. Fix: remove the contribution from plugin.toml: the point is not open to third-party plugins.
 - `contribution.unknown`: the call names a pick list, text prompt, confirmation, decoration source or other contribution that is not registered. Fix: correct the id, or add the contribution (`[[pick-list]]`, `[[text-prompt]]`, `[[confirmation]]`, `[[decoration-source]]`) to plugin.toml.
 
@@ -240,6 +241,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 - `host.not-connected`: the service is not in this build of WebCyclone, or it was called through a host that belongs to no plugin. Fix: report it: it is a mistake of WebCyclone.
 
+## `icons` — Other
+
+- `icons.invalid-picture`: a `picture` of plugin.toml is not a file `.svg` in the folder `icons` of the plugin, or a file there is not a picture of shapes: it has a script, a link, a style or a text, or is larger than 16 KiB; or, while the plugin works, the window cannot draw it: it has no `viewBox`, is too large or has too many shapes. Fix: put the file into `icons/` and name it `icons/<name>.svg`; keep only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon` in it, and a `viewBox` of 1 to 4096 a side.
+
 ## `keymap` — Keys and the keymap
 
 - `keymap.invalid-file`: the keymap file of the user, `keymap.toml`, has errors, or is laid out so that the change would touch more than one entry. Fix: correct the file at the place named, with each `[[bindings]]` and `[[unbind]]` entry a table of its own, then repeat.
@@ -362,7 +367,9 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `plugin.no-default-export`: the entry file of the plugin exports no object by default, so it has no handlers. Fix: end `src/main.ts` with `export default { … } satisfies Plugin;` holding the handlers its contributions need.
 - `plugin.not-found`: no third-party plugin with this id is found in the project, or the folder of the settings has no global plugin with this id. Fix: take the id from plugins.list: it is the name of the folder of the plugin.
 - `plugin.not-frozen`: the plugin is not frozen: it runs from its sources. Fix: nothing to unfreeze; freeze it with plugins.freeze first if that was meant.
+- `plugin.not-installed`: a folder a person chose is not installed as a plugin: it has no plugin.toml, more than a plugin, a link out of it, or changed while it was copied. Fix: ask the person to choose the folder of the plugin alone; plugins.create makes a new plugin.
 - `plugin.not-now`: the plugin cannot be reloaded, frozen, tested or recorded now, or its command run: safe mode, an untrusted project or it is off; to be frozen, tested, recorded or run, also when it waits for permissions, failed to load or has no code. `plugins.reload` of a plugin that waits for permissions or failed is not refused: it answers that state. Fix: do what the `fix` of the error says for the state it names: a person answers the question about the permissions, turns the plugin on, trusts the project or starts WebCyclone without --safe-mode — an agent asks them to; a failed plugin is fixed in its files.
+- `plugin.not-removed`: the folder of a plugin that a person removes did not go to the Trash: it is where it was. Fix: ask the person to turn the plugin off, or to delete its folder in the Finder.
 - `plugin.not-text`: a file of the plugin is not UTF-8 text, or it holds the character NUL. Fix: save the file as UTF-8 text without NUL at the place the error names.
 - `plugin.npm-import`: the plugin imports a package of npm, a module of Node.js or a URL; a plugin has no npm packages. Fix: copy the code you need into the folder of the plugin and import it with a relative path, such as `./marks.ts`.
 - `plugin.out-of-memory`: the plugin used all of its memory; its instance is gone and the next call starts a new one. Fix: keep less in memory at the place the error names: smaller lists, no growing caches, read files in parts.
@@ -413,6 +420,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `processes.not-running`: the process has ended, or the number is not one `processes.start` gave. Fix: pass the number `processes.start` returned; start the process again when it has ended.
 - `processes.outside-project`: the directory of `processes.start` or `terminals.run` is not in the project by its real path, or has `..`. Fix: run the program in the root of the project or a directory in it, without `..` and links that lead out.
 - `processes.queue-full`: more than 16 MiB wait to be written to the process: it does not read its input. Fix: kill the process with `processes.kill` and start it again, or write less.
+- `processes.too-many`: the plugin runs 16 programs with `processes.start` already, or 8 in the terminal, or started 20 in the terminal within a minute. Fix: wait for the end of one — read it to `exited` or end it with `processes.kill` — before the next is started.
 - `processes.unknown`: `processes.start` names a process that is not a registered `[[process]]`. Fix: add the `[[process]]` with this id to plugin.toml, or correct the id.
 - `processes.untrusted`: the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project. Fix: ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted.
 
@@ -516,6 +524,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `strings` — Texts of plugins
 
 - `strings.invalid-resource`: a file `strings/<language>.toml` of the plugin is not valid: not TOML, a value that is not a string, a text given twice, or a language given twice. Fix: keep only tables and strings in the file, one text per key; a quoted key with dots is the same as a table.
+- `strings.invalid-title`: the text of a `title-key`, a `name-key` or another title of plugin.toml has a line break, a control character or a mark of direction, or is longer than 200 characters. Fix: write a short title of one line in every language; what needs more words is a description or the text of a notification.
 - `strings.missing-text`: a `*-key` in plugin.toml names a text that `strings/en.toml` lacks, or one that is empty in a language. Fix: add the text under that key to `strings/en.toml` and the other languages, or correct the key in plugin.toml.
 
 ## `styles` — Style sheets

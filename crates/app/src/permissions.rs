@@ -2,24 +2,35 @@
 //!
 //! The question never jumps up by itself: while a plugin asks, the window shows a notification with a button, and the
 //! button — or the command `app.plugin-permissions`, which the window Plugins gives with the id of a plugin — shows the
-//! question. The window of the question on Rune comes with the window of third-party plugins (stage S, station S7): until
-//! then the command says that this build has no window for it, and a plugin that asks for permissions waits.
+//! question: a card in the corner with a check box for each thing (`webcyclone_ui::consents`, docs/decisions/0214). It is
+//! about the plugin as it is then: when its code, its request or the answer changes, it is asked anew, and an answer is
+//! for the content of the folder that the question was about.
 //!
 //! No call of a plugin gives permissions (AG-5): the answer is a button of a window, not a command, and the two commands
-//! here are refused to every plugin (`core::PERSON_ONLY_COMMANDS`).
+//! here are refused to every plugin and every agent (`core::PERSON_ONLY_COMMANDS`).
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
 use webcyclone_core::{
-    NotificationStore, Permission, Runtime, Scope,
+    GrantPlace, NotificationStore, Permission, Runtime, Scope,
     api::{
         commands::Argument, errors::ApiError, manifest::Permissions,
         notifications::Notifications as _, texts::MessageArgument, values::Value,
     },
+    shown_text_problem,
 };
-use webcyclone_plugin_host::lifecycle::{Answers, PluginStatus, ProjectPlugins};
-use webcyclone_ui::messages::Messages;
+use webcyclone_plugin_host::lifecycle::{Answers, Origin, PluginStatus, ProjectPlugins, Says};
+use webcyclone_ui::{
+    bell::Bell,
+    consents::{self, Choice, Consent, Consents, Risk},
+    messages::Messages,
+};
 
 use crate::{program::Program, projects::Application};
 
@@ -84,19 +95,24 @@ pub fn lines_with_programs(
                 },
                 Permission::Network(host) => t!("permissions.network", host = host).into_owned(),
                 Permission::Process(program) => {
-                    let own = programs.iter().find(|(own, _)| own == program);
-                    match own {
-                        Some((_, arguments)) => {
-                            let arguments = arguments.join(" ");
-                            t!(
-                                "permissions.process_of_plugin",
-                                program = program,
-                                arguments = arguments
-                            )
-                            .into_owned()
-                        }
-                        None => t!("permissions.process", program = program).into_owned(),
+                    let mut own = programs.iter().filter(|(own, _)| own == program).peekable();
+                    let is_own = own.peek().is_some();
+                    let arguments = own.map(|(_, arguments)| arguments.join(" "));
+                    let arguments: BTreeSet<String> = arguments
+                        .filter(|arguments| !arguments.is_empty())
+                        .map(|arguments| format!("\"{arguments}\""))
+                        .collect();
+                    let arguments = arguments.into_iter().collect::<Vec<_>>().join(", ");
+                    match (is_own, arguments.is_empty()) {
+                        (false, _) => t!("permissions.process", program = program),
+                        (true, true) => t!("permissions.process_of_plugin", program = program),
+                        (true, false) => t!(
+                            "permissions.process_of_plugin_with",
+                            program = program,
+                            arguments = arguments
+                        ),
                     }
+                    .into_owned()
                 }
                 Permission::ReadClipboard => t!("permissions.clipboard_read").into_owned(),
                 Permission::WriteClipboard => t!("permissions.clipboard_write").into_owned(),
@@ -133,6 +149,16 @@ fn plugin_of(args: &[Argument], statuses: &[PluginStatus]) -> Option<PluginStatu
 }
 
 impl PluginPermissions {
+    fn of(project: &Application, program: &Program) -> Self {
+        Self {
+            plugins: project.plugins.clone(),
+            answers: program.answers.clone(),
+            messages: project.messages.clone(),
+            runtime: project.runtime.clone(),
+            notifications: project.services.notifications.clone(),
+        }
+    }
+
     /// Shows the notification while a plugin of the project asks, hides it when none does.
     pub(crate) fn follow(&self) {
         let this = self.clone();
@@ -213,31 +239,368 @@ impl PluginPermissions {
     }
 }
 
-/// What the person answers a plugin of the project in front that asks: it may do all it asks for, or it is not asked again
-/// until that changes (PL-15). The question with its lines is of the windows of third-party plugins (RS-7); an unknown
-/// plugin and one that asks for nothing have no answer.
-pub fn answer(s: &webcyclone_ui::State, plugin: &str, allow: bool) {
+/// What a person says about what a plugin asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// It may do these, and nothing else of what it asks for; `follows_edits`: whatever its code will be.
+    Allowed {
+        what: BTreeSet<Permission>,
+        follows_edits: bool,
+    },
+    /// Nothing new: the code they allowed something keeps that.
+    Refused,
+    /// Nothing at all.
+    TakenBack,
+}
+
+/// Why a plugin is asked about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    /// A person never answered about it.
+    First,
+    /// Its code is another one than they answered about.
+    OtherCode,
+    /// It asks for more than before.
+    More,
+    /// Nothing is asked: the person looks at what they said.
+    Review,
+}
+
+/// What the question about a plugin is about. Another one than the question shows makes another question.
+#[derive(Clone, Debug, PartialEq)]
+struct About {
+    id: String,
+    origin: Origin,
+    name: String,
+    version: String,
+    author: Option<String>,
+    folder: String,
+    place: GrantPlace,
+    code: String,
+    requested: Permissions,
+    programs: Vec<(String, Vec<String>)>,
+    /// What it has, or had before its code changed.
+    allowed: BTreeSet<Permission>,
+    new: BTreeSet<Permission>,
+    why: Why,
+    /// What agents did to it: made it, changed its code.
+    by_agents: (bool, bool),
+    follows_edits: bool,
+    says: Says,
+}
+
+/// The folder as a person writes it: from the home directory.
+pub(crate) fn folder_of_a_person(folder: &Path) -> String {
+    let home = std::env::home_dir();
+    match home.and_then(|home| folder.strip_prefix(home).ok().map(ToOwned::to_owned)) {
+        Some(inside) => format!("~/{}", inside.display()),
+        None => folder.display().to_string(),
+    }
+}
+
+/// The name of a plugin in a question of WebCyclone: its own, unless it reads as something else — the product, a line
+/// break —, which the registry would refuse later: then its id.
+pub(crate) fn name_to_ask(id: &str, name: Option<&str>) -> String {
+    let name = name.filter(|name| webcyclone_core::third_party_plugin_name(name, id).is_ok());
+    name.unwrap_or(id).to_owned()
+}
+
+/// The line of a question that says who made a plugin; nothing when it does not say, or says it as the program would.
+pub(crate) fn made_by(id: &str, author: Option<&str>) -> Option<String> {
+    let author = author.filter(|it| webcyclone_core::third_party_plugin_name(it, id).is_ok())?;
+    Some(t!("permissions.author", author = author).into_owned())
+}
+
+impl PluginPermissions {
+    /// What the plugin is asked about now; `None`: it is gone, off, not read, or asks for nothing.
+    fn about(&self, id: &str, origin: Origin) -> Option<About> {
+        let mut statuses = self.plugins.statuses().into_iter();
+        let status = statuses.find(|status| status.id == id && status.origin == origin)?;
+        let (place, code) = (status.place.clone()?, status.code.clone()?);
+        let requested = status.requested.clone()?;
+        let all = Permission::all(&requested);
+        if all.is_empty() {
+            return None;
+        }
+        let granted = Permission::all(&status.granted.clone().unwrap_or_default());
+        let (why, allowed) = match &status.asking {
+            Some(asking) if asking.meanwhile.is_none() => (Why::First, BTreeSet::new()),
+            Some(asking) if !asking.before.is_empty() => (Why::OtherCode, asking.before.clone()),
+            Some(_) => (Why::More, granted),
+            None => (Why::Review, granted),
+        };
+        let new = match &status.asking {
+            Some(asking) => asking.new.clone(),
+            None => BTreeSet::new(),
+        };
+        let grant = self.answers.grant(id, &place);
+        Some(About {
+            name: name_to_ask(id, status.name.as_deref()),
+            version: status.version.clone().unwrap_or_default(),
+            author: status.author.clone(),
+            folder: folder_of_a_person(&status.folder),
+            by_agents: (
+                self.made_by_agent(&status),
+                self.code_changed_by_agent(&status),
+            ),
+            follows_edits: grant.is_some_and(|grant| grant.follows_edits),
+            id: status.id,
+            origin,
+            place,
+            code,
+            requested,
+            programs: status.programs,
+            allowed,
+            new,
+            why,
+            says: status.says,
+        })
+    }
+
+    /// Shows the question until it is answered, closed, or there is nothing to ask any more.
+    async fn ask(self, id: String, origin: Origin, consents: Consents, bell: Bell) {
+        let changes = self.plugins.subscribe();
+        let mut why = None;
+        while let Some(about) = self.about(&id, origin) {
+            // Answered in another window of the plugin meanwhile.
+            if about.why == Why::Review && why.is_some_and(|why| why != Why::Review) {
+                return;
+            }
+            why = Some(about.why);
+            let waiting = consents.ask(about.consent(), bell.clone());
+            let answered = async { Some(waiting.answer().await) };
+            let changed = async {
+                while changes.recv().await.is_ok() {
+                    if self.about(&id, origin).as_ref() != Some(&about) {
+                        break;
+                    }
+                }
+                None
+            };
+            match futures_lite::future::or(answered, changed).await {
+                Some(Some(answer)) => return self.write(&about, about.said(answer)),
+                // Closed: it asks on, with its notification.
+                Some(None) => return,
+                None => {}
+            }
+        }
+    }
+
+    /// Keeps what the person said about the plugin as it was then. Writes a file: not on the thread that draws.
+    fn write(&self, about: &About, said: Said) {
+        let (id, place, code) = (&about.id, &about.place, &about.code);
+        let (answers, requested) = (&self.answers, &about.requested);
+        let written = match said {
+            Said::Allowed {
+                what,
+                follows_edits,
+            } => answers.answer(id, place, requested, &what, code, follows_edits),
+            Said::Refused => answers.refuse(id, place, requested, code),
+            Said::TakenBack => answers.revoke(id, place, requested, code),
+        };
+        if let Err(error) = written {
+            self.messages.command_failed(error);
+        }
+    }
+}
+
+/// A program reaches everything the person does, whatever else was allowed or refused; the rest of what is dangerous
+/// reaches what it names.
+fn risk_of(permission: &Permission) -> Risk {
+    match permission {
+        Permission::Process(_) => Risk::High,
+        permission if permission.is_dangerous() => Risk::Caution,
+        _ => Risk::Ordinary,
+    }
+}
+
+/// What the disk says of the place outside of the project that a permission names: it is not there — it may come, and then
+/// it is allowed as well —, or a link leads from it, and what is allowed is where that leads. Looks at the disk.
+fn mark_of_a_place(permission: &Permission) -> Option<String> {
+    let (Permission::ReadFiles(Scope::Path(path)) | Permission::WriteFiles(Scope::Path(path))) =
+        permission
+    else {
+        return None;
+    };
+    let place = match path.strip_prefix("~/") {
+        // Where the home directory itself is says nothing of the place.
+        Some(rest) => {
+            let home = std::env::home_dir()?;
+            std::fs::canonicalize(&home).unwrap_or(home).join(rest)
+        }
+        None => PathBuf::from(path),
+    };
+    let real = match std::fs::canonicalize(&place) {
+        Ok(real) => real,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Some(t!("permissions.not_there").into_owned());
+        }
+        Err(_) => return None,
+    };
+    // `/tmp` and `/etc` of macOS are in `/private`, and its disk does not tell the cases of a name apart.
+    let is_the_place = [Path::new("/"), Path::new("/private")].iter().any(|root| {
+        let place = root.join(place.strip_prefix("/").unwrap_or(&place));
+        place.as_os_str().eq_ignore_ascii_case(real.as_os_str())
+    });
+    let leads = folder_of_a_person(&real);
+    let leads = match shown_text_problem(&leads) {
+        Some(_) => leads.escape_debug().to_string(),
+        None => leads,
+    };
+    (!is_the_place).then(|| t!("permissions.leads_to", path = leads).into_owned())
+}
+
+impl About {
+    /// The question. Looks at the disk: not on the thread that draws.
+    fn consent(&self) -> Consent {
+        let name = &self.name;
+        let (title, note, refuse) = match self.why {
+            Why::First => (
+                t!("permissions.question", name = name),
+                t!("permissions.note_first"),
+                t!("permissions.dont_allow"),
+            ),
+            Why::OtherCode => (
+                t!("permissions.question_changed", name = name),
+                t!("permissions.note_changed"),
+                t!("permissions.dont_allow"),
+            ),
+            Why::More => (
+                t!("permissions.question_more", name = name),
+                t!("permissions.note_more"),
+                t!("permissions.keep_as_it_is"),
+            ),
+            Why::Review => (
+                t!("permissions.question_review", name = name),
+                t!("permissions.note_review"),
+                t!("permissions.allow_nothing"),
+            ),
+        };
+        let mut who = vec![
+            t!(
+                "permissions.who",
+                name = name,
+                id = self.id,
+                version = self.version
+            )
+            .into_owned(),
+        ];
+        who.extend(made_by(&self.id, self.author.as_deref()));
+        match self.by_agents {
+            (true, _) => who.push(t!("permissions.made_by_an_agent").into_owned()),
+            (false, true) => who.push(t!("permissions.changed_by_an_agent").into_owned()),
+            (false, false) => {}
+        }
+        let folder = &self.folder;
+        who.push(match self.origin {
+            Origin::Global => t!("permissions.installed_global", folder = folder).into_owned(),
+            Origin::Project => t!("permissions.installed_project", folder = folder).into_owned(),
+        });
+        let asked: Vec<Permission> = Permission::all(&self.requested).into_iter().collect();
+        let lines = lines_with_programs(&self.requested, &self.new, &self.programs);
+        let choices = asked.iter().zip(lines).map(|(permission, line)| {
+            let mut choice = Choice::new(&line.text).with_words(self.says.about(permission));
+            let is_allowed = permission.is_in(&self.allowed);
+            if self.why == Why::More && line.is_new {
+                choice.marks.push(t!("permissions.new").into_owned());
+            }
+            if self.why == Why::OtherCode && is_allowed {
+                choice.marks.push(t!("permissions.before").into_owned());
+            }
+            choice.marks.extend(mark_of_a_place(permission));
+            choice.risk = risk_of(permission);
+            match choice.risk {
+                Risk::High => choice.marks.push(t!("permissions.high_risk").into_owned()),
+                Risk::Caution => choice.marks.push(t!("permissions.caution").into_owned()),
+                Risk::Ordinary => {}
+            }
+            choice.is_ticked = is_allowed;
+            // Who may change files may read them.
+            if let Permission::ReadFiles(place) = permission {
+                let writes = Permission::WriteFiles(place.clone());
+                choice.comes_with = asked.iter().position(|other| *other == writes);
+            }
+            choice
+        });
+        Consent {
+            about: about_a_plugin(&self.id),
+            title: title.into_owned(),
+            who,
+            choices: choices.collect(),
+            note: note.into_owned(),
+            keeps: Some((
+                t!("permissions.follows_edits").into_owned(),
+                self.follows_edits,
+            )),
+            allow: t!("permissions.allow").into_owned(),
+            refuse: refuse.into_owned(),
+            ..Consent::default()
+        }
+    }
+
+    /// The answer of the card in the words of the permissions.
+    fn said(&self, answer: consents::Answer) -> Said {
+        match answer {
+            consents::Answer::Allowed(given) => {
+                let asked = Permission::all(&self.requested).into_iter();
+                let given_ones = asked.zip(given.choices).filter(|(_, is_given)| *is_given);
+                Said::Allowed {
+                    what: given_ones.map(|(permission, _)| permission).collect(),
+                    follows_edits: given.keeps,
+                }
+            }
+            consents::Answer::Refused if self.why == Why::Review => Said::TakenBack,
+            consents::Answer::Refused => Said::Refused,
+        }
+    }
+}
+
+/// What the questions of the window call the one about the permissions of this plugin.
+fn about_a_plugin(id: &str) -> String {
+    format!("permissions {id}")
+}
+
+/// Shows the question about the plugin the command names, or about the first that asks ([`PLUGIN_PERMISSIONS`]).
+pub(crate) fn ask(
+    project: &Application,
+    args: &[Argument],
+    program: &Program,
+    bell: Bell,
+) -> Result<(), ApiError> {
+    let named = args.iter().any(|arg| arg.name == PLUGIN_ARGUMENT);
+    let Some(status) = plugin_of(args, &project.plugins.statuses()) else {
+        return match named {
+            true => Err(unknown_plugin(PLUGIN_PERMISSIONS, args)),
+            // Whoever asked was answered meanwhile.
+            false => Ok(()),
+        };
+    };
+    let consents = project.consents.clone();
+    if consents.raise(&about_a_plugin(&status.id)) {
+        bell.ring();
+        return Ok(());
+    }
+    let asking = PluginPermissions::of(project, program);
+    let asked = asking.ask(status.id, status.origin, consents, bell);
+    project.runtime.spawn(Box::pin(asked));
+    Ok(())
+}
+
+/// What the person says about a plugin of the project in front, without the question: for the tests of what follows.
+#[doc(hidden)]
+pub fn answer(s: &webcyclone_ui::State, plugin: &str, said: impl FnOnce(&Permissions) -> Said) {
     let Some(project) = crate::projects::active_project(s) else {
         return;
     };
-    let args = [Argument::new(PLUGIN_ARGUMENT, plugin)];
-    let Some(status) = plugin_of(&args, &project.plugins.statuses()) else {
-        return;
-    };
-    let (Some(place), Some(requested)) = (status.place, status.requested) else {
-        return;
-    };
     let program = crate::program::of_window(s);
-    let (answers, messages) = (program.answers.clone(), project.messages.clone());
-    program.spawn(async move {
-        let answered = match allow {
-            true => answers.allow(&status.id, &place, &requested),
-            false => answers.refuse(&status.id, &place, &requested),
-        };
-        if let Err(error) = answered {
-            messages.command_failed(error);
-        }
-    });
+    let asking = PluginPermissions::of(&project, &program);
+    let args = [Argument::new(PLUGIN_ARGUMENT, plugin)];
+    let status = plugin_of(&args, &project.plugins.statuses());
+    let about = status.and_then(|status| asking.about(&status.id, status.origin));
+    if let Some(about) = about {
+        let said = said(&about.requested);
+        program.spawn(async move { asking.write(&about, said) });
+    }
 }
 
 /// Takes back everything a person allowed the plugin the command names ([`REVOKE_PLUGIN_PERMISSIONS`]).
@@ -247,24 +610,19 @@ pub(crate) fn revoke(
     program: &Program,
 ) -> Result<(), ApiError> {
     let Some(status) = plugin_of(args, &project.plugins.statuses()) else {
-        return Err(unknown_plugin(args));
+        return Err(unknown_plugin(REVOKE_PLUGIN_PERMISSIONS, args));
     };
-    let (Some(place), Some(requested)) = (status.place, status.requested) else {
+    let asking = PluginPermissions::of(project, program);
+    let Some(about) = asking.about(&status.id, status.origin) else {
         return Ok(());
     };
-    let (answers, messages) = (program.answers.clone(), project.messages.clone());
-    program.spawn(async move {
-        if let Err(error) = answers.revoke(&status.id, &place, &requested) {
-            messages.command_failed(error);
-        }
-    });
+    program.spawn(async move { asking.write(&about, Said::TakenBack) });
     Ok(())
 }
 
-fn unknown_plugin(args: &[Argument]) -> ApiError {
+pub(crate) fn unknown_plugin(command: &str, args: &[Argument]) -> ApiError {
     let named = args.iter().find(|arg| arg.name == PLUGIN_ARGUMENT);
     let named = named.map_or_else(String::new, |arg| format!("{:?}", arg.value));
-    let command = REVOKE_PLUGIN_PERMISSIONS;
     webcyclone_core::ErrorCode::PluginUnknown.error(
         t!("permissions.unknown_place", command = command),
         t!("permissions.unknown", plugin = named),

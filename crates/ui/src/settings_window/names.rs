@@ -293,6 +293,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.hard-wrap-at" => t!("settings_names.editor_hard_wrap_at"),
         "editor.visual-guides" => t!("settings_names.editor_visual_guides"),
         "editor.file-types" => t!("settings_names.editor_file_types"),
+        "editor.files-of-plugins" => t!("settings_names.editor_files_of_plugins"),
+        "editor.typescript-answers" => t!("settings_names.editor_typescript_answers"),
         "editor.colors-by-meaning" => t!("settings_names.editor_colors_by_meaning"),
         "editor.color-of-each-variable" => t!("settings_names.editor_color_of_each_variable"),
         "editor.intention-bulb" => t!("settings_names.editor_intention_bulb"),

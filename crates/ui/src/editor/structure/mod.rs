@@ -22,6 +22,7 @@ mod grow;
 mod names;
 mod parts;
 mod read;
+pub mod rules;
 mod scopes;
 
 #[cfg(test)]
@@ -198,6 +199,8 @@ pub struct Structure {
     pub(in crate::editor) imports: Vec<Range<usize>>,
     /// The regions a person marked in comments, with the comments.
     pub(in crate::editor) customs: Vec<Range<usize>>,
+    /// The strings and the comments are the ones of the grammar of the language ([`rules`]).
+    pub(in crate::editor) is_by_a_grammar: bool,
 }
 
 impl Structure {
@@ -206,6 +209,16 @@ impl Structure {
     /// keeps.
     pub fn of(language: &str, text: &str) -> Self {
         read::read(language, text)
+    }
+
+    /// Reads a text of a language of a plugin whose grammar has read it: `known` are the strings and the comments.
+    pub fn by_a_grammar(language: &str, text: &str, known: &[rules::Known]) -> Self {
+        read::by_the_rules(
+            language,
+            text,
+            &rules::of(language).unwrap_or_default(),
+            Some(known),
+        )
     }
 
     pub fn nodes(&self) -> &[Node] {

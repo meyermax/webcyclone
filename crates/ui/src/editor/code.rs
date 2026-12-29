@@ -127,16 +127,27 @@ pub const AS_TEXT: [Syntax; 6] = [
 pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
     let mut theme = theme_of(look);
     if has_tags(language) {
-        let color = match look.dark {
-            true => Color::srgb(DARK_TAG),
-            // Of `main` in the light appearance.
-            false => theme.color(Syntax::Keyword),
-        };
-        theme = theme.with(TAG, color);
+        theme = with_tags(theme, look.dark);
     }
     if language == PATCH {
         theme = theme.with(TAG, look.color(ColorRole::Error));
     }
+    color_schemes::paint(look, language, theme)
+}
+
+/// The colors of a language that has tags.
+fn with_tags(theme: SyntaxTheme, is_dark: bool) -> SyntaxTheme {
+    let color = match is_dark {
+        true => Color::srgb(DARK_TAG),
+        // Of `main` in the light appearance.
+        false => theme.color(Syntax::Keyword),
+    };
+    theme.with(TAG, color)
+}
+
+/// The colors of a language of a plugin with a grammar (PL-11), whose query may name tags.
+pub fn theme_of_a_grammar(look: &Look, language: &str) -> SyntaxTheme {
+    let theme = with_tags(theme_of(look), look.dark);
     color_schemes::paint(look, language, theme)
 }
 
@@ -395,10 +406,16 @@ pub fn tokens(lexer: &str, text: &str) -> Vec<(Range<usize>, Syntax)> {
     let mut tokens = Vec::new();
     let mut found = Vec::new();
     let mut own = Kinds::new(lexer, text);
+    // Rune says where a line is by adding up all the lines before it, which took a minute for a text of 100 thousand
+    // lines. They come in their order here.
+    let mut next = 0;
     for line in 0..session.line_count() {
-        let Some(start) = session.line_byte_offset(line) else {
+        let start = next;
+        let Some(length) = session.line_text(line).map(str::len) else {
             break;
         };
+        let ending = session.line_ending(line);
+        next += length + ending.map_or(0, |ending| ending.len_bytes());
         found.clear();
         if session.line_highlights_into(line, &mut found).is_none() {
             break;
@@ -661,6 +678,23 @@ mod tests {
             (colors.palette)(&look)[0],
             syntax_theme(&look, "typescript").color(Syntax::Keyword)
         );
+    }
+
+    /// UI-12: a color is at the bytes of its word, whatever ends the lines before it: also an empty line, a letter of two
+    /// bytes, a `\r` alone, and no end at all.
+    #[test]
+    fn ui12_the_colors_are_at_their_bytes_whatever_ends_the_lines() {
+        let text = "const a = 1;\r\n\r\n// \u{434}\u{430}\nconst b = 2;\n\nconst c = 3;\rconst d = 4;\r\nconst e = 5;";
+        let kinds = kinds_of("typescript", text);
+        let of = |kind: Syntax| {
+            let kinds = kinds.iter();
+            let of_kind = kinds.filter(|(_, it)| KINDS[usize::from(*it) % KINDS.len()] == kind);
+            let words = of_kind.map(|(range, _)| text[range.clone()].trim_end());
+            words.collect::<Vec<_>>()
+        };
+        assert_eq!(of(Syntax::Keyword), ["const"; 5]);
+        assert_eq!(of(Syntax::Number), ["1", "2", "3", "4", "5"]);
+        assert_eq!(of(Syntax::Comment), ["// \u{434}\u{430}"]);
     }
 
     /// LG-001, ED-99: the files beside the code have the colors of the reference, in the editor and in the views of

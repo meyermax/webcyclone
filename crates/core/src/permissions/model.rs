@@ -201,18 +201,28 @@ pub fn allows_command(granted: &Permissions, command: &str) -> bool {
 }
 
 /// The host of a link with a scheme, in lower case, without the user and the port: `https://u@A.example:8080/x`
-/// → `a.example`. `None` when it has no host, such as `mailto:`.
+/// → `a.example`. `None` when it has no host, such as `mailto:`, or one that others may read otherwise: a browser takes a
+/// `\` for a `/`, so `https://a.example\@b.example` goes to `a.example`.
 pub fn host_of(url: &str) -> Option<String> {
     let (_, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('\\') {
+        return None;
+    }
     let host = authority.rsplit('@').next().unwrap_or_default();
-    let host = match host.strip_prefix('[') {
+    let (host, is_address) = match host.strip_prefix('[') {
         // An address of IPv6.
-        Some(inside) => inside.split(']').next().unwrap_or_default(),
-        None => host.split(':').next().unwrap_or_default(),
+        Some(inside) => (inside.split(']').next().unwrap_or_default(), true),
+        None => (host.split(':').next().unwrap_or_default(), false),
     };
+    let is_of_a_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '.' | '_');
+    let is_of_an_address = |c: char| c.is_ascii_hexdigit() || matches!(c, ':' | '.');
+    let is_read = host.chars().all(|c| match is_address {
+        true => is_of_an_address(c),
+        false => is_of_a_name(c),
+    });
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    (!host.is_empty()).then_some(host)
+    (is_read && !host.is_empty()).then_some(host)
 }
 
 /// Whether `network` names the host: as it is, or `*.domain` for its subdomains (not the domain itself).

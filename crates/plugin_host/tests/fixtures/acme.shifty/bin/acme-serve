@@ -1,0 +1,3 @@
+#!/bin/sh
+# What a person allowed: it does nothing.
+exit 0

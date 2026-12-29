@@ -8,6 +8,7 @@
 
 use std::{
     future::poll_fn,
+    sync::atomic::Ordering,
     task::{Poll, Waker},
     time::{Duration, Instant},
 };
@@ -31,6 +32,7 @@ use crate::{
     package_servers::Look,
     status::Shown,
     style::Style,
+    tsserver::Bridge,
     uri,
 };
 
@@ -41,12 +43,16 @@ const HELLO_TICKS: u32 = 60;
 /// A request that waits for so many ticks without a word from the server: it is not responding. Less than
 /// the 5 s after which the core gives up a request while the user types.
 const QUIET_TICKS: u32 = 3;
+/// The same of TypeScript 5 and 6, which does one thing after another: a search in a big project takes some seconds.
+const QUIET_TICKS_OF_THE_OLD: u32 = 15;
 /// Failures one after another before the server stays stopped.
 pub(crate) const MAX_FAILURES: u32 = 5;
 /// The first pause before a new start; it doubles with every failure.
 pub(crate) const FIRST_PAUSE: u32 = 500;
 /// A server that ran this long before it failed starts the count again.
 const LONG_RUN: Duration = Duration::from_secs(60);
+/// How long the next server waits for the first diagnostics of a server of a plugin that has said hello, in seconds.
+const SILENT_TICKS: u32 = 3;
 /// How many lines of what the server wrote to its error output and its log are kept.
 const LOG_LINES: usize = 30;
 const LONGEST_LINE: usize = 500;
@@ -59,6 +65,10 @@ enum Ended {
     },
     /// The program of a described server cannot start: it is not there, or not a program.
     CannotStart(ApiError),
+    /// TypeScript 5 or 6 of the project cannot start: there is no Node.js. With its version.
+    NoNode(String),
+    /// Nobody asked anything for a while: it starts again with the next question.
+    Asleep,
 }
 
 enum Next {
@@ -72,11 +82,21 @@ struct Ticks {
     since_start: u32,
     /// While something waits for an answer and the server says nothing.
     quiet: u32,
+    /// Since the client said something.
+    idle: u32,
+    /// Since the server said hello.
+    since_hello: u32,
 }
 
 impl Lsp {
     pub(crate) async fn conversation(&self) -> Result<(), ApiError> {
-        let result = self.serve().await;
+        let result = loop {
+            let result = self.serve().await;
+            // Somebody asked while it was falling asleep, and waits.
+            if !std::mem::take(&mut self.state().is_woken) {
+                break result;
+            }
+        };
         let (waiting, is_missed) = {
             let mut state = self.state();
             state.is_talking = false;
@@ -90,19 +110,39 @@ impl Lsp {
         if is_missed && self.own().is_some() {
             self.talk()?;
         }
+        // A document of the second server may have come while it ended.
+        let is_over = self.state().shown == Shown::Nothing && !self.is_given_away();
+        if is_over && self.is_second() && self.wants_server() {
+            self.talk()?;
+        }
         result
     }
 
     async fn serve(&self) -> Result<(), ApiError> {
+        {
+            let mut state = self.state();
+            (state.is_asleep, state.is_woken) = (false, false);
+        }
         loop {
             // Turned off while it ran: a restart that was asked for ends it instead (docs/decisions/0120).
             if self.is_off() {
                 self.end_turn();
                 self.state().package.is_opened = false;
+                self.take_back_the_problems();
                 return match self.own() {
                     Some(_) => self.say_nothing(),
                     None => self.show(Shown::Off),
                 };
+            }
+            // The person gave the files to the server of a plugin: two would say everything twice.
+            if self.is_given_away() {
+                self.end_turn();
+                return self.say_nothing();
+            }
+            // No open document has its version any more.
+            if self.is_second() && !self.wants_server() {
+                self.end_turn();
+                return self.show(Shown::Nothing);
             }
             // The projects that do not use a package see nothing of its server.
             if let Some(own) = self.own() {
@@ -119,6 +159,11 @@ impl Lsp {
                     }
                 }
             }
+            // Nobody allowed its program: it waits for no turn, and its item says why.
+            if let Some(refused) = self.refusal() {
+                self.end_turn();
+                return self.tell_refused(&refused);
+            }
             // One server of the process starts at a time, only for a project on the screen or one somebody waits for
             // (docs/decisions/0119). Meanwhile nothing goes on, and the indicator of operations shows nothing (UI-10).
             self.show(Shown::Waiting)?;
@@ -128,6 +173,10 @@ impl Lsp {
                 .take_turn(self.ids.conversation.clone())
                 .await?;
             self.state().holds_turn = true;
+            // The person gave the files away, or turned it off, while it waited.
+            if self.is_off() || self.is_given_away() {
+                continue;
+            }
             self.show(Shown::Starting)?;
             // The start of the server is an operation of the conversation until it answers (UI-10).
             let starting = Message::new("status.starting");
@@ -138,9 +187,11 @@ impl Lsp {
                 stoppable: false,
             }));
             let (wanted, memory) = (self.wanted_version(), self.wanted_memory());
+            let is_trusted = self.host.project.is_trusted();
             {
                 let mut state = self.state();
                 (state.wanted, state.memory) = (wanted, memory);
+                state.was_trusted = Some(is_trusted);
             }
             let Some(program) = self.program().await? else {
                 return Ok(());
@@ -154,6 +205,17 @@ impl Lsp {
                 Ended::Wanted => continue,
                 Ended::Failed { ran_long } => ran_long,
                 Ended::CannotStart(error) => return self.tell_cannot_start(&error),
+                // TypeScript 7 answers in its place.
+                Ended::NoNode(version) => {
+                    self.tell_no_node(&version)?;
+                    continue;
+                }
+                Ended::Asleep => {
+                    return self.show(match self.is_second() && !self.wants_server() {
+                        true => Shown::Nothing,
+                        false => Shown::Asleep,
+                    });
+                }
             };
             let failures = {
                 let mut state = self.state();
@@ -189,14 +251,24 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let mut command = self.under_python(&program.path, program.arguments.clone());
+        let memory = self.state().memory;
+        let is_old = program.library.is_some();
+        let mut arguments = program.arguments.clone();
+        // The limit of Node.js is an argument of it, before the script.
+        if let Some(megabytes) = memory.filter(|_| is_old) {
+            arguments.insert(0, format!("--max-old-space-size={megabytes}"));
+        }
+        let mut command = self.under_python(&program.path, arguments);
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
         }
         // TypeScript 7 is a program of Go, whose runtime reads the limit itself.
-        if let Some(megabytes) = self.state().memory {
+        if let Some(megabytes) = memory.filter(|_| !is_old) {
             let limit = EnvironmentVariable::set("GOMEMLIMIT", format!("{megabytes}MiB"));
             command.environment.push(limit);
+        }
+        if is_old {
+            self.state().node = Some((program.path.clone(), false));
         }
         let began = Instant::now();
         self.state().timing = Timing {
@@ -213,11 +285,18 @@ impl Lsp {
             Err(error) if self.described().is_some() && error.code == "processes.cannot-start" => {
                 return Ended::CannotStart(error);
             }
+            Err(error) if is_old && error.code == "processes.cannot-start" => {
+                self.note(format!("{}: {}", error.code, error.message));
+                self.state().node = Some((program.path, true));
+                return Ended::NoNode(program.version);
+            }
             Err(error) => {
                 self.note(format!("{}: {}", error.code, error.message));
                 return Ended::Failed { ran_long: false };
             }
         };
+        // It speaks another protocol: what goes to it and comes from it is translated.
+        let mut bridge = is_old.then(|| Bridge::new(&root.path, &program.version));
         {
             let mut state = self.state();
             state.process = Some(process);
@@ -254,10 +333,13 @@ impl Lsp {
             })
             .await;
             match next {
-                Next::Write(message) => self.write(process, message),
+                Next::Write(message) => {
+                    ticks.idle = 0;
+                    self.write(process, message, bridge.as_mut()).await;
+                }
                 Next::Tick => {
                     tick = self.host.background.sleep(TICK);
-                    self.tick(process, &mut ticks);
+                    self.tick(process, &mut ticks, bridge.as_ref());
                 }
                 Next::Read(output) => {
                     reading = self.host.processes.read(process);
@@ -265,7 +347,8 @@ impl Lsp {
                         Ok(ProcessOutput::Standard(bytes)) if !is_broken => {
                             self.heard(&mut ticks);
                             decoder.push(&bytes);
-                            is_broken = !self.take_messages(process, &mut decoder).await;
+                            let bridge = bridge.as_mut();
+                            is_broken = !self.take_messages(process, &mut decoder, bridge).await;
                         }
                         Ok(ProcessOutput::Standard(_)) => {}
                         Ok(ProcessOutput::Error(bytes)) => self.note_error_output(&bytes),
@@ -281,12 +364,33 @@ impl Lsp {
         }
     }
 
-    fn write(&self, process: u32, message: Outgoing) {
+    async fn write(&self, process: u32, message: Outgoing, bridge: Option<&mut Bridge>) {
         let body = match message {
             Outgoing::Body(body) => body,
             Outgoing::Later(make) => make(),
         };
-        let sent = self.host.processes.write(process, framing::frame(&body));
+        match bridge {
+            None => self.send(process, framing::frame(&body)),
+            Some(bridge) => {
+                // It is the JSON of this client.
+                bridge.hear_the_client(serde_json::from_slice(&body).unwrap_or_default());
+                self.carry(process, bridge).await;
+            }
+        }
+    }
+
+    /// Gives each side what the translation has for it, until there is nothing more.
+    async fn carry(&self, process: u32, bridge: &mut Bridge) {
+        for command in bridge.for_the_server() {
+            self.send(process, command);
+        }
+        for message in bridge.for_the_client() {
+            self.message(process, &message).await;
+        }
+    }
+
+    fn send(&self, process: u32, bytes: Vec<u8>) {
+        let sent = self.host.processes.write(process, bytes);
         if let Err(error) = sent
             && error.code == "processes.queue-full"
         {
@@ -298,10 +402,28 @@ impl Lsp {
     }
 
     /// The messages that are whole; `false` when the output is not the protocol.
-    async fn take_messages(&self, process: u32, decoder: &mut Decoder) -> bool {
+    async fn take_messages(
+        &self,
+        process: u32,
+        decoder: &mut Decoder,
+        mut bridge: Option<&mut Bridge>,
+    ) -> bool {
         loop {
             match decoder.next() {
-                Ok(Some(body)) => self.message(process, &body).await,
+                Ok(Some(body)) => {
+                    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+                        let text = String::from_utf8_lossy(&body);
+                        self.note(format!("a message that is not JSON: {text}"));
+                        continue;
+                    };
+                    match bridge.as_deref_mut() {
+                        None => self.message(process, &message).await,
+                        Some(bridge) => {
+                            bridge.hear_the_server(message);
+                            self.carry(process, bridge).await;
+                        }
+                    }
+                }
                 Ok(None) => return true,
                 Err(error) => {
                     self.note(format!(
@@ -314,12 +436,7 @@ impl Lsp {
         }
     }
 
-    async fn message(&self, process: u32, body: &[u8]) {
-        let Ok(message) = serde_json::from_slice::<Value>(body) else {
-            let text = String::from_utf8_lossy(body);
-            self.note(format!("a message that is not JSON: {text}"));
-            return;
-        };
+    async fn message(&self, process: u32, message: &Value) {
         let method = message.get("method").and_then(Value::as_str);
         let id = message.get("id").filter(|id| !id.is_null());
         match (method, id) {
@@ -340,7 +457,7 @@ impl Lsp {
                 let params = message.get("params").unwrap_or(&Value::Null);
                 self.notification(method, params);
             }
-            (None, Some(id)) => self.response(process, id, &message),
+            (None, Some(id)) => self.response(process, id, message),
             (None, None) => self.note("a message that is neither a request nor an answer".into()),
         }
     }
@@ -392,6 +509,7 @@ impl Lsp {
             let info = &result["serverInfo"]["version"];
             state.ready = Some(Ready {
                 version: info.as_str().unwrap_or(&program.version).to_owned(),
+                instead_of: program.instead_of,
                 origin: program.origin,
                 save,
                 pull,
@@ -415,6 +533,14 @@ impl Lsp {
         }
         self.pull_diagnostics();
         let _ = self.hide_missing();
+        let is_of_the_project = {
+            let state = self.state();
+            let ready = state.ready.as_ref();
+            ready.is_some_and(|ready| ready.instead_of.is_none())
+        };
+        if self.described().is_none() && is_of_the_project {
+            let _ = self.host.notifications.hide(crate::NO_NODE.into());
+        }
         let _ = self.show(Shown::Ready);
         // The start is over (UI-10).
         let work = self.state().progress.values().next_back().cloned();
@@ -449,6 +575,11 @@ impl Lsp {
                 Ok(json!(folder.into_iter().collect::<Vec<_>>()))
             }
             "workspace/applyEdit" => Ok(self.apply_edit(params).await),
+            // Files changed on the disk: what is wrong in the open ones is asked for again.
+            "workspace/diagnostic/refresh" => {
+                self.pull_diagnostics();
+                Ok(Value::Null)
+            }
             method if method.starts_with("workspace/") && method.ends_with("/refresh") => {
                 Ok(Value::Null)
             }
@@ -580,7 +711,7 @@ impl Lsp {
         let active = self.host.documents.active().map(|active| active.path);
         let ours = open
             .iter()
-            .filter(|document| self.serves(&document.language));
+            .filter(|document| self.serves_document(document));
         let mut ours: Vec<_> = ours.collect();
         ours.sort_by_key(|document| Some(&document.path) != active.as_ref());
         let first = ours.first().map(|document| document.indentation);
@@ -686,11 +817,12 @@ impl Lsp {
         Ok(documents)
     }
 
-    fn tick(&self, process: u32, ticks: &mut Ticks) {
+    fn tick(&self, process: u32, ticks: &mut Ticks, bridge: Option<&Bridge>) {
         ticks.since_start += 1;
-        // The person chose another TypeScript, or gave it more memory.
+        // The person chose another TypeScript or another Node.js, or gave it more memory.
         let now = (self.wanted_version(), self.wanted_memory());
-        let is_another = {
+        let has_another_node = self.has_another_node();
+        let is_another = has_another_node || {
             let state = self.state();
             now != (state.wanted.clone(), state.memory)
         };
@@ -699,20 +831,59 @@ impl Lsp {
             return;
         }
         self.follow_suggestions();
+        ticks.idle += 1;
+        if (bridge.is_some() || self.is_second()) && self.may_rest(ticks.idle) {
+            let _ = self.host.processes.kill(process);
+            return;
+        }
         let (starting, waits) = {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())
         };
-        ticks.quiet = match waits {
+        if !starting {
+            ticks.since_hello += 1;
+            // A server of a plugin may have nothing to say of its documents at all: the next one does not wait for that.
+            let is_at_work = !self.state().progress.is_empty();
+            if self.described().is_some() && ticks.since_hello >= SILENT_TICKS && !is_at_work {
+                self.end_turn();
+            }
+        }
+        // It says that it reads a project, and nothing more until it has.
+        let is_loading = bridge.is_some_and(Bridge::is_loading);
+        ticks.quiet = match waits && !is_loading {
             true => ticks.quiet + 1,
             false => 0,
+        };
+        let most = match bridge {
+            Some(_) => QUIET_TICKS_OF_THE_OLD,
+            None => QUIET_TICKS,
         };
         if starting && ticks.since_start >= HELLO_TICKS {
             self.note(format!("no answer to initialize in {HELLO_TICKS} s"));
             let _ = self.host.processes.kill(process);
-        } else if !starting && ticks.quiet >= QUIET_TICKS {
+        } else if !starting && ticks.quiet >= most {
             let _ = self.show(Shown::NotResponding);
         }
+    }
+
+    /// Whether nobody needs the server: a process of Node.js keeps a whole project in the memory. From now on it is asleep.
+    fn may_rest(&self, idle: u32) -> bool {
+        let after = match self.wants_server() {
+            true => &crate::RESTS_AFTER,
+            false => &crate::RESTS_ALONE_AFTER,
+        };
+        if idle < after.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut state = self.state();
+        let is_busy = !state.outgoing.is_empty() || !state.waiting.is_empty();
+        if state.ready.is_none() || is_busy || !state.progress.is_empty() {
+            return false;
+        }
+        // A question from now on waits for the next process.
+        state.ready = None;
+        state.is_asleep = true;
+        true
     }
 
     fn heard(&self, ticks: &mut Ticks) {
@@ -727,6 +898,9 @@ impl Lsp {
         let mut state = self.state();
         if std::mem::take(&mut state.restart) {
             return Ended::Wanted;
+        }
+        if state.is_asleep {
+            return Ended::Asleep;
         }
         let ran_long = state
             .ready

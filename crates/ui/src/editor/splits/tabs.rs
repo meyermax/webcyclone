@@ -58,6 +58,10 @@ impl Splits {
         self.twins.iter().find(|twin| twin.id == id)
     }
 
+    pub(in crate::editor) fn twins_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
+        self.twins.iter_mut()
+    }
+
     pub(in crate::editor) fn twin_mut(&mut self, id: u64) -> Option<&mut Tab> {
         self.twins.iter_mut().find(|twin| twin.id == id)
     }
@@ -202,6 +206,7 @@ impl Tab {
             near: Default::default(),
             parts: parts::OfTab::default(),
             told_selection: None,
+            compared: Default::default(),
         };
         twin.view().show_as(&self.view());
         twin.changes.show(&self.changes);

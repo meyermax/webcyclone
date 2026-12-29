@@ -16,6 +16,7 @@ use webcyclone_core::{
 };
 
 use crate::{
+    editor::grammars::Grammars,
     jobs::MainThread,
     messages::Messages,
     project::Project,
@@ -47,6 +48,7 @@ pub trait Program: Any + Send + Sync {
         s: &mut State,
         command: &str,
         args: &[Argument],
+        tx: &mut rune::Tx,
     ) -> Option<Result<(), ApiError>>;
 
     /// Clones a repository for the window Clone Repository (G50) aside; `None`: this build has no git.
@@ -136,4 +138,9 @@ pub trait Joined: Any + Send + Sync {
 
     /// The project closes: called before its tasks end.
     fn close(&self);
+
+    /// The grammars of the languages of its plugins (PL-11, docs/decisions/0215); `None`: this program runs none.
+    fn grammars(&self) -> Option<Arc<dyn Grammars>> {
+        None
+    }
 }

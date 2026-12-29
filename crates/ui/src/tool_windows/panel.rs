@@ -44,11 +44,32 @@ pub(crate) struct Text {
     pub(crate) lines: Vec<SharedString>,
 }
 
+/// How many lines of a text a window shows, and how many characters of a line (AR-4, docs/decisions/0216): the last line
+/// says that there is more.
+const MOST_LINES: usize = 100_000;
+const LONGEST_LINE: usize = 5_000;
+/// How many characters of what went wrong a window shows: what a person can do about it stays in sight under it, and the
+/// log has all of it.
+const LONGEST_REASON: usize = 400;
+
 impl Text {
     fn new(text: &str) -> Self {
-        Self {
-            lines: text.lines().map(SharedString::new).collect(),
+        let line = |line: &str| match line.len() > LONGEST_LINE {
+            true => {
+                let end = line.char_indices().nth(LONGEST_LINE).map(|(end, _)| end);
+                match end {
+                    Some(end) => SharedString::from(format!("{}…", &line[..end])),
+                    None => SharedString::new(line),
+                }
+            }
+            false => SharedString::new(line),
+        };
+        let mut rest = text.lines();
+        let mut lines: Vec<SharedString> = rest.by_ref().take(MOST_LINES).map(line).collect();
+        if rest.next().is_some() {
+            lines.push(SharedString::new("…"));
         }
+        Self { lines }
     }
 }
 
@@ -97,20 +118,20 @@ pub(crate) enum Answer {
     Level {
         window: String,
         request: Request,
-        level: Result<Level, SharedString>,
+        level: Result<Level, ApiError>,
     },
     Text {
         window: String,
-        text: Result<Text, SharedString>,
+        text: Result<Text, ApiError>,
     },
     Page {
         window: String,
         request: PageRequest,
-        page: Result<Page, SharedString>,
+        page: Result<Page, ApiError>,
     },
     Form {
         window: String,
-        form: Result<Form, SharedString>,
+        form: Result<Form, ApiError>,
     },
 }
 
@@ -158,7 +179,7 @@ impl Requester {
         call: Result<F, ApiError>,
         cancel: Option<async_channel::Receiver<()>>,
         prepare: impl FnOnce(T) -> P + Send + 'static,
-        answer: impl FnOnce(Result<P, SharedString>) -> Answer + Send + 'static,
+        answer: impl FnOnce(Result<P, ApiError>) -> Answer + Send + 'static,
     ) where
         T: Send + 'static,
         P: Send + 'static,
@@ -178,8 +199,7 @@ impl Requester {
             let Some(result) = result else {
                 return;
             };
-            let result = result.map(prepare).map_err(|error| failure(&error));
-            if answers.send(answer(result)).await.is_ok() {
+            if answers.send(answer(result.map(prepare))).await.is_ok() {
                 bell.ring();
             }
         }));
@@ -228,12 +248,34 @@ async fn until_cancelled<T>(
     .await
 }
 
+/// Whether the code of the plugin is still being loaded: the same call answers when it is.
+pub(super) fn is_loading(error: &ApiError) -> bool {
+    error.code == ErrorCode::PluginLoading.as_str()
+}
+
+/// What the content keeps of an answer: of an error the words for the person; the window keeps the error itself.
+fn kept<T>(answer: Result<T, ApiError>, trouble: &mut Option<ApiError>) -> Result<T, SharedString> {
+    match answer {
+        Ok(content) => {
+            *trouble = None;
+            Ok(content)
+        }
+        Err(error) => {
+            let words = failure(&error);
+            *trouble = Some(error);
+            Err(words)
+        }
+    }
+}
+
 /// What the person reads when there is no content.
 pub(crate) fn failure(error: &ApiError) -> SharedString {
     if error.code == ErrorCode::CallTimeout.as_str() {
         return t!("tool_windows.timeout").into();
     }
-    t!("tool_windows.failed", reason = error.message).into()
+    let mut reason = error.message.clone();
+    webcyclone_core::cut(&mut reason, LONGEST_REASON);
+    t!("tool_windows.failed", reason = reason).into()
 }
 
 /// What the labels of `plugin` say in the language of the interface (QA-4).
@@ -276,6 +318,22 @@ pub(crate) struct Panel {
     pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
     /// What a person types to find a row, while they do (U6).
     pub(super) search: Option<Search>,
+    /// The error of the last answer, when it was one.
+    trouble: Option<ApiError>,
+    /// The person restarts the plugin from the window: until it is done, the window says so instead of the error.
+    is_restarting: bool,
+    /// What was not allowed when the person closed the bar that says so: it stays closed until that is something else.
+    pub(super) closed_refusal: Option<Vec<webcyclone_core::Permission>>,
+}
+
+/// What a window has to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Has {
+    Content,
+    /// The plugin has not answered yet, or its code is being loaded.
+    NothingYet,
+    /// The plugin answered with an error: there is nothing else to show.
+    Trouble,
 }
 
 impl Panel {
@@ -284,7 +342,15 @@ impl Panel {
         let text = |key: &str| registry.text(entry.plugin.as_str(), key, &locale);
         let title = text(&entry.value.title_key);
         let content = match &entry.value.content {
-            ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
+            ContentKind::Tree | ContentKind::List => {
+                let info = registry.plugin(entry.plugin.as_str());
+                let is_third_party =
+                    info.is_none_or(|info| info.trust == webcyclone_core::TrustLevel::ThirdParty);
+                Content::Elements(Box::new(match is_third_party {
+                    true => Elements::of_a_third_party(),
+                    false => Elements::new(),
+                }))
+            }
             ContentKind::Text => Content::Text(Load::default()),
             ContentKind::Table(table) => {
                 let columns = table.columns.iter().map(|column| Column {
@@ -314,6 +380,9 @@ impl Panel {
             kept_tab: None,
             tabs: None,
             search: None,
+            trouble: None,
+            is_restarting: false,
+            closed_refusal: None,
         }
     }
 
@@ -325,8 +394,42 @@ impl Panel {
         self.entry.value.content == ContentKind::Tree
     }
 
+    /// What there is to show now.
+    pub(crate) fn has(&self) -> Has {
+        match (self.failure(), self.has_content()) {
+            (Some(_), _) if !self.is_restarting => Has::Trouble,
+            (None, true) => Has::Content,
+            _ => Has::NothingYet,
+        }
+    }
+
+    /// Why there is no content at all, in the words for the person.
+    pub(super) fn failure(&self) -> Option<&SharedString> {
+        match &self.content {
+            Content::Elements(elements) => elements.failure(),
+            Content::Text(load) => load.content()?.err(),
+            Content::Table(state) => state.table.error().filter(|_| !state.table.has_content()),
+            Content::Form(state) => state.load.content()?.err(),
+            Content::Native(_) => None,
+        }
+    }
+
+    /// The error behind [`Self::failure`].
+    pub(super) fn trouble(&self) -> Option<&ApiError> {
+        self.trouble.as_ref()
+    }
+
+    pub(super) fn is_restarting(&self) -> bool {
+        self.is_restarting
+    }
+
+    /// The person restarts the plugin: what it says after that is asked for with the next refresh.
+    pub(super) fn restart(&mut self) {
+        self.is_restarting = true;
+        self.version = self.version.wrapping_add(1);
+    }
+
     /// There is something of the plugin to show: neither a place for an answer nor an error.
-    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn has_content(&self) -> bool {
         match &self.content {
             Content::Elements(elements) => elements.has_content(),
@@ -360,25 +463,31 @@ impl Panel {
         if !displayed {
             return false;
         }
+        if let Content::Native(native @ Native::NotShown) = &mut self.content {
+            *native = make(&self.entry.value.id);
+            if let (Native::View(view), Some(tab)) = (&*native, self.kept_tab.take()) {
+                let _ = view.select_tab(&tab);
+            }
+        }
+        self.retry();
+        self.changed(requester);
+        true
+    }
+
+    /// Forgets the errors, so that what they stand for is asked for again.
+    fn retry(&mut self) {
         match &mut self.content {
             Content::Elements(elements) => elements.retry(),
             Content::Text(load) => load.retry(),
             Content::Table(state) => state.table.retry(),
             Content::Form(state) => state.load.retry(),
-            Content::Native(native @ Native::NotShown) => {
-                *native = make(&self.entry.value.id);
-                if let (Native::View(view), Some(tab)) = (&*native, self.kept_tab.take()) {
-                    let _ = view.select_tab(&tab);
-                }
-            }
             Content::Native(_) => {}
         }
-        self.changed(requester);
-        true
     }
 
     /// The plugin says that the content changed.
     pub(crate) fn refresh(&mut self, refresh: &Refresh, requester: &Requester) {
+        self.is_restarting = false;
         match (&mut self.content, refresh) {
             (Content::Elements(elements), Refresh::Window) => elements.refresh(),
             (Content::Elements(elements), Refresh::Nodes(ids)) => elements.refresh_nodes(ids),
@@ -465,21 +574,22 @@ impl Panel {
 
     /// An answer of the plugin came.
     pub(crate) fn answered(&mut self, answer: Answer, requester: &Requester) {
+        let trouble = &mut self.trouble;
         match (answer, &mut self.content) {
             (Answer::Level { request, level, .. }, Content::Elements(elements)) => {
-                elements.loaded(request, level);
+                elements.loaded(request, kept(level, trouble));
             }
             (Answer::Text { text, .. }, Content::Text(load)) => {
-                load.answer(text);
+                load.answer(kept(text, trouble));
             }
             (Answer::Page { request, page, .. }, Content::Table(state)) => {
                 state.requests.remove(&request.number);
-                if let Some(event) = state.table.loaded(&request, page) {
+                if let Some(event) = state.table.loaded(&request, kept(page, trouble)) {
                     requester.send(&self.entry.value.id, event);
                 }
             }
             (Answer::Form { form, .. }, Content::Form(state)) => {
-                let form = form.map(|mut form| {
+                let form = kept(form, trouble).map(|mut form| {
                     if let Some(before) = state.load.ready() {
                         form.keep_changes(before);
                     }
@@ -490,6 +600,10 @@ impl Panel {
             }
             // The content of the window changed its kind: the registry has another window with the id now.
             _ => {}
+        }
+        // The call did not wait for the code of the plugin any longer, and the person does: it is no error.
+        if self.trouble.take_if(|error| is_loading(error)).is_some() {
+            self.retry();
         }
         self.changed(requester);
     }
@@ -894,5 +1008,27 @@ pub(crate) fn step(now: usize, count: usize, by: isize) -> usize {
     match count {
         0 => now,
         count => (now as isize + by).rem_euclid(count as isize) as usize,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PL-16, AR-4 (docs/decisions/0216): a text of a window is as many lines, and each as long, as the window can draw;
+    /// what is left out has an ellipsis in its place.
+    #[test]
+    fn s7_pl16_a_text_of_a_window_has_an_end() {
+        let lines = |text: &str| Text::new(text).lines;
+        assert_eq!(lines("a\nb").len(), 2);
+        let long = "ж".repeat(LONGEST_LINE);
+        assert_eq!(lines(&long)[0].chars().count(), LONGEST_LINE, "it fits");
+        let longer = lines(&"ж".repeat(1 << 20)).remove(0);
+        assert_eq!(longer.chars().count(), LONGEST_LINE + 1);
+        assert!(longer.ends_with('…'));
+        assert_eq!(lines(&"x\n".repeat(MOST_LINES)).len(), MOST_LINES);
+        let many = lines(&"x\n".repeat(MOST_LINES + 1));
+        assert_eq!(many.len(), MOST_LINES + 1);
+        assert_eq!(&*many[MOST_LINES], "…");
     }
 }

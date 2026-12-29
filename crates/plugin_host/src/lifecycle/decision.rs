@@ -5,7 +5,9 @@
 //! read once — when the process starts, or by the first decision — and changed by each answer. A plugin that a
 //! person was never asked about is not loaded until they answer; one that asks for more than it was allowed runs with
 //! what it was allowed, and a call that needs the new ones ends with `permissions.not-granted`; asking for less is no
-//! question; a refused request is not asked again until it changes. Editing `plugin.toml` gives nothing.
+//! question; a refused request is not asked again until it changes. Editing `plugin.toml` gives nothing. An answer is for
+//! the content of the folder of the plugin that the person answered about ([`super::content`], docs/decisions/0214):
+//! other code gets nothing of it and is asked about again.
 //!
 //! After that first reading the process takes from the file only what gives less (docs/decisions/0108): a line it did
 //! not write by an answer of the person in its window — another program's, or another process's of WebCyclone —
@@ -47,6 +49,9 @@ pub struct Asking {
     pub requested: Permissions,
     /// Of it, what a person has not allowed yet.
     pub new: BTreeSet<Permission>,
+    /// Of it, what a person allowed the code before this one; not empty: its code is another one than they answered
+    /// about, and it has none of these until they answer.
+    pub before: BTreeSet<Permission>,
     /// What it runs with until the answer; `None`: a person never answered for it, and it is not loaded.
     pub meanwhile: Option<Permissions>,
 }
@@ -54,8 +59,15 @@ pub struct Asking {
 /// Asked before a plugin is registered, again when its manifest changes and when the answers do. Answers at
 /// once from memory, after a first reading when the process starts or on the task of the project (AR-4).
 pub trait LoadDecision: Send + Sync + 'static {
-    /// `place`: where the answers for the plugin are kept — a plugin of a project is asked about per project.
-    fn decide(&self, manifest: &Manifest, place: &GrantPlace) -> Decision;
+    /// `place`: where the answers for the plugin are kept — a plugin of a project is asked about per project. `code`: the
+    /// content of its folder, which an answer is for.
+    fn decide(&self, manifest: &Manifest, place: &GrantPlace, code: &str) -> Decision;
+
+    /// Whether what it may do is for the content it was decided about and for no other: then the code that is loaded is
+    /// compared with it once more.
+    fn is_bound(&self, _id: &str, _place: &GrantPlace) -> bool {
+        false
+    }
 
     /// A signal each time the answers change: the plugins are decided again.
     fn subscribe(&self) -> Option<async_channel::Receiver<()>> {
@@ -72,7 +84,7 @@ pub trait LoadDecision: Send + Sync + 'static {
 pub struct GrantAsked;
 
 impl LoadDecision for GrantAsked {
-    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace, _: &str) -> Decision {
         Decision::Load(manifest.permissions.clone().unwrap_or_default())
     }
 }
@@ -278,17 +290,40 @@ impl Answers {
             .find(|grant| grant.id == id && grant.place == *place)
     }
 
-    /// A person allowed what the plugin asks for (PL-15). Writes the file: not on the thread that draws. The
-    /// answer holds in this run also when the file is not written; the error says why it is not.
+    /// A person answered about what the plugin whose folder has the content `code` asks for (PL-15): `allowed` of it is
+    /// allowed, the rest is not. `follows_edits`: also for every later content (docs/decisions/0214). Writes the file: not
+    /// on the thread that draws. The answer holds in this run also when the file is not written; the error says why it is
+    /// not.
+    pub fn answer(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        requested: &Permissions,
+        allowed: &BTreeSet<Permission>,
+        code: &str,
+        follows_edits: bool,
+    ) -> Result<(), ApiError> {
+        self.answered(id, place);
+        let (requested, allowed) = (requested.clone(), allowed.clone());
+        let code = code.to_owned();
+        self.change(id, place, move |grant| {
+            // First the answer: whether the one before was for this code is what it said before.
+            grant.answer(&requested, &allowed, &code);
+            grant.follows_edits = follows_edits;
+        })
+    }
+
+    /// A person allowed all the plugin asks for.
     pub fn allow(
         &self,
         id: &str,
         place: &GrantPlace,
         requested: &Permissions,
+        code: &str,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        let requested = requested.clone();
-        self.change(id, place, move |grant| grant.allow(&requested))
+        let (requested, code) = (requested.clone(), code.to_owned());
+        self.change(id, place, move |grant| grant.allow(&requested, &code))
     }
 
     /// A person said no to this request: it is not asked again until it changes.
@@ -297,10 +332,11 @@ impl Answers {
         id: &str,
         place: &GrantPlace,
         requested: &Permissions,
+        code: &str,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        let requested = requested.clone();
-        self.change(id, place, move |grant| grant.refuse(&requested))
+        let (requested, code) = (requested.clone(), code.to_owned());
+        self.change(id, place, move |grant| grant.refuse(&requested, &code))
     }
 
     /// A person took back everything the plugin was allowed: from its next call on it may do nothing, and it is
@@ -310,10 +346,67 @@ impl Answers {
         id: &str,
         place: &GrantPlace,
         requested: &Permissions,
+        code: &str,
     ) -> Result<(), ApiError> {
         self.answered(id, place);
-        let requested = requested.clone();
-        self.change(id, place, move |grant| grant.revoke(&requested))
+        let (requested, code) = (requested.clone(), code.to_owned());
+        self.change(id, place, move |grant| grant.revoke(&requested, &code))
+    }
+
+    /// The code that a person answered about has another content now and is the same code: the plugin was frozen, and
+    /// runs from a snapshot of what its folder had. The answer is for both.
+    pub(crate) fn is_the_same_code(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        before: &str,
+        now: &str,
+    ) -> Result<(), ApiError> {
+        let is_for = |code: &str| {
+            let grant = self.grant(id, place);
+            grant.is_some_and(|grant| grant.is_for(code))
+        };
+        if !is_for(before) || is_for(now) {
+            return Ok(());
+        }
+        let now = now.to_owned();
+        self.write(
+            id,
+            place,
+            move |grant| grant.is_also_for(&now),
+            Kept::Answered,
+        )
+    }
+
+    /// The folder of the plugin is gone, not by the button of the window, or a person installs another one in its place. The
+    /// answer stays for the code it had last, which may come back with a branch; that it holds for every later code ends:
+    /// what comes under the name next is another plugin, as far as anybody knows.
+    pub fn went(&self, id: &str, place: &GrantPlace, code: Option<String>) {
+        let follows = self.grant(id, place).is_some_and(|it| it.follows_edits);
+        if !follows {
+            return;
+        }
+        let change = move |grant: &mut Grant| {
+            grant.follows_edits = false;
+            if let Some(code) = &code {
+                grant.is_also_for(code);
+            }
+        };
+        // An answer that is not written holds in this run.
+        let _ = self.write(id, place, change, Kept::Answered);
+    }
+
+    /// The plugin is removed: what a person answered about it goes with it. One that comes with its id is another one.
+    pub fn forget(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
+        let written = self.write(id, place, Grant::forget, Kept::Answered);
+        // Nor what an agent did to it.
+        if self.agent_mark(id, place).is_some() {
+            let forget =
+                |mark: &mut AgentMark| *mark = AgentMark::new(&mark.id, mark.place.clone());
+            self.mark(id, place, forget)?;
+        }
+        notify(&self.0.subscribers);
+        written
     }
 
     /// An agent of the control API changed the code of the plugin — created it, committed its files, rolled them back
@@ -520,17 +613,27 @@ fn notify(subscribers: &Mutex<Vec<async_channel::Sender<()>>>) {
 }
 
 impl LoadDecision for Answers {
-    fn decide(&self, manifest: &Manifest, place: &GrantPlace) -> Decision {
+    fn decide(&self, manifest: &Manifest, place: &GrantPlace, code: &str) -> Decision {
         let requested = manifest.permissions.clone().unwrap_or_default();
         let grant = self.grant(&manifest.id, place);
-        match decide_permissions(grant.as_ref(), &requested) {
+        match decide_permissions(grant.as_ref(), &requested, code) {
             PermissionAnswer::Load(granted) => Decision::Load(granted),
-            PermissionAnswer::Ask { new, meanwhile } => Decision::Ask(Asking {
+            PermissionAnswer::Ask {
+                new,
+                before,
+                meanwhile,
+            } => Decision::Ask(Asking {
                 requested,
                 new,
+                before,
                 meanwhile,
             }),
         }
+    }
+
+    fn is_bound(&self, id: &str, place: &GrantPlace) -> bool {
+        self.grant(id, place)
+            .is_none_or(|grant| !grant.follows_edits)
     }
 
     fn subscribe(&self) -> Option<async_channel::Receiver<()>> {

@@ -44,10 +44,12 @@ mod notifications;
 pub mod offers;
 mod operations;
 mod own;
+pub mod package_registry;
 pub mod package_versions;
 mod paths;
 mod permissions;
 mod pick_lists;
+pub mod pictures;
 mod point;
 mod processes;
 pub mod program_log;
@@ -117,7 +119,7 @@ pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;
 pub use file_types::{Associations, name_fits};
 pub use fuzzy::fuzzy_score;
-pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
+pub use id::{CLIENT_PREFIX, ContributionId, PluginId, RESERVED as RESERVED_IDS, client_of_server};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, KEYMAP_SETTING, Keymap, KeymapChanges, KeymapStore,
@@ -128,8 +130,8 @@ pub use keymap::{
 pub use languages::{EXTENSIONS, LANGUAGES, check_grammar_files, language_of, language_of_plugins};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{
-    AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction,
-    ShownNotification,
+    AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, SHOWN_OF_A_PLUGIN,
+    ShownAction, ShownNotification,
 };
 pub use operations::{
     CallOperation, CoreText, EndedOperation, HearsEnds, Operation, OperationText, Operations,
@@ -140,9 +142,9 @@ pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
     AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, EXTERNAL_TOOL,
-    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission, QUICK_LIST,
-    RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command, allows_host,
-    allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
+    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, PERSONAL_SETTINGS,
+    Permission, QUICK_LIST, RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command,
+    allows_host, allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
     is_for_a_person, line_of, need_of, not_granted,
 };
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
@@ -154,9 +156,9 @@ pub use processes::{
 pub use project::LocalProject;
 pub use project_paths::{EncodingOf, ProjectPaths};
 pub use registry::{
-    AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
-    REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,
-    third_party_plugin_name,
+    AgentRule, Allowed, Change, Changes, Contested, Contributed, DrawsPicture, Entry, OfAPlugin,
+    Pictures, PluginCode, PluginInfo, PluginStats, REQUESTED_DEPTH_HOLDS, Registry,
+    contribution_place, third_party_plugin_id, third_party_plugin_name,
 };
 pub use runtime::Runtime;
 pub use search::{PluginSearch, SearchResults, SearchRun, SearchUpdate};
@@ -169,7 +171,9 @@ pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
     SettingsSeverity, SettingsStore, ValueCheck, ValueRefusal, WATCH_INTERVAL,
 };
-pub use shown::{is_shown_text, shown_line, shown_text_problem};
+pub use shown::{
+    SHOWN_TEXT, SHOWN_TITLE, cut, is_named, is_shown_text, shown_line, shown_text_problem,
+};
 pub use status_items::{ShownStatusItem, StatusItems};
 pub use storage::{
     DataStores, KEY_LIMIT as STORAGE_KEY_LIMIT, PluginStorage, STORE_LIMIT, StorageService,

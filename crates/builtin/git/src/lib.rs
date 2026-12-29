@@ -264,6 +264,7 @@ fn made(host: Host, views: Option<&NativeViews>) -> (Plugin, Arc<Git>) {
                 locale: "en".into(),
                 toml: include_str!("../locales/en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -1187,13 +1188,14 @@ impl ProjectHandler for Git {
                     self.place_the_notes_again();
                     self.place_the_issues_again();
                 }
-                ProjectEvent::TrustChanged(_) => {}
+                ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => {}
             }
             let names_the_submodules = matches!(&event, ProjectEvent::FilesChanged(changes)
                 if changes.iter().any(|change| change.path.ends_with(".gitmodules")));
             let wanted = match event {
                 // Opened again: with or without the programs of its configuration (SEC-2).
                 ProjectEvent::TrustChanged(_) => Wanted::DISCOVER,
+                ProjectEvent::ProgramEnded(_) => return Ok(()),
                 // Everything again, the trust too.
                 ProjectEvent::Rescan(places) if places.is_empty() => Wanted::DISCOVER,
                 ProjectEvent::Rescan(_) | ProjectEvent::FilesChanged(_) => {

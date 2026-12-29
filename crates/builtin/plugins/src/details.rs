@@ -25,6 +25,7 @@ pub const CONSOLE_LINES: u32 = 50;
 
 /// The parts of the details, as the ids of their nodes end.
 pub const SUMMARY: &str = "summary";
+pub const AUTHOR: &str = "author";
 pub const FOLDER: &str = "folder";
 pub const ERROR: &str = "error";
 pub const PROBLEMS: &str = "problems";
@@ -86,6 +87,10 @@ pub fn top(shown: Option<&Shown>, chosen: Option<&str>) -> Vec<TreeNode> {
         let mut node = TreeNode::new(node_id(id, "why"), Message::new(why));
         node.icon = Some(Icon::Severity(Severity::Information));
         nodes.push(node);
+    }
+    if let Some(author) = &summary.author {
+        let author = message("details.author", &[("author", author)]);
+        nodes.push(TreeNode::new(node_id(id, AUTHOR), author));
     }
     if let Some(folder) = &summary.folder {
         let mut node = TreeNode::new(node_id(id, FOLDER), Message::new("details.folder"));

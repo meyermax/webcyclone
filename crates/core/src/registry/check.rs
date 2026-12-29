@@ -1,6 +1,6 @@
 //! What a contribution must satisfy to get into the registry.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     PluginCode, PluginInfo, PluginRecord,
@@ -12,6 +12,7 @@ use crate::{
         commands::{Command, Parameter},
         downloads::Download,
         errors::ApiError,
+        icons::Icon,
         language_servers::{LanguageServer, ProgramPlace, ServerProgram},
         languages::{Delimiters, Feature, Grammar, Language, LanguageProvider},
         manifest::{
@@ -125,6 +126,205 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
     }
 }
 
+/// The ones of [`text_keys`] that are titles. The others are texts of their own, which may have several lines: the
+/// description of a setting, the question of a confirmation, the text of a notification, a tooltip. A key that is both is
+/// a title here too.
+fn title_keys(contribution: &Contribution) -> Vec<&str> {
+    match contribution {
+        Contribution::Setting(setting) => {
+            let titles = setting.choices.iter().map(|choice| &choice.title_key);
+            titles.map(String::as_str).collect()
+        }
+        Contribution::Confirmation(confirmation) => {
+            vec![&confirmation.title_key, &confirmation.confirm_key]
+        }
+        Contribution::Notification(notification) => {
+            let titles = notification.actions.iter().map(|action| &action.title_key);
+            titles.map(String::as_str).collect()
+        }
+        Contribution::StatusItem(item) => {
+            let initial = item.initial.iter();
+            initial.map(|status| status.text.key.as_str()).collect()
+        }
+        _ => text_keys(contribution),
+    }
+}
+
+/// The titles of a third-party plugin — of its commands, windows, buttons, columns — are one short line in every
+/// language (PL-15, PL-16, docs/decisions/0216): a menu, a stripe or a question is not theirs to fill.
+fn titles(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
+    if record.info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    for key in title_keys(contribution) {
+        for (locale, title) in record.strings.in_every_language(key) {
+            let Some(problem) = crate::shown::title_problem(title) else {
+                continue;
+            };
+            let place = place(&record.info.id, contribution);
+            return Err(ErrorCode::StringsInvalidTitle.error(
+                format!("{place}, strings `{locale}`"),
+                format!("the text `{key}` is not a title: {problem}"),
+                format!(
+                    "one line of at most {} characters without control characters and marks of direction",
+                    crate::shown::SHOWN_TITLE
+                ),
+                "write a short title; what needs more words is a description",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The icons a contribution names.
+fn icons(contribution: &Contribution) -> Vec<&Icon> {
+    match contribution {
+        Contribution::ToolWindow(window) => {
+            let buttons = window.actions.iter().map(|action| &action.icon);
+            window.icon.iter().chain(buttons).collect()
+        }
+        Contribution::StatusItem(item) => {
+            let initial = item.initial.iter();
+            initial.flat_map(|status| &status.icon).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A picture is named as a file of the folder of the pictures of a third-party plugin (docs/decisions/0216, section 5):
+/// a built-in plugin has no folder. Whether the file is there the reader of `plugin.toml` says.
+fn pictures(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
+    for icon in icons(contribution) {
+        let Icon::Picture(path) = icon else { continue };
+        let is_third_party = record.info.trust == TrustLevel::ThirdParty;
+        if is_third_party && crate::pictures::is_picture_path(path) {
+            continue;
+        }
+        return Err(ErrorCode::IconsInvalidPicture.error(
+            place(&record.info.id, contribution),
+            format!("`{}` is not a picture of the plugin", path.escape_debug()),
+            "a file `.svg` in the folder `icons` of a third-party plugin: `icons/words.svg`",
+            "put the picture into `icons/` of the folder of the plugin and name it so",
+        ));
+    }
+    Ok(())
+}
+
+/// How many contributions of a kind a third-party plugin may have (PL-16, docs/decisions/0216): more of them are no use
+/// to a person and take the place of everything else — a stripe full of windows, a menu longer than the screen.
+/// Contributions for built-in plugins only have no number here: the level of trust refuses them.
+pub fn most_contributions(point: ExtensionPoint) -> usize {
+    match point {
+        ExtensionPoint::StatusItems => 5,
+        ExtensionPoint::ToolWindows | ExtensionPoint::SearchSources => 10,
+        ExtensionPoint::DocumentListeners
+        | ExtensionPoint::ProjectListeners
+        | ExtensionPoint::LanguageProviders
+        | ExtensionPoint::LanguageServers => 20,
+        ExtensionPoint::Languages | ExtensionPoint::DecorationSources => 50,
+        ExtensionPoint::Themes
+        | ExtensionPoint::Processes
+        | ExtensionPoint::PickLists
+        | ExtensionPoint::TextPrompts
+        | ExtensionPoint::Confirmations => 100,
+        ExtensionPoint::MenuItems | ExtensionPoint::Notifications => 200,
+        ExtensionPoint::Settings => 500,
+        ExtensionPoint::Commands => 1_000,
+        // The ones past `MAX_KEY_BINDINGS` are not registered and each is a problem that is told: not without end.
+        ExtensionPoint::KeyBindings => 2_000,
+        ExtensionPoint::BackgroundTasks
+        | ExtensionPoint::Downloads
+        | ExtensionPoint::EditorViews
+        | ExtensionPoint::VcsProviders
+        | ExtensionPoint::TerminalProviders => usize::MAX,
+    }
+}
+
+/// How many items of a third-party plugin one menu has.
+pub const MOST_IN_A_MENU: usize = 30;
+
+/// The lists in a contribution of a third-party plugin: what they are of, how many there are, how many may be.
+fn parts(contribution: &Contribution) -> Vec<(&'static str, usize, usize)> {
+    match contribution {
+        Contribution::Command(command) => vec![("parameters", command.parameters.len(), 100)],
+        Contribution::Setting(setting) => vec![("choices", setting.choices.len(), 500)],
+        Contribution::ToolWindow(window) => {
+            let columns = match &window.content {
+                ContentKind::Table(table) => table.columns.len(),
+                _ => 0,
+            };
+            vec![
+                ("buttons", window.actions.len(), 10),
+                ("columns", columns, 50),
+            ]
+        }
+        Contribution::Notification(notification) => {
+            vec![("buttons", notification.actions.len(), 4)]
+        }
+        Contribution::Language(language) => vec![
+            ("extensions", language.extensions.len(), 200),
+            ("names of files", language.file_names.len(), 200),
+            ("brackets", language.brackets.len(), 50),
+            (
+                "pairs that close by themselves",
+                language.auto_closing.len(),
+                50,
+            ),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// A third-party plugin with more contributions of a kind, or longer lists in one, than a person can use is refused
+/// ([`most_contributions`]).
+pub(super) fn too_many(plugin: &PluginId, contributions: &[Contribution]) -> Result<(), ApiError> {
+    let refused = |place: String, what: String, count: usize, most: usize| {
+        Err(ErrorCode::ContributionTooMany.error(
+            place,
+            format!("the plugin has {count} {what}"),
+            format!("at most {most}"),
+            "keep the ones people use; what depends on data is an item of a list or of a window, not a contribution",
+        ))
+    };
+    let mut counts = BTreeMap::<ExtensionPoint, usize>::new();
+    let mut menus: Vec<(&Menu, usize)> = Vec::new();
+    for contribution in contributions {
+        let point = ExtensionPoint::of(contribution);
+        let count = counts.entry(point).or_default();
+        *count += 1;
+        let most = most_contributions(point);
+        if *count > most {
+            let count = contributions
+                .iter()
+                .filter(|other| ExtensionPoint::of(other) == point)
+                .count();
+            return refused(place(plugin, contribution), point.to_string(), count, most);
+        }
+        if let Contribution::MenuItem(item) = contribution {
+            let count = match menus.iter_mut().find(|(menu, _)| **menu == item.menu) {
+                Some((_, count)) => {
+                    *count += 1;
+                    *count
+                }
+                None => {
+                    menus.push((&item.menu, 1));
+                    1
+                }
+            };
+            if count > MOST_IN_A_MENU {
+                let what = "items or more in one menu".to_owned();
+                return refused(place(plugin, contribution), what, count, MOST_IN_A_MENU);
+            }
+        }
+        for (what, count, most) in parts(contribution) {
+            if count > most {
+                return refused(place(plugin, contribution), what.to_owned(), count, most);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `plugin themes, command themes.toggle`: how the errors of the registry name a contribution, so that the
 /// reader of `plugin.toml` puts them at its line (`crate::contribution_place`).
 pub(super) fn place(plugin: &PluginId, contribution: &Contribution) -> String {
@@ -227,6 +427,8 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
     for key in text_keys(contribution) {
         text(record, &place(plugin, contribution), key)?;
     }
+    titles(record, contribution)?;
+    pictures(record, contribution)?;
     if let Some((has, handler)) = handler(&record.handlers, contribution)
         && !has
     {
@@ -1003,6 +1205,8 @@ fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
         (Some(&grammar.module), ".wasm"),
         (Some(&grammar.highlights), ".scm"),
         (grammar.folds.as_ref(), ".scm"),
+        (grammar.structure.as_ref(), ".scm"),
+        (grammar.injections.as_ref(), ".scm"),
     ];
     for (file, extension) in files {
         let Some(file) = file else { continue };
@@ -1021,11 +1225,16 @@ fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Whether the languages of one plugin leave their names and files to the ones of another: a plugin of the person knows
-/// more about its language than the parts of the program, which only color it and complete a few words
-/// (docs/decisions/0207). The ids of the plugins of the program are one segment (`id::RESERVED`).
+/// The ids of the plugins of the program are one segment (`id::RESERVED`).
+pub(super) fn is_of_the_program(plugin: &PluginId) -> bool {
+    !plugin.as_str().contains('.')
+}
+
+/// Whether a plugin may have a language for the names and the files that another plugin has one for: a plugin of the person
+/// may know more about its language than the parts of the program, which only color it and complete a few words
+/// (docs/decisions/0207). Whose the files are says the person (`super::languages`).
 pub(super) fn gives_way(of_the_program: &PluginId, to: &PluginId) -> bool {
-    !of_the_program.as_str().contains('.') && to.as_str().contains('.')
+    is_of_the_program(of_the_program) && !is_of_the_program(to)
 }
 
 /// A language takes its name, extensions and names of files from nobody: not from a built-in language, not
@@ -1694,6 +1903,31 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
     };
     match name_problem(name) {
         Some(problem) => Err(invalid_name(name, place, &problem)),
+        None => Ok(()),
+    }
+}
+
+/// Who made a third-party plugin, as its manifest says: the window Plugins shows it beside the name, so the same rule
+/// holds. A built-in plugin has none (docs/decisions/0216, section 5).
+pub(super) fn author(
+    plugin: &str,
+    author: Option<&str>,
+    trust: TrustLevel,
+) -> Result<(), ApiError> {
+    let Some(author) = author else {
+        return Ok(());
+    };
+    let problem = match trust {
+        TrustLevel::BuiltIn => Some("a plugin of the program has no author of its own".to_owned()),
+        TrustLevel::ThirdParty if author.trim().is_empty() => Some("it is empty".to_owned()),
+        TrustLevel::ThirdParty => name_problem(author),
+    };
+    match problem {
+        Some(problem) => Err(invalid_name(
+            author,
+            &format!("plugin {plugin}, author"),
+            &problem,
+        )),
         None => Ok(()),
     }
 }

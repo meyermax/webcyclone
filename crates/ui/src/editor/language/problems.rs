@@ -196,14 +196,14 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
     }
     // The store has an answer without problems too, but not one that was taken back.
     let is_answer = !current.is_empty();
-    let content = &*tab.snapshot;
+    let mut places = text::Places::new(&tab.snapshot);
     let found: Vec<(Diagnostic, Offsets<usize>)> = current
         .iter()
         .flat_map(|published| published.diagnostics.iter())
         .filter(|found| level::shows(editor, &tab.name, found.severity))
         .map(|found| {
-            let start = text::offset(content, found.range.start);
-            let end = text::offset(content, found.range.end).max(start);
+            let start = places.offset(found.range.start);
+            let end = places.offset(found.range.end).max(start);
             (found.clone(), start..end)
         })
         .collect();

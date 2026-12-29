@@ -129,12 +129,13 @@ pub fn not_used_title() -> String {
 
 /// The line of an error in a card, as the person reads it.
 pub fn error_line(error: &ApiError) -> String {
-    let ApiError {
-        place,
-        message,
-        fix,
-        ..
-    } = error;
+    // What an exception of a plugin says may be megabytes (docs/decisions/0216).
+    let part = |text: &str| {
+        let mut text = text.to_owned();
+        webcyclone_core::cut(&mut text, webcyclone_core::SHOWN_TEXT);
+        text
+    };
+    let (place, message, fix) = (part(&error.place), part(&error.message), part(&error.fix));
     t!(
         "messages.error",
         place = place,

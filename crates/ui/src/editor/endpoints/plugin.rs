@@ -253,6 +253,7 @@ pub fn plugin(
                 locale: "en".into(),
                 toml: include_str!("../../../locales/editor/endpoints.en.toml").into(),
             }],
+            author: None,
             implementation: None,
             main: None,
             activation: Vec::new(),
@@ -468,7 +469,7 @@ impl ProjectHandler for Handler {
                 }
             }),
             ProjectEvent::Rescan(_) => self.parts.heard(Index::all_changed),
-            ProjectEvent::TrustChanged(_) => {}
+            ProjectEvent::TrustChanged(_) | ProjectEvent::ProgramEnded(_) => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }

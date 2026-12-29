@@ -57,6 +57,7 @@ use super::{
         matching::{self, Matching},
         own, parents,
     },
+    packages::registry,
     sight, source, templates, text,
 };
 use crate::{bell::Bell, shell::power, window::State};
@@ -204,6 +205,11 @@ pub(super) enum Said {
         is_asked: bool,
         items: Vec<Item>,
     },
+    /// What the registry has for the string of `package.json` that begins at `start` (R26).
+    Registry {
+        start: usize,
+        found: registry::Found,
+    },
     Signature {
         version: u32,
         answer: Result<Option<Answer<SignatureHelp>>, ApiError>,
@@ -246,6 +252,10 @@ pub struct Language {
     asking_stops: Option<(usize, Question)>,
     /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
     reading: Option<(usize, Question)>,
+    /// The registry is asked for a string of `package.json`: it outlives the list, whose items may be other ones (R26).
+    asking_registry: Option<Question>,
+    /// What to say if the list has nothing to show, once it is known.
+    if_nothing: Option<String>,
     signature: Option<SignatureHelp>,
     /// What the popup of the documentation keeps ([`documentation`]).
     documentation: documentation::Documentation,
@@ -341,6 +351,7 @@ impl Language {
             || self.resolving.is_some()
             || self.asking_stops.is_some()
             || self.reading.is_some()
+            || self.asking_registry.is_some()
             || self.asking_signature.is_some()
             || self.asking_hover.is_some()
             || self.link.is_asking()
@@ -394,8 +405,10 @@ impl Language {
     /// Everything at the caret goes, with the questions: another document is in front, or Escape. Whether something was
     /// shown.
     pub(super) fn close(&mut self) -> bool {
-        let shown =
-            self.list.take().is_some() | self.signature.take().is_some() | self.close_hover();
+        let shown = self.list.take().is_some()
+            | self.signature.take().is_some()
+            | self.close_hover()
+            | self.forget_the_registry();
         self.asking = None;
         self.resolving = None;
         self.asking_stops = None;
@@ -403,6 +416,15 @@ impl Language {
         self.asking_signature = None;
         self.link.forget();
         shown
+    }
+
+    /// Nobody waits for the registry any more: the word that it is asked goes with the question. Whether it was shown.
+    fn forget_the_registry(&mut self) -> bool {
+        self.if_nothing = None;
+        let asking = t!("editor.packages.asking");
+        // Another tool may have said something since.
+        self.asking_registry.take().is_some()
+            && self.tools.note.take_if(|note| *note == asking).is_some()
     }
 
     /// The program moved the caret: it is not a move of the person.
@@ -498,6 +520,7 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<&str>) {
     };
     editor.language.close_hover();
     editor.language.link.forget();
+    editor.language.if_nothing = None;
     editor.language.tools.text_changed();
     problems::mark(editor);
     editor.language.caret = here.caret;
@@ -659,8 +682,46 @@ pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_as
     editor.language.asking = Some((version, question));
 }
 
+/// The list at the caret, asked for by the person, and what the registry says for it, which comes later (R26). `start`: where
+/// the string begins that it is about.
+pub(super) fn complete_with(
+    editor: &mut Editor,
+    start: usize,
+    found: impl Future<Output = registry::Found> + Send + 'static,
+) {
+    editor.language.forget_the_registry();
+    ask_completion(editor, None, true);
+    let Some(questions) = editor.language.questions.as_mut() else {
+        return;
+    };
+    let question = questions.ask(|_| async move {
+        let found = found.await;
+        Said::Registry { start, found }
+    });
+    editor.language.asking_registry = Some(question);
+    tools::say(editor, t!("editor.packages.asking").into_owned());
+}
+
+/// Says that there is nothing, if the list has nothing to show and nobody is asked any more.
+fn say_if_nothing(editor: &mut Editor) {
+    let language = &mut editor.language;
+    if language.asking.is_none()
+        && let Some(note) = language.if_nothing.take()
+        && language.list.is_none()
+    {
+        language.tools.note = Some(note);
+    }
+}
+
 /// Shows a list with the items of the program for its place among the ones of the provider. Whether what is shown changed.
 fn show(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
+    let last = editor.language.list.take();
+    // The provider has nothing for the string: what the registry said for it stays.
+    if let Some(last) = last.as_ref().filter(|last| last.has_packages())
+        && list.items.is_empty()
+    {
+        list.start = last.start;
+    }
     let (start, is_asked) = (list.start, list.is_asked);
     let mut own = own::items(editor, start);
     // A variable of the environment that the types declare is there already.
@@ -673,14 +734,14 @@ fn show(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
         !own.is_a_name() || !is_known()
     });
     list.items.extend(own);
-    // A list that came in parts: the methods of the parents are known.
-    let last = editor.language.list.take();
+    // A list that came in parts: the methods of the parents are known, and the packages of the registry.
     let had = last.is_some();
     let last = last.filter(|last| last.start == start).into_iter();
-    let known = last.flat_map(|last| last.items).filter(Item::is_a_method);
+    let known = last.flat_map(|last| last.items);
+    let known = known.filter(|item| item.is_a_method() || item.is_a_package());
     let known: Vec<Item> = known.collect();
     let is_known = !known.is_empty();
-    list.take_methods(known);
+    list.take(known);
     let is_shown = show_as_it_is(editor, here, list);
     if !is_known {
         read_the_parents(editor, start, is_asked);
@@ -709,15 +770,16 @@ fn read_the_parents(editor: &mut Editor, start: usize, is_asked: bool) {
     editor.language.reading = Some((start, question));
 }
 
-/// The methods of the parents are known: they come into the list, or make one. Whether what is shown changed.
-fn show_methods(
+/// The methods of the parents are known, or what the registry has: they come into the list, or make one. Whether what is
+/// shown changed.
+fn show_more(
     editor: &mut Editor,
     here: &Here,
     start: usize,
     is_asked: bool,
-    methods: Vec<Item>,
+    more: Vec<Item>,
 ) -> bool {
-    if methods.is_empty() {
+    if more.is_empty() {
         return false;
     }
     let mut list = match editor.language.list.take() {
@@ -737,7 +799,7 @@ fn show_methods(
     let chosen = chosen.map(|item| item.item.label.clone());
     editor.language.resolving = None;
     editor.language.asking_stops = None;
-    list.take_methods(methods);
+    list.take(more);
     let is_shown = show_as_it_is(editor, here, list);
     if let (Some(label), Some(list)) = (chosen, editor.language.list.as_mut()) {
         list.choose(&label);
@@ -1108,7 +1170,9 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             // The rest of a list that came in parts: the person is in it still.
             let last = language.list.as_ref();
             list.is_moved = last.is_some_and(|last| last.start == list.start && last.is_moved);
-            show(editor, &here, list)
+            let is_changed = show(editor, &here, list);
+            say_if_nothing(editor);
+            is_changed
         }
         Said::Details {
             item,
@@ -1183,7 +1247,23 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 return false;
             }
             language.reading = None;
-            show_methods(editor, &here, start, is_asked, items)
+            show_more(editor, &here, start, is_asked, items)
+        }
+        Said::Registry { start, found } => {
+            if !waits(language.asking_registry.as_ref()) {
+                return false;
+            }
+            language.forget_the_registry();
+            // The person typed on in the string, or left it.
+            if registry::start_at(&here.text, here.caret) == Some(start) {
+                show_more(editor, &here, start, true, found.items);
+                match found.has_failed {
+                    true => tools::say(editor, found.note),
+                    false => editor.language.if_nothing = Some(found.note),
+                }
+                say_if_nothing(editor);
+            }
+            true
         }
         Said::Signature { version, answer } => {
             if !waits(
@@ -1353,6 +1433,13 @@ fn accept_by(editor: &mut Editor, typed: &str) -> bool {
     if list.chosen().is_some_and(|item| item.own.is_some()) {
         return false; // the code of a template does not go on with the character
     }
+    // `lodash.merge` in a file of JSON: the name goes on.
+    let front = editor.front();
+    let is_of_a_name =
+        |sign: char| front.is_some_and(|tab| is_part_of_a_name_in(&tab.language, sign));
+    if typed.chars().all(is_of_a_name) {
+        return false;
+    }
     let is_whole = list
         .chosen()
         .is_some_and(|item| item.item.label == list.query);
@@ -1383,6 +1470,7 @@ pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
         return false;
     };
     editor.language.close_list();
+    editor.language.forget_the_registry();
     let version = here.record.version;
     let end = word_end_in(&here.record.language, &here.text, here.caret);
     if let Some(own) = list.chosen().and_then(|item| item.own.as_ref()) {

@@ -755,6 +755,48 @@ fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_
     );
 }
 
+/// PL-16, REL-1: a third-party plugin that a person allowed a program does not start it without end: the one past the
+/// limit is refused, and there is room again once one has ended.
+#[test]
+fn s7_pl16_a_third_party_plugin_runs_a_limited_number_of_programs_at_once() {
+    let f = Fixture::new("too-many-programs");
+    let listener = crate::api::listeners::ProjectListener {
+        file_changes: false,
+    };
+    let mut tool = plugin(
+        "acme.many",
+        vec![process("acme.many.proc").into(), listener.into()],
+    );
+    let (tell, told) = std::sync::mpsc::channel::<String>();
+    tool.handlers = crate::testing::handlers(move |event| {
+        let _ = tell.send(event);
+        std::future::ready(Ok(()))
+    });
+    f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    f.trust.set(true);
+    let granted = crate::api::manifest::Permissions {
+        processes: vec!["/bin/cat".into()],
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.many", granted);
+    let start = || {
+        let mut command = command("/bin/cat", &[]);
+        command.environment = Vec::new();
+        wait(f.processes.start("acme.many.proc".into(), command)).map_err(|error| error.code)
+    };
+    let started: Vec<_> = (0..MAX_PROCESSES).map(|_| start().unwrap()).collect();
+    assert_eq!(start(), Err("processes.too-many".to_owned()));
+    f.processes.close_input(started[0]).unwrap();
+    // It is gone, and nobody read what it said: the plugin that hears it may start the next one at once.
+    let ended = format!("Process({}) ended", started[0]);
+    let mut events = std::iter::from_fn(|| told.recv_timeout(Duration::from_secs(20)).ok());
+    assert!(events.any(|event| event.starts_with(&ended)), "{ended}");
+    start().expect("the turn of the one that is gone");
+    assert_eq!(start(), Err("processes.too-many".to_owned()));
+    // A built-in plugin has no such limit: git and a test run at once are the work of the person.
+    wait(f.processes.quit());
+}
+
 /// The names of the variables a process got, by `/usr/bin/env`, which prints its environment as it is.
 fn environment_of(
     f: &Fixture,
@@ -997,6 +1039,37 @@ fn pl15_a_program_taken_back_ends_its_processes() {
         "{code}"
     );
     eventually(|| f.processes.running_count() == 0);
+}
+
+/// SEC-2, PL-12 (docs/decisions/0216): when a person takes back the trust of the project, the programs of third-party
+/// plugins that run in it end, and the plugin neither writes to them nor reads them; a program of the application goes on.
+#[test]
+fn s7_sec2_the_trust_taken_back_ends_the_programs_of_the_plugins() {
+    let f = Fixture::new("trust-taken-back");
+    f.trust.set(true);
+    third_party(&f, &["/bin/cat"]);
+    let of_the_plugin = start_third_party(&f, command("/bin/cat", &[])).unwrap();
+    let own = f.start("/bin/cat", &[]).unwrap();
+    assert_eq!(f.processes.running_count(), 2);
+    f.trust.set(false);
+    let refused = f.processes.write(of_the_plugin, b"x".to_vec());
+    let code = refused.map_err(|error| error.code).unwrap_err();
+    assert!(
+        [
+            "processes.untrusted",
+            "processes.ended",
+            "processes.unknown"
+        ]
+        .contains(&code.as_str()),
+        "{code}"
+    );
+    eventually(|| f.processes.running_count() == 1);
+    f.processes.write(own, b"goes on\n".to_vec()).unwrap();
+    assert_eq!(
+        f.read(own).unwrap(),
+        ProcessOutput::Standard(b"goes on\n".to_vec())
+    );
+    wait(f.processes.quit());
 }
 
 /// Review A, finding A-9 (PL-15): a process whose program a person took back while it was starting — the news of the

@@ -97,6 +97,11 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "plugins.revoke-permissions",
     "plugins.revoke-confirmed",
     "plugins.show-folder",
+    // Bring a plugin from a folder of the computer, and take one away (docs/decisions/0214).
+    "app.install-plugin",
+    "plugins.remove",
+    "plugins.remove-confirmed",
+    "app.remove-plugin",
     // A rollback of the person in the repository of the configuration: an agent may roll back the changes of agents
     // as itself, never as the person (docs/decisions/0094).
     "app.roll-back-agent-change",
@@ -229,6 +234,22 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "packages.install-types",
 ];
 
+/// The settings of the core that say something of the person and not how the program looks and works: their directories,
+/// the words they taught the spelling, what they called their own. A third-party plugin reads the other settings of the
+/// core and not these (SEC-1, docs/decisions/0216): with the right to one host it would tell them to it.
+pub const PERSONAL_SETTINGS: &[&str] = &[
+    "app.projects-directory",
+    // Which plugins the person gave their files to.
+    "editor.files-of-plugins",
+    "editor.spelling-dictionaries",
+    "editor.spelling-project-words",
+    "editor.spelling-words",
+    "editor.typescript-answers",
+    "ui.abbreviations",
+    "ui.background-picture",
+    "ui.quick-lists",
+];
+
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
 /// wrote into a file of theirs, so there is no list of them.
 pub const EXTERNAL_TOOL: &str = "external-tools.run-";
@@ -244,7 +265,7 @@ pub fn is_for_a_person(command: &str) -> bool {
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 74] = [
+pub const RULES: [(&str, Need); 75] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -254,6 +275,7 @@ pub const RULES: [(&str, Need); 74] = [
     ("project.root", Need::Nothing),
     ("project.read-directory", Need::ReadFiles),
     ("project.read-times", Need::ReadFiles),
+    ("project.absolute-path", Need::ReadFiles),
     ("project.is-trusted", Need::Nothing),
     // The list and the events are about the files that the plugin may read.
     ("documents.open-documents", Need::ReadFiles),

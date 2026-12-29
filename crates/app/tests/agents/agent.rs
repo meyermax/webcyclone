@@ -1112,7 +1112,10 @@ fn l10_lg132_the_key_goes_to_the_claude_code_that_runs() {
     });
     assert_eq!(commands_run(&running), 1);
     running.execute_by_person("terminal.new-tab", Vec::new());
-    running.until("a shell beside it", |running| tabs(running).len() == 2);
+    // The tab is there before its shell is: on a busy machine the shell comes a while later.
+    running.until("a shell beside it", |running| {
+        tabs(running).len() == 2 && played().running().len() == 2
+    });
     running.execute_by_person(OPEN, Vec::new());
     assert_eq!(commands_run(&running), 2, "none is started");
     // What is written now goes to Claude Code, whose tab is in front, and not to the shell.

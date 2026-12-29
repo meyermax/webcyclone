@@ -301,6 +301,7 @@ fn ag6_an_error_of_the_registry_points_at_the_line_of_its_contribution() {
         manifest,
         starts,
         file: MANIFEST.to_owned(),
+        pictures: Pictures::new(),
     };
     let error = registered(&Registry::new(), read.manifest.clone()).unwrap_err();
     let error = read.locate(error);
@@ -434,4 +435,94 @@ fn ui18_pl4_a_plugin_names_the_icons_add_and_locate() {
     );
     let registry = Registry::new();
     registered(&registry, manifest).unwrap();
+}
+
+/// PL-9, SEC-1, AG-6 (docs/decisions/0216, section 5): a plugin names its own pictures: files of shapes right in its
+/// folder `icons`. The host reads and checks them all with the manifest; one that is not there, that has more than
+/// shapes, or that is a link is an error with its place. The registry has them for the window.
+#[test]
+fn s7_pl9_the_pictures_of_a_plugin_are_read_and_checked_with_its_manifest() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let window = |picture: &str| {
+        text(&format!(
+            "implementation = \"ts\"\n\n[[command]]\nid = \"acme.test.show\"\ntitle-key = \"name\"\n\n\
+             [[tool-window]]\nid = \"acme.test.w\"\ntitle-key = \"name\"\nlocation = \"left\"\n\
+             icon = {{ picture = \"{picture}\" }}\ntoggle-command = \"acme.test.show\"\ncontent = \"tree\"\n"
+        ))
+    };
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write(MANIFEST, &window("icons/words.svg"));
+    write("strings/en.toml", "name = \"Test\"");
+    let error = read_folder(root, "acme.test").unwrap_err();
+    assert_eq!(error.code, "icons.invalid-picture", "{error}");
+    assert_eq!(error.place, "plugin acme.test, tool window acme.test.w");
+    assert!(error.source.is_some(), "at the line of the window");
+
+    let words = "<svg viewBox=\"0 0 16 16\"><path d=\"M1 1L2 2\"/></svg>\n";
+    write("icons/words.svg", words);
+    write("icons/other.svg", "<svg/>");
+    write("icons/notes.txt", "not a picture, not read\n");
+    let read = read_folder(root, "acme.test").unwrap();
+    let names: Vec<_> = read.pictures.keys().cloned().collect();
+    assert_eq!(names, ["icons/other.svg", "icons/words.svg"]);
+    let registry = Registry::new();
+    registry.set_pictures("acme.test", read.pictures.clone());
+    registered(&registry, read.manifest).unwrap();
+    let picture = |path: &str| registry.picture("acme.test", path);
+    assert_eq!(
+        picture("icons/words.svg").as_deref(),
+        Some(words.as_bytes())
+    );
+    assert_eq!(picture("icons/gone.svg"), None);
+    assert_eq!(registry.picture("acme.other", "icons/words.svg"), None);
+
+    // One that no contribution names is checked too: the code may name it.
+    write("icons/other.svg", "<svg><script>x()</script></svg>");
+    let error = read_folder(root, "acme.test").unwrap_err();
+    assert_eq!(error.code, "icons.invalid-picture");
+    assert_eq!(error.place, "plugin acme.test, icons/other.svg");
+    assert!(error.message.contains("`<script`"), "{error}");
+    std::fs::remove_file(root.join("icons/other.svg")).unwrap();
+    std::os::unix::fs::symlink(root.join("icons/words.svg"), root.join("icons/link.svg")).unwrap();
+    let error = read_folder(root, "acme.test").unwrap_err();
+    assert_eq!(error.code, "manifest.not-a-file", "{error}");
+    std::fs::remove_file(root.join("icons/link.svg")).unwrap();
+
+    // Out of the folder of the pictures: the registry refuses the name itself.
+    for outside in [
+        "../words.svg",
+        "words.svg",
+        "icons/a/words.svg",
+        "/etc/a.svg",
+    ] {
+        write(MANIFEST, &window(outside));
+        let error = read_folder(root, "acme.test").unwrap_err();
+        assert_eq!(error.code, "icons.invalid-picture", "{outside}");
+    }
+}
+
+/// PL-15 (docs/decisions/0216, section 5): who made a plugin is one printable line that is not the name of the product.
+#[test]
+fn s7_pl15_the_author_of_a_plugin_is_one_line_that_is_not_the_product() {
+    let of = |author: &str| {
+        let source = format!("author = {author:?}\n{}", text(""));
+        let (mut manifest, _) = parse(&source, "acme.test").unwrap();
+        manifest.strings = vec![StringResource {
+            locale: "en".into(),
+            toml: "name = \"Test\"".into(),
+        }];
+        let registry = Registry::new();
+        let answer = registered(&registry, manifest).map_err(|error| error.code);
+        let info = registry.plugin("acme.test");
+        answer.map(|()| info.and_then(|info| info.author))
+    };
+    assert_eq!(of("Jane Doe"), Ok(Some("Jane Doe".to_owned())));
+    for bad in ["WebCyclone Team", "two\nlines", " ", &"x".repeat(65)] {
+        assert_eq!(of(bad), Err("plugin.invalid-name".to_owned()), "{bad:?}");
+    }
 }

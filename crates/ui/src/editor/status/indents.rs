@@ -1,12 +1,14 @@
 //! Where the indentation of a file comes from (U39, NV-186, UI-84): `.editorconfig`, the text of the file, the settings or
 //! the person. The item of the status bar says it, its list turns the first two off and on, opens the file
-//! `.editorconfig` that says it and the page of the settings. What is turned holds for the open files at once, but not for
-//! one whose indentation the person chose.
+//! `.editorconfig` that says it and the page of the settings. What is turned, and what `.editorconfig` says when it is another
+//! one on the disk (ED-4, docs/decisions/0024), holds for the open files at once, but not for one whose indentation the person
+//! chose.
 
 use async_channel::{Receiver, Sender};
 use rune::Tx;
 use rust_i18n::t;
 use webcyclone_core::{
+    ProjectChanges,
     api::{commands::Argument, settings::Settings as _, values::Value},
     documents::editorconfig::{DEFAULT_INDENTATION, EditorConfigs, Properties},
 };
@@ -84,6 +86,8 @@ impl From {
 pub struct Window {
     /// The settings of the indentation, as the open files follow them.
     followed: Option<[Option<Value>; 4]>,
+    /// The last reading of the files `.editorconfig`: what an older one says comes too late.
+    reading: u64,
     came: (Sender<Came>, Receiver<Came>),
 }
 
@@ -91,13 +95,16 @@ impl Default for Window {
     fn default() -> Self {
         Self {
             followed: None,
+            reading: 0,
             came: async_channel::unbounded(),
         }
     }
 }
 
-/// What `.editorconfig` says of an open file.
-type Came = (u64, Properties);
+/// What `.editorconfig` says of an open file: the number of the reading, the tab.
+type Came = (u64, u64, Properties);
+
+const FILE: &str = ".editorconfig";
 
 /// What says the indentation of a tab, with what it says.
 fn said(editor: &Editor, tab: &Tab) -> (From, Said) {
@@ -156,8 +163,13 @@ fn follow(editor: &mut Editor, id: u64) {
 /// The open files follow the settings of the indentation, and hear what `.editorconfig` says when it counts again.
 pub(super) fn poll(editor: &mut Editor, bell: &Bell) -> bool {
     let mut is_new = false;
-    while let Ok((id, properties)) = editor.parts.status.indents.came.1.try_recv() {
-        if let Some(tab) = editor.tab_mut(id) {
+    while let Ok((reading, id, properties)) = editor.parts.status.indents.came.1.try_recv() {
+        if reading != editor.parts.status.indents.reading {
+            continue;
+        }
+        let tab = editor.tab_mut(id);
+        let tab = tab.filter(|tab| tab.parts.source.properties != properties);
+        if let Some(tab) = tab {
             tab.parts.source.properties = properties;
             follow(editor, id);
             is_new = true;
@@ -182,8 +194,25 @@ pub(super) fn poll(editor: &mut Editor, bell: &Bell) -> bool {
     true
 }
 
+/// The disk is another one: the open files hear what `.editorconfig` says now, also when it came or went, or when nobody knows
+/// what changed.
+pub(in crate::editor) fn look_at_the_disk(
+    editor: &mut Editor,
+    changes: &ProjectChanges,
+    bell: &Bell,
+) {
+    let mut files = changes.files.iter();
+    let is_said = files.any(|file| file.path.rsplit('/').next() == Some(FILE));
+    let may_be = changes.everything || changes.begins.is_some() || !changes.rescan.is_empty();
+    if (is_said || may_be) && !editor.tabs.is_empty() {
+        read_again(editor, bell);
+    }
+}
+
 /// Reads what `.editorconfig` says of the open files, or takes it back when it does not count any more.
 fn read_again(editor: &mut Editor, bell: &Bell) {
+    editor.parts.status.indents.reading += 1;
+    let reading = editor.parts.status.indents.reading;
     let Some(link) = &editor.link else {
         return;
     };
@@ -204,7 +233,7 @@ fn read_again(editor: &mut Editor, bell: &Bell) {
         let configs = EditorConfigs::new();
         for (id, file) in files {
             // The window may be gone.
-            let _ = send.try_send((id, configs.properties(&file)));
+            let _ = send.try_send((reading, id, configs.properties(&file)));
         }
         bell.ring();
     }));
@@ -284,4 +313,56 @@ fn open(s: &mut State) -> bool {
         runner.run_with(OPEN_FILE, vec![Argument::new(PATH, name)]);
     }));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::documents::editorconfig::IndentSize;
+
+    use super::*;
+    use crate::{
+        editor::tests::{open as open_file, window},
+        testing::{TestProject, settle},
+    };
+
+    /// U39, NV-186: what an older reading of `.editorconfig` says comes too late: the setting may be off since, or the file
+    /// another one. The last reading counts.
+    #[test]
+    fn u39_an_older_reading_of_editorconfig_does_not_count() {
+        let project = TestProject::new()
+            .settings("[editor]\nautosave = false\n")
+            .file("a.ts", "one\n");
+        let mut rt = window(&project);
+        open_file(&mut rt, "a.ts");
+        for (is_last, size, from) in [(false, 4, From::Settings), (true, 3, From::EditorConfig)] {
+            rt.update(|s, _| {
+                let id = s.editor.front.expect("a tab");
+                let indents = &mut s.editor.parts.status.indents;
+                indents.reading += 1;
+                let reading = if is_last {
+                    indents.reading
+                } else {
+                    indents.reading - 1
+                };
+                let said = Properties {
+                    indent_size: Some(IndentSize::Columns(3)),
+                    ..Properties::default()
+                };
+                indents
+                    .came
+                    .0
+                    .try_send((reading, id, said))
+                    .expect("a channel");
+                s.bell.ring();
+            });
+            settle(&mut rt, 5);
+            let tab = rt.state.editor.front().expect("a tab");
+            let found = (tab.indentation.size, tab.parts.status.from);
+            assert_eq!(found, (size, from));
+            assert!(
+                rt.state.editor.parts.status.indents.came.1.is_empty(),
+                "it was heard"
+            );
+        }
+    }
 }

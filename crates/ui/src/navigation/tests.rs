@@ -235,7 +235,7 @@ fn rs1_nav7_file_structure_shows_the_symbols_indented_by_depth() {
     let palette = rt.state.palettes.open.as_ref().unwrap();
     assert_eq!(
         palette.rows[1].decor.icon,
-        Some(Icon::Symbol(SymbolKind::Method))
+        Some(Icon::Symbol(SymbolKind::Method).into())
     );
     let method = element_text(&rt, "palette-row-1").expect("the row");
     assert!(method.contains("(): void"), "{method}");

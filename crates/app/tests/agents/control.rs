@@ -84,7 +84,7 @@ fn ag1_the_socket_of_the_application_answers_with_its_open_projects() {
     );
     assert_eq!(info["result"]["pid"], json!(std::process::id()));
     assert_eq!(info["result"]["safe_mode"], json!(false));
-    assert_eq!(info["result"]["contract_version"], json!("0.4.2"));
+    assert_eq!(info["result"]["contract_version"], json!("0.4.3"));
     running.quit();
     assert!(!socket.exists(), "quitting removes the socket");
 }

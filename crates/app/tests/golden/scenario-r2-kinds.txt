@@ -952,13 +952,6 @@
                                                       ],
                                                       "role": "label",
                                                       "name": "File"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "▾"
                                                     }
                                                   ],
                                                   "key": "tool-window-input-tw.form-kind",

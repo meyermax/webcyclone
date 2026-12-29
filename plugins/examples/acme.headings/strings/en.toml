@@ -1,0 +1,21 @@
+name = "Headings"
+
+[commands]
+toggle = "Headings"
+refresh = "Headings: Look at the Project Again"
+
+[windows]
+tree = "Headings"
+
+[settings]
+depth = "How deep the headings go in the window Headings"
+
+[depths]
+one = "Only the first level"
+two = "Two levels"
+three = "Three levels"
+all = "All levels"
+
+# Why the plugin asks: the question of the permissions shows these words as the plugin's own.
+[permissions]
+files-read = "To find the headings of the Markdown files. It changes no file and sends nothing."

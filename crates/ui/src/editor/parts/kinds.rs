@@ -10,7 +10,7 @@ use crate::{
         foreign::Allowed,
         level::{self, Levels},
         lock::{self, Locked},
-        own_types, protection,
+        of_plugins, own_types, protection,
         types::Chosen,
         types_page,
     },
@@ -27,6 +27,8 @@ pub struct InWindow {
     /// The types of files the person describes, and the page of the settings about them (L14).
     pub own_types: own_types::InWindow,
     pub types_page: types_page::Page,
+    /// The answers whose the files are that a plugin wants too (PL-11).
+    pub of_plugins: of_plugins::InWindow,
     /// How much the texts show, and the files the disk does not let be written (E57).
     pub levels: Levels,
     pub locked: Locked,
@@ -42,6 +44,7 @@ impl Default for InWindow {
             chosen: Chosen::default(),
             own_types: own_types::InWindow::default(),
             types_page: types_page::Page::default(),
+            of_plugins: of_plugins::InWindow::default(),
             levels: Levels::default(),
             locked: Locked::default(),
             open_outside: Arc::new(|_, _| {}),
@@ -59,7 +62,11 @@ pub(super) const PART: Part = Part {
     contributions: commands::contributions,
     run: |s, command, _, _| commands::run(s, command),
     key: protection::key,
-    poll: |s, _, _| own_types::poll(s),
+    poll: |s, _, _| {
+        let is_another = of_plugins::poll(s);
+        own_types::poll(s) | is_another
+    },
+    bar: of_plugins::bar,
     opened: |editor, id| {
         if let (Some(link), Some(tab)) = (&editor.link, editor.tab(id)) {
             lock::look(link, tab.name.clone());

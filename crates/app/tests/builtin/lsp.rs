@@ -21,7 +21,7 @@ use webcyclone_core::{
         },
         documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
-        languages::{Feature, SymbolKind, Target},
+        languages::{Feature, LanguageProvider, SymbolKind, Target},
         search::{SearchKind, SearchOptions, SearchTarget},
         text::{Position, Range},
     },
@@ -65,6 +65,36 @@ pub(crate) fn host() -> TestHost {
     let runtime = Pool::new(2);
     let calls = Calls::with_limits(Registry::new(), runtime.clone(), limits);
     TestHost::with_calls(calls, runtime)
+}
+
+/// The server `shapes-server` that a plugin describes for `languages`, without the ones that somebody else answers for.
+fn of_a_plugin(languages: &[&str], left_out: &[&str]) -> lsp::Described {
+    let named = |languages: &[&str]| languages.iter().map(|&it| it.to_owned()).collect();
+    let server = LanguageServer {
+        id: "acme.shapes.server".into(),
+        title_key: "server".into(),
+        languages: named(languages),
+        program: ServerProgram::Command(ServerCommand {
+            program: "shapes-server".into(),
+            place: ProgramPlace::System,
+            arguments: Vec::new(),
+        }),
+        initialization: None,
+        settings: None,
+        features: vec![Feature::Hover],
+        completion_triggers: Vec::new(),
+        signature_triggers: Vec::new(),
+    };
+    lsp::Described {
+        plugin: lsp::plugin_id(&server.id),
+        title: "Shapes".into(),
+        server,
+        folder: Arc::new(|| None),
+        permit: Arc::new(|_| Ok(())),
+        environment: Vec::new(),
+        owner: "acme.shapes".into(),
+        left_out: named(left_out),
+    }
 }
 
 impl Played {
@@ -119,29 +149,7 @@ impl Played {
         let host = host();
         host.documents.add_file(OF_ANOTHER, TEXT);
         host.processes.add_program("shapes-server");
-        let server = LanguageServer {
-            id: "acme.shapes.server".into(),
-            title_key: "server".into(),
-            languages: vec!["css".into()],
-            program: ServerProgram::Command(ServerCommand {
-                program: "shapes-server".into(),
-                place: ProgramPlace::System,
-                arguments: Vec::new(),
-            }),
-            initialization: None,
-            settings: None,
-            features: vec![Feature::Hover],
-            completion_triggers: Vec::new(),
-            signature_triggers: Vec::new(),
-        };
-        let described = lsp::Described {
-            plugin: lsp::plugin_id(&server.id),
-            title: "Shapes".into(),
-            server,
-            folder: None,
-            permit: Arc::new(|_| Ok(())),
-            environment: Vec::new(),
-        };
+        let described = of_a_plugin(&["css"], &[]);
         let of_typescript = lsp::plugin(host.host());
         let plugin = lsp::described(host.host(), described).unwrap();
         for plugin in [of_typescript, plugin] {
@@ -222,7 +230,7 @@ impl Played {
 }
 
 /// A folder has the package `typescript` of a version, with the package of the platform in it; the path of the program.
-fn has_typescript(host: &TestHost, folder: &str, version: &str) -> String {
+pub(crate) fn has_typescript(host: &TestHost, folder: &str, version: &str) -> String {
     let platform = lsp::platform().expect("TypeScript has a package for this platform");
     let native = format!("{folder}/node_modules/@typescript/typescript-{platform}");
     let program = format!("{native}/lib/{}", lsp::EXECUTABLE);
@@ -604,6 +612,48 @@ fn api_n28_a_described_server_says_its_types() {
     let (_, start) = played.start(&document, at, Hierarchy::Calls);
     assert!(start.is_empty(), "{start:?}");
     assert!(played.asked("textDocument/prepareCallHierarchy").is_empty());
+}
+
+/// PL-11, L2: a server that the person left out of a language has no process for its files and is asked by nobody; the status
+/// bar says so while one of them is open. The other language is its own as before.
+#[test]
+fn pl11_l2_a_server_that_is_left_out_is_not_asked() {
+    let host = host();
+    host.trust.set(true);
+    host.processes.add_program("shapes-server");
+    let of_its_own = "src/shapes.json";
+    host.documents.add_file(OF_ANOTHER, TEXT);
+    host.documents.add_file(of_its_own, "{}");
+    let served = |host: &TestHost| {
+        let all = host.registry.all::<LanguageProvider>().into_iter();
+        let served = all.map(|provider| provider.value.languages.clone());
+        served.collect::<Vec<_>>()
+    };
+    let register = |host: &TestHost, left_out: &[&str]| {
+        let described = of_a_plugin(&["css", "json"], left_out);
+        let plugin = lsp::described(host.host(), described).unwrap();
+        host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    };
+    let shown = || {
+        let items = host.services.status_items.items("en").into_iter();
+        items.map(|item| item.text).collect::<Vec<_>>()
+    };
+    host.documents.open(OF_ANOTHER);
+    register(&host, &["css"]);
+    assert_eq!(served(&host), [["json"]]);
+    eventually(|| shown() == ["Shapes: not used"]);
+    host.documents.close(OF_ANOTHER);
+    eventually(|| shown().is_empty());
+    host.documents.open(OF_ANOTHER);
+    eventually(|| shown() == ["Shapes: not used"]);
+    assert!(host.processes.started().is_empty());
+    host.documents.open(of_its_own);
+    eventually(|| host.processes.started().len() == 1);
+
+    // Left out of everything it is a provider of nothing, not of every language.
+    let host = self::host();
+    register(&host, &["css", "json"]);
+    assert!(served(&host).is_empty());
 }
 
 /// N30: the server is asked for the lines, up to the end of the text and no further, and a hint of another line is left out.

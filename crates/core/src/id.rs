@@ -31,7 +31,7 @@ pub struct ContributionId(pub(crate) u64);
 /// of the product, also of the ones a build leaves out, and names that the product may need
 /// (docs/decisions/0069, 0070). A built-in plugin has one segment, so no third-party plugin takes its name or
 /// continues it, whichever is registered first.
-pub const RESERVED: [&str; 32] = [
+pub const RESERVED: [&str; 33] = [
     // The core: crates/ui, ui/navigation, editor, app, the tools and the types of files of the person, the packages of
     // `package.json`, the help in style sheets, the files of settings and data, the menus and the quick lists of the
     // person.
@@ -43,6 +43,8 @@ pub const RESERVED: [&str; 32] = [
     "file-encodings",
     "external-tools",
     "file-types",
+    // What the grammars of plugins say of the texts.
+    "grammars",
     "packages",
     "styles",
     "own-menus",
@@ -77,6 +79,15 @@ pub const RESERVED: [&str; 32] = [
 /// The prefix of the ids of the built-in clients of the language servers that plugins describe (`lsp-…`, docs/
 /// decisions/0077, 0084): no third-party plugin starts its id with it.
 pub const CLIENT_PREFIX: &str = "lsp-";
+
+/// The id of the client of a language server that a plugin describes, by the id of the server: its segments, each after its
+/// length, `acme.toml.taplo` → `lsp-4-acme-4-toml-5-taplo` (docs/decisions/0084). The client makes it itself
+/// (`webcyclone_builtin_lsp::plugin_id`); the window names the commands of the client by it.
+pub fn client_of_server(server: &str) -> String {
+    let segments = server.split('.');
+    let segments = segments.map(|segment| format!("{}-{segment}", segment.len()));
+    format!("{CLIENT_PREFIX}{}", segments.collect::<Vec<_>>().join("-"))
+}
 
 /// Segments joined with dots; a segment is lowercase letters, digits and single dashes and starts
 /// with a letter (`webcyclone:plugin`, the rules of the package).

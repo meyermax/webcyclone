@@ -24,6 +24,7 @@ use webcyclone_plugin_api as api;
 mod code_time;
 mod generated;
 pub mod grammar;
+pub mod install;
 mod instance;
 pub mod lifecycle;
 mod limits;

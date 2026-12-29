@@ -28,6 +28,10 @@ interface manifest {
     id: string,
     /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
     name-key: string,
+    /// Who made a third-party plugin, as the window Plugins says it: one line of at most 64 printable characters that does
+    /// not say the name of the product (`plugin.invalid-name`). The plugin says it itself: nobody checks who it is. A
+    /// built-in plugin has none. Added in 0.4.3.
+    author: option<string>,
     /// Version of the plugin, semver.
     version: string,
     /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
@@ -63,6 +67,10 @@ interface manifest {
   /// by the core (`ExtensionPoint::required_trust`, `contribution_trust`). For built-in plugins only are, in
   /// 0.4: background tasks, downloads, editor views, tool windows with `native` content, version control,
   /// terminal providers, and language providers with a feature other than `code-actions`.
+  ///
+  /// A third-party plugin has at most 5 status items, 10 tool windows and search sources, 30 menu items in one menu, 200
+  /// notifications with 4 buttons each, 500 settings and 1000 commands (`contribution.too-many`). Its titles are one line
+  /// of at most 200 characters (`strings.invalid-title`).
   variant contribution {
     command(command),
     key-binding(key-binding),

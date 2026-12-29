@@ -45,6 +45,11 @@ impl Lsp {
     ) -> Result<Value, ApiError> {
         // Read before the lock: the settings have one of their own.
         let (imports, style) = (Imports::of(&self.host), Style::of(&self.host));
+        // The server gave its memory back: the question starts it.
+        let is_asleep = self.state().is_asleep;
+        if is_asleep {
+            self.server(true).await?;
+        }
         // A file that no editor has: nothing else is told of it, so the question may wait for its text (L12).
         let _held = match document {
             Some(document) if document.version == CLOSED => self.hold(document).await?,
@@ -455,7 +460,10 @@ impl LanguageHandler for Lsp {
             };
             return Box::pin(std::future::ready(Ok(nothing)));
         }
-        Box::pin(Lsp::complete(self, place, trigger))
+        Box::pin(async move {
+            let server = self.server_of(&place.document.path).await;
+            Lsp::complete(server, place, trigger).await
+        })
     }
 
     fn resolve_completion(
@@ -472,7 +480,10 @@ impl LanguageHandler for Lsp {
             };
             return Box::pin(std::future::ready(Ok(nothing)));
         }
-        Box::pin(self.resolve(document, data))
+        Box::pin(async move {
+            let server = self.server_of(&document.path).await;
+            server.resolve(document, data).await
+        })
     }
 
     fn hover(
@@ -483,7 +494,10 @@ impl LanguageHandler for Lsp {
         if !self.can("hoverProvider") {
             return Box::pin(std::future::ready(Ok(None)));
         }
-        Box::pin(self.hover_at(place))
+        Box::pin(async move {
+            let server = self.server_of(&place.document.path).await;
+            server.hover_at(place).await
+        })
     }
 
     fn signatures(
@@ -495,7 +509,10 @@ impl LanguageHandler for Lsp {
         if !self.can("signatureHelpProvider") {
             return Box::pin(std::future::ready(Ok(None)));
         }
-        Box::pin(self.signature_at(place, reason))
+        Box::pin(async move {
+            let server = self.server_of(&place.document.path).await;
+            server.signature_at(place, reason).await
+        })
     }
 
     fn locate(
@@ -515,7 +532,8 @@ impl LanguageHandler for Lsp {
             if !self.can(capability) {
                 return Ok(Vec::new());
             }
-            self.locate_at(place, target).await
+            let server = self.server_of(&place.document.path).await;
+            server.locate_at(place, target).await
         })
     }
 
@@ -529,7 +547,8 @@ impl LanguageHandler for Lsp {
             if !self.can("renameProvider") {
                 return Ok(None);
             }
-            self.prepare_rename_at(place).await
+            let server = self.server_of(&place.document.path).await;
+            server.prepare_rename_at(place).await
         })
     }
 
@@ -541,7 +560,8 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
-            self.rename_at(place, new_name).await
+            let server = self.server_of(&place.document.path).await;
+            server.rename_at(place, new_name).await
         })
     }
 
@@ -568,7 +588,8 @@ impl LanguageHandler for Lsp {
             if !self.can("codeActionProvider") {
                 return Ok(Vec::new());
             }
-            self.actions_at(document, range, kind).await
+            let server = self.server_of(&document.path).await;
+            server.actions_at(document, range, kind).await
         })
     }
 
@@ -591,7 +612,8 @@ impl LanguageHandler for Lsp {
             {
                 return done;
             }
-            self.resolve_action(document, data).await
+            let server = self.server_of(&document.path).await;
+            server.resolve_action(document, data).await
         })
     }
 
@@ -610,10 +632,13 @@ impl LanguageHandler for Lsp {
                     self.package_format(document, range).await
                 }
                 provider if provider == self.ids.provider => {
-                    if !self.can("documentFormattingProvider") {
+                    // An error would be the answer, and nobody else would be asked.
+                    let is_off = self.described().is_none() && self.is_off();
+                    if is_off || !self.can("documentFormattingProvider") {
                         return Ok(None);
                     }
-                    self.format_of(document, range).await
+                    let server = self.server_of(&document.path).await;
+                    server.format_of(document, range).await
                 }
                 _ => Err(self.unexpected(&provider)),
             }
@@ -630,7 +655,8 @@ impl LanguageHandler for Lsp {
             if !self.can("documentSymbolProvider") {
                 return Ok(Vec::new());
             }
-            self.symbols_of(document).await
+            let server = self.server_of(&document.path).await;
+            server.symbols_of(document).await
         })
     }
 
@@ -642,9 +668,13 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            if self.is_given_away() {
+                return Ok(Vec::new());
+            }
             // The document is on the screen.
-            self.look_at(&document.path);
-            self.line_marks_of(document, lines).await
+            let server = self.server_of(&document.path).await;
+            server.look_at(&document.path);
+            server.line_marks_of(document, lines).await
         })
     }
 }

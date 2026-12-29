@@ -527,7 +527,7 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
     let snapshot = tab.snapshot.clone();
     let range = selected(tab);
     // A text newer than its version is searched with the version that the next frame makes.
-    if *tab.edit.text != *snapshot {
+    if !tab.is_of_the_version() {
         return;
     }
     let is_composing = tab.is_composing();
@@ -628,7 +628,7 @@ fn replace(editor: &mut Editor, id: u64, edits: &[(Range<usize>, String)]) {
         return;
     };
     // What was replaced by the same text makes no new version, which would go on.
-    let is_the_same = *tab.edit.text == *tab.snapshot;
+    let is_the_same = tab.is_of_the_version();
     if is_made && is_the_same {
         go_on(editor, id, false);
     } else if let Some(panel) = tab.parts.find.panel.as_mut().filter(|_| !is_made) {

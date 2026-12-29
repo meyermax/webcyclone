@@ -8,12 +8,19 @@ use rune::{
     Align, Cx, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, ScrollSpec, Side,
     TextHighlight, TextStyle, Tx, row, text,
 };
+use webcyclone_core::{
+    Answer,
+    api::{documents::Document as Record, languages::CodeAction},
+};
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use crate::{
     editor::{
         Editor, Tab,
-        language::view::{GAP, card},
+        language::{
+            tools,
+            view::{GAP, card},
+        },
         view::text_key,
         words,
     },
@@ -42,6 +49,8 @@ pub struct Row {
     pub detail: Option<String>,
     /// What it is about, in the text of the tab.
     pub places: Vec<Range<usize>>,
+    /// A refactoring of a server, for a version of the text (N16): the list does it itself.
+    pub offered: Option<Box<(Record, Answer<CodeAction>)>>,
 }
 
 impl Row {
@@ -50,6 +59,7 @@ impl Row {
             label,
             detail: None,
             places,
+            offered: None,
         }
     }
 }
@@ -84,6 +94,13 @@ impl Choice {
 
     pub fn at(&self) -> usize {
         self.at
+    }
+
+    /// More lines at the end of the list, whose title this is; the chosen one stays.
+    pub fn add(&mut self, title: &str, rows: Vec<Row>) {
+        if self.list.title == title {
+            self.list.rows.extend(rows);
+        }
     }
 }
 
@@ -126,10 +143,16 @@ pub fn close(editor: &mut Editor) {
 }
 
 fn choose(s: &mut State, at: usize) {
-    if let Some(choice) = s.editor.parts.refactor.choice.take()
+    if let Some(mut choice) = s.editor.parts.refactor.choice.take()
         && at < choice.list.rows.len()
     {
-        (choice.then)(s, at);
+        match choice.list.rows.swap_remove(at).offered {
+            Some(offered) => {
+                let (record, action) = *offered;
+                tools::offer_action(&mut s.editor, choice.list.title, record, action);
+            }
+            None => (choice.then)(s, at),
+        }
     }
 }
 

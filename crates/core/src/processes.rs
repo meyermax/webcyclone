@@ -25,6 +25,7 @@ use crate::{
             EnvironmentVariable, ForegroundGroup, Process, ProcessCommand, ProcessOutput,
             Processes, TerminalSize,
         },
+        project::{EndedProgram, ProgramEnd},
     },
     error::ErrorCode,
     id::ContributionId,
@@ -133,6 +134,10 @@ use child::{Child, Slot};
 /// How much may wait in the input of a process before `write` refuses more.
 const MAX_WAITING: usize = 16 * 1024 * 1024;
 
+/// How many programs a third-party plugin runs at once with `processes.start` (PL-16, docs/decisions/0216): one that
+/// waits for its turn waits in the plugin, not in the computer of the person. A program counts until it is gone.
+pub const MAX_PROCESSES: usize = 16;
+
 /// The biggest part of an output that `read` gives.
 const PART: usize = 64 * 1024;
 
@@ -170,7 +175,15 @@ struct State {
     last_number: u32,
     /// Until their `exited` is read. A number up to `last_number` that is not here has ended.
     children: BTreeMap<u32, Arc<Child>>,
+    /// By the third-party plugin: the turn of each of its programs, also of one that starts, holds a copy.
+    turns: BTreeMap<String, Arc<()>>,
     is_quitting: bool,
+}
+
+/// One of the [`MAX_PROCESSES`] of a third-party plugin as long as somebody has it: what starts the program and the
+/// process share it, so it counts once.
+struct Turn {
+    _counted: Arc<()>,
 }
 
 /// What `start` checked before a thread looks at the disk.
@@ -181,6 +194,8 @@ struct Plan {
     written: String,
     /// The third-party plugin that starts it: its program runs while a person allows it, in the project.
     third_party: Option<String>,
+    /// Its turn to run a program, until the program is gone: whether the plugin read all it said does not matter.
+    _turn: Option<Turn>,
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
@@ -210,6 +225,7 @@ impl SystemProcesses {
         trust: ProjectTrust,
         runtime: &dyn Runtime,
     ) -> Self {
+        let mut trusts = trust.subscribe();
         let inner = Arc::new(Inner {
             registry: registry.clone(),
             paths,
@@ -222,17 +238,22 @@ impl SystemProcesses {
         let narrowed = registry.subscribe_narrowed();
         let watching: Weak<Inner> = Arc::downgrade(&inner);
         runtime.spawn(Box::pin(async move {
-            while let Ok(plugin) = narrowed.recv().await {
+            while narrowed.recv().await.is_ok() {
                 let Some(inner) = watching.upgrade() else {
                     return;
                 };
-                for child in inner.running() {
-                    if child.plugin.as_deref() == Some(plugin.as_str())
-                        && !inner.still_allowed(&child)
-                    {
-                        child.kill();
-                    }
-                }
+                inner.end_refused();
+            }
+        }));
+        // The same when they take back the trust of the project: a third-party plugin runs no program in one that is not
+        // trusted, also none that began before (SEC-2, docs/decisions/0216).
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while trusts.next().await.is_some() {
+                let Some(inner) = watching.upgrade() else {
+                    return;
+                };
+                inner.end_refused();
             }
         }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
@@ -429,11 +450,16 @@ impl Inner {
         if lock(&self.state).is_quitting {
             return Err(cannot_start(&place, "the application is quitting".into()));
         }
+        let turn = third_party
+            .as_deref()
+            .map(|plugin| self.turn(&place, plugin));
+        let turn = turn.transpose()?;
         Ok(Plan {
             place,
             contribution: entry.id,
             written,
             third_party,
+            _turn: turn,
             program,
             arguments,
             directory,
@@ -472,13 +498,51 @@ impl Inner {
         Ok(())
     }
 
+    /// The turn of a third-party plugin to run one more program.
+    fn turn(&self, place: &str, plugin: &str) -> Result<Turn, ApiError> {
+        let mut state = lock(&self.state);
+        let counted = state.turns.entry(plugin.to_owned()).or_default();
+        // The one in the table is nobody's.
+        let running = Arc::strong_count(counted) - 1;
+        if running < MAX_PROCESSES {
+            return Ok(Turn {
+                _counted: counted.clone(),
+            });
+        }
+        Err(ErrorCode::ProcessesTooMany.error(
+            place,
+            format!("{running} programs of the plugin run already"),
+            format!("at most {MAX_PROCESSES} at once"),
+            "wait for the end of one: read each to `exited`, or end it with `processes.kill`",
+        ))
+    }
+
     /// Whether the third-party plugin that started the process may still run its program: a person may have
-    /// taken the permission back (docs/decisions/0084). A process of a built-in plugin may.
+    /// taken back the permission (docs/decisions/0084) or the trust of the project. A process of a built-in plugin may.
     fn still_allowed(&self, child: &Child) -> bool {
-        child
-            .plugin
-            .as_deref()
-            .is_none_or(|plugin| self.registry.may_run(plugin, &child.program).is_ok())
+        child.plugin.as_deref().is_none_or(|plugin| {
+            self.trust.is_trusted() && self.registry.may_run(plugin, &child.program).is_ok()
+        })
+    }
+
+    /// Tells the third-party plugin of a process that it is gone.
+    fn tell_end(&self, child: &Child) {
+        if let Some(plugin) = &child.plugin {
+            let program = EndedProgram::Process(child.number);
+            let code = child.exit_code();
+            self.trust
+                .calls()
+                .program_ended(plugin, ProgramEnd { program, code });
+        }
+    }
+
+    /// Ends the processes of third-party plugins that may not run any more.
+    fn end_refused(&self) {
+        for child in self.running() {
+            if !self.still_allowed(&child) {
+                child.kill();
+            }
+        }
     }
 
     /// A process whose program its third-party plugin may not run any more is ended, and the plugin is told so.
@@ -488,6 +552,12 @@ impl Inner {
         }
         child.kill();
         let plugin = child.plugin.clone().unwrap_or_default();
+        if !self.trust.is_trusted() {
+            return Err(untrusted_program(&format!(
+                "plugin {plugin}, process {}",
+                child.number
+            )));
+        }
         Err(self
             .registry
             .may_run(&plugin, &child.program)

@@ -115,6 +115,7 @@ impl Notice {
                     ProjectEvent::TrustChanged(trusted) => format!("trusted: {trusted}"),
                     ProjectEvent::FilesChanged(files) => format!("{} files changed", files.len()),
                     ProjectEvent::Rescan(places) => format!("rescan of {} places", places.len()),
+                    ProjectEvent::ProgramEnded(end) => format!("{:?} ended", end.program),
                 };
                 format!("project event, {what}")
             }
@@ -275,7 +276,10 @@ fn join_projects(earlier: &mut ProjectEvent, later: &mut ProjectEvent) -> bool {
             }
             true
         }
-        (_, ProjectEvent::TrustChanged(_) | ProjectEvent::Rescan(_)) => false,
+        (
+            _,
+            ProjectEvent::TrustChanged(_) | ProjectEvent::Rescan(_) | ProjectEvent::ProgramEnded(_),
+        ) => false,
     }
 }
 

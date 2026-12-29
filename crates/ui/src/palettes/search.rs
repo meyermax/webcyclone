@@ -7,7 +7,7 @@
 //! Action; sources of actions of plugins come after it. The files the person was in are there at once: all of them for
 //! an empty query, and above the other files the ones that fit the query (N8, docs/decisions/0185).
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, sync::Arc};
 
 use rune::Tx;
 use webcyclone_core::{
@@ -33,6 +33,7 @@ use super::{
 };
 use crate::{
     bell::{Bell, Inbox, forward},
+    icons,
     plugin::{GIT_TAB_SETTING, RECENT_FILES_FIRST_SETTING, TEXT_IN_ALL_SETTING},
     project::Project,
     window::State,
@@ -182,11 +183,18 @@ pub struct Found {
     kinds: Vec<KindFound>,
 }
 
+/// A result and the source that found it, whose plugin its icon is of.
+#[derive(Clone, Debug, PartialEq)]
+struct Hit {
+    source: Arc<str>,
+    result: SearchResult,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct KindFound {
     kind: SearchKind,
     /// The bigger rank first; of equal ones, the one that came first.
-    results: Vec<SearchResult>,
+    results: Vec<Hit>,
     /// So many searches of this kind have not ended.
     running: usize,
     /// Why a source did not find everything.
@@ -210,7 +218,7 @@ impl Found {
         self.kinds.iter().find(|found| found.kind == kind)
     }
 
-    pub fn results(&self, kind: SearchKind) -> &[SearchResult] {
+    fn results(&self, kind: SearchKind) -> &[Hit] {
         self.of(kind).map_or(&[], |found| &found.results)
     }
 
@@ -235,7 +243,10 @@ impl Found {
             // The tab Git shows nothing of the other sources of actions.
             Some(SearchUpdate::Results { source, .. } | SearchUpdate::Ended { source, .. })
                 if is_of_another(&source) => {}
-            Some(SearchUpdate::Results { mut results, .. }) => {
+            Some(SearchUpdate::Results {
+                source,
+                mut results,
+            }) => {
                 if origin == Origin::Libraries {
                     // A source that does not know the question gives the symbols of the project again. The files are
                     // sorted out by their paths.
@@ -246,9 +257,14 @@ impl Found {
                         result.rank = result.rank.saturating_sub(BELOW_THE_PROJECT);
                     }
                 }
-                found.results.extend(results);
+                let source: Arc<str> = source.into();
+                let hits = results.into_iter().map(|result| Hit {
+                    source: source.clone(),
+                    result,
+                });
+                found.results.extend(hits);
                 // Stable: of equal ranks the earlier one stays first.
-                found.results.sort_by_key(|result| Reverse(result.rank));
+                found.results.sort_by_key(|hit| Reverse(hit.result.rank));
             }
             Some(SearchUpdate::Ended { result, .. }) => {
                 if let Err(error) = result {
@@ -522,7 +538,7 @@ fn files(palette: &Palette, project: &Project, found: &Found, tab: Tab, query: &
     }
     let known: Vec<String> = rows.iter().filter_map(|row| path_of(&row.target)).collect();
     let others = found.results(SearchKind::Files).iter().cloned();
-    let others = others.map(result_row).filter(|row| {
+    let others = others.map(|hit| result_row(hit, project)).filter(|row| {
         let path = path_of(&row.target);
         !path.is_some_and(|path| known.contains(&path))
     });
@@ -579,11 +595,12 @@ pub(super) fn rows(
     };
     let empty = Found::default();
     let found = palette.live.as_ref().map_or(&empty, Live::shown);
-    let results = |kind: SearchKind| found.results(kind).iter().cloned().map(result_row);
+    let row = |hit: &Hit| result_row(hit.clone(), project);
+    let results = |kind: SearchKind| found.results(kind).iter().map(row);
     let symbols = |classes: bool| {
         let found = found.results(SearchKind::Symbols).iter();
-        let found = found.filter(move |result| is_a_class(result) == classes);
-        found.cloned().map(result_row)
+        let found = found.filter(move |hit| is_a_class(&hit.result) == classes);
+        found.map(row)
     };
     let of = |shown: Tab| -> Vec<Row> {
         match shown {
@@ -631,7 +648,18 @@ pub(super) fn rows(
 }
 
 /// A row of a result: its label with what matched, its detail.
-fn result_row(result: SearchResult) -> Row {
+fn result_row(Hit { source, result }: Hit, project: &Project) -> Row {
+    let icon = result.icon.map(|icon| match icon {
+        // Only a third-party plugin has pictures of its own: no other result is looked up.
+        Icon::Picture(_) => {
+            let source = project.registry.find::<SearchSource>(&source);
+            source.map_or_else(
+                || icon.clone().into(),
+                |source| icons::of_plugin(&project.registry, source.plugin.as_str(), &icon),
+            )
+        }
+        icon => icon.into(),
+    });
     Row {
         matches: byte_ranges(&result.label, &result.matches),
         label: result.label,
@@ -641,7 +669,7 @@ fn result_row(result: SearchResult) -> Row {
         group: None,
         target: Target::Found(result.target),
         decor: super::Decor {
-            icon: result.icon,
+            icon,
             ..super::Decor::default()
         },
     }

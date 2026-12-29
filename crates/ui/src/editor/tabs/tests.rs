@@ -5,7 +5,10 @@ use std::fs;
 
 use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
 use webcyclone_core::{
-    ContextKeys, api::commands::Argument, command_order, documents::editorconfig::EditorConfigs,
+    ContextKeys, SettingsLayer,
+    api::{commands::Argument, settings::Settings as _, values::Value},
+    command_order,
+    documents::editorconfig::EditorConfigs,
     with_command_order,
 };
 
@@ -14,7 +17,7 @@ use super::{
     looks,
     menu::Shown,
     overlay::{MENU, SUBMENU, TYPED, item_key, submenu_key},
-    pins,
+    pins, placement,
     popup::Line,
     preview, room,
 };
@@ -39,6 +42,7 @@ use crate::{
         TestProject, click, element, element_text, open_the_submenu_of, rect, register_sample,
         sample_views, settle, wait_until, words_under_pointer,
     },
+    view_modes,
     window::State,
 };
 
@@ -917,8 +921,7 @@ fn e53_ed14_the_bar_is_where_the_person_wants_it() {
     assert!(text(&rt)[3] > 200.);
 }
 
-/// ED-14, ED-01: the button of a bar under the text lists the tabs that are out of sight over the bar; a bar at a side has
-/// neither the button nor the list, whoever asks for it.
+/// ED-14, ED-01: the button of a bar under the text lists the tabs that are out of sight over the bar.
 #[test]
 fn e53_ed14_the_hidden_tabs_of_a_bar_under_the_text() {
     let (_project, mut rt) = with_many_tabs("tabs-placement = \"bottom\"\n");
@@ -930,15 +933,42 @@ fn e53_ed14_the_hidden_tabs_of_a_bar_under_the_text() {
         list[1] >= 0. && list[1] + list[3] <= bar[1] + bar[3],
         "{list:?} {bar:?}"
     );
+}
 
-    let (_project, mut rt) = with_many_tabs("tabs-placement = \"left\"\n");
-    done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
-    settle(&mut rt, 2);
-    assert!(rt.find(MENU).is_none());
-    assert!(
-        rt.state.editor.parts.tabs.open.is_none(),
-        "nothing waits for its place"
-    );
+/// ED-01, ED-14, U58: when the button goes while the tabs are still many, its command opens nothing: a list without its
+/// button would take the keys and be nowhere.
+#[test]
+fn e53_ed14_there_is_no_list_without_its_button() {
+    let nothing_opens = |rt: &mut Runtime<State>, now: &str| {
+        settle(rt, 4);
+        assert!(rt.find(&room::button_key(0)).is_none(), "{now}");
+        done(rt, parts::tabs::SHOW_HIDDEN_TABS);
+        assert!(rt.state.editor.parts.tabs.open.is_none(), "{now}");
+    };
+    for (key, value) in [
+        (placement::SETTING, "none"),
+        (placement::SETTING, "left"),
+        (room::SETTING, "rows"),
+    ] {
+        let (_project, mut rt) = with_many_tabs("");
+        assert!(rt.find(&room::button_key(0)).is_some());
+        let settings = rt.state.project.as_ref().unwrap().settings.clone();
+        let chosen = Value::Text(value.into());
+        let set = settings.set(SettingsLayer::User, key, chosen.clone());
+        set.unwrap().detach();
+        wait_until(&mut rt, value, |s| {
+            let link = s.editor.link.as_ref();
+            link.and_then(|link| link.settings.get(key.into()).ok()) == Some(chosen.clone())
+        });
+        // In a wider window the tabs of the new bar go over the end of the row from before.
+        let (across, down) = crate::window::SIZE;
+        rt.set_viewport((across + 300., down), 2.);
+        rt.update(|s, _| s.editor.touched());
+        nothing_opens(&mut rt, value);
+    }
+    let (_project, mut rt) = with_many_tabs("");
+    done(&mut rt, view_modes::DISTRACTION_FREE);
+    nothing_opens(&mut rt, "only the text");
 }
 
 /// ED-14, ED-11: in a bar at a side a tab is dragged up and down.
@@ -1573,6 +1603,24 @@ fn e23_each_split_has_its_preview() {
         .map(|group| group.strip().preview().is_some())
         .collect();
     assert_eq!(previews, [true, true]);
+}
+
+/// ED-08, ED-01: the row of the tabs scrolls after the tab in front when a pin takes it to the left; the pin of another tab
+/// leaves the one in front in sight.
+#[test]
+fn e24_the_row_follows_the_tab_in_front_that_is_pinned() {
+    let (_project, mut rt) = with_many_tabs("");
+    choose(&mut rt, "file-19.ts", "pin");
+    settle(&mut rt, 60);
+    assert_eq!(
+        (names(&rt)[0].as_str(), front(&rt)),
+        ("file-19.ts", "file-20.ts")
+    );
+    assert!(is_the_front_in_sight(&rt, 0) && !is_in_sight(&rt, "file-19.ts"));
+    done(&mut rt, pins::PIN);
+    settle(&mut rt, 60);
+    assert_eq!(names(&rt)[..2], ["file-19.ts", "file-20.ts"]);
+    assert!(is_the_front_in_sight(&rt, 0));
 }
 
 /// What a reader of the screen hears of the button of a tab.

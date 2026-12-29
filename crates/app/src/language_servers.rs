@@ -7,7 +7,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use webcyclone_core::{
-    Registry, Runtime,
+    ProjectTrust, Registry, Runtime, SettingsStore,
     api::{Host, errors::ApiError},
 };
 
@@ -22,18 +22,24 @@ pub type Problems = Arc<dyn Fn(ApiError) + Send + Sync>;
 /// The task ends with the runtime of the project.
 /// `owners` gets the id of each client and of the plugin that describes its server: the window Plugins shows the
 /// client under that plugin (docs/decisions/0081).
-pub fn follow(
-    registry: &Registry,
-    host: &Host,
-    folder_of: FolderOf,
-    problems: Problems,
-    owners: Owners,
-    runtime: &dyn Runtime,
-) {
+pub fn follow(of: &Of<'_>, folder_of: FolderOf, problems: Problems, owners: Owners) {
     #[cfg(feature = "builtin-lsp")]
-    clients::follow(registry, host, folder_of, problems, owners, runtime);
+    clients::follow(of, folder_of, problems, owners);
     #[cfg(not(feature = "builtin-lsp"))]
-    let _ = (registry, host, folder_of, problems, owners, runtime);
+    let _ = (
+        (of.registry, of.host, of.trust, of.settings, of.runtime),
+        (folder_of, problems, owners),
+    );
+}
+
+/// The project whose servers are followed.
+pub struct Of<'a> {
+    pub registry: &'a Registry,
+    pub host: &'a Host,
+    pub trust: &'a ProjectTrust,
+    /// Who answers for TypeScript is a setting of the person (`webcyclone_ui::editor::kinds::servers`).
+    pub settings: &'a SettingsStore,
+    pub runtime: &'a dyn Runtime,
 }
 
 /// The client of a language server that a plugin describes, and that plugin.
@@ -58,25 +64,41 @@ impl LateFolders {
 
 #[cfg(feature = "builtin-lsp")]
 mod clients {
-    use std::{collections::BTreeMap, sync::Arc};
-
-    use webcyclone_builtin_lsp::{Asked, Described, described, plugin_id};
-    use webcyclone_core::{
-        Change, ContributionId, ExtensionPoint, PluginId, Registry, Runtime, TrustLevel,
-        api::{Host, errors::ApiError, language_servers::LanguageServer},
-        clean_environment,
+    use std::{
+        collections::BTreeMap,
+        sync::{
+            Arc, Mutex, MutexGuard, PoisonError, Weak,
+            atomic::{AtomicBool, Ordering},
+        },
     };
 
-    use super::{FolderOf, Owners, Problems};
+    use webcyclone_builtin_lsp::{
+        ANSWERING, Asked, BESIDE, Described, INSTEAD, described, plugin_id,
+    };
+    use webcyclone_core::{
+        Change, ContributionId, Entry, ExtensionPoint, PluginId, Registry, SettingsLayer,
+        SettingsStore, TrustLevel,
+        api::{
+            Host,
+            commands::{Argument, Command},
+            errors::ApiError,
+            language_servers::{LanguageServer, ServerProgram},
+            values::Value,
+        },
+        clean_environment,
+    };
+    use webcyclone_ui::editor::kinds::servers;
 
-    pub(super) fn follow(
-        registry: &Registry,
-        host: &Host,
-        folder_of: FolderOf,
-        problems: Problems,
-        owners: Owners,
-        runtime: &dyn Runtime,
-    ) {
+    use super::{FolderOf, Of, Owners, Problems};
+
+    pub(super) fn follow(of: &Of<'_>, folder_of: FolderOf, problems: Problems, owners: Owners) {
+        let Of {
+            registry,
+            host,
+            trust,
+            settings,
+            runtime,
+        } = *of;
         // Before the look at what is there: nothing that comes after it is missed.
         let mut changes = registry.subscribe();
         let mut clients = Clients {
@@ -85,30 +107,82 @@ mod clients {
             folder_of,
             problems,
             owners,
+            settings: settings.clone(),
             made: BTreeMap::new(),
+            told: None,
         };
         for entry in registry.all::<LanguageServer>() {
             clients.add(entry.id);
         }
+        clients.settle();
         // A person took back or narrowed what a plugin may do: its servers start again, and one whose program
         // it may not run any more does not (docs/decisions/0084).
         let narrowed = registry.subscribe_narrowed();
-        let clients = Arc::new(std::sync::Mutex::new(clients));
+        // One that was refused for want of a right starts once the person gives it.
+        let widened = registry.subscribe_widened();
+        let mut trusted = trust.subscribe();
+        let mut chosen = settings.subscribe();
+        let clients = Arc::new(Mutex::new(clients));
         // Weakly: the clients hold the registry, which holds the channel.
-        let restarting = Arc::downgrade(&clients);
+        let restarting: Weak<Mutex<Clients>> = Arc::downgrade(&clients);
+        let (starting, untrusting) = (restarting.clone(), restarting.clone());
+        let choosing = restarting.clone();
+        // The person chose who answers for TypeScript.
+        runtime.spawn(Box::pin(async move {
+            while let Some(change) = chosen.next().await {
+                if change.key != servers::SETTING {
+                    continue;
+                }
+                let Some(clients) = choosing.upgrade() else {
+                    return;
+                };
+                lock(&clients).settle();
+            }
+        }));
         runtime.spawn(Box::pin(async move {
             while let Ok(plugin) = narrowed.recv().await {
                 let Some(clients) = restarting.upgrade() else {
                     return;
                 };
-                let mut clients = clients.lock().unwrap_or_else(|poison| poison.into_inner());
-                clients.restart_of(&plugin);
+                let mut clients = lock(&clients);
+                clients.restart_those(|client| client.owner == plugin);
+                clients.settle();
+            }
+        }));
+        runtime.spawn(Box::pin(async move {
+            while let Ok(plugin) = widened.recv().await {
+                let Some(clients) = starting.upgrade() else {
+                    return;
+                };
+                let mut clients = lock(&clients);
+                clients.restart_those(|client| client.owner == plugin && client.was_refused());
+                clients.settle();
+            }
+        }));
+        // SEC-2: a project that is trusted no more runs no program of a third-party plugin, also none that runs already.
+        // When the trust comes the clients themselves look again.
+        runtime.spawn(Box::pin(async move {
+            while trusted.next().await.is_some() {
+                let Some(clients) = untrusting.upgrade() else {
+                    return;
+                };
+                let mut clients = lock(&clients);
+                if !clients.host.project.is_trusted() {
+                    clients.restart_those(|client| client.is_third_party);
+                }
+                clients.settle();
             }
         }));
         runtime.spawn(Box::pin(async move {
             while let Some(change) = changes.next().await {
-                let mut clients = clients.lock().unwrap_or_else(|poison| poison.into_inner());
+                let mut clients = lock(&clients);
                 match change {
+                    // The built-in client is here, for the first time or again: it knows of no choice.
+                    Change::Added {
+                        point: ExtensionPoint::Commands,
+                        id,
+                        ..
+                    } if clients.is_the_answering(id) => clients.told = None,
                     Change::Added {
                         point: ExtensionPoint::LanguageServers,
                         id,
@@ -119,10 +193,58 @@ mod clients {
                         id,
                         ..
                     } => clients.remove(id),
-                    _ => {}
+                    _ => continue,
                 }
+                clients.settle();
             }
         }));
+    }
+
+    fn lock(clients: &Mutex<Clients>) -> MutexGuard<'_, Clients> {
+        clients.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The client of a described server.
+    struct Client {
+        plugin: String,
+        /// The plugin that describes the server.
+        owner: PluginId,
+        is_third_party: bool,
+        /// The last program it asked for may not run.
+        refused: Arc<AtomicBool>,
+        /// The languages of the server that somebody else answers for.
+        left_out: Vec<String>,
+    }
+
+    /// Who answers for TypeScript and JavaScript.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Choice {
+        /// The TypeScript of the project, then the servers of the plugins.
+        All,
+        /// The TypeScript of the project alone.
+        Program,
+        /// A server of a plugin alone, by its id.
+        Server(String),
+    }
+
+    impl Choice {
+        /// The languages of a server that are not its to answer for.
+        fn left_out_of(&self, server: &LanguageServer) -> Vec<String> {
+            let is_left_out = match self {
+                Self::All => false,
+                Self::Program => true,
+                Self::Server(id) => *id != server.id,
+            };
+            let languages = server.languages.iter().filter(|_| is_left_out);
+            let shared = languages.filter(|one| servers::LANGUAGES.contains(&one.as_str()));
+            shared.cloned().collect()
+        }
+    }
+
+    impl Client {
+        fn was_refused(&self) -> bool {
+            self.refused.load(Ordering::SeqCst)
+        }
     }
 
     struct Clients {
@@ -131,8 +253,12 @@ mod clients {
         folder_of: FolderOf,
         problems: Problems,
         owners: Owners,
-        /// The plugin of the client of each contribution.
-        made: BTreeMap<ContributionId, String>,
+        settings: SettingsStore,
+        /// The client of each contribution.
+        made: BTreeMap<ContributionId, Client>,
+        /// What the built-in client of TypeScript was told of the choice: the name of the server that answers instead of it,
+        /// and whether there is such a server at all.
+        told: Option<(String, bool)>,
     }
 
     impl Clients {
@@ -152,18 +278,28 @@ mod clients {
                 .is_some_and(|info| info.trust == TrustLevel::ThirdParty);
             let plugin = plugin_id(&server.id);
             let title = self.registry.text(owner.as_str(), &server.title_key, "en");
-            let folder = (self.folder_of)(owner.as_str());
+            let (folder_of, of) = (self.folder_of.clone(), owner.clone());
             let registry = self.registry.clone();
             let permit_owner = owner.clone();
             let project = self.host.project.clone();
+            let left_out = self.choice().left_out_of(&server);
+            let refused = Arc::new(AtomicBool::new(false));
+            let is_refused = refused.clone();
             let described_server = Described {
                 plugin: plugin.clone(),
                 title,
                 server,
-                folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
-                permit: Arc::new(move |asked| {
-                    permitted(&registry, &permit_owner, project.is_trusted(), asked)
+                folder: Arc::new(move || {
+                    let folder = folder_of(of.as_str())?;
+                    Some(folder.to_string_lossy().into_owned())
                 }),
+                permit: Arc::new(move |asked| {
+                    let answer = permitted(&registry, &permit_owner, project.is_trusted(), asked);
+                    is_refused.store(answer.is_err(), Ordering::SeqCst);
+                    answer
+                }),
+                owner: owner.to_string(),
+                left_out: left_out.clone(),
                 // PL-12, PL-14: the server of a third-party plugin is a process of it: a clean environment, as
                 // the core gives its other processes (docs/decisions/0073).
                 environment: match is_third_party {
@@ -187,25 +323,106 @@ mod clients {
                         .lock()
                         .unwrap_or_else(|poison| poison.into_inner());
                     owners.insert(plugin.clone(), owner.to_string());
-                    self.made.insert(id, plugin);
+                    let client = Client {
+                        plugin,
+                        owner,
+                        is_third_party,
+                        refused,
+                        left_out,
+                    };
+                    self.made.insert(id, client);
                 }
                 Err(error) => (self.problems)(error),
             }
         }
 
-        /// The clients of the servers of `owner` are made again: the process of each ends, and the new client
-        /// asks whether it may run its program before it starts it.
-        fn restart_of(&mut self, owner: &PluginId) {
-            let ids: Vec<ContributionId> = self
-                .made
-                .keys()
-                .copied()
-                .filter(|id| {
-                    self.registry
-                        .get::<LanguageServer>(*id)
-                        .is_some_and(|entry| entry.plugin == *owner)
-                })
-                .collect();
+        /// The choice of the person as it holds now: a server that is not here, or may not run, answers for nobody.
+        fn choice(&self) -> Choice {
+            let chosen = self
+                .settings
+                .value_in(SettingsLayer::User, servers::SETTING);
+            let Some(Value::Text(chosen)) = chosen else {
+                return Choice::All;
+            };
+            if chosen == servers::PROGRAM {
+                return Choice::Program;
+            }
+            let entry = self.registry.find::<LanguageServer>(&chosen);
+            let answers = entry.is_some_and(|entry| {
+                servers::is_for_typescript(&entry.value) && self.may_start(&entry)
+            });
+            match answers {
+                true => Choice::Server(chosen),
+                false => Choice::All,
+            }
+        }
+
+        fn may_start(&self, entry: &Entry<LanguageServer>) -> bool {
+            let program = match &entry.value.program {
+                ServerProgram::Command(command) => &command.program,
+                ServerProgram::Download(download) => {
+                    download.runner.as_ref().unwrap_or(&download.file)
+                }
+            };
+            let is_trusted = self.host.project.is_trusted();
+            let asked = Asked::Program(program);
+            permitted(&self.registry, &entry.plugin, is_trusted, asked).is_ok()
+        }
+
+        fn is_the_answering(&self, id: ContributionId) -> bool {
+            let command = self.registry.get::<Command>(id);
+            command.is_some_and(|command| command.value.id == ANSWERING)
+        }
+
+        /// Everybody does what the person chose: the servers of the plugins are asked or left out, and the built-in client of
+        /// TypeScript hears whether another one answers instead of it. After everything that may change it.
+        fn settle(&mut self) {
+            let choice = self.choice();
+            let otherwise = self.made.iter().filter(|(id, client)| {
+                let entry = self.registry.get::<LanguageServer>(**id);
+                entry.is_some_and(|entry| choice.left_out_of(&entry.value) != client.left_out)
+            });
+            let otherwise: Vec<ContributionId> = otherwise.map(|(id, _)| *id).collect();
+            for id in otherwise {
+                self.remove(id);
+                self.add(id);
+            }
+            let all = self.registry.all::<LanguageServer>();
+            let beside = all
+                .iter()
+                .any(|entry| servers::is_for_typescript(&entry.value));
+            let instead = all
+                .iter()
+                .find(|entry| choice == Choice::Server(entry.value.id.clone()));
+            let instead = instead.map_or_else(String::new, |entry| {
+                let key = &entry.value.title_key;
+                self.registry.text(entry.plugin.as_str(), key, "en")
+            });
+            let news = (instead, beside);
+            let is_old = match &self.told {
+                Some(told) => *told == news,
+                // It answers alone from the start.
+                None => news == (String::new(), false),
+            };
+            // The built-in client comes after the first look at the registry: it hears of the choice then.
+            if is_old || self.registry.find::<Command>(ANSWERING).is_none() {
+                return;
+            }
+            let arguments = vec![
+                Argument::new(INSTEAD, news.0.clone()),
+                Argument::new(BESIDE, news.1),
+            ];
+            match self.host.commands.execute(ANSWERING.into(), arguments) {
+                Ok(()) => self.told = Some(news),
+                Err(error) => (self.problems)(error),
+            }
+        }
+
+        /// These clients are made again: the process of each ends, and the new client asks whether it may run its program
+        /// before it starts it.
+        fn restart_those(&mut self, is_one: impl Fn(&Client) -> bool) {
+            let made = self.made.iter().filter(|(_, client)| is_one(client));
+            let ids: Vec<ContributionId> = made.map(|(id, _)| *id).collect();
             for id in ids {
                 self.remove(id);
                 self.add(id);
@@ -213,14 +430,14 @@ mod clients {
         }
 
         fn remove(&mut self, id: ContributionId) {
-            if let Some(plugin) = self.made.remove(&id) {
+            if let Some(client) = self.made.remove(&id) {
                 // Its process ends with its contribution, its diagnostics and status with it.
-                let _ = self.registry.unregister(&plugin);
+                let _ = self.registry.unregister(&client.plugin);
                 let mut owners = self
                     .owners
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner());
-                owners.remove(&plugin);
+                owners.remove(&client.plugin);
             }
         }
     }

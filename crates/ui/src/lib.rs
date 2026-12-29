@@ -14,6 +14,7 @@ pub mod bell;
 pub mod code_preview;
 pub mod color_schemes;
 pub mod commands;
+pub mod consents;
 mod dialog;
 pub mod editor;
 pub mod external_tools;
@@ -38,6 +39,8 @@ pub mod plugin;
 pub mod program;
 pub mod project;
 pub mod projects;
+pub mod questions;
+mod remedy;
 pub mod runtime;
 pub mod schemes;
 pub mod scopes;
@@ -53,6 +56,7 @@ pub mod terminal;
 pub mod theme;
 pub mod tool_windows;
 pub mod view_modes;
+mod whose;
 pub mod window;
 
 #[cfg(any(test, feature = "testing"))]

@@ -27,13 +27,13 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
-    Panel, ToolWindows,
+    Panel, ToolWindows, allowed,
     elements::{Element, RowView},
     errors, form_view, options,
-    panel::{Content, Native, Text},
+    panel::{Content, Has, Native, Text},
     speed_search,
     statuses::{self, Outside},
-    table_view,
+    table_view, trouble,
 };
 use crate::{
     code_preview::beside,
@@ -52,6 +52,7 @@ use crate::{
     shell::title_branch,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
+    whose,
     window::State,
 };
 
@@ -140,7 +141,17 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
         // Not made yet: the first poll after it was shown makes it.
         return frame(id, look).child(title_bar(s, id, None, cx));
     };
+    let registry = s.project.as_ref().map(|project| &project.registry);
+    let trouble = registry
+        .filter(|_| panel.has() == Has::Trouble)
+        .and_then(|registry| trouble::page(registry, panel, look));
     let body = match &panel.content {
+        _ if trouble.is_some() => trouble.unwrap_or_else(el),
+        _ if panel.is_restarting() => message(
+            t!("tool_windows.loading").into_owned(),
+            look.muted(),
+            "status",
+        ),
         Content::Elements(_) => elements(panel, look),
         Content::Text(load) => match load.content() {
             None => message(
@@ -173,7 +184,6 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     };
     // What a plugin drew for the person out of the secrets or the clipboard an agent does not read (SEC-1): it asks the
     // plugin itself with `tool-windows.content`.
-    let registry = s.project.as_ref().map(|project| &project.registry);
     let private = registry.is_some_and(|it| it.may_show_private(panel.entry.plugin.as_str()));
     let body = match private {
         true => body.test_id(PRIVATE),
@@ -193,6 +203,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
         })
         .child(title_bar(s, id, Some(panel), cx))
+        .children(registry.and_then(|registry| allowed::bar(registry, panel, look)))
         .child(
             crate::editor::debugger::frames::beside(
                 s,
@@ -254,11 +265,24 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
             .font(TextStyle::new(TEXT_SIZE, 600.))
             .color(look.panel_text())
             .truncate();
+        let whose = panel.and_then(|panel| whose_view(s, id, panel, &title));
+        // The tooltip of the name says it where there is no room beside it.
+        let name = match (panel, s.project.as_ref()) {
+            (Some(panel), Some(project)) if whose.is_some() => {
+                let plugin = panel.entry.plugin.as_str();
+                let full = whose::full(&project.registry, plugin).unwrap_or_default();
+                name.help(format!("{title} — {full}"))
+            }
+            _ => name,
+        };
         bar = bar.child(if tabs.is_some() || searches.is_some() {
             name.shrink_by(NAME_SHRINKS_FIRST)
+        } else if whose.is_some() {
+            name
         } else {
             name.grow(1.)
         });
+        bar = bar.children(whose);
     }
     if let Some(tabs) = &tabs {
         bar = bar.child(content_tabs(id, tabs, &title, look));
@@ -275,6 +299,49 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     // The button of the menu is the last one before the one that minimizes the window, whatever stands there.
     bar = bar.children(panel.map(|panel| options(s, panel)));
     crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
+}
+
+/// The key of the name of the third-party plugin in the title of its window.
+pub fn whose_key(window: &str) -> String {
+    format!("tool-window-whose-{window}")
+}
+
+/// The key of the words in it: they are seen when there is room for all of them.
+fn whose_name_key(window: &str) -> String {
+    format!("tool-window-whose-name-{window}")
+}
+
+/// Whose the window is, after its name: a third-party plugin does not pass for the program (docs/decisions/0213). The name
+/// is there whole or not at all: a part of one, such as `max.…`, says nothing. The tooltip has all of it in any window.
+fn whose_view(s: &State, id: &str, panel: &Panel, title: &str) -> Option<El> {
+    let registry = &s.project.as_ref()?.registry;
+    let plugin = panel.entry.plugin.as_str();
+    let whose = whose::beside(registry, plugin, title)?;
+    let full = whose::full(registry, plugin)?;
+    // Less than the line under the title: the edge of the bar stays in sight.
+    let height = s.look.measures().title - 1.;
+    let name = row()
+        .key(whose_name_key(id))
+        .h(height)
+        .center_y()
+        .shrink_by(0.)
+        .child(text(whose).color(s.look.muted()).a11y_hidden());
+    // What does not fit in the row beside nothing goes to the next one, which is cut off.
+    let view = row()
+        .key(whose_key(id))
+        .role("status")
+        .label(full.clone())
+        .help(full)
+        .ml(2.)
+        .h(height)
+        .grow(1.)
+        .min_w(0.)
+        .shrink_by(NAME_SHRINKS_FIRST)
+        .flex_wrap()
+        .clip_y()
+        .child(el().w(0.).h(height))
+        .child(name);
+    Some(view)
 }
 
 /// The tabs of the content in the title (UI-25): a tab list with a tab for each, the shown one selected. A click shows
@@ -364,7 +431,13 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
             .size(size, size)
             .center()
             .radius(CONTROL_RADIUS)
-            .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
+            .child(
+                icons::of_plugin(registry, panel.entry.plugin.as_str(), &action.icon).element(
+                    s.look.dark,
+                    ICON_SIZE,
+                    None,
+                ),
+            );
         if available {
             button =
                 button
@@ -384,11 +457,16 @@ fn options(s: &State, panel: &Panel) -> El {
     let size = look.measures().title_button;
     let window = panel.id().to_owned();
     let label = t!("tool_windows.options").into_owned();
-    row()
+    let button = row()
         .key(options_key(&window))
         .role("button")
-        .label(label.clone())
-        .help(label)
+        .label(label.clone());
+    // The tooltip would lie over the menu that the button has just opened.
+    let button = match s.tool_windows.has_menu() {
+        true => button,
+        false => button.help(label),
+    };
+    button
         .size(size, size)
         .center()
         .radius(CONTROL_RADIUS)
@@ -573,10 +651,15 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let is_root = window == options::PROJECT && element.path.as_deref() == Some("");
             // The branch at the root of the project (G36, docs/decisions/0195).
             let branch = title_branch::words(s).filter(|_| is_root);
+            let project = s.project.as_ref();
+            let icon = element.icon.as_ref().zip(project).map(|(icon, project)| {
+                icons::of_plugin(&project.registry, panel.entry.plugin.as_str(), icon)
+            });
             let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
+                icon.as_ref(),
                 depth,
                 expanded,
                 selected,
@@ -629,6 +712,8 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                     .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
+                            .key(failed_key(window, index))
+                            .help_when_truncated(reason.to_string())
                             .color(look.color(error_role()))
                             .truncate(),
                     ),
@@ -638,12 +723,18 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
     }
 }
 
+/// The key of the words of a level that did not come, by the place of their row.
+pub fn failed_key(window: &str, index: usize) -> String {
+    format!("tool-window-failed-{window}-{index}")
+}
+
 /// The row of an element: across the window, the plate in it with a margin on each side (UI-14).
 #[allow(clippy::too_many_arguments)]
 fn element_row(
     window: &str,
     is_tree: bool,
     element: &Element,
+    icon: Option<&icons::Shown>,
     depth: usize,
     expanded: bool,
     selected: bool,
@@ -724,9 +815,9 @@ fn element_row(
     // Busy: the mark in place of the icon (`tree-node.busy`).
     if element.busy {
         plate = plate.child(busy_mark(look).key(format!("{key}/{BUSY_ID}")).mr(ICON_GAP));
-    } else if let Some(icon) = &element.icon {
+    } else if let Some(icon) = icon {
         plate = plate.child(
-            icons::element(icon, look.dark, ICON_SIZE)
+            icon.element(look.dark, ICON_SIZE, None)
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );

@@ -28,11 +28,15 @@ impl Editor {
     }
 }
 
-/// Pins a tab, or takes its pin out.
+/// Pins a tab, or takes its pin out. It goes to another place of its bar: the row follows it when it is the one in front.
 pub fn turn(editor: &mut Editor, id: u64) {
     let splits = &mut editor.parts.splits;
     let is_pinned = splits.is_pinned(id);
     splits.pin(id, !is_pinned);
+    let groups = splits.layout().groups();
+    if groups.iter().any(|group| group.front() == Some(id)) {
+        editor.parts.tabs.room.reveal.insert(id);
+    }
     editor.dirty = true;
 }
 

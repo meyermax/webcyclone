@@ -5,3 +5,10 @@ hello = "My Plugin: Say Hello"
 
 [notifications]
 said = "Hello from My Plugin"
+
+# When the plugin asks for a permission in plugin.toml, say here why: the question to the person shows the words as the
+# plugin's own. The keys are the kinds: files-read, files-write, network, processes, clipboard-read, clipboard-write,
+# secrets, commands.
+#
+# [permissions]
+# files-read = "To find …"

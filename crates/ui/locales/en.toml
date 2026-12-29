@@ -3,6 +3,11 @@ name = "Interface"
 # The plugin of the program itself (UI-8): the commands of the set of projects.
 application = "Application"
 
+# What WebCyclone asks before a plugin gets something (PL-15, docs/decisions/0214).
+[consents]
+of_the_plugin = "The plugin says: “%{words}”"
+below = "%{count} More Below"
+
 # An agent asks before it changes the code or runs a program (L13, docs/decisions/0212).
 [agent_questions]
 asks = "%{who} asks"
@@ -131,7 +136,7 @@ save_layout_as = "Save Current Layout as New…"
 rename_layout = "Rename Current Layout…"
 delete_layout = "Delete Current Layout…"
 close_first_notification = "Close First Notification"
-go_to_agent_question = "Go to the Question of the Agent"
+go_to_agent_question = "Go to the Question in the Corner"
 close_all_notifications = "Close All Notifications"
 move_tool_window_left_top = "Move Tool Window to Left Top"
 move_tool_window_left_bottom = "Move Tool Window to Left Bottom"
@@ -617,6 +622,31 @@ options = "Options"
 has_errors = "has errors"
 # After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
 cut = "cut"
+
+# What helps with an error of a third-party plugin, beside it (docs/decisions/0214).
+[remedy]
+trust = "Trust Project…"
+permissions = "Review Permissions…"
+
+# In place of the content of a window of a third-party plugin that gave none (docs/decisions/0213).
+[tool_windows.trouble]
+restart = "Restart Plugin"
+log = "Show Log"
+
+# Under the title of a window of a third-party plugin that may not do all it asks for (docs/decisions/0213).
+[tool_windows.refused]
+these = "Not allowed: %{what}"
+and_more = "Not allowed: %{what} and %{count} more"
+run = "run %{what}"
+read = "read %{what}"
+write = "change %{what}"
+project = "the files of the project"
+network = "reach %{what}"
+clipboard_read = "read the clipboard"
+clipboard_write = "write the clipboard"
+secrets = "keep secrets"
+command = "run the action %{what}"
+close = "Hide"
 
 [tool_windows.table]
 ascending = "Sorted in ascending order"
