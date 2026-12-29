@@ -194,8 +194,8 @@ struct Plan {
     written: String,
     /// The third-party plugin that starts it: its program runs while a person allows it, in the project.
     third_party: Option<String>,
-    /// Its turn to run a program, which goes on to the process.
-    turn: Option<Arc<Turn>>,
+    /// Its turn to run a program, until the program is gone: whether the plugin read all it said does not matter.
+    _turn: Option<Turn>,
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
@@ -459,7 +459,7 @@ impl Inner {
             contribution: entry.id,
             written,
             third_party,
-            turn,
+            _turn: turn,
             program,
             arguments,
             directory,
@@ -499,15 +499,15 @@ impl Inner {
     }
 
     /// The turn of a third-party plugin to run one more program.
-    fn turn(&self, place: &str, plugin: &str) -> Result<Arc<Turn>, ApiError> {
+    fn turn(&self, place: &str, plugin: &str) -> Result<Turn, ApiError> {
         let mut state = lock(&self.state);
         let counted = state.turns.entry(plugin.to_owned()).or_default();
         // The one in the table is nobody's.
         let running = Arc::strong_count(counted) - 1;
         if running < MAX_PROCESSES {
-            return Ok(Arc::new(Turn {
+            return Ok(Turn {
                 _counted: counted.clone(),
-            }));
+            });
         }
         Err(ErrorCode::ProcessesTooMany.error(
             place,

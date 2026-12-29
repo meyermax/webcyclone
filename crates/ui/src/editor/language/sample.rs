@@ -148,6 +148,23 @@ impl SampleLanguage {
         self.put(registry, PLUGIN, provider)
     }
 
+    /// Only the completions of another language, behind the providers it has already.
+    #[cfg(test)]
+    pub fn register_for(
+        self: &Arc<Self>,
+        registry: &Registry,
+        language: &str,
+    ) -> Result<(), ApiError> {
+        let provider = LanguageProvider {
+            id: PROVIDER.into(),
+            languages: vec![language.into()],
+            features: vec![Feature::Completion],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        };
+        self.put(registry, PLUGIN, provider)
+    }
+
     /// The same as Prettier that a person asks for by its name (L8): its questions are `prettier a.ts`.
     #[cfg(test)]
     pub fn register_prettier(self: &Arc<Self>, registry: &Registry) -> Result<(), ApiError> {

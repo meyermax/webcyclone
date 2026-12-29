@@ -317,15 +317,18 @@ fn s7_pl16_a_loud_plugin_pushes_nobody_out() {
     store.show("a.missing".into(), version("7")).unwrap();
     let mut updates = store.subscribe();
     for i in 0..10 {
+        let _ = updates.try_next();
         store.show(format!("acme.loud.n{i}"), version("1")).unwrap();
     }
     let ids = || -> Vec<String> { shown(&store).into_iter().map(|(id, _)| id).collect() };
     let last = ["a.missing", "acme.loud.n7", "acme.loud.n8", "acme.loud.n9"];
     assert_eq!(ids(), last);
     let changed = updates.try_next();
-    assert!(
-        changed.contains("acme.loud.n0"),
-        "the window hears that it left"
+    let expected = ["acme.loud.n6", "acme.loud.n9"].map(str::to_owned);
+    assert_eq!(
+        changed,
+        expected.into(),
+        "the window hears of the one that left too"
     );
     for i in 0..HISTORY * 3 {
         store

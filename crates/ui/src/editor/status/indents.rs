@@ -314,3 +314,55 @@ fn open(s: &mut State) -> bool {
     }));
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::documents::editorconfig::IndentSize;
+
+    use super::*;
+    use crate::{
+        editor::tests::{open as open_file, window},
+        testing::{TestProject, settle},
+    };
+
+    /// U39, NV-186: what an older reading of `.editorconfig` says comes too late: the setting may be off since, or the file
+    /// another one. The last reading counts.
+    #[test]
+    fn u39_an_older_reading_of_editorconfig_does_not_count() {
+        let project = TestProject::new()
+            .settings("[editor]\nautosave = false\n")
+            .file("a.ts", "one\n");
+        let mut rt = window(&project);
+        open_file(&mut rt, "a.ts");
+        for (is_last, size, from) in [(false, 4, From::Settings), (true, 3, From::EditorConfig)] {
+            rt.update(|s, _| {
+                let id = s.editor.front.expect("a tab");
+                let indents = &mut s.editor.parts.status.indents;
+                indents.reading += 1;
+                let reading = if is_last {
+                    indents.reading
+                } else {
+                    indents.reading - 1
+                };
+                let said = Properties {
+                    indent_size: Some(IndentSize::Columns(3)),
+                    ..Properties::default()
+                };
+                indents
+                    .came
+                    .0
+                    .try_send((reading, id, said))
+                    .expect("a channel");
+                s.bell.ring();
+            });
+            settle(&mut rt, 5);
+            let tab = rt.state.editor.front().expect("a tab");
+            let found = (tab.indentation.size, tab.parts.status.from);
+            assert_eq!(found, (size, from));
+            assert!(
+                rt.state.editor.parts.status.indents.came.1.is_empty(),
+                "it was heard"
+            );
+        }
+    }
+}
