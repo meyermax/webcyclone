@@ -340,8 +340,8 @@ fn sec2_a_plugin_of_an_untrusted_project_runs_nothing_and_asks_nothing() {
     assert_eq!(world.log(), [""; 0], "still no line until a person answers");
 }
 
-/// A plugin that may read the files of the project, awake, and the world where a person allowed it that.
-fn allowed(id: &'static str, watches_the_folder: bool, wake: bool) -> (World, Permissions) {
+/// A plugin that asks for the files of the project, and the world where a person has not answered yet.
+fn asked(id: &'static str, watches_the_folder: bool) -> (World, Permissions) {
     let manifest = format!(
         "{}\n[permissions]\nfiles = {{ read = [\"project\"] }}\n",
         command(id)
@@ -360,6 +360,12 @@ fn allowed(id: &'static str, watches_the_folder: bool, wake: bool) -> (World, Pe
     world.wait_for(id, Origin::Global, |state| {
         *state == PluginState::WaitsForPermissions
     });
+    (world, requested)
+}
+
+/// The same plugin, awake, and the world where a person allowed it that.
+fn allowed(id: &'static str, watches_the_folder: bool, wake: bool) -> (World, Permissions) {
+    let (world, requested) = asked(id, watches_the_folder);
     allow(&world, id, &requested);
     world.wait_for(id, Origin::Global, |state| {
         *state == PluginState::Registered
@@ -474,6 +480,27 @@ fn s7_sec1_code_that_nobody_looked_at_has_nothing() {
     );
     world.process.saw(&main);
     eventually(|| asking(&world, id, Origin::Global).is_some());
+}
+
+/// PL-15 (docs/decisions/0214): with an answer that holds for the edits such code runs with what was allowed at once: who
+/// writes the plugin gets no refusal between an edit and the look at the folder.
+#[test]
+fn s7_pl15_an_edit_that_nobody_looked_at_has_what_was_allowed_for_edits() {
+    let id = "acme.written";
+    let (world, requested) = asked(id, false);
+    let all = Permission::all(&requested);
+    let (answers, code) = (world.process.answers(), world.code(id));
+    answers
+        .answer(id, &GrantPlace::Global, &requested, &all, &code, true)
+        .unwrap();
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let main = world.global().join(id).join("src/main.ts");
+    write(&main, &format!("{}\n// an edit", reading(id)));
+    assert_eq!(reads(&world, id), "read a note");
+    assert_eq!(world.code(id), code, "not looked at yet");
 }
 
 /// PL-15, PL-21 (docs/decisions/0214): a plugin that is frozen is the code a person answered about, and so are its sources
