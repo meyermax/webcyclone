@@ -6,6 +6,7 @@ use webcyclone_plugin_host::lifecycle::PluginState;
 use webcyclone_ui::{
     projects::{TRUST_ID, TRUST_QUESTION_ID},
     shell::consents,
+    testing,
     tool_windows::{REFUSED_ID, REMEDY_ID, RESTART_ID, TROUBLE_ID, trouble_key},
 };
 
@@ -122,8 +123,16 @@ fn s7_rel1_restart_brings_back_a_plugin_that_got_stuck() {
         ["Cannot show the content: the board fell off the wall"]
     );
     assert_eq!(state(&running, BOARD), Some(PluginState::Running));
-    running.click(&trouble_key(TASKS, RESTART_ID));
+    // The frame after the press, while the plugin is only beginning to start again.
+    testing::click(
+        &mut running.rt.borrow_mut(),
+        &trouble_key(TASKS, RESTART_ID),
+    );
     assert!(!running.shows(&page), "it is being restarted");
+    assert_eq!(
+        words(&running, TASKS, "status"),
+        ["Task Board (acme.board)", "Loading…"]
+    );
     until_rows_are_there(&running);
 }
 
