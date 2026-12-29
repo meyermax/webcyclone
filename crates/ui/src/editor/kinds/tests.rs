@@ -71,9 +71,10 @@ fn e22_the_first_letter_in_a_library_asks_and_goes_in_after_the_answer() {
 #[test]
 fn s7_ui3_a_long_name_stays_in_the_question() {
     let directory = format!("node_modules/{}", "sample-host%2Fhome%2Fann%2F".repeat(5));
+    // What stays of it has no place where a line of words may break.
     let file = format!(
         "{directory}/{}/index.js",
-        "notes-of-a-long-project".repeat(6)
+        "notes_of_a_long_project".repeat(6)
     );
     let project = TestProject::new()
         .settings("[editor]\nautosave = false\n")

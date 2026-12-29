@@ -241,58 +241,70 @@ fn s7_ui3_a_question_takes_the_free_height_of_the_window() {
 /// counted and the bar is there without the pointer. Allow is no answer until the end of the list was in sight.
 #[test]
 fn s7_pl15_ui3_what_does_not_fit_is_counted_and_seen_before_the_answer() {
+    counted_and_seen((1300., 830.), 20);
+}
+
+#[test]
+fn s7_pl15_ui3_the_same_in_a_small_window() {
+    counted_and_seen((960., 600.), 20);
+}
+
+#[test]
+fn s7_pl15_ui3_the_same_with_a_page_and_a_bit() {
+    counted_and_seen((960., 600.), 12);
+}
+
+fn counted_and_seen(size: (f32, f32), count: usize) {
     let project = with_t();
-    for (size, count) in [((1300., 830.), 20), ((960., 600.), 20), ((960., 600.), 12)] {
-        let mut rt = opened(&project);
-        rt.set_viewport(size, 2.);
-        let waiting = asks(&mut rt, many(count));
-        let [_, top, _, height] = element(&rt, CONSENT_KEY).rect;
-        assert!(top >= TITLE_BAR_HEIGHT && top + height <= size.1);
-        let hidden = below(&rt, count);
-        assert!(hidden > 0, "{size:?}, {count}");
-        assert_eq!(more(&rt), Some(format!("{hidden} More Below")), "{size:?}");
-        let area = format!("{}-scroll-area/scroll-bar", the_list(&rt).key.unwrap());
-        let elements = rt.elements();
-        let bar = elements.into_iter().find(|it| it.path.ends_with(&area));
-        assert!(bar.expect("a bar").opacity > 0.9, "{size:?}");
+    let mut rt = opened(&project);
+    rt.set_viewport(size, 2.);
+    let waiting = asks(&mut rt, many(count));
+    let [_, top, _, height] = element(&rt, CONSENT_KEY).rect;
+    assert!(top >= TITLE_BAR_HEIGHT && top + height <= size.1);
+    let hidden = below(&rt, count);
+    assert!(hidden > 0, "{size:?}, {count}");
+    assert_eq!(more(&rt), Some(format!("{hidden} More Below")), "{size:?}");
+    let area = format!("{}-scroll-area/scroll-bar", the_list(&rt).key.unwrap());
+    let elements = rt.elements();
+    let bar = elements.into_iter().find(|it| it.path.ends_with(&area));
+    assert!(bar.expect("a bar").opacity > 0.9, "{size:?}");
 
-        stands_long(&mut rt);
-        click(&mut rt, &choice_key(0));
-        settle(&mut rt, 2);
-        assert!(!may_allow(&rt), "a part of it was not shown");
-        click(&mut rt, ALLOW_KEY);
-        assert_eq!(said(&waiting), None);
-        let mut pages = 0;
-        while more(&rt).is_some() {
-            let before = below(&rt, count);
-            click(&mut rt, MORE_KEY);
-            settle(&mut rt, 60);
-            assert!(below(&rt, count) < before, "{size:?}: {pages}");
-            pages += 1;
-        }
-        assert_eq!(below(&rt, count), 0);
-        assert!(may_allow(&rt));
-        // Back at the first one: there is more below, and the answer is still one.
-        rt.update(|_, tx| tx.scroll_into_view(choice_key(0)));
+    stands_long(&mut rt);
+    click(&mut rt, &choice_key(0));
+    settle(&mut rt, 2);
+    assert!(!may_allow(&rt), "a part of it was not shown");
+    click(&mut rt, ALLOW_KEY);
+    assert_eq!(said(&waiting), None);
+    let mut pages = 0;
+    while more(&rt).is_some() {
+        let before = below(&rt, count);
+        click(&mut rt, MORE_KEY);
         settle(&mut rt, 60);
-        assert_eq!(more(&rt), Some(format!("{hidden} More Below")));
-        assert!(may_allow(&rt));
-        click(&mut rt, ALLOW_KEY);
-        let mut choices = vec![false; count];
-        choices[0] = true;
-        let keeps = false;
-        assert_eq!(
-            said(&waiting),
-            Some(Some(Answer::Allowed(Given { choices, keeps })))
-        );
-
-        // The next question begins anew: nobody has seen its end.
-        let _next = asks(&mut rt, many(count));
-        stands_long(&mut rt);
-        click(&mut rt, &choice_key(0));
-        settle(&mut rt, 2);
-        assert!(more(&rt).is_some() && !may_allow(&rt));
+        assert!(below(&rt, count) < before, "{size:?}: {pages}");
+        pages += 1;
     }
+    assert_eq!(below(&rt, count), 0);
+    assert!(may_allow(&rt));
+    // Back at the first one: there is more below, and the answer is still one.
+    rt.update(|_, tx| tx.scroll_into_view(choice_key(0)));
+    settle(&mut rt, 60);
+    assert_eq!(more(&rt), Some(format!("{hidden} More Below")));
+    assert!(may_allow(&rt));
+    click(&mut rt, ALLOW_KEY);
+    let mut choices = vec![false; count];
+    choices[0] = true;
+    let keeps = false;
+    assert_eq!(
+        said(&waiting),
+        Some(Some(Answer::Allowed(Given { choices, keeps })))
+    );
+
+    // The next question begins anew: nobody has seen its end.
+    let _next = asks(&mut rt, many(count));
+    stands_long(&mut rt);
+    click(&mut rt, &choice_key(0));
+    settle(&mut rt, 2);
+    assert!(more(&rt).is_some() && !may_allow(&rt));
 }
 
 /// UI-3: a place that is a link has the place it leads to beside it. That may be long and without a space, and all of it
