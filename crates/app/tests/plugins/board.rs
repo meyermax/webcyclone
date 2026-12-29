@@ -154,6 +154,11 @@ fn s7_ui19_a_press_toggles_the_window_once() {
         run_from_find_action(running, "Tasks");
     });
     assert!(has_focus(&running, TASKS));
+    // The presses are over: what the plugin asks for by itself is done again.
+    running.execute("acme.board.toggle-tasks", Vec::new());
+    running.until("the plugin closes its window", |running| {
+        !is_open(running, TASKS)
+    });
 }
 
 /// UI-142, SEC-1: a window of a plugin does not pass for one of the program: its title, the tooltip of its button, Find
@@ -294,12 +299,15 @@ fn s7_ui23_the_buttons_and_the_menus_of_a_window() {
     assert!(has_tooltip(&running, &options, "Options"));
     running.click(&options);
     assert_eq!(menu(&running)[..2], ["Show Finished Tasks", "—"]);
-    assert!(!has_tooltip(&running, &options, "Options"));
+    let help = |running: &Running| testing::element(&running.rt.borrow(), &options).help;
+    assert_eq!(help(&running), None, "it would lie over the menu");
     let item = menu_item_key(TASKS, "acme.board.finished");
     let is_marked = |running: &Running| {
         testing::element_text(&running.rt.borrow(), &item).is_some_and(|it| it.contains("checked"))
     };
     assert!(is_marked(&running), "the setting is on");
+    press(&running, "escape");
+    assert_eq!(help(&running).as_deref(), Some("Options"));
 }
 
 /// PL-9: the item of the status bar has the text of the manifest before any code of the plugin runs, opens the window when
