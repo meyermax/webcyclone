@@ -13,9 +13,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 
-use super::{
-    GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, Turn, cannot_start, terminal,
-};
+use super::{GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, cannot_start, terminal};
 use crate::{
     api::{errors::ApiError, processes::ProcessOutput},
     error::ErrorCode,
@@ -89,8 +87,6 @@ pub(super) struct Child {
     /// allows it (docs/decisions/0084).
     pub(super) program: String,
     pub(super) plugin: Option<String>,
-    /// It is one of the programs the plugin may run at once until it is gone.
-    _turn: Option<Arc<Turn>>,
     /// The pseudoterminal of a process that has one (`process-command.terminal`).
     pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,
@@ -180,7 +176,6 @@ impl Child {
             contribution: plan.contribution,
             program: plan.written.clone(),
             plugin: plan.third_party.clone(),
-            _turn: plan.turn.clone(),
             terminal,
             started,
             timing,
@@ -789,7 +784,7 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         return slot.deliver(inner, Err(cannot_start(&plan.place, message)));
     }
     if let Some(size) = plan.terminal {
-        return run_in_terminal(inner, &plan, slot, &program, size);
+        return run_in_terminal(inner, plan, slot, &program, size);
     }
     let mut command = Command::new(&program);
     command
@@ -853,6 +848,8 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
     }
     slot.deliver(inner, Ok(child.number));
     child.wait_for_end(&mut process);
+    // Its turn is free before the plugin hears that the program is gone: it may start the next one at once.
+    drop(plan);
     inner.tell_end(&child);
 }
 
@@ -860,7 +857,7 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
 #[cfg(unix)]
 fn run_in_terminal(
     inner: &Arc<Inner>,
-    plan: &Plan,
+    plan: Plan,
     slot: &Slot,
     program: &Path,
     size: crate::api::processes::TerminalSize,
@@ -881,7 +878,7 @@ fn run_in_terminal(
     let end_of_input = terminal.end_of_input();
     let child = inner.register(|number| {
         let timing = inner.timing();
-        Arc::new(Child::new(number, plan, Some(terminal), started, timing))
+        Arc::new(Child::new(number, &plan, Some(terminal), started, timing))
     });
     // Both outputs of the program are on the screen: the error output of the service is never used.
     child.shared().outputs[1].ended = true;
@@ -903,6 +900,8 @@ fn run_in_terminal(
     }
     slot.deliver(inner, Ok(child.number));
     child.wait_for_end(&mut process);
+    // Its turn is free before the plugin hears that the program is gone: it may start the next one at once.
+    drop(plan);
     inner.tell_end(&child);
 }
 
@@ -910,7 +909,7 @@ fn run_in_terminal(
 #[cfg(not(unix))]
 fn run_in_terminal(
     inner: &Arc<Inner>,
-    plan: &Plan,
+    plan: Plan,
     slot: &Slot,
     _program: &Path,
     _size: crate::api::processes::TerminalSize,

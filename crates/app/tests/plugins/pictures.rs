@@ -161,6 +161,18 @@ fn s7_rel1_a_picture_that_cannot_be_drawn_is_the_icon_of_plugins() {
     std::fs::write(icons_of_it.join("huge.svg"), picture(100_000)).unwrap();
     let running = start(&profile);
     registered(&running, &[DRAWN]);
+    // The plugin works, and the window Plugins says which file it is and why.
+    let mut statuses = running.app.plugins.statuses().into_iter();
+    let status = statuses.rfind(|status| status.id == DRAWN).unwrap();
+    let [problem] = status.problems.as_slice() else {
+        panic!("one problem: {:?}", status.problems);
+    };
+    assert_eq!(problem.code, "icons.invalid-picture");
+    assert_eq!(problem.place, format!("plugin {DRAWN}, icons/huge.svg"));
+    assert!(
+        problem.message.starts_with("the window cannot draw it: "),
+        "{problem:?}"
+    );
     running.execute_by_person("acme.drawn.choose", Vec::new());
     running.until("the list", |running| found(running).len() == 3);
     running.settle();
