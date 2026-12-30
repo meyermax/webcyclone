@@ -307,6 +307,10 @@ pub fn shown_in_menu(lines: &[Line]) -> Vec<String> {
 /// Every text that is painted once the pointer has rested on the element `key`: its tooltip is among them.
 pub fn words_under_pointer(rt: &mut Runtime<State>, key: &str) -> Vec<String> {
     let [x, y, width, height] = element(rt, key).rect;
+    // An element that was pressed has no tooltip until the pointer has left it for another place of the window.
+    let aside = if x > 4. { x - 2. } else { x + width + 2. };
+    rt.pointer_move(aside, y + height / 2.);
+    rt.frame(1. / 60.);
     rt.pointer_move(x + width / 2., y + height / 2.);
     for _ in 0..120 {
         rt.frame(1. / 60.);

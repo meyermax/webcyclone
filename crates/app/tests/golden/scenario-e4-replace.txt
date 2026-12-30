@@ -360,12 +360,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-project-tree.project",
                                           "name": "Options"
                                         },
@@ -976,12 +970,6 @@
                                                 "click"
                                               ],
                                               "role": "button",
-                                              "children": [
-                                                {
-                                                  "role": "label",
-                                                  "name": "⋮"
-                                                }
-                                              ],
                                               "key": "problems-widget-menu",
                                               "name": "Highlighting level"
                                             },
@@ -1049,7 +1037,6 @@
                       "states": [
                         "unchecked"
                       ],
-                      "description": "Notifications",
                       "key": "stripe-button-ui.notifications",
                       "name": "Notifications, unread",
                       "role": "button"

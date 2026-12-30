@@ -380,12 +380,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-tw.tree",
                                           "name": "Options"
                                         },
@@ -768,12 +762,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-tw.form",
                                           "name": "Options"
                                         },
@@ -1037,12 +1025,6 @@
                                         "click"
                                       ],
                                       "role": "button",
-                                      "children": [
-                                        {
-                                          "role": "label",
-                                          "name": "⋮"
-                                        }
-                                      ],
                                       "key": "tool-window-options-tw.table",
                                       "name": "Options"
                                     },

@@ -355,12 +355,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-git.commit-window",
                                           "name": "Options"
                                         },
@@ -1015,22 +1009,6 @@
                                                           "states": [
                                                             "collapsed"
                                                           ],
-                                                          "children": [
-                                                            {
-                                                              "actions": [
-                                                                "scroll-into-view"
-                                                              ],
-                                                              "role": "label",
-                                                              "name": "+2"
-                                                            },
-                                                            {
-                                                              "actions": [
-                                                                "scroll-into-view"
-                                                              ],
-                                                              "role": "label",
-                                                              "name": "−0"
-                                                            }
-                                                          ],
                                                           "key": "all-diffs-file:README.md",
                                                           "name": "README.md: 2 added, 0 removed",
                                                           "role": "button"
@@ -1052,22 +1030,6 @@
                                                           ],
                                                           "states": [
                                                             "expanded"
-                                                          ],
-                                                          "children": [
-                                                            {
-                                                              "actions": [
-                                                                "scroll-into-view"
-                                                              ],
-                                                              "role": "label",
-                                                              "name": "+2"
-                                                            },
-                                                            {
-                                                              "actions": [
-                                                                "scroll-into-view"
-                                                              ],
-                                                              "role": "label",
-                                                              "name": "−1"
-                                                            }
                                                           ],
                                                           "key": "all-diffs-file:src%2Fgreet.ts",
                                                           "name": "src/greet.ts: 2 added, 1 removed",
