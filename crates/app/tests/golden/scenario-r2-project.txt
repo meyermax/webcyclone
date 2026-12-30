@@ -362,12 +362,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-project-tree.project",
                                           "name": "Options"
                                         },

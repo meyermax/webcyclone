@@ -355,12 +355,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-git.commit-window",
                                           "name": "Options"
                                         },
@@ -969,7 +963,6 @@
                                                 "focus"
                                               ],
                                               "role": "button",
-                                              "description": "Ignore Differences…",
                                               "key": "git.diff-ignore-differences",
                                               "name": "Ignore Differences…: Do Not Ignore"
                                             },

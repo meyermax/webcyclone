@@ -8,7 +8,7 @@ Decision: docs/decisions/0166-own-copy-of-rune.md
 Test: crates/app/tests/policy/third_party.rs qa3_rs11_every_file_that_a_patch_changes_says_so
 
 diff --git a/rune/Cargo.toml b/rune/Cargo.toml
-index f5e0140..2596409 100644
+index 7347e5d..7a21a0c 100644
 --- a/rune/Cargo.toml
 +++ b/rune/Cargo.toml
 @@ -1,3 +1,4 @@
@@ -17,7 +17,7 @@ index f5e0140..2596409 100644
  resolver = "3"
  members = [
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-index 70a5921..7c1c649 100644
+index 730c1a7..4a0ceb4 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 @@ -1,3 +1,4 @@
@@ -26,7 +26,7 @@ index 70a5921..7c1c649 100644
  //!
  //! Eliminates the 128 KiB / 32,768-token ceiling for built-in `.language(...)` editors:
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
-index ac0eda6..7026a15 100644
+index 63673b1..11e757b 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
 @@ -1,3 +1,4 @@
@@ -35,7 +35,7 @@ index ac0eda6..7026a15 100644
  //!
  //! - When `delta == 0` and the dirty slice matches `mid`, returns the existing `SharedSpans`
 diff --git a/rune/crates/rune-kit-core/src/code_editor/mod.rs b/rune/crates/rune-kit-core/src/code_editor/mod.rs
-index d1e402d..dceb38f 100644
+index d565ea9..8550ecc 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/mod.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/mod.rs
 @@ -1,3 +1,4 @@
@@ -44,7 +44,7 @@ index d1e402d..dceb38f 100644
  //! standalone line-number gutter ([`LineNumberGutter`]) sharing cached syntax highlighting,
  //! active-line highlight, configurable `first_line` / digit-lane gutter sizing, horizontal scroll,
 diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
-index 128aeb1..a92b934 100644
+index 799bb72..864d7dd 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/view.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/view.rs
 @@ -1,3 +1,4 @@

@@ -526,7 +526,7 @@ fast-forward. The first comment of the file says what was changed.
 
 -------------------------------------------------------------------------------
 Rune (https://github.com/anomalyco/rune, commit
-3ed4d2b45efce6b40c8e495059f2f972b6cf31e1)
+b364d12e885eff379de22f86daa11075059ec3bc)
 
 The crates rune, rune-* and the ones of the same repository, licensed under
 the MIT License below. The product is built from a copy of the crate
