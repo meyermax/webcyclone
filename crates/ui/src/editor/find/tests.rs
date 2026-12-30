@@ -1,7 +1,7 @@
 //! The search in the file in the window of a project (E13, E14, E34; docs/decisions/0179): the keys, the panel and the
 //! text. What is found and what the commands do with it is tested in [`super::session`] and [`super::query`].
 
-use rune::{Caret, Color, Ime, Key, KeyEvent, Mods, Runtime};
+use rune::{Caret, Color, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use webcyclone_view_api::{CHECKED, SELECTED, UNCHECKED};
 
 use super::{
@@ -20,7 +20,7 @@ use crate::{
         kinds::protection::FILE_ID,
         splits::commands::SPLIT_RIGHT,
         tests::{done, front_text, id_of, open, press, run, window},
-        view::text_key,
+        view::{PAD_X, PAD_Y, scroll_key, text_key},
     },
     testing::{
         TestProject, click, element, element_text, focused, press_keys, rect, select, settle,
@@ -115,6 +115,49 @@ fn e13_ed3_the_keys_go_from_match_to_match() {
     press_keys(&mut rt, "cmd-g");
     found(&mut rt);
     assert_eq!(selection(&rt).0, 18, "without the panel");
+}
+
+/// The word of the owner of 2026-12-30: a press in the text while the field of a jump has the focus puts the caret under the
+/// pointer, however far the text is scrolled, and a hand that shakes selects nothing. The window is built anew between the
+/// press and the first move of the pointer; till its revision b364d12e Rune then read the place as if nothing were scrolled.
+#[test]
+fn e13_a_press_after_a_jump_is_where_the_pointer_is() {
+    const LINE: usize = "const row_300 = 1;\n".len();
+    let text: String = (1..=600)
+        .map(|row| format!("const row_{row:03} = 1;\n"))
+        .collect();
+    let (_project, mut rt) = opened(&text);
+    for (keys, typed) in [("cmd-f", "row_300"), ("cmd-l", "400")] {
+        press_keys(&mut rt, keys);
+        settle(&mut rt, 2);
+        type_text(&mut rt, typed);
+        found(&mut rt);
+        if keys == "cmd-l" {
+            press_keys(&mut rt, "enter");
+            settle(&mut rt, 2);
+        }
+        let caret = selection(&rt).0;
+        let id = front(&rt).id;
+        let [x, y, ..] = rect(&rt, &text_key(id));
+        let viewport = rect(&rt, &scroll_key(id));
+        assert!(viewport[1] - y > 1000., "{keys}: the text is scrolled");
+        // Two lines under the caret, before the fifth character.
+        let (line, column) = (caret / LINE + 2, 4);
+        let style = rt.state.code_font.style();
+        let y = y + PAD_Y + (line as f32 + 0.5) * style.line_px();
+        let x = x + PAD_X + column as f32 * rune::text::advance("0", style) + 1.;
+        rt.pointer_move(x, y);
+        settle(&mut rt, 1);
+        rt.pointer_down(x, y);
+        rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        rt.pointer_move(x + 0.3, y + 0.3);
+        settle(&mut rt, 1);
+        rt.pointer_up(x + 0.3, y + 0.3);
+        settle(&mut rt, 2);
+        let pressed = line * LINE + column;
+        assert_eq!(selection(&rt), (pressed, String::new()), "{keys}");
+        assert!(is_in_the_text(&rt), "{keys}");
+    }
 }
 
 /// E13: what is selected is the query, several lines too; the query of the last search is there again without a
