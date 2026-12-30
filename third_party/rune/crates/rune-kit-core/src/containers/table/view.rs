@@ -1,21 +1,23 @@
 mod builder;
+mod rows;
 
+use std::any::TypeId;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::{
-    Anim, BoolHandler, Color, Drag, DragHandler, El, GrowthSpec, KeyEvent, KeyHandler, LayoutHandler, PointerEvent, PointerHandler,
+    Anim, Color, Drag, DragHandler, El, GrowthSpec, KeyEvent, KeyHandler, LayoutHandler, PointerEvent, PointerHandler,
     PointerPress, ScrollSpec, StateAccess, StateRef, Tx, TxHandler, col,
 };
 use rune_core::SmallVec;
 
 use super::fit::{FitDoubleClick, FitMeasureFn, FitTarget, FitWithFn, ResizeEndFn};
-use super::render::{HeaderCellFn, RowHeightFn, build_row_el, header_row, resolve_row_height};
+use super::render::{HeaderCellFn, RowHeightFn, header_row};
 use super::state::KeyOutcome;
-use super::tree::{self, NestingFn, RowTreeBind, ToggleFn, TreeKeyCtx, TreeVisuals};
+use super::tree::{self, NestingFn, ToggleFn, TreeKeyCtx, TreeVisuals};
+use rows::{RowVersionFn, VirtualRowVersions, bind_virtual_rows_inner};
 use super::window::{self, BandParams, ColumnPlan};
 use super::{
     Cell, ColumnResizeMode, SortDir, TableColumn, TableRole, TableRowNesting, TableState, TableStyle,
@@ -61,7 +63,7 @@ pub(super) trait TableBind {
     fn bind_header_reorder(
         &self,
         cell: El,
-        col_id: String,
+        col_id: &str,
         columns: Rc<[TableColumn]>,
         declared_id: u64,
         held: bool,
@@ -76,7 +78,7 @@ pub(super) trait TableBind {
         fit: FitTarget,
         keyboard_resize: bool,
     ) -> El;
-    fn bind_virtual_rows(&self, rows: El, count: usize, spec: RowSpec) -> El;
+    fn bind_virtual_rows(&self, rows: El, count: usize, spec: RowSpec, root_key: &str, sort: Option<(&str, SortDir)>) -> El;
     fn bind_viewport_layout(&self, viewport: El, header_inset: f32, row_height: f32) -> El;
     fn bind_content_layout(&self, content: El, band: BandParams) -> El;
     fn bind_root_key(&self, root: El, table_key: String, wide_scroll: Option<(String, f32)>) -> El;
@@ -91,6 +93,8 @@ pub(super) struct TableHandlers<S> {
     pub(super) fit_measure: Option<FitMeasureFn<S>>,
     pub(super) header_cell: Option<HeaderCellFn<S>>,
     row: Option<RowFn<S>>,
+    pub(super) rows_version: Option<u64>,
+    pub(super) row_version: Option<RowVersionFn<S>>,
     pub(super) row_heights: Option<RowHeightFn<S>>,
     pub(super) row_heights_version: Option<u64>,
     pub(super) row_nesting: Option<NestingFn<S>>,
@@ -157,7 +161,7 @@ impl<S: 'static> TableBind for TableHandlers<S> {
     fn bind_header_reorder(
         &self,
         cell: El,
-        col_id: String,
+        col_id: &str,
         columns: Rc<[TableColumn]>,
         declared_id: u64,
         held: bool,
@@ -166,7 +170,7 @@ impl<S: 'static> TableBind for TableHandlers<S> {
             return cell;
         };
         let ops: Rc<dyn ReorderOps> = Rc::new(TypedReorder { get_mut, on_reorder });
-        bind_header_reorder_inner(cell, col_id, columns, declared_id, held, ops)
+        bind_header_reorder_inner(cell, col_id.to_owned(), columns, declared_id, held, ops)
     }
 
     fn needs_fit_measure(&self) -> bool {
@@ -201,15 +205,31 @@ impl<S: 'static> TableBind for TableHandlers<S> {
         )
     }
 
-    fn bind_virtual_rows(&self, rows: El, count: usize, spec: RowSpec) -> El {
-        let has_heights = self.row_heights.is_some();
+    fn bind_virtual_rows(&self, rows: El, count: usize, spec: RowSpec, root_key: &str, sort: Option<(&str, SortDir)>) -> El {
+        let memo = self.row_version.is_some().then(|| {
+            let mask = u8::from(self.get.is_some())
+                | (u8::from(self.get_mut.is_some()) << 1)
+                | (u8::from(self.cell.is_some()) << 2)
+                | (u8::from(self.row.is_some()) << 3)
+                | (u8::from(self.on_select.is_some()) << 4)
+                | (u8::from(self.on_open.is_some()) << 5)
+                | (u8::from(self.row_nesting.is_some()) << 6)
+                | (u8::from(self.on_toggle.is_some()) << 7);
+            (root_key, sort, TypeId::of::<S>(), mask)
+        });
+        let versions = VirtualRowVersions {
+            rows: self.rows_version,
+            heights: self.row_heights_version,
+            has_heights: self.row_heights.is_some(),
+            memo,
+        };
         let ops: Rc<dyn TableRowOps> = Rc::new(TypedTableRows {
             get: self.get.clone(), get_mut: self.get_mut.clone(), len: self.len.clone(), row_id: self.row_id.clone(),
             cell: self.cell.clone(), row: self.row.clone(), on_select: self.on_select.clone(),
             on_open: self.on_open.clone(), row_nesting: self.row_nesting.clone(), on_toggle: self.on_toggle.clone(),
-            row_heights: self.row_heights.clone(),
+            row_heights: self.row_heights.clone(), row_version: self.row_version.clone(),
         });
-        bind_virtual_rows_inner(rows, count, spec, has_heights, self.row_heights_version, ops)
+        bind_virtual_rows_inner(rows, count, spec, versions, ops)
     }
 
     fn bind_viewport_layout(&self, viewport: El, header_inset: f32, row_height: f32) -> El {
@@ -318,6 +338,7 @@ trait TableRowOps: 'static {
     fn row_id<'a>(&self, s: StateRef<'a>, i: usize) -> Cow<'a, str>;
     fn row_key<'a>(&self, s: StateRef<'a>, i: usize) -> Cow<'a, str>;
     fn row_height_override(&self, s: StateRef<'_>, i: usize) -> Option<Option<f32>>;
+    fn row_version(&self, s: StateRef<'_>, i: usize) -> (u64, u64);
     fn row_nesting(&self, s: StateRef<'_>, i: usize) -> Option<TableRowNesting>;
     fn bind_chevron_toggle(&self, chev: El, i: usize) -> El;
     fn cell(&self, s: StateRef<'_>, i: usize, col: &str) -> Cell;
@@ -331,7 +352,7 @@ const _: Option<&dyn TableRowOps> = None;
 struct TypedTableRows<S> {
     get: Option<GetFn<S>>, get_mut: Option<GetMutFn<S>>, len: LenFn<S>, row_id: RowIdFn<S>,
     cell: Option<CellFn<S>>, row: Option<RowFn<S>>, on_select: Option<RowActFn<S>>, on_open: Option<RowActFn<S>>,
-    row_nesting: Option<NestingFn<S>>, on_toggle: Option<ToggleFn<S>>, row_heights: Option<RowHeightFn<S>>,
+    row_nesting: Option<NestingFn<S>>, on_toggle: Option<ToggleFn<S>>, row_heights: Option<RowHeightFn<S>>, row_version: Option<RowVersionFn<S>>,
 }
 
 impl<S: 'static> TableRowOps for TypedTableRows<S> {
@@ -357,6 +378,7 @@ impl<S: 'static> TableRowOps for TypedTableRows<S> {
         if self.get.as_ref().is_some_and(|g| g(st).is_none()) { Cow::Borrowed("") } else { (self.row_id)(st, i) }
     }
     fn row_height_override(&self, s: StateRef<'_>, i: usize) -> Option<Option<f32>> { self.row_heights.as_ref().map(|f| f(s.downcast::<S>(), i)) }
+    fn row_version(&self, s: StateRef<'_>, i: usize) -> (u64, u64) { self.row_version.as_ref().map_or((0, 0), |f| f(s.downcast::<S>(), i)) }
     fn row_nesting(&self, s: StateRef<'_>, i: usize) -> Option<TableRowNesting> { self.row_nesting.as_ref().map(|f| f(s.downcast::<S>(), i)) }
     fn bind_chevron_toggle(&self, chev: El, i: usize) -> El {
         match &self.row_nesting {
@@ -368,85 +390,6 @@ impl<S: 'static> TableRowOps for TypedTableRows<S> {
     fn on_select(&self, s: StateAccess<'_>, id: &str, tx: &mut Tx) { if let Some(f) = &self.on_select { f(s.downcast::<S>(), id, tx); } }
     fn on_open(&self, s: StateAccess<'_>, id: &str, tx: &mut Tx) { if let Some(f) = &self.on_open { f(s.downcast::<S>(), id, tx); } }
     fn decorate_row(&self, s: StateRef<'_>, i: usize, r: El) -> El { match &self.row { Some(f) => f(s.downcast::<S>(), i, r), None => r } }
-}
-
-fn pin_row_key<F: for<'a> Fn(StateRef<'a>, usize) -> Cow<'a, str> + 'static>(f: F) -> F { f }
-
-#[inline(never)]
-fn handle_row_press(ops: &dyn TableRowOps, mut s: StateAccess<'_>, i: usize, tx: &mut Tx) {
-    let mods = tx.mods();
-    let plan = {
-        let s_ref = s.as_state_ref();
-        let TableStateSlot::Present(st) = ops.state_ref(s_ref) else { return };
-        let n = ops.len(s_ref);
-        if i >= n { return; }
-        st.plan_click(i, n, mods, &|j| ops.row_id(s_ref, j))
-    };
-    let Some(slot) = ops.state_mut(s.reborrow()) else { return };
-    let id = slot.apply_click(i, mods, plan);
-    ops.on_select(s, &id, tx);
-}
-
-#[inline(never)]
-fn build_table_row(ops: &Rc<dyn TableRowOps>, s: StateRef<'_>, i: usize, spec: &RowSpec, fallback: &TableState) -> El {
-    let st = match ops.state_ref(s) {
-        TableStateSlot::Present(st) => { st.note_built_row(spec.built_gen, i); st }
-        TableStateSlot::Missing => return rune::row().h(spec.style.row_height),
-        TableStateSlot::Static => fallback,
-    };
-    let id = ops.row_id(s, i);
-    let resolved_h = resolve_row_height(ops.row_height_override(s, i), spec.auto_row_height, spec.style.row_height);
-    let bind_toggle = |chev: El| ops.bind_chevron_toggle(chev, i);
-    let row_tree = ops.row_nesting(s, i).map(|nesting| RowTreeBind { nesting, bind_toggle: &bind_toggle });
-    let mut r = build_row_el(
-        st, &id, i, resolved_h, spec,
-        &|col| ops.cell(s, i, col),
-        &|el, col_id, in_base| {
-            if !ops.has_get_mut() { return el; }
-            let (focus_ops, cid) = (Rc::clone(ops), col_id.to_owned());
-            el.on_focus_within_change_handler(BoolHandler::from_erased(move |s, within, tx| {
-                if let Some(st) = focus_ops.state_mut(s) { st.set_focused_column(&cid, within, in_base, tx); }
-            }))
-        },
-        row_tree,
-    );
-    if spec.interactive_grid && ops.has_state() {
-        let press_ops = Rc::clone(ops);
-        r = r.on_press(TxHandler::from_erased(move |s, tx| handle_row_press(press_ops.as_ref(), s, i, tx)));
-    }
-    if ops.has_on_open() {
-        let open_ops = Rc::clone(ops);
-        r = r.on_double_press(TxHandler::from_erased(move |mut s, tx| {
-            if !open_ops.is_live_or_static(s.reborrow()) { return; }
-            let s_ref = s.as_state_ref();
-            if i < open_ops.len(s_ref) {
-                let id = open_ops.row_id(s_ref, i).into_owned();
-                open_ops.on_open(s, &id, tx);
-            }
-        }));
-    }
-    ops.decorate_row(s, i, r)
-}
-
-#[inline(never)]
-fn bind_virtual_rows_inner(
-    rows: El, count: usize, spec: RowSpec, has_heights: bool, row_heights_version: Option<u64>, ops: Rc<dyn TableRowOps>,
-) -> El {
-    let (row_height, fallback) = (spec.style.row_height, TableState::new());
-    let (key_ops, build_ops) = (Rc::clone(&ops), Rc::clone(&ops));
-    let mut rows = rows.virtual_rows_erased(
-        count,
-        row_height,
-        pin_row_key(move |s, i| key_ops.row_key(s, i)),
-        move |s, i| build_table_row(&build_ops, s, i, &spec, &fallback),
-    );
-    if has_heights {
-        rows = rows.virtual_row_heights_erased(move |s, i| {
-            if matches!(ops.state_ref(s), TableStateSlot::Missing) { None } else { ops.row_height_override(s, i).flatten() }
-        });
-        if let Some(version) = row_heights_version { rows = rows.virtual_row_heights_version(version); }
-    }
-    rows
 }
 
 trait RootKeyOps: 'static {
@@ -515,13 +458,13 @@ fn bind_root_key_inner(root: El, table_key: String, wide_scroll: Option<(String,
 
 pub(super) struct TableCore {
     columns: Vec<TableColumn>,
-    pub(super) header_els: HashMap<String, El, BuildHasherDefault<rune_motion::Fx>>,
+    pub(super) header_els: HashMap<String, El>,
     zebra: bool,
     stick_bottom: bool,
     cursor_outline: bool,
     scroll_wide: bool,
     resize_mode: ColumnResizeMode,
-    keyboard_resize: bool,
+    keyboard_resize: bool, resize_handle_hit_slop: f32,
     scroll_bar: ViewportScrollBar,
     pub(super) scroll_fade: Option<rune::ScrollFade>,
     selectable_cells: bool,
@@ -536,7 +479,6 @@ pub(super) struct TableCore {
     name: Option<String>,
     pub(super) role: Option<TableRole>,
     pub(super) key: Option<String>,
-    pub(super) fallback_state: TableState,
 }
 
 fn next_declared_id() -> u64 {
@@ -559,15 +501,19 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn new(declared: Vec<TableColumn>, state: &TableState) -> Layout {
-        let columns = state.visible_columns(&declared);
-        let sizes: Vec<Width> = columns.iter().map(|c| c.resolved_width(state.column_width(&c.id))).collect();
-        Layout {
-            declared: Rc::from(declared),
-            declared_id: next_declared_id(),
-            columns: Rc::from(columns),
-            sizes: Rc::from(sizes),
+    fn new(mut declared: Vec<TableColumn>, state: &TableState) -> Layout {
+        let sizes_of = |cols: &[TableColumn]| -> Rc<[Width]> {
+            cols.iter().map(|c| c.resolved_width(state.column_width(&c.id))).collect()
+        };
+        if state.order.is_empty() && state.hidden.is_empty() {
+            super::state::normalize_visible_flex_weights(&mut declared, &state.widths, state.header_width);
+            let sizes = sizes_of(&declared);
+            let columns: Rc<[TableColumn]> = Rc::from(declared);
+            return Layout { declared: Rc::clone(&columns), declared_id: next_declared_id(), columns, sizes };
         }
+        let columns = state.visible_columns(&declared);
+        let sizes = sizes_of(&columns);
+        Layout { declared: Rc::from(declared), declared_id: next_declared_id(), columns: Rc::from(columns), sizes }
     }
 }
 
@@ -586,7 +532,7 @@ fn join2_heap(a: &str, b: &str) -> String { format!("{a}{b}") }
 #[inline(never)]
 fn resolve_viewport_path<'a>(buf: &'a mut [u8; 128], key: Option<&str>, state: &'a TableState, has_bar: bool) -> Cow<'a, str> {
     let Some(k) = key else {
-        return Cow::Borrowed(if has_bar { state.viewport_bar_key.as_str() } else { state.viewport_key.as_str() });
+        return Cow::Borrowed(if has_bar { state.viewport_bar_key.as_ref() } else { state.viewport_key.as_ref() });
     };
     let suffix = if has_bar { "/viewport-scroll-area/viewport" } else { "/viewport" };
     match stack_join2(buf, k, suffix) {
@@ -632,16 +578,15 @@ impl TableCore {
         let tree = has_nesting.then(|| {
             tree::resolve_tree_visuals(k, &layout.columns, self.tree_column.as_deref(), self.tree_indent)
         });
-        header_row(k, state, &layout, &plan, &style, self.resize_mode, self.keyboard_resize, bind, tree.as_ref(), None, overscan, custom_header)
+        header_row(k, state, &layout, &plan, &style, self.resize_mode, self.keyboard_resize, self.resize_handle_hit_slop, bind, tree.as_ref(), None, overscan, custom_header)
     }
 
     fn build(self, state: &TableState, count: usize, k: &Kit, bind: &dyn TableBind, has_nesting: bool, custom_header: &mut dyn FnMut(&str) -> Option<El>) -> El {
         let TableCore {
             columns, header_els: _, zebra, stick_bottom, cursor_outline, scroll_wide, resize_mode,
-            keyboard_resize, scroll_bar,
+            keyboard_resize, resize_handle_hit_slop, scroll_bar,
             scroll_fade, selectable_cells, virtual_columns, frozen_columns, frozen_trailing_columns,
             virtual_overscan, auto_row_height, tree_column, tree_indent, style, name, role, key,
-            fallback_state: _,
         } = self;
         let style = style.unwrap_or_else(|| TableStyle::from_kit(k));
         let bar_style = scroll_bar.resolve(k);
@@ -678,7 +623,7 @@ impl TableCore {
         });
         let rows_path: Option<Rc<str>> = bind.needs_fit_measure().then(|| join2_rc(&viewport_path, if scroll_wide { "/content/rows" } else { "/rows" }));
         let overscan = virtual_overscan.map_or(super::fit::DEFAULT_OVERSCAN, |(o, _)| o);
-        let header = header_row(k, state, &layout, &plan, &style, resize_mode, keyboard_resize, bind, tree.as_ref(), rows_path.as_ref(), overscan, custom_header);
+        let header = header_row(k, state, &layout, &plan, &style, resize_mode, keyboard_resize, resize_handle_hit_slop, bind, tree.as_ref(), rows_path.as_ref(), overscan, custom_header);
         let Layout { columns, sizes, .. } = layout;
         let rows_base = col().key("rows").w_full().growth(GrowthSpec::default()).selection_group(selectable_cells);
         let built_gen = state.next_built_gen();
@@ -693,6 +638,8 @@ impl TableCore {
                 focus: k.c.border_focus, hover_motion: k.motion.hover, tree, auto_row_height,
                 interactive_grid, built_gen,
             },
+            root_key,
+            state.sort(),
         );
         if let Some((overscan, edge)) = virtual_overscan {
             rows = rows.virtual_overscan(overscan, edge);

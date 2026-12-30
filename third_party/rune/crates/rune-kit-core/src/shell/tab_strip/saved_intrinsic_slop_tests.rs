@@ -63,9 +63,9 @@ fn saved_status_draws_keyed_check_in_close_slot_swaps_on_hover_and_speaks_descri
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 
-    let tab = elem_of(&rt, "t-doc");
+    let tab = child_of(&rt, "t-doc", "pill");
     assert_eq!(tab.description.as_deref(), Some("Saved"));
-    assert_eq!(elem_of(&rt, "t-plain").description, None);
+    assert_eq!(child_of(&rt, "t-plain", "pill").description, None);
 
     let saved_icon = child_of(&rt, "t-doc", "tab-saved-doc");
     assert!(
@@ -80,7 +80,15 @@ fn saved_status_draws_keyed_check_in_close_slot_swaps_on_hover_and_speaks_descri
     // Verify tab-saved-doc stays inside the a11y_hidden status-mark and is not exposed as its own a11y node.
     let tree = rt.accessibility_json();
     assert!(find_a11y(&tree, "tab-saved-doc").is_none(), "tab-saved-doc must stay a11y_hidden");
-    assert!(find_a11y(&tree, "t-doc").is_some(), "tab node must exist in the accessibility tree");
+    assert!(find_a11y(&tree, "t-doc").is_none(), "presentational wrapper t-doc must be omitted");
+    let has_tab = |v: &rune::rune_json::Value, name: &str| -> bool {
+        fn walk(v: &rune::rune_json::Value, name: &str) -> bool {
+            (v["role"] == "tab" && v["name"] == name)
+                || v["children"].as_array().is_some_and(|cs| cs.iter().any(|c| walk(c, name)))
+        }
+        walk(v, name)
+    };
+    assert!(has_tab(&tree, "Document"), "tab node must exist in the accessibility tree: {tree}");
 
     // Hover swaps the Saved mark out for the close button.
     let r = tab.rect;
@@ -92,7 +100,7 @@ fn saved_status_draws_keyed_check_in_close_slot_swaps_on_hover_and_speaks_descri
     // Custom TabWords::saved overrides the tab's accessible description.
     rt.update(|s, _| s.words = TabWords { saved: "Stored", ..TabWords::default() });
     rt.frame(1.0 / 60.0);
-    assert_eq!(elem_of(&rt, "t-doc").description.as_deref(), Some("Stored"));
+    assert_eq!(child_of(&rt, "t-doc", "pill").description.as_deref(), Some("Stored"));
 }
 
 #[test]
@@ -126,7 +134,7 @@ fn saved_status_stays_in_close_slot_for_icon_only_and_pinned_tabs() {
     rt.frame(1.0 / 60.0);
 
     for (tab_key, saved_key) in [("t-pin", "tab-saved-pin"), ("t-act", "tab-saved-act"), ("t-bg", "tab-saved-bg")] {
-        assert_eq!(elem_of(&rt, tab_key).description.as_deref(), Some("Saved"));
+        assert_eq!(child_of(&rt, tab_key, "pill").description.as_deref(), Some("Saved"));
         assert!(has_child(&rt, tab_key, saved_key), "{tab_key} must mount {saved_key}");
         assert!(!has_child(&rt, tab_key, "badge"), "{tab_key} must not draw an avatar corner dot");
         assert!(child_of(&rt, tab_key, "status").opacity > 0.99, "{tab_key} status slot must be visible at rest");
@@ -147,11 +155,12 @@ fn saved_status_stays_in_close_slot_for_icon_only_and_pinned_tabs() {
     assert!(child_of(&rt, "t-act", "status-mark").opacity < 0.01);
     assert!(child_of(&rt, "t-act", "close").opacity > 0.99);
 
-    // Inactive IconOnly tab has no close button and keeps Saved visible on hover.
-    assert!(!has_child(&rt, "t-bg", "close"));
+    // Inactive IconOnly tab keeps its close button hidden (for AT/keyboard) and keeps Saved visible on hover.
+    assert!(child_of(&rt, "t-bg", "close").opacity < 0.01);
     let r_bg = rect_of(&rt, "t-bg");
     rt.pointer_move(r_bg[0] + r_bg[2] / 2.0, r_bg[1] + r_bg[3] / 2.0);
     rt.frame(1.0 / 60.0);
+    assert!(child_of(&rt, "t-bg", "close").opacity < 0.01);
     assert!(child_of(&rt, "t-bg", "status-mark").opacity > 0.99);
 }
 
@@ -633,4 +642,145 @@ fn drag_threshold_gates_tear_out_for_tabs_and_group_headers() {
     assert_eq!(rt.state.drag.torn_out_group(), Some("grp"));
     rt.pointer_up(gx, gy + 52.0);
     rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn italic_tab_item_styles_and_measures_only_its_title() {
+    const TITLE: &str = "PreviewDocumentTitle.rs";
+
+    fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+        let k = Kit::neutral(true);
+        let horiz = TabStrip::<()>::new("h", TabOrientation::Horizontal)
+            .overflow(TabOverflow::Scroll { fade_width: 16.0 })
+            .tab_max_width(400.0)
+            .viewport_width(Some(900.0))
+            .overflow_chevrons(false)
+            .on_close(|_, _, _| {})
+            .tabs([
+                TabItem::new("plain", TITLE),
+                TabItem::new("preview", TITLE).italic(true),
+                TabItem::new("explicit-off", TITLE).italic(true).italic(false),
+            ])
+            .build(&k);
+        let vert = TabStrip::<()>::new("v", TabOrientation::Vertical)
+            .tabs([
+                TabItem::new("v-preview", TITLE).subtitle("workspace").italic(true),
+                TabItem::new("v-plain", TITLE).subtitle("workspace"),
+            ])
+            .build(&k);
+        col().size(900.0, 300.0).child(horiz).child(vert)
+    }
+
+    let k = Kit::neutral(true);
+    let mut rt = rune::Runtime::new((), view, (900.0, 300.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+
+    let title_labels = |tab_key: &str| -> Vec<bool> {
+        let needle = format!("/{tab_key}/");
+        rt.elements()
+            .into_iter()
+            .filter(|e| matches!(e.key.as_deref(), Some("label" | "label-rest")) && e.path.contains(&needle))
+            .map(|e| e.text_style.expect("title label text_style").italic)
+            .collect()
+    };
+
+    // Content-width closable tabs mount both `label-rest` and `label`; both match `italic`.
+    assert_eq!(title_labels("t-plain"), vec![false, false]);
+    assert_eq!(title_labels("t-preview"), vec![true, true]);
+    assert_eq!(title_labels("t-explicit-off"), vec![false, false]);
+
+    // Intrinsic width uses the italic title font for preview tabs and the upright font otherwise.
+    let base_font = tab::title_font(&k);
+    let want_plain = tab::intrinsic_width(TITLE, true, false, base_font, &k);
+    let want_italic = tab::intrinsic_width(TITLE, true, false, base_font.italic(), &k);
+    assert!((rect_of(&rt, "t-plain")[2] - want_plain).abs() < 0.01);
+    assert!((rect_of(&rt, "t-preview")[2] - want_italic).abs() < 0.01);
+    assert!((rect_of(&rt, "t-explicit-off")[2] - want_plain).abs() < 0.01);
+
+    // Vertical two-line tabs italicize only the title, keeping the subtitle upright.
+    assert_eq!(title_labels("t-v-preview"), vec![true]);
+    assert!(!child_of(&rt, "t-v-preview", "subtitle").text_style.expect("subtitle text_style").italic);
+    assert_eq!(title_labels("t-v-plain"), vec![false]);
+    assert!(!child_of(&rt, "t-v-plain", "subtitle").text_style.expect("subtitle text_style").italic);
+}
+
+#[test]
+fn title_font_styles_and_measures_titles_and_preserves_italic_and_subtitle() {
+    const TITLE: &str = "TitlebarDocumentName.rs";
+
+    fn custom_font(k: &Kit) -> rune::TextStyle {
+        rune::TextStyle { size: 12.0, weight: 400.0, tracking: 0.25, ..k.ty.ui_compact }
+    }
+
+    fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+        let k = Kit::neutral(true);
+        let font = custom_font(&k);
+        let horiz = TabStrip::<()>::new("h-font", TabOrientation::Horizontal)
+            .title_font(font)
+            .overflow(TabOverflow::Scroll { fade_width: 16.0 })
+            .tab_max_width(400.0)
+            .viewport_width(Some(900.0))
+            .overflow_chevrons(false)
+            .on_close(|_, _, _| {})
+            .tabs([
+                TabItem::new("plain", TITLE),
+                TabItem::new("preview", TITLE).italic(true),
+            ])
+            .build(&k);
+        let default_horiz = TabStrip::<()>::new("h-default", TabOrientation::Horizontal)
+            .overflow(TabOverflow::Scroll { fade_width: 16.0 })
+            .tab_max_width(400.0)
+            .viewport_width(Some(900.0))
+            .overflow_chevrons(false)
+            .tabs([TabItem::new("def", TITLE)])
+            .build(&k);
+        let vert = TabStrip::<()>::new("v-font", TabOrientation::Vertical)
+            .title_font(font)
+            .tabs([TabItem::new("v-preview", TITLE).subtitle("workspace").italic(true)])
+            .build(&k);
+        col().size(900.0, 300.0).child(horiz).child(default_horiz).child(vert)
+    }
+
+    let k = Kit::neutral(true);
+    let font = custom_font(&k);
+    let default_font = tab::title_font(&k);
+    assert_ne!(font, default_font);
+
+    let mut rt = rune::Runtime::new((), view, (900.0, 300.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+
+    let style_key = |s: rune::TextStyle| (s.size, s.weight, s.tracking, s.italic);
+    let title_styles = |tab_key: &str| -> Vec<(f32, f32, f32, bool)> {
+        let needle = format!("/{tab_key}/");
+        rt.elements()
+            .into_iter()
+            .filter(|e| matches!(e.key.as_deref(), Some("label" | "label-rest")) && e.path.contains(&needle))
+            .map(|e| {
+                let s = e.text_style.expect("title label text_style");
+                (s.size, s.weight, s.tracking, s.italic)
+            })
+            .collect()
+    };
+
+    // Content-width closable tabs mount both `label-rest` and `label`; both use `title_font`.
+    assert_eq!(title_styles("t-plain"), vec![style_key(font), style_key(font)]);
+    assert_eq!(title_styles("t-preview"), vec![style_key(font.italic()), style_key(font.italic())]);
+    assert_eq!(title_styles("t-def"), vec![style_key(default_font)]);
+
+    // Intrinsic widths measure with the overridden font (plus `TabItem::italic` when set).
+    let want_plain = tab::intrinsic_width(TITLE, true, false, font, &k);
+    let want_italic = tab::intrinsic_width(TITLE, true, false, font.italic(), &k);
+    let want_default = tab::intrinsic_width(TITLE, false, false, default_font, &k);
+    assert!((rect_of(&rt, "t-plain")[2] - want_plain).abs() < 0.01);
+    assert!((rect_of(&rt, "t-preview")[2] - want_italic).abs() < 0.01);
+    assert!((rect_of(&rt, "t-def")[2] - want_default).abs() < 0.01);
+
+    // Vertical two-line tabs apply `title_font` + `italic` to the title and keep `ui_compact` for the subtitle.
+    assert_eq!(title_styles("t-v-preview"), vec![style_key(font.italic())]);
+    let sub = child_of(&rt, "t-v-preview", "subtitle").text_style.expect("subtitle text_style");
+    assert_eq!((sub.size, sub.weight, sub.tracking, sub.italic), style_key(k.ty.ui_compact));
 }

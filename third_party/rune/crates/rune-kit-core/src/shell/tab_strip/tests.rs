@@ -141,7 +141,7 @@ fn web_a11y_mirror_exposes_tablist_closable_tabs_and_close_buttons() {
         assert_eq!(closes.len(), want_closes, "closable={closable}, hover_none={hover_none}: {items:?}");
         for close in closes {
             assert_eq!(close["t"], "Close tab");
-            assert_eq!(close["a"], tablist_idx);
+            assert_eq!(close.get("a"), items[tablist_idx].get("a"), "close button attaches to the tablist's parent");
         }
     }
 }
@@ -554,7 +554,7 @@ fn tab_item_window_drag_moves_and_zooms_window_while_keeping_close_middle_hover_
     rt.key(rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() });
     rt.frame(1.0 / 60.0);
     let focused = rt.elements().into_iter().find(|e| e.focused).expect("focused tab");
-    assert_eq!(focused.key.as_deref(), Some("t-tab0"));
+    assert!(focused.path.ends_with("/t-tab0/pill"), "expected /t-tab0/pill, got {}", focused.path);
     assert_eq!(focused.role, "tab");
 
     // 9. While inline-editing via editor(...), window_drag is suppressed so clicking focuses the field.

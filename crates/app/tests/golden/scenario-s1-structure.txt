@@ -354,12 +354,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-navigation.structure",
                                           "name": "Options"
                                         },
@@ -1114,12 +1108,6 @@
                                                 "click"
                                               ],
                                               "role": "button",
-                                              "children": [
-                                                {
-                                                  "role": "label",
-                                                  "name": "⋮"
-                                                }
-                                              ],
                                               "key": "problems-widget-menu",
                                               "name": "Highlighting level"
                                             },

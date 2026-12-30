@@ -9,7 +9,7 @@ Upstream: docs/plans/stage-s/upstream/0005-typing-while-the-lexer-works.md
 Test: crates/ui/src/rune_copy.rs ar4_rs11_typing_after_the_colored_part_does_not_read_every_line
 
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-index c5e8514..1f955c2 100644
+index 997d2d8..d0bfedc 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 @@ -19,7 +19,7 @@ use rune_highlights::{Lang, SessionConfig, SessionPhase, StepBudget};
@@ -21,9 +21,9 @@ index c5e8514..1f955c2 100644
  };
  use crate::syntax::{SYNTAX_GAUGE, SyntaxSession, SyntaxSessionPool, SyntaxTheme, hash_of};
  
-@@ -561,7 +561,17 @@ impl EditorSyntaxCache {
+@@ -557,7 +557,17 @@ impl EditorSyntaxCache {
          let next_pending = pending_cursor(session);
-         let (spans, next_byte, rotate_prev, keep_buf) = if !whole_doc {
+         let (spans, next_byte, rotate_prev) = if !whole_doc {
              let dirty_start = edit_start.min(before).min(new_lc);
 -            let dirty_end = if prev_settled {
 +            // Where the pending lines of the last commit begin now, when the edit is before them:
@@ -40,7 +40,7 @@ index c5e8514..1f955c2 100644
                  let tok_end = step_res
                      .settled_lines
                      .as_ref()
-@@ -571,6 +581,10 @@ impl EditorSyntaxCache {
+@@ -567,6 +577,10 @@ impl EditorSyntaxCache {
                  let settled_end = step_res.settled_lines.as_ref().map_or(before, |r| r.end);
                  settled_end.max(edit_new_end).min(new_lc).max(dirty_start)
              };
@@ -51,7 +51,7 @@ index c5e8514..1f955c2 100644
              // Always derive `start_byte` from the widened `EditReport` line (`dirty_start`). Unless
              // `edit_anchor` sits immediately after a standalone `\r` (where splitting a prior `\r\n`
              // widens `edit_start` back to the preceding line), `edit_anchor` lies on `edit_start`, so
-@@ -599,7 +613,8 @@ impl EditorSyntaxCache {
+@@ -595,7 +609,8 @@ impl EditorSyntaxCache {
              let mut old_spans =
                  self.meta[mi].1.current.as_mut().map_or(SharedSpans::EMPTY, |c| std::mem::take(&mut c.spans));
              let buf = &mut self.meta[mi].1.splice_buf;
@@ -61,7 +61,7 @@ index c5e8514..1f955c2 100644
                  session,
                  &mut old_spans,
                  buf,
-@@ -609,13 +624,18 @@ impl EditorSyntaxCache {
+@@ -605,13 +620,18 @@ impl EditorSyntaxCache {
                  old_len,
                  ctx.theme,
              );
@@ -88,10 +88,10 @@ index c5e8514..1f955c2 100644
                  && let Some(cur) = self.meta[mi].1.current.as_mut()
              {
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
-index 7026a15..d071bf1 100644
+index 11e757b..ffeba14 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/splice.rs
-@@ -229,11 +229,31 @@ pub(super) fn splice_session_lines(
+@@ -231,11 +231,31 @@ pub(super) fn splice_session_lines(
      theme: &SyntaxTheme,
  ) -> SpliceOutcome {
      let outcome =
@@ -124,7 +124,7 @@ index 7026a15..d071bf1 100644
  fn splice_session_lines_inner(
      session: &mut SyntaxSession,
      old: &mut SharedSpans,
-@@ -243,15 +263,16 @@ fn splice_session_lines_inner(
+@@ -245,15 +265,16 @@ fn splice_session_lines_inner(
      delta: isize,
      old_doc_len: usize,
      theme: &SyntaxTheme,
@@ -135,7 +135,7 @@ index 7026a15..d071bf1 100644
      let end_line = dirty_lines.end.min(new_lc).max(start_line);
 -    if start_line == end_line && delta == 0 {
 +    if start_line == end_line && delta == 0 && !clear_rest {
-         return SpliceOutcome { spans: old.clone(), end_byte: start_byte, mutated_in_place: false, keep_buf: true };
+         return SpliceOutcome { spans: old.clone(), end_byte: start_byte, mutated_in_place: false };
      }
      let old_end_for = |new_end_byte: usize| -> u32 {
 -        let raw = if end_line >= new_lc {

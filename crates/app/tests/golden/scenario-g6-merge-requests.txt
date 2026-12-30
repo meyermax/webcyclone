@@ -354,12 +354,6 @@
                                             "click"
                                           ],
                                           "role": "button",
-                                          "children": [
-                                            {
-                                              "role": "label",
-                                              "name": "⋮"
-                                            }
-                                          ],
                                           "key": "tool-window-options-git.merge-requests",
                                           "name": "Options"
                                         },
@@ -555,10 +549,6 @@
         }
       ],
       "key": "window"
-    },
-    {
-      "role": "tooltip",
-      "name": "Merge Requests"
     },
     {
       "states": [

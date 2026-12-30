@@ -22,6 +22,7 @@ use rune_svg::aaa::{self, Rule};
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use rune_svg::path_stroke::{PathBuf, PathBuilder, PathStroker, Stroke};
 
+pub(super) use super::fallback::PreparedFallbacks;
 use super::wire::{DisplayItem, DisplayList, PathCmd};
 
 /// Maximum bitmap width or height in physical pixels (safe on both native 8192 atlas and WebGL2 4096).
@@ -71,6 +72,8 @@ pub(super) const MAIN_REGULAR_IDX: usize = 8;
 pub(super) struct FontStore {
     pack: Vec<u8>,
     ranges: [Option<(usize, usize)>; 20],
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    fallback: Mutex<super::fallback::FallbackCache>,
     _lease: procwatch::Lease,
 }
 
@@ -127,7 +130,13 @@ pub(super) fn load_font_store_from_deflate(deflated: &[u8]) -> Option<FontStore>
     }
     pack.shrink_to_fit();
     let lease = super::cache::MATH_GAUGE.track(pack.capacity());
-    Some(FontStore { pack, ranges, _lease: lease })
+    Some(FontStore {
+        pack,
+        ranges,
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        fallback: Mutex::new(super::fallback::FallbackCache::default()),
+        _lease: lease,
+    })
 }
 
 fn load_font_store() -> Option<FontStore> {
@@ -179,6 +188,19 @@ pub(super) fn font_store_bytes() -> usize {
     FONTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.pack.capacity())
 }
 
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+pub(super) fn fallback_face_count() -> usize {
+    let store = FONTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    store.map_or(0, |s| s.fallback.lock().unwrap_or_else(|e| e.into_inner()).face_count())
+}
+
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+pub(super) fn set_test_fallback_blobs(blobs: Vec<rune::text::fonts::blob::FontBlob>, allow_system: bool) {
+    if let Some(store) = font_store() {
+        store.fallback.lock().unwrap_or_else(|e| e.into_inner()).replace_for_test(blobs, allow_system);
+    }
+}
+
 struct ParsedFace<'a> {
     font: FontRef<'a>,
     cmap: Cmap<'a>,
@@ -221,6 +243,35 @@ impl<'a> FontFaces<'a> {
             return Some(f);
         }
         self.at(MAIN_REGULAR_IDX)
+    }
+
+    fn map_katex(&self, name: &str, ch: char) -> Option<(&ParsedFace<'a>, GlyphId)> {
+        let primary = self.resolve(name)?;
+        if let Some(g) = primary.map_glyph(ch) {
+            return Some((primary, g));
+        }
+        let fallback = self.at(MAIN_REGULAR_IDX)?;
+        fallback.map_glyph(ch).map(|g| (fallback, g))
+    }
+}
+
+fn prepare_fallbacks(dl: &DisplayList<'_>, faces: &FontFaces<'_>) -> Option<PreparedFallbacks> {
+    super::fallback::prepare(
+        dl,
+        |font, ch| faces.map_katex(font, ch).is_some(),
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        &faces.store.fallback,
+    )
+}
+
+/// Pre-populates `FontStore`'s CJK fallback cache for `dl` when it contains any CJK glyph.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(super) fn warm_fallback_fonts(dl: &DisplayList<'_>) {
+    if !super::fallback::has_cjk_glyph(dl) {
+        return;
+    }
+    if let Some(store) = font_store() {
+        let _ = prepare_fallbacks(dl, &FontFaces::new(&store));
     }
 }
 
@@ -374,6 +425,8 @@ pub(super) trait RasterBackend {
         oy: f32,
         rgba: [u8; 4],
     ) -> Option<()>;
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    fn draw_fallback_char(&mut self, ch: char, font_px: f32, ox: f32, oy: f32, rgba: [u8; 4]) -> Option<()>;
     fn fill_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, rgba: [u8; 4]);
     fn draw_path(
         &mut self,
@@ -392,15 +445,17 @@ pub(super) fn walk_display_list<B: RasterBackend>(
     backend: &mut B,
     dl: &DisplayList<'_>,
     faces: &FontFaces<'_>,
+    fallbacks: &PreparedFallbacks,
     px_w: u32,
     px_h: u32,
     em_px: f32,
     margin_px: f32,
+    top_px: f32,
     default_rgba: [u8; 4],
 ) -> Option<()> {
     // RaTeX's display list places every item from the box's top edge (`to_display_list` starts at
-    // `baseline_y = root.height`), so only the margin offsets it.
-    let top = margin_px;
+    // `baseline_y = root.height`), so `top_px` (margin plus any fallback ascender overhang) offsets it.
+    let top = top_px;
     let canvas_w = px_w as f32;
     let canvas_h = px_h as f32;
     let mut scratch = GlyphScratch::new();
@@ -409,36 +464,27 @@ pub(super) fn walk_display_list<B: RasterBackend>(
         match item {
             DisplayItem::Glyph { x, y, scale: g_scale, char_code, color, font } => {
                 let ch = char::from_u32(*char_code)?;
-                // Skip whitespace codepoints; fail cleanly on unmapped printable glyphs (e.g. CJK/emoji)
-                // so the block falls back to highlighted code instead of leaving blank holes.
+                // Skip whitespace codepoints; unmapped printable glyphs fall back to CJK system
+                // fonts when resolved by `prepare_fallbacks`, or fail cleanly to TeX source.
                 if ch.is_whitespace() {
                     continue;
                 }
-                let primary = faces.resolve(font)?;
-                let (face, gid) = match primary.map_glyph(ch) {
-                    Some(g) => (primary, g),
-                    None => {
-                        let fallback = faces.at(MAIN_REGULAR_IDX)?;
-                        let g = fallback.map_glyph(ch)?;
-                        (fallback, g)
-                    }
-                };
                 let gx = margin_px + x * em_px;
                 let gy = top + y * em_px;
-                if gx < -em_px * 4.0 || gx > canvas_w + em_px * 4.0 || gy < -em_px * 4.0 || gy > canvas_h + em_px * 4.0
-                {
-                    continue;
-                }
+                let offscreen = gx < -em_px * 4.0
+                    || gx > canvas_w + em_px * 4.0
+                    || gy < -em_px * 4.0
+                    || gy > canvas_h + em_px * 4.0;
                 let font_px = (g_scale * em_px).clamp(1.0, 512.0);
-                backend.draw_glyph(
-                    &face.font,
-                    gid,
-                    font_px / face.units_per_em,
-                    &mut scratch,
-                    gx,
-                    gy,
-                    resolve_color(*color, default_rgba),
-                )?;
+                let rgba = resolve_color(*color, default_rgba);
+                if let Some((face, gid)) = faces.map_katex(font, ch) {
+                    if offscreen {
+                        continue;
+                    }
+                    backend.draw_glyph(&face.font, gid, font_px / face.units_per_em, &mut scratch, gx, gy, rgba)?;
+                } else {
+                    fallbacks.draw(backend, ch, font_px, &mut scratch, gx, gy, rgba, offscreen)?;
+                }
             }
             DisplayItem::Line { x, y, width, thickness, color, dashed } => {
                 let lx = margin_px + x * em_px;
@@ -588,13 +634,16 @@ impl RasterBackend for NativeBackend {
 }
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[allow(clippy::too_many_arguments)]
 fn rasterize_native(
     dl: &DisplayList<'_>,
     faces: &FontFaces<'_>,
+    fallbacks: &PreparedFallbacks,
     px_w: u32,
     px_h: u32,
     em_px: f32,
     margin_px: f32,
+    top_px: f32,
     default_rgba: [u8; 4],
 ) -> Option<Vec<u8>> {
     let pixmap = Pixmap::new(px_w, px_h)?;
@@ -609,20 +658,61 @@ fn rasterize_native(
         stroker: PathStroker::new(),
         stroked: PathBuf::new(),
     };
-    walk_display_list(&mut backend, dl, faces, px_w, px_h, em_px, margin_px, default_rgba)?;
-    Some(backend.pixmap.to_straight_rgba())
+    walk_display_list(&mut backend, dl, faces, fallbacks, px_w, px_h, em_px, margin_px, top_px, default_rgba)?;
+    Some(backend.pixmap.into_straight_rgba())
 }
 
-/// Rasterises a validated `DisplayList` into straight-alpha RGBA `Pixels`.
-/// Returns `None` if dimensions exceed host texture/pixel caps or a printable glyph is unsupported.
-pub(super) fn rasterize(dl: &DisplayList<'_>, body_pt: f32, ink: Color, scale: f32) -> Option<Rasterized> {
-    let (em_pt, default_rgba, scale) = resolve_params(body_pt, ink, scale)?;
-    let logical_w = dl.width * em_pt + 2.0 * RASTER_MARGIN_PT;
-    let logical_h = (dl.height + dl.depth) * em_pt + 2.0 * RASTER_MARGIN_PT;
+struct RenderedRgba {
+    px_w: u32,
+    px_h: u32,
+    rgba: Vec<u8>,
+    scale: f32,
+    baseline_pt: f32,
+}
+
+impl RenderedRgba {
+    fn into_rasterized(self, make_pixels: impl FnOnce(u32, u32, Vec<u8>) -> Pixels) -> Rasterized {
+        let byte_len = self.rgba.len();
+        // Exact `1 / scale` logical dimensions guarantee a 1:1 texel-to-device-pixel draw at 1x/1.5x/2x/3x.
+        Rasterized {
+            pixels: make_pixels(self.px_w, self.px_h, self.rgba),
+            width_pt: self.px_w as f32 / self.scale,
+            height_pt: self.px_h as f32 / self.scale,
+            baseline_pt: self.baseline_pt,
+            margin_pt: RASTER_MARGIN_PT,
+            byte_len,
+        }
+    }
+}
+
+fn rasterize_rgba_resolved(
+    dl: &DisplayList<'_>,
+    em_pt: f32,
+    default_rgba: [u8; 4],
+    scale: f32,
+) -> Option<RenderedRgba> {
+    let base_w = dl.width * em_pt + 2.0 * RASTER_MARGIN_PT;
+    let base_h = (dl.height + dl.depth) * em_pt + 2.0 * RASTER_MARGIN_PT;
+    if !base_w.is_finite()
+        || !base_h.is_finite()
+        || base_w <= 0.0
+        || base_h <= 0.0
+        || base_w > MAX_LOGICAL_WIDTH
+        || base_h > MAX_LOGICAL_HEIGHT
+    {
+        return None;
+    }
+
+    let store = font_store()?;
+    let faces = FontFaces::new(&store);
+    let fallbacks = prepare_fallbacks(dl, &faces)?;
+    let eff_w = dl.width + fallbacks.extra_right_em;
+    let eff_h = dl.height + fallbacks.extra_top_em;
+    let eff_d = dl.depth + fallbacks.extra_bottom_em;
+    let logical_w = eff_w * em_pt + 2.0 * RASTER_MARGIN_PT;
+    let logical_h = (eff_h + eff_d) * em_pt + 2.0 * RASTER_MARGIN_PT;
     if !logical_w.is_finite()
         || !logical_h.is_finite()
-        || logical_w <= 0.0
-        || logical_h <= 0.0
         || logical_w > MAX_LOGICAL_WIDTH
         || logical_h > MAX_LOGICAL_HEIGHT
     {
@@ -639,26 +729,62 @@ pub(super) fn rasterize(dl: &DisplayList<'_>, body_pt: f32, ink: Color, scale: f
         return None;
     }
 
-    let store = font_store()?;
-    let faces = FontFaces::new(&store);
     let em_px = em_pt * scale;
     let margin_px = RASTER_MARGIN_PT * scale;
+    let top_px = margin_px + fallbacks.extra_top_em * em_px;
 
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    let out = rasterize_native(dl, &faces, px_w, px_h, em_px, margin_px, default_rgba)?;
+    let rgba = rasterize_native(dl, &faces, &fallbacks, px_w, px_h, em_px, margin_px, top_px, default_rgba)?;
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    let out = super::raster_web::rasterize_rgba(dl, &faces, px_w, px_h, em_px, margin_px, default_rgba)?;
+    let rgba =
+        super::raster_web::rasterize_rgba(dl, &faces, &fallbacks, px_w, px_h, em_px, margin_px, top_px, default_rgba)?;
 
-    let byte_len = out.len();
-    let pixels = Pixels::new();
-    pixels.set(px_w, px_h, out);
-    // Exact `1 / scale` logical dimensions guarantee a 1:1 texel-to-device-pixel draw at 1x/1.5x/2x/3x.
-    Some(Rasterized {
-        pixels,
-        width_pt: px_w as f32 / scale,
-        height_pt: px_h as f32 / scale,
-        baseline_pt: RASTER_MARGIN_PT + dl.height * em_pt,
-        margin_pt: RASTER_MARGIN_PT,
-        byte_len,
-    })
+    Some(RenderedRgba { px_w, px_h, rgba, scale, baseline_pt: RASTER_MARGIN_PT + eff_h * em_pt })
+}
+
+/// Conservative CPU bytes retained by an `on_reload` closure capturing `key` (`Arc` refcounts +
+/// `MathKey` + UTF-8 TeX source), even after `key` is evicted from `MathCache`.
+#[inline]
+pub(super) fn reload_retained_bytes(key: &super::MathKey) -> usize {
+    std::mem::size_of::<super::MathKey>()
+        .saturating_add(2 * std::mem::size_of::<usize>())
+        .saturating_add(key.src.len())
+}
+
+/// Rasterises a validated `DisplayList` into straight-alpha RGBA `Pixels`, using GPU-only backing
+/// with a lazy off-thread `on_reload` callback whenever the retained key and TeX source are
+/// strictly smaller than the RGBA8 bitmap.
+pub(super) fn rasterize_with_reload(
+    dl: &DisplayList<'_>,
+    body_pt: f32,
+    ink: Color,
+    scale: f32,
+    key: &super::MathKey,
+) -> Option<Rasterized> {
+    let (em_pt, default_rgba, scale) = resolve_params(body_pt, ink, scale)?;
+    let rendered = rasterize_rgba_resolved(dl, em_pt, default_rgba, scale)?;
+    let use_gpu_only = reload_retained_bytes(key) < rendered.rgba.len();
+    Some(rendered.into_rasterized(|w, h, rgba| {
+        if !use_gpu_only {
+            return Pixels::from_rgba(w, h, rgba);
+        }
+        let pixels = Pixels::from_rgba_gpu_only(w, h, rgba);
+        let reload_key = key.clone();
+        pixels.on_reload(move |target| super::cache::request_reload(&reload_key, target));
+        pixels
+    }))
+}
+
+/// Re-rasterises `dl` into straight-alpha RGBA8 bytes using the exact clamped parameters stored in
+/// `key` (avoiding `1.21` round-trip drift during lazy GPU-only reload).
+pub(super) fn rasterize_bytes_for_key(dl: &DisplayList<'_>, key: &super::MathKey) -> Option<(u32, u32, Vec<u8>)> {
+    let rendered = rasterize_rgba_resolved(dl, f32::from_bits(key.em_bits), key.ink, f32::from_bits(key.scale_bits))?;
+    Some((rendered.px_w, rendered.px_h, rendered.rgba))
+}
+
+/// Rasterises a validated `DisplayList` into CPU-backed straight-alpha RGBA `Pixels` for tests.
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+pub(super) fn rasterize(dl: &DisplayList<'_>, body_pt: f32, ink: Color, scale: f32) -> Option<Rasterized> {
+    let (em_pt, default_rgba, scale) = resolve_params(body_pt, ink, scale)?;
+    Some(rasterize_rgba_resolved(dl, em_pt, default_rgba, scale)?.into_rasterized(Pixels::from_rgba))
 }

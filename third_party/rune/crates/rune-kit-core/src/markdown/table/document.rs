@@ -73,6 +73,18 @@ impl Markdown {
             wrap_key: self.code_wrap_key,
             wrap_default: self.wrap_code,
         });
+        let table_wire = (self.table_frame.is_some()
+            || self.table_header_cell.is_some()
+            || self.table_collapsed.is_some()
+            || self.table_column_hidden.is_some())
+        .then(|| crate::markdown::frames::TableWire {
+            frame: self.table_frame.clone(),
+            header_cell: self.table_header_cell.clone(),
+            frame_key: self.table_frame_key,
+            collapsed: self.table_collapsed.clone(),
+            column_hidden: self.table_column_hidden.clone(),
+            state_key: self.table_state_key,
+        });
         Renderer {
             trailing_last_line: RefCell::default(),
             cfg: self,
@@ -85,12 +97,16 @@ impl Markdown {
             tasks,
             task_base: 0,
             next_task: Cell::new(0),
+            list_numbers: None,
             current_block_key: RefCell::new(default_block_key()),
             current_top_block: Cell::new(0),
             doc_id: None,
             fence_doc: None,
             verified_stream: None,
             code_frame,
+            block_tables: Cell::new(0),
+            table_wire,
+            active_table: RefCell::new(None),
             flow: Cell::default(),
             settled_greedy_tail: false,
             allow_inner_memo: true,

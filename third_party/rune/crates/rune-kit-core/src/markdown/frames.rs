@@ -14,6 +14,50 @@ pub(super) type DiffFrameFn = Rc<dyn Fn(El, &DiffFrame<'_>) -> El>;
 pub(super) type CodeWrapFn = Rc<dyn Fn(usize, &str) -> bool>;
 pub(super) type QuoteWire = Rc<dyn Fn(El, &QuoteFrame<'_>) -> El>;
 
+#[derive(Clone)]
+pub(super) struct AlertTitleWire {
+    pub(super) run: Rc<dyn Fn(El, AlertKind) -> El>,
+    pub(super) type_id: std::any::TypeId,
+}
+pub(super) type DetailsOpenFn = Rc<dyn Fn(usize, bool) -> bool>;
+pub(super) type DetailsToggleWire = Rc<dyn Fn(El, usize, bool) -> El>;
+
+#[derive(Clone)]
+pub(super) struct DetailsWire {
+    pub(super) open: DetailsOpenFn,
+    pub(super) toggle: DetailsToggleWire,
+}
+pub(super) type TableFrameFn = Rc<dyn Fn(El, &TableFrame<'_>) -> El>;
+pub(super) type TableHeaderCellFn = Rc<dyn Fn(El, &TableHeaderCell<'_>) -> El>;
+pub(super) type TableCollapsedFn = Rc<dyn Fn(&str, usize) -> bool>;
+pub(super) type TableColumnHiddenFn = Rc<dyn Fn(&str, usize, usize) -> bool>;
+
+#[derive(Clone)]
+pub(crate) struct TableWire {
+    pub(super) frame: Option<TableFrameFn>,
+    pub(super) header_cell: Option<TableHeaderCellFn>,
+    pub(super) frame_key: Option<u64>,
+    pub(super) collapsed: Option<TableCollapsedFn>,
+    pub(super) column_hidden: Option<TableColumnHiddenFn>,
+    pub(super) state_key: Option<u64>,
+}
+
+impl TableWire {
+    #[inline]
+    pub(super) fn any_unkeyed(&self) -> bool {
+        ((self.frame.is_some() || self.header_cell.is_some()) && self.frame_key.is_none())
+            || ((self.collapsed.is_some() || self.column_hidden.is_some()) && self.state_key.is_none())
+    }
+
+    #[inline]
+    pub(super) fn keys(&self) -> (Option<u64>, Option<u64>) {
+        (
+            (self.frame.is_some() || self.header_cell.is_some()).then_some(self.frame_key).flatten(),
+            (self.collapsed.is_some() || self.column_hidden.is_some()).then_some(self.state_key).flatten(),
+        )
+    }
+}
+
 pub(crate) struct CodeWire {
     pub(super) frame: Option<CodeFrameFn>,
     pub(super) frame_key: Option<u64>,
@@ -22,12 +66,65 @@ pub(crate) struct CodeWire {
     pub(super) wrap_default: bool,
 }
 
+/// A GitHub-style block-quote alert kind (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`,
+/// `> [!WARNING]`, `> [!CAUTION]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AlertKind {
+    /// `> [!NOTE]`
+    Note,
+    /// `> [!TIP]`
+    Tip,
+    /// `> [!IMPORTANT]`
+    Important,
+    /// `> [!WARNING]`
+    Warning,
+    /// `> [!CAUTION]`
+    Caution,
+}
+
+impl AlertKind {
+    /// Display title drawn above the alert body and exposed as its accessible name.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Important => "Important",
+            Self::Warning => "Warning",
+            Self::Caution => "Caution",
+        }
+    }
+
+    /// Index into [`MarkdownStyle::alert_colors`](super::MarkdownStyle::alert_colors).
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Note => 0,
+            Self::Tip => 1,
+            Self::Important => 2,
+            Self::Warning => 3,
+            Self::Caution => 4,
+        }
+    }
+
+    pub(super) const fn from_md(kind: rune_markdown::BlockQuoteKind) -> Self {
+        match kind {
+            rune_markdown::BlockQuoteKind::Note => Self::Note,
+            rune_markdown::BlockQuoteKind::Tip => Self::Tip,
+            rune_markdown::BlockQuoteKind::Important => Self::Important,
+            rune_markdown::BlockQuoteKind::Warning => Self::Warning,
+            rune_markdown::BlockQuoteKind::Caution => Self::Caution,
+        }
+    }
+}
+
 /// A block quote [`Markdown::quote_frame`](super::Markdown::quote_frame) is wrapping.
 #[non_exhaustive]
 pub struct QuoteFrame<'a> {
     /// What it says, as copying a selection of all of it gives it: a blank line between
     /// paragraphs, list items after their markers, no quote marks.
     pub text: &'a str,
+    /// The GitHub alert kind when parsed with [`Markdown::alerts`](super::Markdown::alerts)
+    /// enabled, or `None` for a plain block quote.
+    pub alert: Option<AlertKind>,
 }
 
 /// A code block [`Markdown::code_frame`](super::Markdown::code_frame) is wrapping.
@@ -116,4 +213,51 @@ pub struct DiagramFrame<'a> {
     pub source: &'a str,
     /// The fence is still arriving.
     pub open: bool,
+}
+
+/// A GFM table [`Markdown::table_frame`](super::Markdown::table_frame) is wrapping.
+#[non_exhaustive]
+pub struct TableFrame<'a> {
+    /// Stable key of the enclosing top-level block (`"b{index}"` or [`Markdown::block_keys`]).
+    pub key: &'a str,
+    /// 0-based ordinal among tables sharing `key` (always `0` for top-level tables).
+    pub sub_index: usize,
+    /// Whether the table is a top-level block rather than nested in a quote or list.
+    pub top_level: bool,
+    /// Whether the table is still arriving while streaming.
+    pub open: bool,
+    /// Total number of body rows (excluding the header).
+    pub row_count: usize,
+    /// Total number of columns before any column is hidden.
+    pub column_count: usize,
+    /// Plain text of each original column header (length `column_count`).
+    pub headers: &'a [String],
+    /// Sorted 0-based indices of currently hidden columns (at least one column stays visible).
+    pub hidden_columns: &'a [usize],
+    /// Whether the table is currently collapsed.
+    pub collapsed: bool,
+    /// Whether the rendered visible columns overflow horizontally (`false` when collapsed).
+    pub overflows: bool,
+    /// Whether any active [`Markdown::highlights`] range intersects this table (including
+    /// collapsed rows and hidden columns).
+    pub has_highlight: bool,
+}
+
+/// A header cell [`Markdown::table_header_cell`](super::Markdown::table_header_cell) is wrapping.
+#[non_exhaustive]
+pub struct TableHeaderCell<'a> {
+    /// Stable key of the enclosing top-level block (matching [`TableFrame::key`]).
+    pub key: &'a str,
+    /// 0-based ordinal among tables sharing `key` (matching [`TableFrame::sub_index`]).
+    pub sub_index: usize,
+    /// Original 0-based column index before any earlier columns were hidden.
+    pub column: usize,
+    /// Total number of columns in the table before hiding.
+    pub column_count: usize,
+    /// Plain text of this column's header cell.
+    pub title: &'a str,
+    /// Whether the enclosing table is still open at the end of the source (streaming).
+    pub open: bool,
+    /// `true` when at least two columns remain visible so hiding this column is allowed.
+    pub can_hide: bool,
 }

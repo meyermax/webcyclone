@@ -95,22 +95,30 @@ fn build_root(height: f32, inset: f32, gap: f32, count: usize, rw: ResolvedWidth
 }
 
 #[inline(never)]
+fn paint_pill(
+    e: El,
+    k: &Kit,
+    look: &SegmentedLook,
+    active_fill: Option<Color>,
+    active_border: Option<Color>,
+) -> El {
+    let (fill, bw, bc) = resolve_active_surface(look, active_fill, active_border);
+    let e = surface_ring(e.fill(fill), bw, bc, look.flat);
+    if look.indicator_elevated {
+        k.elevate(e, &k.elevation.elements)
+    } else {
+        e
+    }
+}
+
+#[inline(never)]
 fn build_indicator(k: &Kit, look: &SegmentedLook, seg_extra: Option<&Segment>, inner_h: f32, inner_r: f32) -> El {
-    let (ind_fill, ind_bw, ind_bc) = resolve_active_surface(
+    paint_pill(
+        el().key("indicator").h(inner_h).radius(inner_r).token_motion(k.motion.control).a11y_hidden(),
+        k,
         look,
         seg_extra.and_then(|s| s.active_fill),
         seg_extra.and_then(|s| s.active_border),
-    );
-    surface_ring(
-        el().key("indicator")
-            .h(inner_h)
-            .radius(inner_r)
-            .fill(ind_fill)
-            .token_motion(k.motion.control)
-            .a11y_hidden(),
-        ind_bw,
-        ind_bc,
-        look.flat,
     )
 }
 
@@ -242,21 +250,27 @@ fn attach_glyph(
 #[cold]
 #[inline(never)]
 fn apply_fill_active(
+    k: &Kit,
     seg: El,
     look: &SegmentedLook,
     active_fill: Option<Color>,
     active_border: Option<Color>,
 ) -> El {
-    let (fill, bw, bc) = resolve_active_surface(look, active_fill, active_border);
-    surface_ring(seg.fill(fill), bw, bc, look.flat)
+    paint_pill(seg, k, look, active_fill, active_border)
 }
 
 #[cold]
 #[inline(never)]
-fn apply_disabled_or_hover(k: &Kit, mut seg: El, visual_disabled: bool, forced_hover: bool) -> El {
+fn apply_disabled_or_hover(
+    k: &Kit,
+    mut seg: El,
+    look: &SegmentedLook,
+    visual_disabled: bool,
+    forced_hover: bool,
+) -> El {
     seg = k.disabled_dim_alpha(seg, visual_disabled, 0.45);
     if forced_hover {
-        seg = seg.fill(k.c.hover);
+        seg = seg.fill(look.hover_fill);
     }
     seg
 }
@@ -359,14 +373,14 @@ fn build_segment(
         seg = seg.grid_cell(i);
     }
     if ctx.rw == ResolvedWidth::Fill && on {
-        seg = apply_fill_active(seg, ctx.look, extra.active_fill, extra.active_border);
+        seg = apply_fill_active(ctx.k, seg, ctx.look, extra.active_fill, extra.active_border);
     }
     let forced_hover = st == State::Hover && !on && !aria_disabled;
     if visual_disabled || forced_hover {
-        seg = apply_disabled_or_hover(ctx.k, seg, visual_disabled, forced_hover);
+        seg = apply_disabled_or_hover(ctx.k, seg, ctx.look, visual_disabled, forced_hover);
     }
     if hovers {
-        seg = ctx.k.interactive(seg);
+        seg = ctx.k.interactive_with(seg, ctx.look.hover_fill, ctx.k.c.pressed);
     }
 
     let mut acts = Acts::new();
@@ -385,6 +399,50 @@ fn build_segment(
 }
 
 impl SegmentedControl {
+    /// Extra vertical clip headroom (in points) a scrolling viewport needs above and below the
+    /// groove so the active indicator's outer ring, elevation shadow, and any outset focus ring
+    /// stay visible without changing the groove's own height.
+    pub(super) fn scroll_cross_bleed(&self, k: &Kit, look: &SegmentedLook, inset: f32) -> f32 {
+        let mut outset = 0.0_f32;
+        if !look.flat {
+            let (_, bw, bc) = resolve_active_surface(look, None, None);
+            if bc.a > 0.0 {
+                outset = outset.max(bw);
+            }
+            for seg in &self.segments {
+                if seg.active_border.is_some() {
+                    let (_, bw, bc) = resolve_active_surface(look, None, seg.active_border);
+                    if bc.a > 0.0 {
+                        outset = outset.max(bw);
+                    }
+                }
+            }
+        }
+        if look.indicator_elevated {
+            for s in k.shadow_layers(&k.elevation.elements) {
+                if !s.inset && s.color.a > 0.0 {
+                    let reach = s.y.abs() + s.spread.max(0.0) + s.blur.max(0.0) * 1.5;
+                    if reach.is_finite() {
+                        outset = outset.max(reach);
+                    }
+                }
+            }
+        }
+        let focus = k.focus_ring_metrics_or(FocusRingMetrics::inset(2.0));
+        let focus_outset = (focus.width + focus.offset).max(0.0);
+        if focus_outset.is_finite() {
+            outset = outset.max(focus_outset);
+        }
+        let bleed = (outset - inset).max(0.0);
+        if bleed > 0.0 && bleed.is_finite() {
+            // Round up to a whole point so device-pixel snapping at 1x and fractional scales
+            // cannot pull the viewport clip back onto a sub-point (e.g. 0.5 pt) ring edge.
+            bleed.ceil()
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn control(self, k: &Kit, look: &SegmentedLook) -> El {
         let r = self.resolve(k);
         let rw = self.resolve_width(k, &r);
