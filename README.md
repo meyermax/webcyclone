@@ -31,9 +31,6 @@ Nothing of a project runs until you trust the project.
 
 ## Install
 
-The releases so far are older than this page: they have another window and less in them. What is written here is in a
-[build from source](#build-from-source) until the next one.
-
 One command in a terminal downloads the newest release and puts `WebCyclone.app` into `/Applications`, or into
 `~/Applications` when `/Applications` cannot be written:
 

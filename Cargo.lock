@@ -5507,7 +5507,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5537,14 +5537,14 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-agent"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "webcyclone-plugin-api",
 ]
 
 [[package]]
 name = "webcyclone-builtin-git"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gix",
  "jiff",
@@ -5557,7 +5557,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-lsp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "webcyclone-plugin-api",
@@ -5565,21 +5565,21 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-plugins"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "webcyclone-plugin-api",
 ]
 
 [[package]]
 name = "webcyclone-builtin-project-tree"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "webcyclone-plugin-api",
 ]
 
 [[package]]
 name = "webcyclone-builtin-search"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ignore",
  "regex",
@@ -5588,7 +5588,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-terminal"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "alacritty_terminal",
  "regex",
@@ -5599,14 +5599,14 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-themes"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "webcyclone-plugin-api",
 ]
 
 [[package]]
 name = "webcyclone-config-repository"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5618,7 +5618,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-control-api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5635,7 +5635,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "apple-native-keyring-store",
  "async-channel",
@@ -5662,11 +5662,11 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-plugin-api"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "webcyclone-plugin-api-bindgen"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "tempfile",
  "wit-bindgen-core",
@@ -5676,7 +5676,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-plugin-host"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "async-executor",
@@ -5701,7 +5701,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-plugin-typescript"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5716,7 +5716,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5733,7 +5733,7 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-view-api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "rune",
