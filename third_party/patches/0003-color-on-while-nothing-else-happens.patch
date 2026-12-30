@@ -12,10 +12,10 @@ Upstream: docs/plans/stage-s/upstream/0003-color-on-while-nothing-else-happens.m
 Test: crates/ui/src/rune_copy.rs ed1_rs11_a_large_file_is_colored_while_nothing_else_happens
 
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-index 7c1c649..67bf7bd 100644
+index 4a0ceb4..c2c1235 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-@@ -68,6 +68,7 @@ struct EditorSyntaxMeta {
+@@ -70,6 +70,7 @@ struct EditorSyntaxMeta {
      session_len: usize,
      pending_line: usize,
      pending_byte: usize,
@@ -23,7 +23,7 @@ index 7c1c649..67bf7bd 100644
      step_seq: u64,
      current: Option<CachedDocSnapshot>,
      prev: Option<CachedDocSnapshot>,
-@@ -82,6 +83,7 @@ impl EditorSyntaxMeta {
+@@ -84,6 +85,7 @@ impl EditorSyntaxMeta {
              session_len,
              pending_line: 0,
              pending_byte: 0,
@@ -31,7 +31,7 @@ index 7c1c649..67bf7bd 100644
              step_seq: 0,
              current: None,
              prev: None,
-@@ -108,7 +110,12 @@ impl EditorSyntaxMeta {
+@@ -110,7 +112,12 @@ impl EditorSyntaxMeta {
          }
      }
  
@@ -45,10 +45,10 @@ index 7c1c649..67bf7bd 100644
              self.step_seq = self.step_seq.wrapping_add(1);
              (rev, self.step_seq)
 diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
-index a92b934..0147fef 100644
+index 864d7dd..c72416e 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/view.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/view.rs
-@@ -550,6 +550,16 @@ impl CodeEditor {
+@@ -567,6 +567,16 @@ impl CodeEditor {
                      .a11y_hidden()
                      .on_layout_any(move |_, tx| {
                          tx.instant();

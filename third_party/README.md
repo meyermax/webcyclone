@@ -6,7 +6,7 @@ Our own copy of the crates of Rune that WebCyclone changes, and the changes. The
 
 | Copy | Revision | Source | License |
 | --- | --- | --- | --- |
-| `rune/crates/rune-kit-core` | `3ed4d2b45efce6b40c8e495059f2f972b6cf31e1` | <https://github.com/anomalyco/rune>, branch `dev` | MIT, `rune/LICENSE` |
+| `rune/crates/rune-kit-core` | `b364d12e885eff379de22f86daa11075059ec3bc` | <https://github.com/anomalyco/rune>, branch `dev` | MIT, `rune/LICENSE` |
 
 Only the crates that a patch changes are here, each of them whole, with the `Cargo.toml` and the `LICENSE` of the root of
 Rune: the manifests of its crates take versions, dependencies and lints from there. Every other crate of Rune comes
@@ -27,7 +27,7 @@ and nothing else.** Nothing here changes by itself as long as Cargo is not run i
 | Patch | Why | Requirements |
 | --- | --- | --- |
 | `0001-notices-of-changed-files.patch` | The line "Changed by The WebCyclone Authors" in every file that the other patches change | QA-3 |
-| `0002-a-workspace-of-the-copied-crates.patch` | The manifest of the root of Rune names only the copied crates as members and takes the other ones from the pinned revision; two warnings of a newer compiler are silent | RS-11 |
+| `0002-a-workspace-of-the-copied-crates.patch` | The manifest of the root of Rune names only the copied crates as members and takes the other ones from the pinned revision; three warnings are silent | RS-11 |
 | `0003-color-on-while-nothing-else-happens.patch` | A file of more than about 30 thousand lines is colored to its end while nothing else happens in the window | ED-1 |
 | `0004-colors-of-an-edit-after-the-pending-line.patch` | Text typed after the part the lexer has come to no longer moves the colors of the lines to wrong places | ED-1 |
 | `0005-typing-while-the-lexer-works.patch` | A key does not read every line of the file while the lexer works | AR-4 |

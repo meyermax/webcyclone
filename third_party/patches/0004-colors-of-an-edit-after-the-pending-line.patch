@@ -10,10 +10,10 @@ Upstream: docs/plans/stage-s/upstream/0004-colors-of-an-edit-after-the-pending-l
 Test: crates/ui/src/rune_copy.rs ed1_rs11_typing_after_the_colored_part_keeps_the_colors
 
 diff --git a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-index 67bf7bd..c5e8514 100644
+index c2c1235..997d2d8 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
 +++ b/rune/crates/rune-kit-core/src/code_editor/highlight/session_cache.rs
-@@ -575,9 +575,11 @@ impl EditorSyntaxCache {
+@@ -571,9 +571,11 @@ impl EditorSyntaxCache {
              // `edit_anchor` sits immediately after a standalone `\r` (where splitting a prior `\r\n`
              // widens `edit_start` back to the preceding line), `edit_anchor` lies on `edit_start`, so
              // scanning locally backward by `edit_start - dirty_start` lines avoids walking from 0.

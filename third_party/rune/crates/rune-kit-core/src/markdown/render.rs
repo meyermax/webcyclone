@@ -6,10 +6,12 @@ use super::*;
 mod blocks;
 mod chunks;
 mod code;
+mod hyphens;
 mod inline;
 mod source_copy;
 
 pub(crate) use blocks::WINDOW_BLOCKS_MIN;
+pub(in crate::markdown) use blocks::{ProseCap, math as window_math};
 #[cfg(test)]
 pub(in crate::markdown) use blocks::{estimate_top_block_height, style_estimates_digest};
 pub(super) use chunks::{ChunkIndex, GROUP_BLOCKS, LEAF_SIZE};
@@ -18,6 +20,7 @@ pub(super) use chunks::{memo_lookups, reset_memo_lookups};
 pub(super) use code::{VerifiedCodeStream, VerifiedStream, code_overflows};
 #[cfg(test)]
 pub(super) use code::{diff_line_builds, reset_diff_line_builds};
+pub(super) use hyphens::apply_inline_code_hyphens;
 pub(super) use inline::{clear_streamed_greedy_doc, doc_tail_para_closed, greedy_doc_id, has_streamed_greedy_doc};
 #[cfg(test)]
 pub(super) use inline::{ParaJustify, atoms as atoms_of, capture_para_justifies, tail_para_closed};
@@ -88,6 +91,9 @@ pub(super) struct Renderer<'a> {
     pub(super) task_base: usize,
     /// The next of `tasks`, advanced at each list item in document order.
     pub(super) next_task: Cell<usize>,
+    /// Written ordered-list item numbers indexed by document-wide `task_idx`, populated only when
+    /// [`Markdown::preserve_list_numbers`] is enabled and an ordered list is present.
+    pub(super) list_numbers: Option<Rc<Vec<Option<u64>>>>,
     pub(super) current_block_key: RefCell<Rc<str>>,
     /// Current top-level block index being rendered (used to key streaming tail paragraphs).
     pub(super) current_top_block: Cell<usize>,
@@ -101,6 +107,12 @@ pub(super) struct Renderer<'a> {
     pub(super) verified_stream: Option<VerifiedStream>,
     /// `Markdown::code_frame`, `Markdown::code_wrap` and `Markdown::wrap_code`, resolved once.
     pub(super) code_frame: Option<CodeWire>,
+    /// Next table ordinal inside the current top-level block (reset on each top-level block).
+    pub(super) block_tables: Cell<usize>,
+    /// Optional table frame, header-cell, collapse, and column-hiding hooks resolved once.
+    pub(super) table_wire: Option<super::frames::TableWire>,
+    /// Metadata for the table currently being built when `table_wire` is active.
+    pub(super) active_table: RefCell<Option<Rc<table::ActiveTable>>>,
     /// `Markdown::trailing_on_last_line`, taken once when rendering the top-level document.
     pub(super) trailing_last_line: RefCell<Option<(f32, El)>>,
     /// Where the blocks being drawn sit: list depth and a quote's text colour.
@@ -129,6 +141,17 @@ impl Renderer<'_> {
     #[inline]
     pub(super) fn task_at(&self, n: usize) -> Option<Option<(TaskState, usize)>> {
         self.tasks.get(n.checked_sub(self.task_base)?).copied()
+    }
+
+    #[inline]
+    pub(super) fn list_item_number(&self, start: Option<u64>, k: usize, task_idx: usize) -> Option<u64> {
+        let base = start?;
+        if let Some(nums) = &self.list_numbers
+            && let Some(Some(written)) = nums.get(task_idx)
+        {
+            return Some(*written);
+        }
+        Some(base.saturating_add(k as u64))
     }
 
     #[inline]
@@ -161,6 +184,8 @@ pub(super) struct Flow {
     pub(super) ink: Option<Color>,
     /// Whether they're in a block quote.
     pub(super) quoted: bool,
+    /// The alert kind of the innermost enclosing block quote, or `None` for a plain quote or outside one.
+    pub(super) alert: Option<AlertKind>,
     /// How much narrower than the text column they are: list indents and quote rules.
     pub(super) inset: f32,
     /// The columns a nested list's copied markers are indented by (`"  - "` under `"- "`).
@@ -279,7 +304,7 @@ pub(super) fn collapsed(b: &Block, s: &MarkdownStyle, i: usize, in_item: bool) -
 fn own_margins(b: &Block, s: &MarkdownStyle, i: usize, in_item: bool) -> (f32, f32) {
     match b {
         Block::Para(_) if in_item => (if i == 0 { 0.0 } else { 8.0 }, if i == 0 { 0.0 } else { 12.0 }),
-        Block::List { .. } if in_item => (4.0, 4.0),
+        Block::List { .. } if in_item => (s.list_nested_margin[0], s.list_nested_margin[1]),
         _ => margins(b, s),
     }
 }
@@ -418,12 +443,16 @@ pub(super) fn test_renderer<'a>(
         tasks,
         task_base: 0,
         next_task: Cell::new(0),
+        list_numbers: None,
         current_block_key: RefCell::new("b0".into()),
         current_top_block: Cell::new(0),
         doc_id: None,
         fence_doc: None,
         verified_stream: None,
         code_frame: None,
+        block_tables: Cell::new(0),
+        table_wire: None,
+        active_table: RefCell::new(None),
         trailing_last_line: RefCell::new(None),
         flow: Cell::default(),
         settled_greedy_tail: false,

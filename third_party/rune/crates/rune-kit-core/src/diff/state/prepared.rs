@@ -14,6 +14,7 @@ use super::{
     empty_shared_files, hunks_ordered,
 };
 use crate::diff::{FileDiff, LineKind, LineRef, Side};
+use crate::search::eq_byte;
 use crate::syntax::Paint;
 
 /// Pre-computed or asynchronously settled syntax highlight runs for one diff line.
@@ -87,6 +88,19 @@ impl GapFold {
         len.map(|n| n.saturating_sub(t.saturating_add(b)))
     }
 
+    pub(super) fn clamped(self, len: Option<u32>) -> Self {
+        let Some(n) = len else { return Self::Folded { top: 0, bottom: 0 } };
+        match self {
+            Self::Folded { top: 0, bottom: 0 } | Self::Pending { top: 0, bottom: 0, .. } => {
+                Self::Folded { top: 0, bottom: 0 }
+            }
+            Self::Folded { top, bottom } | Self::Pending { top, bottom, .. } => {
+                if top.saturating_add(bottom) >= n { Self::Expanded } else { Self::Folded { top, bottom } }
+            }
+            Self::Expanded => Self::Expanded,
+        }
+    }
+
     pub(super) fn step(self, ev: GapEvent, len: Option<u32>, has_text: bool, first: bool, last: bool) -> (Self, bool) {
         let reveal = |mut top: u32, mut bottom: u32, how: GapReveal| {
             let Some(n) = len else { return Self::Folded { top, bottom } };
@@ -135,15 +149,29 @@ pub(super) struct AttachedText(Arc<str>, Vec<u32>);
 
 impl AttachedText {
     pub(super) fn new(text: Arc<str>) -> Self {
-        if text.is_empty() {
+        let bytes = text.as_bytes();
+        if bytes.is_empty() {
             return Self(text, Vec::new());
         }
-        let bytes = text.as_bytes();
+        if bytes.len() == 1 {
+            return Self(text, vec![0]);
+        }
         let mut starts = Vec::with_capacity(bytes.len() / 40 + 1);
         starts.push(0);
-        for (i, &b) in bytes.iter().enumerate() {
-            if b == b'\n' && i + 1 < bytes.len() {
-                starts.push((i + 1) as u32);
+        // Exclude the final byte so a trailing `\n` never starts an empty extra line.
+        let (chunks, tail) = bytes[..bytes.len() - 1].as_chunks::<8>();
+        for (chunk_idx, chunk) in chunks.iter().enumerate() {
+            let mut mask = eq_byte(u64::from_le_bytes(*chunk), b'\n');
+            let base = chunk_idx * 8;
+            while mask != 0 {
+                starts.push((base + (mask.trailing_zeros() >> 3) as usize + 1) as u32);
+                mask &= mask - 1;
+            }
+        }
+        let base = chunks.len() * 8;
+        for (offset, &b) in tail.iter().enumerate() {
+            if b == b'\n' {
+                starts.push((base + offset + 1) as u32);
             }
         }
         Self(text, starts)
@@ -277,7 +305,7 @@ impl PreparedDiff {
     pub fn with_options(files: Vec<FileDiff>, mode: DiffMode, wrap: bool, only: Option<usize>) -> Self {
         let only = only.filter(|&f| f < files.len());
         let metrics = FileMetrics::compute(&files);
-        let layout = build_layout(&files, &metrics.ui, &metrics.gaps, mode, only, None);
+        let layout = build_layout(&files, &metrics.ui, &metrics.gaps, mode, only, None, false);
         Self { files, attached_texts: HashMap::default(), metrics, mode, wrap, only, layout, visible: only.unwrap_or(0) }
     }
     pub fn attach_file_text(&mut self, file: usize, text: impl Into<Arc<str>>) -> bool {
@@ -299,7 +327,8 @@ impl PreparedDiff {
             n += 1;
         }
         if n > 0 {
-            self.layout = build_layout(&self.files, &self.metrics.ui, &self.metrics.gaps, self.mode, self.only, None);
+            self.layout =
+                build_layout(&self.files, &self.metrics.ui, &self.metrics.gaps, self.mode, self.only, None, false);
         }
         n
     }
@@ -370,6 +399,9 @@ impl DiffState {
         self.edit = None;
         self.reset_transient(prepared.visible);
         self.attached_texts = prepared.attached_texts;
+        if self.show_unknown_tail {
+            self.rebuild();
+        }
         match (discarded_prepared, discarded_old) {
             (Some(mut a), Some(b)) => {
                 a.extend(b);
@@ -489,7 +521,7 @@ impl DiffState {
         self.attach_file_texts(std::iter::once((file, text))) > 0
     }
     pub fn attach_file_texts(&mut self, texts: impl IntoIterator<Item = (usize, impl Into<Arc<str>>)>) -> usize {
-        let (mut n, max) = (0, self.files.len());
+        let (mut n, mut last, max) = (0, 0, self.files.len());
         for (f, text) in texts.into_iter().filter(|(f, _)| *f < max) {
             let att = AttachedText::new(text.into());
             let len = att.1.len() as u32;
@@ -502,16 +534,19 @@ impl DiffState {
             }
             self.step_file_gaps(f, GapEvent::TextArrived);
             n += 1;
+            last = f;
         }
-        if n > 0 {
-            self.rebuild();
+        match n {
+            0 => {}
+            1 => self.rebuild_file(last),
+            _ => self.rebuild(),
         }
         n
     }
 
     pub fn fail_file_text(&mut self, file: usize) {
         if file < self.files.len() && self.step_file_gaps(file, GapEvent::TextFailed) {
-            self.rebuild();
+            self.rebuild_file(file);
         }
     }
 
@@ -519,7 +554,7 @@ impl DiffState {
         let removed = self.attached_texts.remove(&file)?;
         if file < self.files.len() {
             self.reset_detached_file(file);
-            self.rebuild();
+            self.rebuild_file(file);
         }
         Some(removed.0)
     }

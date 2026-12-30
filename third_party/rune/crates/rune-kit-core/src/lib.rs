@@ -50,6 +50,8 @@ pub mod search;
 pub mod shell;
 #[cfg(feature = "sortable")]
 pub mod sortable;
+#[cfg(feature = "subtitles")]
+pub mod subtitles;
 #[cfg(feature = "swipe-row")]
 pub mod swipe_row;
 pub mod syntax;
@@ -212,10 +214,10 @@ pub use image_zoom::Stage;
 pub use image_zoom::StageZoom;
 #[cfg(feature = "markdown")]
 pub use markdown::{
-    Case, CodeFrame, DiagramFrame, DiagramPaint, DiffFrame, FenceContext, Highlight, ImageFrame,
+    AlertKind, Case, CodeFrame, DiagramFrame, DiagramPaint, DiffFrame, FenceContext, Highlight, ImageFrame,
     InlineBlockKind, InlineBoxItem, InlineBoxPlacement, InlineDecorations, InlineMathContext,
-    InlineTextCtx, InputEdit, InputTransform, Markdown, MarkdownRenderers, MarkdownStyle,
-    MissingImage, QuoteFrame, TableShrink, TaskActiveMark, TextLink,
+    InlineTextCtx, InputEdit, InputTransform, ListMarker, Markdown, MarkdownRenderers, MarkdownSourceMap, MarkdownStyle,
+    MissingImage, QuoteFrame, TableBleed, TableFrame, TableHeaderCell, TableShrink, TaskActiveMark, TextLink,
 };
 #[cfg(feature = "media-viewer")]
 pub use media_viewer::{
@@ -239,8 +241,9 @@ pub use node_graph::{
     DEFAULT_PORT_SNAP_RADIUS, DEFAULT_REVEAL_MARGIN, DEFAULT_SELF_LOOP_RADIUS, EdgeLabelCtx,
     EdgeMarker, EdgeMarkerKind, EdgeMarkers, EdgeRouter, EdgeRouting, EdgeStroke, EdgeStyle,
     GraphEdge, GraphEdgeId, GraphNode, GraphNodeId, GraphPortId, GridStyle, GroupLayout,
-    GroupPadding, HeadlessNodeGraph, HitSpace, NodeGraph, NodeGraphChange, NodeGraphEffect,
-    NodeGraphEvent, NodeGraphKeyAction, NodeGraphLook, NodeGraphPhase, NodeGraphState, NodeMove,
+    GroupPadding, HeadlessNodeGraph, HitSpace, MarqueeAction, NodeGraph, NodeGraphChange,
+    NodeGraphEffect, NodeGraphEvent, NodeGraphKeyAction, NodeGraphLabel, NodeGraphLabelsFn,
+    NodeGraphLook, NodeGraphPhase, NodeGraphState, NodeMove,
     NodeRenderCtx, PortDirection, PortEndpoint, PortRenderCtx, PortShape, PortSide, PortSpec,
     PortStyle, PortTone, ViewportSnapshot, connection_count, cubic_bezier_controls,
     decode_node_graph_key, decode_node_graph_key_with, distance_to_edge, distance_to_path,
@@ -340,12 +343,14 @@ pub use shell::TabStrip;
 pub use shell::WindowTitlebar;
 #[cfg(feature = "sortable")]
 pub use sortable::{
-    AutoScrollConfig, AutoScrollStep, DEFAULT_FLAT_LIFT_OPACITY, KeyboardStep, SortableCancelXPolicy,
+    AutoScrollConfig, AutoScrollStep, DEFAULT_FLAT_LIFT_OPACITY, KeyboardStep, SortableAxis, SortableCancelXPolicy,
     SortableDragPresentation, SortableDropOnto, SortableEffect, SortableEvent, SortableGroup, SortableGroupLayout,
     SortableHandle, SortableHitPolicy, SortableItem, SortableItemLayout, SortableItemRole, SortableKeyboardMode,
     SortableLabel, SortableLayout, SortableLiftStyle, SortableList, SortableMove, SortableMultiMove, SortablePhase,
     SortableReveal, SortableState, SortableTarget, watch_ghost_host, watch_scroll_viewport,
 };
+#[cfg(feature = "subtitles")]
+pub use subtitles::{SubtitleOverlay, SubtitleOverlayStyle};
 #[cfg(feature = "swipe-row")]
 pub use swipe_row::{
     SwipeAction, SwipeActionTone, SwipeActions, SwipeConfig, SwipeContextMenu, SwipeEffect, SwipeEvent, SwipePhase,
@@ -478,12 +483,35 @@ pub(crate) fn settled_metrics_key(pre_epoch: u64) -> Option<MetricsKey> {
     (post_epoch == pre_epoch || (pre_epoch == 0 && post_epoch == 1)).then_some((post_epoch, stamp))
 }
 
-/// Paints a list of box-shadow layers on `e`.
-pub(crate) fn shadows(k: &Kit, mut e: El, list: &[Shadow]) -> El {
-    for s in k.shadow_layers(list) {
-        e = e.box_shadow(s);
+/// Paints a list of box-shadow layers on `e`, optionally appending `extra` (such as an inset
+/// border ring) in the same slice so up to 8 total layers share one interned `Rc<[Shadow]>`.
+pub(crate) fn shadows_with_extra(k: &Kit, mut e: El, list: &[Shadow], extra: Option<Shadow>) -> El {
+    let mut buf = [Shadow::default(); 8];
+    let mut n = 0usize;
+    let mut overflowed = false;
+    for s in k.shadow_layers(list).chain(extra) {
+        if overflowed {
+            e = e.box_shadow(s);
+        } else if n < buf.len() {
+            buf[n] = s;
+            n += 1;
+        } else {
+            overflowed = true;
+            for prev in buf {
+                e = e.box_shadow(prev);
+            }
+            e = e.box_shadow(s);
+        }
+    }
+    if !overflowed && n > 0 {
+        e = e.box_shadows_slice(&buf[..n]);
     }
     e
+}
+
+/// Paints a list of box-shadow layers on `e`.
+pub(crate) fn shadows(k: &Kit, e: El, list: &[Shadow]) -> El {
+    shadows_with_extra(k, e, list, None)
 }
 
 /// The press overlay that, composited over the hover overlay the runtime already shows, gives

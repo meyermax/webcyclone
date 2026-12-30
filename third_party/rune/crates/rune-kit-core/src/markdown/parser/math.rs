@@ -134,13 +134,14 @@ impl Math {
                 _ => false,
             };
             if inline {
-                // Include a leading escape's backslash when a run opens with `\[` or `\\` so
-                // single-line bracket math (and escaped-backslash runs before it) at the start of a
-                // paragraph, heading, list item, or table cell scans with intact escape parity.
+                // Include a leading escape's backslash when a run opens with `\(`, `\[`, or `\\`
+                // so inline paren/bracket math (and escaped-backslash runs before them) at the
+                // start of a paragraph, heading, list item, quote, or table cell scans with intact
+                // escape parity.
                 let run_start = if found.run.is_none()
                     && matches!(ev, Event::Text(_))
                     && r.start > 0
-                    && matches!(parse_src.as_bytes().get(r.start), Some(b'[' | b'\\'))
+                    && matches!(parse_src.as_bytes().get(r.start), Some(b'(' | b'[' | b'\\'))
                     && escaped(parse_src.as_bytes(), r.start)
                 {
                     r.start - 1
@@ -268,10 +269,10 @@ impl Math {
                 } else if shown.as_bytes().contains(&0) {
                     // `rune-markdown` replaces `\0` with `U+FFFD` (CommonMark §2.3); match after
                     // the same replacement so masked delimiter bytes never leak via `t`.
-                    if shown.replace('\0', "\u{FFFD}") == &**t {
+                    if shown.replace('\0', "\u{FFFD}") == **t {
                         r.start
                     } else if let Some(rest) = shown.strip_prefix('\\')
-                        && rest.replace('\0', "\u{FFFD}") == &**t
+                        && rest.replace('\0', "\u{FFFD}") == **t
                     {
                         r.start + 1
                     } else {
@@ -520,7 +521,9 @@ fn bracket_at(s: &[u8], i: usize, end: usize) -> Result<Option<usize>, usize> {
             b'\n' => return Err(j),
             b'\\' if j + 1 < end && s[j + 1] == b'\n' => return Err(j + 1),
             b'\\' if j + 1 < end && s[j + 1] == b']' => {
-                return Ok(s[i + 2..j].iter().any(|c| !c.is_ascii_whitespace()).then_some(j + 2));
+                // Escaped numeric citations such as `\[1\]` or `\[1, 2\]` stay plain text.
+                let is_math = s[i + 2..j].iter().any(|&c| !c.is_ascii_whitespace() && !c.is_ascii_digit() && c != b',');
+                return Ok(is_math.then_some(j + 2));
             }
             b'\\' => j += 2,
             _ => j += 1,
